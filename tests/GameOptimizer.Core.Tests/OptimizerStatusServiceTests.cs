@@ -26,6 +26,8 @@ public sealed class OptimizerStatusServiceTests
     private sealed class FixedStore(OptimizerSettings settings, SettingsSource source = SettingsSource.File) : IGameSettingsStore
     {
         public SettingsLoadResult Load() => new() { Settings = settings, Source = source };
+
+        public SettingsSaveResult Save(OptimizerSettings newSettings) => SettingsSaveResult.Ok;
     }
 
     private static readonly OptimizerSettings TestSettings = new()

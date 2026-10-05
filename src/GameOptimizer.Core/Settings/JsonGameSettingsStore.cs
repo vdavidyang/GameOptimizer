@@ -1,5 +1,5 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using GameOptimizer.Core.Domain;
 
 namespace GameOptimizer.Core.Settings;
@@ -7,10 +7,18 @@ namespace GameOptimizer.Core.Settings;
 /// <summary>
 /// 基于 games.json（带版本根对象格式，schemaVersion=1）的配置存储。
 /// 解析失败/格式不受支持时回退内置默认并在结果中说明原因，不静默覆盖用户数据。
-/// 旧数组格式的自动迁移（备份原文件 + 报告）按计划在 P3 落地；当前版本会明确报告“旧格式”。
+/// 旧数组格式在加载时自动迁移（P3）：备份原文件（*.Legacy-时间戳.bak）后原子写入新格式；
+/// 解析失败时备份为 *.Invalid-时间戳.bak 并保持原文件不动，回退内置默认。
+/// 保存为先写临时文件再原子替换，UTF-8 无 BOM；非 ASCII 字符不转义（与既有 games.json 一致，便于用户手编）。
 /// </summary>
 public sealed class JsonGameSettingsStore : IGameSettingsStore
 {
+    private static readonly JsonWriterOptions WriterOptions = new()
+    {
+        Indented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         ReadCommentHandling = JsonCommentHandling.Skip,
@@ -40,12 +48,16 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
 
         try
         {
-            using var document = JsonDocument.Parse(raw);
+            using var document = JsonDocument.Parse(raw, new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true,
+            });
             var root = document.RootElement;
 
             if (root.ValueKind == JsonValueKind.Array)
             {
-                return Defaults("games.json 为旧数组格式（迁移功能将在 P3 提供，已回退内置默认列表）");
+                return LoadLegacyArray(root);
             }
 
             if (root.ValueKind != JsonValueKind.Object)
@@ -115,8 +127,173 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         }
         catch (JsonException ex)
         {
-            return Defaults($"games.json 解析失败：{ex.Message}（已回退内置默认列表）");
+            return LoadCorruptFile(ex);
         }
+    }
+
+    public SettingsSaveResult Save(OptimizerSettings settings)
+    {
+        var directory = Path.GetDirectoryName(_filePath);
+        try
+        {
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            var tempPath = _filePath + ".tmp";
+            using (var stream = File.Create(tempPath))
+            using (var writer = new Utf8JsonWriter(stream, WriterOptions))
+            {
+                WriteJson(writer, settings);
+            }
+
+            File.Move(tempPath, _filePath, overwrite: true);
+            return SettingsSaveResult.Ok;
+        }
+        catch (Exception ex)
+        {
+            return SettingsSaveResult.Fail($"保存 games.json 失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>旧数组格式：解析后备份原文件并迁移为新根对象格式（写入失败仅警告，本次内存生效）。</summary>
+    private SettingsLoadResult LoadLegacyArray(JsonElement root)
+    {
+        var warnings = new List<string> { "games.json 为旧数组格式，已自动迁移为新格式（原文件已备份）" };
+        var games = new List<GameDefinition>();
+        var antiCheat = new List<AntiCheatDefinition>();
+
+        foreach (var item in root.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                warnings.Add("旧格式数组存在非对象条目，已跳过");
+                continue;
+            }
+
+            if (item.TryGetProperty("AntiCheat", out var legacyAntiCheat) && legacyAntiCheat.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var entry in legacyAntiCheat.EnumerateArray())
+                {
+                    if (MapLegacyAntiCheat(entry) is { } antiCheatEntry)
+                    {
+                        antiCheat.Add(antiCheatEntry);
+                    }
+                    else
+                    {
+                        warnings.Add("旧格式 AntiCheat 段存在无效条目，已跳过（Process 为空或优先级非法）");
+                    }
+                }
+
+                continue;
+            }
+
+            if (MapGame(item) is { } game)
+            {
+                games.Add(game);
+            }
+            else
+            {
+                warnings.Add("旧格式数组存在无效游戏条目，已跳过（Name/Process 为空或优先级越界）");
+            }
+        }
+
+        if (games.Count == 0 && antiCheat.Count == 0)
+        {
+            return Defaults("games.json 为旧数组格式且解析后无有效条目（已回退内置默认列表）", warnings);
+        }
+
+        // 迁移：备份原文件（尽力而为）后原子写入新格式；写入失败仅警告，本次解析结果仍然生效。
+        var backup = BackupFile("Legacy");
+        if (backup is null)
+        {
+            warnings.Add("迁移前备份 games.json 失败");
+        }
+
+        var migrated = new OptimizerSettings
+        {
+            SchemaVersion = OptimizerSettings.CurrentSchemaVersion,
+            Games = games,
+            AntiCheat = antiCheat,
+        };
+        var save = Save(migrated);
+        if (!save.Succeeded)
+        {
+            warnings.Add($"迁移后的 games.json 写入失败（保留原文件，本次仅内存生效）：{save.Error}");
+        }
+
+        return new SettingsLoadResult
+        {
+            Settings = migrated,
+            Source = SettingsSource.File,
+            Warnings = warnings,
+        };
+    }
+
+    /// <summary>解析失败：备份为 .Invalid 并保持原文件逐字节不动，回退内置默认（不静默覆盖）。</summary>
+    private SettingsLoadResult LoadCorruptFile(JsonException ex)
+    {
+        var warnings = new List<string>();
+        if (BackupFile("Invalid") is null)
+        {
+            warnings.Add("备份损坏的 games.json 失败");
+        }
+
+        return Defaults(
+            $"games.json 解析失败：{ex.Message}（已备份原文件并回退内置默认列表）",
+            warnings);
+    }
+
+    /// <summary>备份原文件为 games.json.&lt;reason&gt;-时间戳.bak；失败返回 null（不影响主流程）。</summary>
+    private string? BackupFile(string reason)
+    {
+        try
+        {
+            var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            var backupPath = $"{_filePath}.{reason}-{stamp}.bak";
+            File.Copy(_filePath, backupPath, overwrite: true);
+            return backupPath;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>以当前格式序列化（属性名与既有 games.json 完全一致：根小写、条目 PascalCase）。</summary>
+    private static void WriteJson(Utf8JsonWriter writer, OptimizerSettings settings)
+    {
+        writer.WriteStartObject();
+        writer.WriteNumber("schemaVersion", OptimizerSettings.CurrentSchemaVersion);
+
+        writer.WritePropertyName("games");
+        writer.WriteStartArray();
+        foreach (var game in settings.Games)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("Name", game.Name);
+            writer.WriteString("Process", game.Process);
+            writer.WriteNumber("Cpu", (int)game.Cpu);
+            writer.WriteNumber("Io", (int)game.Io);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+
+        writer.WritePropertyName("antiCheat");
+        writer.WriteStartArray();
+        foreach (var entry in settings.AntiCheat)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("Name", entry.Name);
+            writer.WriteString("Process", entry.Process);
+            writer.WriteString("Priority", entry.Priority.ToString());
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteEndObject();
     }
 
     private static SettingsLoadResult Defaults(string reason, IReadOnlyList<string>? warnings = null) => new()
@@ -176,6 +353,42 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         }
 
         var entry = new AntiCheatDefinition { Name = name, Process = process, Priority = priority.Value };
+        return GameSettingsValidator.IsValid(entry) ? entry : null;
+    }
+
+    /// <summary>
+    /// 旧格式 AntiCheat 条目：仅要求 Process 与合法 Priority（PS 版 Get-ValidAntiCheatEntries 语义）；
+    /// Name 缺失时以 Process 兜底，避免迁移丢项。
+    /// </summary>
+    private static AntiCheatDefinition? MapLegacyAntiCheat(JsonElement item)
+    {
+        string? process = item.TryGetProperty("Process", out var processElement) && processElement.ValueKind == JsonValueKind.String
+            ? processElement.GetString()
+            : null;
+        AntiCheatPriority? priority = null;
+        if (item.TryGetProperty("Priority", out var priorityElement))
+        {
+            priority = priorityElement.ValueKind == JsonValueKind.String
+                ? Enum.TryParse(priorityElement.GetString(), ignoreCase: true, out AntiCheatPriority parsedName) ? parsedName : null
+                : priorityElement.TryGetInt32(out var priorityValue)
+                    ? MapEnum(priorityValue, AntiCheatPriority.Idle, AntiCheatPriority.High, v => (AntiCheatPriority)v)
+                    : null;
+        }
+
+        if (string.IsNullOrWhiteSpace(process) || priority is null)
+        {
+            return null;
+        }
+
+        var name = item.TryGetProperty("Name", out var nameElement) && nameElement.ValueKind == JsonValueKind.String
+            ? nameElement.GetString()
+            : null;
+        var entry = new AntiCheatDefinition
+        {
+            Name = string.IsNullOrWhiteSpace(name) ? process : name!,
+            Process = process,
+            Priority = priority.Value,
+        };
         return GameSettingsValidator.IsValid(entry) ? entry : null;
     }
 
