@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/GameOptimizer.App/GameOptimizer.App.csproj" />
+    <Project Path="src/GameOptimizer.Core/GameOptimizer.Core.csproj" />
+    <Project Path="src/GameOptimizer.Windows/GameOptimizer.Windows.csproj" />
+    <Project Path="src/GameOptimizer.Worker/GameOptimizer.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj" />
+    <Project Path="tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj" />
+  </Folder>
+</Solution>

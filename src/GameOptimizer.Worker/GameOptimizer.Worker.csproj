@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    GameOptimizer.Worker — 无界面内部命令入口，供 WMI 永久事件订阅（CommandLineEventConsumer）回调。
+    按 LocalSystem/Session 0 非交互进程设计：不加载 WinUI、不显示窗口、不读取交互输入，
+    只接受固定命令（计划 §3 P4）。WMI 相关迁移在 P4 落地；当前版本提供 selfcheck 供部署验证。
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <RootNamespace>GameOptimizer.Worker</RootNamespace>
+    <!-- 无控制台窗口（WinExe），一切输出进日志文件。 -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.11" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GameOptimizer.Core\GameOptimizer.Core.csproj" />
+    <ProjectReference Include="..\GameOptimizer.Windows\GameOptimizer.Windows.csproj" />
+  </ItemGroup>
+
+</Project>

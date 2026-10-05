@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    GameOptimizer.App — WinUI 3 桌面界面（MVVM、导航与交互）。
+    Unpackaged（WindowsPackageType=None）+ 自包含 Windows App SDK Runtime
+    （WindowsAppSDKSelfContained=true，P2 确定的部署策略：安装包免装 Runtime、
+    免引导，代价是安装体积增大约 60MB）。requireAdministrator 由 app.manifest 提供。
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <RootNamespace>GameOptimizer.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <UseWinUI>true</UseWinUI>
+    <!-- Unpackaged + 自包含 WinAppSDK Runtime -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <!-- x64 唯一发布架构；同时让解决方案级 AnyCPU 构建通过 WinAppSDK 架构检查 -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.11" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.11" />
+    <!-- 引用 WinUI 拆分包而非 WindowsAppSDK 元包：元包连带 AI/ML/Search/Widgets 组件
+         （onnxruntime/DirectML 等约 40MB），状态页用不到；拆分包仅含 WinUI 所需部分。 -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.3.9" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GameOptimizer.Core\GameOptimizer.Core.csproj" />
+    <ProjectReference Include="..\GameOptimizer.Windows\GameOptimizer.Windows.csproj" />
+  </ItemGroup>
+
+</Project>

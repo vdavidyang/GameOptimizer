@@ -1,0 +1,118 @@
+using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.IO;
+using GameOptimizer.Core.Status;
+using GameOptimizer.Windows.IO;
+using GameOptimizer.Windows.SystemInterop;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace GameOptimizer.Windows.Tests;
+
+/// <summary>
+/// 真实系统集成测试（只读：WMI 查询、注册表读取、powercfg /list /getactivescheme、目录路径）。
+/// 按执行纪律（计划 §6：破坏性/系统级验收只在隔离环境执行），这些测试用
+/// 环境变量 GAMEOPTIMIZER_ITEST=1 门控；未设置时自动跳过。不含任何写操作。
+/// </summary>
+public sealed class SystemIntegrationTests
+{
+    private readonly ITestOutputHelper _output;
+
+    public SystemIntegrationTests(ITestOutputHelper output) => _output = output;
+
+    private static bool IntegrationEnabled =>
+        Environment.GetEnvironmentVariable("GAMEOPTIMIZER_ITEST") == "1";
+
+    /// <summary>未显式启用集成验证时直接返回（记录跳过说明，视为通过）。</summary>
+    private void SkipIfDisabled()
+    {
+        if (!IntegrationEnabled)
+        {
+            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
+        }
+    }
+
+    [Fact]
+    public void WmiSubscriptionInspector_QueriesRealSubscriptionNamespace()
+    {
+        if (!IntegrationEnabled)
+        {
+            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
+            return;
+        }
+
+        var inspector = new WmiSubscriptionInspector();
+        var state = inspector.Inspect(
+            KnownIdentifiers.AntiCheatWmiFilterName,
+            KnownIdentifiers.AntiCheatWmiConsumerName);
+
+        // 只断言结构性结果：查询成功、对象名正确；本机是否装了订阅不断言（环境相关）。
+        Assert.True(state.QuerySucceeded, state.Error);
+        Assert.Equal(KnownIdentifiers.AntiCheatWmiFilterName, state.FilterName);
+        Assert.Equal(KnownIdentifiers.AntiCheatWmiConsumerName, state.ConsumerName);
+        _output.WriteLine($"antiCheatWmi: filter={state.FilterExists} consumer={state.ConsumerExists} binding={state.BindingExists} complete={state.IsComplete}");
+    }
+
+    [Fact]
+    public void PowerPlanInspector_QueriesRealPowercfg()
+    {
+        if (!IntegrationEnabled)
+        {
+            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
+            return;
+        }
+
+        var status = new PowerPlanInspector().GetStatus();
+
+        Assert.True(status.QuerySucceeded, status.Error);
+        _output.WriteLine($"powerPlan: exists={status.Exists} guid={status.Guid} active={status.IsActive}");
+    }
+
+    [Fact]
+    public void IfeoPriorityInspector_UnknownProcess_ReturnsOff()
+    {
+        if (!IntegrationEnabled)
+        {
+            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
+            return;
+        }
+
+        var state = new IfeoPriorityInspector().GetPriorityState("definitely-not-a-real-process.exe");
+
+        Assert.True(state.QuerySucceeded, state.Error);
+        Assert.False(state.On);
+    }
+
+    [Fact]
+    public void IfeoPriorityInspector_RejectsPathLikeProcessNames()
+    {
+        if (!IntegrationEnabled)
+        {
+            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
+            return;
+        }
+
+        var state = new IfeoPriorityInspector().GetPriorityState(@"..\evil\proc.exe");
+
+        Assert.False(state.QuerySucceeded);
+        Assert.NotNull(state.Error);
+    }
+
+    [Fact]
+    public void ProgramDataLocations_ResolvesUnderCommonApplicationData()
+    {
+        if (!IntegrationEnabled)
+        {
+            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
+            return;
+        }
+
+        IGameDataLocations locations = new ProgramDataLocations();
+        var expectedRoot = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+
+        Assert.StartsWith(expectedRoot, locations.DataDirectory, StringComparison.OrdinalIgnoreCase);
+        Assert.EndsWith("GameOptimizer", locations.DataDirectory, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(Path.Combine(locations.DataDirectory, "games.json"), locations.GamesJsonPath);
+        Assert.Equal(Path.Combine(locations.DataDirectory, "logs", "gui.log"), locations.GuiLogPath);
+        Assert.Equal(Path.Combine(locations.DataDirectory, "logs", "worker.log"), locations.WorkerLogPath);
+    }
+}
