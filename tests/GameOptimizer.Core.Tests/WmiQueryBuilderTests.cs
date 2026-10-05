@@ -35,4 +35,13 @@ public sealed class WmiQueryBuilderTests
         Assert.DoesNotContain(" OR ", query, StringComparison.Ordinal);
         Assert.Contains("TargetInstance.Name = 'game.exe'", query);
     }
+
+    /// <summary>反作弊配置的进程名不带 .exe（如 "SGuard"），生成 WQL 前补齐（对齐旧版 PS 行为）。</summary>
+    [Fact]
+    public void Normalize_MissingExeSuffix_Appended()
+    {
+        Assert.Equal("SGuard.exe", WmiQueryBuilder.NormalizeProcessName("SGuard"));
+        Assert.Equal("SGuard64.exe", WmiQueryBuilder.NormalizeProcessName("SGuard64.exe"));
+        Assert.Equal("GAME.EXE", WmiQueryBuilder.NormalizeProcessName("GAME.EXE"));
+    }
 }

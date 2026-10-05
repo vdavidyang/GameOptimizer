@@ -13,6 +13,12 @@ public sealed class WmiSubscriptionState
     public bool ConsumerExists { get; init; }
     public bool BindingExists { get; init; }
 
+    /// <summary>filter 的 WQL 查询文本（存在时非空；供迁移快照与诊断使用）。</summary>
+    public string? FilterQuery { get; init; }
+
+    /// <summary>consumer 的回调命令行（存在时非空；供迁移识别旧脚本引用与诊断使用）。</summary>
+    public string? ConsumerCommandLine { get; init; }
+
     public bool IsComplete => FilterExists && ConsumerExists && BindingExists;
 
     /// <summary>查询是否成功执行；为 false 时各项 Exists 值不可信。</summary>

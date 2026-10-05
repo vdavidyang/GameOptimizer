@@ -11,8 +11,11 @@ public sealed record WmiSubscriptionRequest
     /// <summary>WQL 事件查询（由 WmiQueryBuilder 生成）。</summary>
     public required string Query { get; init; }
 
-    /// <summary>CommandLineEventConsumer 的回调命令行模板（P4 将使用 Worker 绝对路径）。</summary>
+    /// <summary>CommandLineEventConsumer 的回调命令行（P4 起为 Worker 绝对路径 + 固定命令）。</summary>
     public required string ConsumerCommandLineTemplate { get; init; }
+
+    /// <summary>消费者工作目录（Worker 安装目录；为空时不设置该属性，避免依赖 PATH/用户环境）。</summary>
+    public string? WorkingDirectory { get; init; }
 }
 
 /// <summary>WMI 订阅创建/移除结果（失败时 Error 含具体步骤与原因，不谎报成功）。</summary>
