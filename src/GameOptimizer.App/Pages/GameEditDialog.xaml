@@ -1,0 +1,40 @@
+<ContentDialog
+    x:Class="GameOptimizer.App.GameEditDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="游戏条目"
+    PrimaryButtonText="保存"
+    CloseButtonText="取消"
+    DefaultButton="Primary">
+
+    <!-- 新增/编辑游戏输入对话框（对齐旧 GuiHost 的 GameInputDialog）：
+         空值在客户端即时校验；重名/越界等服务端校验错误经 SubmitValidator 回传并保持对话框打开。 -->
+    <StackPanel Spacing="12" MinWidth="420">
+        <StackPanel Spacing="4">
+            <TextBlock Text="游戏名称" FontSize="12" />
+            <TextBox x:Name="NameBox" PlaceholderText="如：英雄联盟" />
+        </StackPanel>
+        <StackPanel Spacing="4">
+            <TextBlock Text="进程名" FontSize="12" />
+            <TextBox x:Name="ProcessBox" PlaceholderText="如：League of Legends.exe（含 .exe 更佳）" />
+        </StackPanel>
+        <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Spacing="4">
+                <TextBlock Text="CPU 优先级" FontSize="12" />
+                <ComboBox x:Name="CpuBox" SelectedIndex="2" HorizontalAlignment="Stretch"
+                          ItemsSource="{x:Bind CpuOptions}" DisplayMemberPath="Name" SelectedValuePath="Value" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="4">
+                <TextBlock Text="I/O 优先级" FontSize="12" />
+                <ComboBox x:Name="IoBox" SelectedIndex="3" HorizontalAlignment="Stretch"
+                          ItemsSource="{x:Bind IoOptions}" DisplayMemberPath="Name" SelectedValuePath="Value" />
+            </StackPanel>
+        </Grid>
+        <TextBlock x:Name="ErrorText" Text="" Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                   FontSize="12" TextWrapping="Wrap" Visibility="Collapsed" />
+    </StackPanel>
+</ContentDialog>
