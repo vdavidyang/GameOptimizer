@@ -1,11 +1,16 @@
 using GameOptimizer.App.ViewModels;
 
+using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Logging;
 using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Shortcuts;
 using GameOptimizer.Core.Status;
+using GameOptimizer.Windows.CrossClean;
 using GameOptimizer.Windows.IO;
+using GameOptimizer.Windows.Shortcuts;
 using GameOptimizer.Windows.SystemInterop;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -46,16 +51,25 @@ public partial class App : Application
         var services = new ServiceCollection();
         services.AddSingleton<IGameDataLocations>(locations);
         services.AddSingleton<IGameSettingsStore>(new JsonGameSettingsStore(locations.GamesJsonPath));
-        // P3：IFEO 优先级存储（同一单例同时实现只读状态查询接口）。
+        // P3 优化功能用例（系统访问全部经 Core 接口 → Windows 适配器；P5 页面按需消费）。
         services.AddSingleton<IProcessPriorityStore, IfeoPriorityStore>();
         services.AddSingleton<IProcessController, WindowsProcessController>();
         services.AddSingleton<ISystemInformation, WindowsSystemInformation>();
         services.AddSingleton<IWmiSubscriptionManager, WmiSubscriptionManager>();
+        services.AddSingleton<IPowerPlanAdapter, PowerPlanAdapter>();
+        services.AddSingleton<IPowerPlanStateStore, PowerPlanStateStore>();
+        services.AddSingleton<ILoLPathProber, LoLPathProber>();
+        services.AddSingleton<IRunningProcessScanner, RunningProcessScanner>();
+        services.AddSingleton<IShortcutService, WindowsShortcutService>();
+        services.AddSingleton<GameSettingsService>();
         services.AddSingleton<GamePriorityService>();
         services.AddSingleton<RuntimeOptimizationService>();
         services.AddSingleton<GameAffinityService>();
         services.AddSingleton<GameAffinitySubscriptionService>();
-        // 状态查询链路（P2）。
+        services.AddSingleton<PowerPlanService>();
+        services.AddSingleton<CrossCacheService>();
+        services.AddSingleton<DesktopShortcutService>();
+        // 状态查询链路（P2）：IProcessPriorityInspector 由 IfeoPriorityStore 同一单例实现。
         services.AddSingleton<IWmiSubscriptionInspector, WmiSubscriptionInspector>();
         services.AddSingleton<IPowerPlanInspector, PowerPlanInspector>();
         services.AddSingleton<IProcessPriorityInspector>(sp => sp.GetRequiredService<IProcessPriorityStore>());

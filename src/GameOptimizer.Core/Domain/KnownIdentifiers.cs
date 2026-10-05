@@ -20,4 +20,13 @@ public static class KnownIdentifiers
 
     /// <summary>游戏专用电源计划名称（创建/查询/删除标识）。</summary>
     public const string PowerPlanName = "游戏专用高性能";
+
+    /// <summary>Windows 内置"高性能"电源方案固定 GUID（跨语言环境可用的复制模板）。</summary>
+    public const string HighPerformancePlanTemplateGuid = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+
+    /// <summary>游戏专用电源计划的固定 GUID（duplicatescheme 的目标，与 PS 版一致）。</summary>
+    public const string GamePowerPlanGuid = "af527407-532b-4391-90c8-5e943dd66c90";
+
+    /// <summary>Windows 内置"平衡"方案固定 GUID（记录的原活动方案不可恢复时的兜底）。</summary>
+    public const string BalancedPowerPlanGuid = "381b4222-f694-41f0-9685-ff5bb260df2e";
 }

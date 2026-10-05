@@ -1,0 +1,93 @@
+namespace GameOptimizer.Core.PowerPlan;
+
+/// <summary>单条 powercfg 命令的执行结果（退出码必须检查；Succeeded=false 时 Error 非空）。</summary>
+public sealed record PowerPlanStepResult(bool Succeeded, int ExitCode = 0, string? Error = null)
+{
+    public static PowerPlanStepResult Ok { get; } = new(true);
+
+    public static PowerPlanStepResult Fail(string command, int exitCode, string? details = null) =>
+        new(false, exitCode, $"{command} 失败（退出码 {exitCode}）{(string.IsNullOrEmpty(details) ? string.Empty : $"：{details}")}");
+}
+
+/// <summary>电源方案条目（/list 解析结果）。</summary>
+public sealed record PowerPlanScheme(string Guid, string Name, bool IsActive);
+
+/// <summary>powercfg /list 查询结果。</summary>
+public sealed record PowerPlanListResult
+{
+    public PowerPlanListResult() : this(true)
+    {
+    }
+
+    public PowerPlanListResult(bool succeeded, string? error = null, IReadOnlyList<PowerPlanScheme>? schemes = null)
+    {
+        Succeeded = succeeded;
+        Error = error;
+        Schemes = schemes ?? [];
+    }
+
+    public bool Succeeded { get; init; }
+    public string? Error { get; init; }
+    public IReadOnlyList<PowerPlanScheme> Schemes { get; init; } = [];
+
+    public static PowerPlanListResult Fail(string error) => new(false, error);
+
+    public PowerPlanScheme? FindByName(string name) =>
+        Schemes.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.Ordinal));
+
+    public bool ContainsGuid(string guid) =>
+        Schemes.Any(s => string.Equals(s.Guid, guid, StringComparison.OrdinalIgnoreCase));
+}
+
+/// <summary>从命令输出解析出方案 GUID 的结果（/getactivescheme、/duplicatescheme 共用）。</summary>
+public sealed record PowerPlanGuidResult(bool Succeeded, int ExitCode = 0, string? Guid = null, string? Error = null);
+
+/// <summary>应用"游戏专用高性能"优化设置的结果（每条命令均检查退出码，失败逐条收集）。</summary>
+public sealed record PowerPlanSettingsApplyResult(bool Succeeded, IReadOnlyList<string> Errors)
+{
+    public static PowerPlanSettingsApplyResult Ok { get; } = new(true, []);
+}
+
+/// <summary>
+/// powercfg 命令适配器（实现位于 GameOptimizer.Windows）。所有方法检查命令退出码，
+/// 失败如实返回（计划 P3-4：检查每条 powercfg 命令退出码）。
+/// </summary>
+public interface IPowerPlanAdapter
+{
+    /// <summary>列出全部电源方案（/list 解析）。</summary>
+    PowerPlanListResult ListSchemes();
+
+    /// <summary>读取当前活动方案 GUID（/getactivescheme；解析不出 GUID 时 Succeeded=false）。</summary>
+    PowerPlanGuidResult GetActiveScheme();
+
+    /// <summary>复制模板方案（可指定目标 GUID；输出中解析新方案 GUID）。</summary>
+    PowerPlanGuidResult DuplicateScheme(string templateGuid, string? newSchemeGuid = null);
+
+    /// <summary>重命名方案。</summary>
+    PowerPlanStepResult RenameScheme(string schemeGuid, string name);
+
+    /// <summary>激活方案。</summary>
+    PowerPlanStepResult SetActiveScheme(string schemeGuid);
+
+    /// <summary>删除方案。</summary>
+    PowerPlanStepResult DeleteScheme(string schemeGuid);
+
+    /// <summary>应用"游戏专用高性能"的 USB / 处理器电源管理设置（每条 /setacvalueindex、/setdcvalueindex 均检查退出码）。</summary>
+    PowerPlanSettingsApplyResult ApplyOptimizationSettings(string schemeGuid);
+}
+
+/// <summary>
+/// 本工具记录的"激活游戏电源计划前的原活动方案"（HKLM\SOFTWARE\GameOptimizer\PowerPlan，
+/// 与 PS 版 P1 语义一致：删除游戏方案时优先恢复该记录而非固定切"平衡"）。
+/// </summary>
+public interface IPowerPlanStateStore
+{
+    /// <summary>读取记录的原活动方案 GUID；无记录返回 null。</summary>
+    string? GetPreviousActiveSchemeGuid();
+
+    /// <summary>记录原活动方案 GUID（当前活动方案已是本工具方案时调用方不覆盖）。</summary>
+    void SavePreviousActiveSchemeGuid(string guid);
+
+    /// <summary>清除记录（删除游戏方案成功后调用）。</summary>
+    void ClearPreviousActiveSchemeGuid();
+}

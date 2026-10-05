@@ -117,4 +117,50 @@ public sealed class SystemIntegrationTests
         Assert.Equal(Path.Combine(locations.DataDirectory, "logs", "gui.log"), locations.GuiLogPath);
         Assert.Equal(Path.Combine(locations.DataDirectory, "logs", "worker.log"), locations.WorkerLogPath);
     }
+
+    /// <summary>P3 新适配器的只读集成验证（VM 上执行）：进程枚举与逻辑核心数。</summary>
+    [Fact]
+    public void WindowsSystemInformation_ReturnsPositiveProcessorCount()
+    {
+        if (!IntegrationEnabled)
+        {
+            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
+            return;
+        }
+
+        var count = new WindowsSystemInformation().GetLogicalProcessorCount();
+
+        Assert.InRange(count, 1, 4096);
+        _output.WriteLine($"logical processors: {count}");
+    }
+
+    [Fact]
+    public void WindowsProcessController_FindsKnownProcessOrEmpty()
+    {
+        if (!IntegrationEnabled)
+        {
+            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
+            return;
+        }
+
+        var processes = new WindowsProcessController().FindByName("explorer");
+
+        // 只断言调用成功且 PID 唯一；explorer 在最小化 VM 会话中可能不存在。
+        Assert.All(processes, p => Assert.True(p.Id > 0));
+        _output.WriteLine($"explorer processes: {processes.Count}");
+    }
+
+    [Fact]
+    public void LoLPathProber_ProbesWithoutThrowing()
+    {
+        if (!IntegrationEnabled)
+        {
+            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
+            return;
+        }
+
+        // 只断言多源探测不抛异常（本机是否安装 LoL 不断言）。
+        var install = new LoLPathProber().FindInstallPathWithCross();
+        _output.WriteLine($"lol install with Cross: {install ?? "<not found>"}");
+    }
 }

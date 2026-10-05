@@ -15,4 +15,9 @@
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.11" />
   </ItemGroup>
 
+  <!-- 纯逻辑 internal 方法（如 CrossCacheService 目标校验）可被单测直接覆盖。 -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="GameOptimizer.Core.Tests" />
+  </ItemGroup>
+
 </Project>
