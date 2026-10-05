@@ -289,31 +289,37 @@ GUI 支持：`Get-OptimizerStatus` `Get-GamePriorityState`（只读状态查询�
 
 ---
 
-## 11. WinUI 3 重构（进行中，P0~P2 已完成）
+## 11. WinUI 3 重构（进行中，P0~P3 已完成）
 
-仓库正处于 PowerShell → WinUI 3/C# 的分阶段重构（见 `docs/refactor-execution-plan.md`；P0/P1/P2 报告在同目录）。**P6 之前，第 1~10 节描述的 PowerShell 应用仍是面向用户的产品**；本节描述新增的 C# 解决方案。
+仓库正处于 PowerShell → WinUI 3/C# 的分阶段重构（见 `docs/refactor-execution-plan.md`；P0~P3 报告在同目录）。**P6 之前，第 1~10 节描述的 PowerShell 应用仍是面向用户的产品**；本节描述新增的 C# 解决方案。
 
 ### .NET 10 解决方案（`GameOptimizer.slnx`）
 
 ```
 src/
-  GameOptimizer.Core/      领域模型、IGameSettingsStore/状态用例/接口、统一文件日志（net10.0，零 Windows 依赖）
-  GameOptimizer.Windows/   WMI/电源计划/IFEO 适配器 + ProgramData 数据目录与 ACL 加固（net10.0-windows10.0.19041.0）
+  GameOptimizer.Core/      领域模型、用例（设置/IFEO 优先级/即时优化/亲和性/WMI 订阅/电源计划/Cross 清理/快捷方式）、
+                           状态查询、统一文件日志（net10.0，零 Windows 依赖；internal 逻辑对 Core.Tests 开放）
+  GameOptimizer.Windows/   适配器实现：注册表（IfeoPriorityStore/PowerPlanStateStore）、WMI（检查器/订阅管理器）、
+                           powercfg（PowerPlanAdapter，OEM 解码）、进程（WindowsProcessController）、
+                           路径探测（LoLPathProber）、快捷方式（COM）；ProgramData 数据目录与 ACL 加固
+                           （net10.0-windows10.0.19041.0）
   GameOptimizer.Worker/    无界面 Worker（WMI 回调目标，P4 接入订阅；selfcheck/--version；退出码 0/1/2）
-  GameOptimizer.App/       WinUI 3 unpackaged 状态页（requireAdministrator，MVVM + DI 组合根）
+  GameOptimizer.App/       WinUI 3 unpackaged 状态页（requireAdministrator，MVVM + DI 组合根；P3 全部用例已注册，P5 接页面）
   Installer/GameOptimizer.nsi   新 NSIS 安装脚本（自包含 Windows App SDK Runtime + icacls ACL 加固）
 tests/
   GameOptimizer.Core.Tests/     纯 .NET 单测（dotnet test 直接跑）
   GameOptimizer.Windows.Tests/  真实系统集成测试，GAMEOPTIMIZER_ITEST=1 门控（隔离 VM 跑）
 ```
 
-依赖方向：`App/Worker → Core + Windows`，`Windows 实现 Core 接口`，Core 不引用 WinUI/WMI/注册表。
+依赖方向：`App/Worker → Core + Windows`，`Windows 实现 Core 接口`，Core 不引用 WinUI/WMI/注册表。系统级操作的
+所有权语义（IFEO 快照/精确恢复、WMI 三要素与精确名称、电源计划原方案记录/恢复、games.json 迁移备份）与 PowerShell 版
+P1 报告一致；优化功能的用例→适配器映射见 `docs/refactor-p3-report.md` §1。
 
 ### 构建与测试
 
 ```powershell
 dotnet build GameOptimizer.slnx -c Release        # 必须零警告零错误
-dotnet test GameOptimizer.slnx -c Release         # Core 30 项 + Windows 9 项（集成组自动跳过）
+dotnet test GameOptimizer.slnx -c Release         # Core 79 项 + Windows 14 项（集成组自动跳过）
 pwsh scripts/build-winui.ps1                      # build + test + publish + NSIS 全链路
 ```
 
