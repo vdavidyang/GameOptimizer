@@ -9,6 +9,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Refactor P5: full WinUI page set behind a navigation shell — the main
+  window hosts status overview (home), auto-optimize, game priority,
+  tools, log and about pages as DI singletons, wiring every P3 use case
+  registered in the composition root to its user-facing surface.
+  (P5)
+- Refactor P5: one-click optimization orchestration as a Core use case —
+  `OneClickOptimizationService` applies the same step sequence as the
+  legacy `Enable-AllOptimizations` (anti-cheat subscription, immediate
+  optimization, IFEO priorities, game affinity subscription, power plan),
+  reports per-step success/failure/skip, streams progress, honours
+  cancellation only between steps and reverts exactly the steps that
+  changed system state; the auto-optimize page renders the planned step
+  list up front and offers a "revert applied steps" entry regardless of
+  failures. Each subscription receives its own worker callback command
+  (optimize-anticheat vs optimize-game-affinity). (P5)
+- Refactor P5: subscription refresh after settings changes —
+  `GameAffinitySubscriptionRefresher.RefreshIfEnabled` rebuilds the game
+  affinity subscription from the saved game list whenever it is enabled,
+  keeping the live WQL in sync with the configuration; inspection
+  failures are reported instead of silently skipped. (P5)
+- Refactor P5: honest toggle semantics — switches show the real system
+  state with loading presented separately (disabled "detecting" until the
+  query returns, programmatic backfill never triggers a modification);
+  game add/edit/delete go through a dialog with client-side and
+  server-side validation (duplicate process names, empty values,
+  out-of-range priorities stay in the dialog until fixed). (P5)
+- Refactor P5: busy-aware window lifecycle — every long-running
+  operation runs on the thread pool under a per-page exclusive gate
+  (re-entrancy rejected) and registers with a UI busy tracker; closing
+  the window while operations are in flight is deferred with an InfoBar
+  notice and replayed automatically once they finish. The tools page
+  covers Cross cache cleaning (auto probe, manual path, explicit
+  user-confirmed ignore-running retry) and shortcut creation; the log
+  page shows the tail of gui.log / worker.log. (P5)
+
 - Refactor P4: Worker as the WMI permanent-subscription callback target —
   `GameOptimizer.Worker.exe optimize-anticheat` / `optimize-game-affinity`
   replace the legacy `SetAntiCheatOptimizer.ps1` `-Silent` callbacks; the

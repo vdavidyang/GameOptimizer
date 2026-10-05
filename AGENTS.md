@@ -289,23 +289,25 @@ GUI 支持：`Get-OptimizerStatus` `Get-GamePriorityState`（只读状态查询�
 
 ---
 
-## 11. WinUI 3 重构（进行中，P0~P4 已完成）
+## 11. WinUI 3 重构（进行中，P0~P5 已完成）
 
-仓库正处于 PowerShell → WinUI 3/C# 的分阶段重构（见 `docs/refactor-execution-plan.md`；P0~P4 报告在同目录）。**P6 之前，第 1~10 节描述的 PowerShell 应用仍是面向用户的产品**；本节描述新增的 C# 解决方案。
+仓库正处于 PowerShell → WinUI 3/C# 的分阶段重构（见 `docs/refactor-execution-plan.md`；P0~P5 报告在同目录）。**P6 之前，第 1~10 节描述的 PowerShell 应用仍是面向用户的产品**；本节描述新增的 C# 解决方案。
 
 ### .NET 10 解决方案（`GameOptimizer.slnx`）
 
 ```
 src/
-  GameOptimizer.Core/      领域模型、用例（设置/IFEO 优先级/即时优化/亲和性/WMI 订阅/电源计划/Cross 清理/快捷方式）、
-                           状态查询、统一文件日志（net10.0，零 Windows 依赖；internal 逻辑对 Core.Tests 开放）
+  GameOptimizer.Core/      领域模型、用例（设置/IFEO 优先级/即时优化/亲和性/WMI 订阅/电源计划/Cross 清理/快捷方式/
+                           一键全开编排/订阅刷新）、状态查询、统一文件日志（net10.0，零 Windows 依赖；internal 逻辑对 Core.Tests 开放）
   GameOptimizer.Windows/   适配器实现：注册表（IfeoPriorityStore/PowerPlanStateStore）、WMI（检查器/订阅管理器）、
                            powercfg（PowerPlanAdapter，OEM 解码）、进程（WindowsProcessController）、
                            路径探测（LoLPathProber）、快捷方式（COM）；ProgramData 数据目录与 ACL 加固
                            （net10.0-windows10.0.19041.0）
   GameOptimizer.Worker/    无界面 Worker（WMI 回调目标 + 维护命令：optimize-anticheat / optimize-game-affinity /
                            migrate-wmi / uninstall / selfcheck / 版本输出；退出码 0=成功 1=失败 2=用法错误）
-  GameOptimizer.App/       WinUI 3 unpackaged 状态页（requireAdministrator，MVVM + DI 组合根；P3 全部用例已注册，P5 接页面）
+  GameOptimizer.App/       WinUI 3 unpackaged 桌面应用（requireAdministrator，MVVM + DI 组合根）：
+                           NavigationView 导航壳 + 六页面（状态总览/自动优化/游戏优先级/其他工具/日志/关于，Pages/ 下、
+                           根命名空间代码后置），页面为 DI 单例；系统访问全部经 Core 用例
   Installer/GameOptimizer.nsi   新 NSIS 安装脚本（自包含 Windows App SDK Runtime + icacls ACL 加固）
 tests/
   GameOptimizer.Core.Tests/     纯 .NET 单测（dotnet test 直接跑）
@@ -314,19 +316,22 @@ tests/
 
 依赖方向：`App/Worker → Core + Windows`，`Windows 实现 Core 接口`，Core 不引用 WinUI/WMI/注册表。系统级操作的
 所有权语义（IFEO 快照/精确恢复、WMI 三要素与精确名称、电源计划原方案记录/恢复、games.json 迁移备份）与 PowerShell 版
-P1 报告一致；优化功能的用例→适配器映射见 `docs/refactor-p3-report.md` §1。
+P1 报告一致；优化功能的用例→适配器映射见 `docs/refactor-p3-report.md` §1；页面交互与一键全开语义见
+`docs/refactor-p5-report.md`。
 
 ### 构建与测试
 
 ```powershell
 dotnet build GameOptimizer.slnx -c Release        # 必须零警告零错误
-dotnet test GameOptimizer.slnx -c Release         # Core 108 项 + Windows 16 项（集成组自动跳过）
+dotnet test GameOptimizer.slnx -c Release         # Core 123 项 + Windows 16 项（集成组自动跳过）
 pwsh scripts/build-winui.ps1                      # build + test + publish + NSIS 全链路
 ```
 
 注意：
 - SDK 由 `global.json` 固定 10.0.400；平台统一 x64（`Directory.Build.props` 只作用于新 `GameOptimizer.*` 项目，旧 GuiHost 不受影响）。
 - **XAML 代码后置类必须放根命名空间 `GameOptimizer.App`**：嵌套子命名空间（如 `.Views`）+ 复杂 x:Bind 模板会触发 WinAppSDK 2.5.1 XAML 编译器 pass1 静默失败（0 字节 .g.cs，无 MSBuild 报错），详见 `docs/refactor-p2-report.md` §2。
+- **x:Bind 工程约束（P5 实测）**：x:Bind 函数绑定必须是实例方法（静态报 CS0176）；x:Bind 引用的属性不能是 `const`；ContentDialog 子类不要用 `init`-only 属性（XamlTypeInfo 赋值报 CS8852）。App 报错时 XAML 编译器会连带输出 `WMC9999` 噪音，先修 C# 错误再看。
+- **UI 线程纪律（P5）**：所有系统操作经 `Task.Run` 异步执行，每页 `IsBusy` 独占闸门防重入；开关回填以"值与已知系统状态一致"守卫忽略，忽略时强制 INPC 通知回正控件；窗口关闭经 `UiBusyTracker` 延迟至在途操作完成（不打断系统写入一半）。
 - 机器级数据目录为 `%ProgramData%\GameOptimizer`（SYSTEM/Administrators 完全控制、Users 只读）；Worker 日志在 `logs/worker.log`、GUI 日志在 `logs/gui.log`。
 
 ---
