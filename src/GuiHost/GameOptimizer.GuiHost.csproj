@@ -1,0 +1,60 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>GameOptimizer.GuiHost</RootNamespace>
+    <AssemblyName>GameOptimizer.GuiHost</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
+    <!-- 不使用 PublishSingleFile：单文件打包会导致 WPF 的 HwndSubclass 本地调用
+         (SetWindowLongPtr) 在窗口子类化时抛出 DllNotFoundException，进程被杀。
+         改为自包含多文件发布，产物布局与 src\bin 一致（已验证可正常运行），
+         NSIS 仍将其整体打包为单个 Setup.exe 分发。 -->
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PublishTrimmed>false</PublishTrimmed>
+  </PropertyGroup>
+
+  <!-- 把核心脚本作为 Content 复制到普通构建输出目录（模块依赖 $PSScriptRoot）。
+       core\ 子目录为聚合模块 GameOptimizer.Core.psm1 点源加载的职责片段，必须一并复制。 -->
+  <ItemGroup>
+    <Content Include="..\scripts\GameOptimizer.Core.psm1" Link="GameOptimizer.Core.psm1">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="..\scripts\SetAntiCheatOptimizer.ps1" Link="SetAntiCheatOptimizer.ps1">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="..\scripts\games.json" Link="games.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="..\scripts\core\**\*" Link="core\%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Assets\AppIcon.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <!-- PublishSingleFile 不会把 Content 文件打进单文件包，也不会复制到发布目录；
+       这里显式在发布完成后把核心脚本与图标复制到 $(PublishDir)，确保 exe 同目录可用。 -->
+  <Target Name="CopyScriptsToPublishDir" AfterTargets="Publish">
+    <ItemGroup>
+      <_PublishScriptFiles Include="..\scripts\GameOptimizer.Core.psm1;..\scripts\SetAntiCheatOptimizer.ps1;..\scripts\games.json" />
+      <_PublishScriptFiles Include="..\scripts\core\**\*" />
+      <_PublishScriptFiles Include="$(MSBuildProjectDirectory)\Assets\AppIcon.ico" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_PublishScriptFiles)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- 体积优化：程序仅支持简体中文，删除发布目录中其余语言的卫星程序集（*.resources.dll）。
+       这些子目录（cs/de/es/fr/it/ja/ko/pl/pt-BR/ru/tr 等）合计约 13MB，
+       且本程序界面为硬编码中文、不依赖资源卫星程序集，删除零风险。 -->
+  <Target Name="RemoveNonChineseSatellites" AfterTargets="Publish">
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -Command &quot;Get-ChildItem '$(PublishDir)' -Directory | Where-Object { $_.Name -notmatch '^zh' } | Remove-Item -Recurse -Force&quot;" />
+  </Target>
+
+</Project>

@@ -1,0 +1,159 @@
+# GameOptimizer — .gitignore
+# Conventions follow github/gitignore (https://github.com/github/gitignore).
+# In a .gitignore file the LAST matching pattern wins, so every `!` re-include
+# must sit directly below the broad pattern it carves out of.
+# scripts/check-repo-hygiene.ps1 mirrors this rule set — keep them in sync.
+
+# ---------------------------------------------------------------------------
+# Build results (.NET) — github/gitignore: VisualStudio.gitignore
+# ---------------------------------------------------------------------------
+bin/
+obj/
+out/
+artifacts/
+dist/
+
+# NSIS installer output — written to the repo root by build.ps1 / CI
+GameOptimizer-*-Setup.exe
+
+*.user
+*.suo
+
+# ---------------------------------------------------------------------------
+# Local working / output directories
+# ---------------------------------------------------------------------------
+# scratch/ is the experiment sandbox: generated outputs are
+# never versioned; promote anything worth keeping to a tracked location.
+# temp/ holds transient experiment output.
+scratch/
+temp/
+
+# ---------------------------------------------------------------------------
+# Internal docs (intentionally untracked)
+# ---------------------------------------------------------------------------
+# Refactor execution plan; delete the file once the refactor completes.
+docs/refactor-execution-plan.md
+
+# ---------------------------------------------------------------------------
+# Test results / coverage
+# ---------------------------------------------------------------------------
+TestResults/
+test_result.txt
+*.coverage
+coverage*.xml
+
+# ---------------------------------------------------------------------------
+# Logs & images
+# ---------------------------------------------------------------------------
+*.log
+
+# Images are ignored by default; documentation assets under docs/images/ are
+# versioned. The two `!` rules must stay below this block — a `*.png` after
+# them would win by last-match and silently re-ignore the exception.
+*.png
+*.jpg
+*.jpeg
+*.bmp
+*.gif
+*.ico
+*.svg
+*.webp
+!docs/images/**
+!**/docs/images/**
+# App icon — required by csproj <ApplicationIcon> and NSIS MUI_ICON/MUI_UNICON
+!src/GuiHost/Assets/AppIcon.ico
+
+# ---------------------------------------------------------------------------
+# IDE / editor
+# ---------------------------------------------------------------------------
+.vs/
+.vscode/
+.idea/
+
+# ---------------------------------------------------------------------------
+# OS
+# ---------------------------------------------------------------------------
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# ---------------------------------------------------------------------------
+# Tool caches
+# ---------------------------------------------------------------------------
+.codegraph/
+.code-review-graph/
+
+# ---------------------------------------------------------------------------
+# AI agents and assistants
+#
+# Some common agent instruction and project configuration files are listed
+# below as commented-out examples. They are often intentionally committed and
+# shared with a team, so only uncomment them if they are local-only in your
+# project.
+# ---------------------------------------------------------------------------
+
+# GEMINI.md
+# WARP.md
+# CRUSH.md
+# QWEN.md
+
+# OpenAI Codex
+# AGENTS.md
+# .codex/
+
+# Aider
+.aider.input.history
+.aider.chat.history.md
+.aider.llm.history
+.aider.tags.cache.v*
+# .aiderignore
+
+# Claude Code
+.claude/*.local.json
+.claude/**/*.log
+CLAUDE.local.md
+# .claude/
+
+# Gemini CLI
+gemini-debug.log
+.gemini-clipboard/
+# .gemini/
+
+# Cursor AI
+# .cursorrules
+# .cursor/
+# .cursor.json
+# .cursor-settings.yaml
+
+# Continue
+# .continue/
+# .continuerc.json
+
+# Cline
+# .cline/
+# .clinerules
+# cline.json
+
+# Other agent/editor project config
+# .warp/
+# .crush/
+# .codeium/
+# .dsh/
+# .amazon-codewhisperer/
+# .tabnineignore
+# .tabnine/
+
+# GitHub Copilot
+# .github/copilot-instructions.md
+
+# Windsurf Editor
+# .windsurfrules
+# .windsurf/
+
+# Replit AI Development
+# .replit
+# replit.nix
+
+# ZCode
+.zcode
+.zcodeignore
