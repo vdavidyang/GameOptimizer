@@ -1,0 +1,38 @@
+using GameOptimizer.App.ViewModels;
+using Microsoft.Extensions.Logging;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace GameOptimizer.App;
+
+/// <summary>
+/// 状态总览页：系统访问全部经由 StatusViewModel → Core 用例 → Windows 适配器。
+/// XAML 代码后置类位于根命名空间 GameOptimizer.App（WinAppSDK 2.5.1 XAML 编译器限制，见 P2 报告）。
+/// </summary>
+public sealed partial class StatusPage : Page
+{
+    private readonly ILogger<StatusPage> _logger;
+    private bool _autoRefreshed;
+
+    public StatusViewModel ViewModel { get; }
+
+    public StatusPage(StatusViewModel viewModel, ILogger<StatusPage> logger)
+    {
+        InitializeComponent();
+        ViewModel = viewModel;
+        _logger = logger;
+
+        // 窗口无 Loaded 事件，挂内容控件：首次加载时触发一次状态刷新（切回本页不重复刷）。
+        ((FrameworkElement)Content).Loaded += (_, _) =>
+        {
+            if (_autoRefreshed)
+            {
+                return;
+            }
+
+            _autoRefreshed = true;
+            _logger.LogInformation("状态页首次加载，触发状态刷新");
+            ViewModel.RefreshCommand.Execute(null);
+        };
+    }
+}
