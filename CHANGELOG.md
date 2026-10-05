@@ -9,6 +9,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Refactor P4: Worker as the WMI permanent-subscription callback target —
+  `GameOptimizer.Worker.exe optimize-anticheat` / `optimize-game-affinity`
+  replace the legacy `SetAntiCheatOptimizer.ps1` `-Silent` callbacks; the
+  worker loads machine-level settings from the ACL-protected data directory
+  (no user-profile reliance), logs per-process outcomes to `worker.log` and
+  keeps the exit-code contract 0/1/2 while accepting only fixed commands.
+  (P4)
+- Refactor P4: subscription callbacks point at the Worker with an absolute,
+  quoted executable path and an explicit `WorkingDirectory` on the
+  `CommandLineEventConsumer` (no PATH / user-environment dependence); the
+  anti-cheat subscription service mirrors the game-affinity one and both
+  build their WQL from current settings, normalizing missing `.exe`
+  suffixes on hand-edited entries. (P4)
+- Refactor P4: legacy subscription migration — the migrator identifies
+  subscriptions whose consumer command line references
+  `SetAntiCheatOptimizer.ps1` (covering the stable-named pair and stray
+  copies), verifies the Worker executable before touching anything,
+  replaces each subscription in place, restores the legacy subscription
+  from a snapshot when creation fails, precisely cleans up remnants
+  (bindings by exact `__RELPATH` reference, then consumer, then filters
+  only when no binding references them) and finally re-scans so no
+  consumer still references the legacy script. It runs from the NSIS
+  install section (`migrate-wmi`) and again idempotently at first App
+  launch. (P4)
+- Refactor P4: defined uninstall policy — the Worker `uninstall` command
+  (invoked by NSIS before file removal) always removes both tool-owned WMI
+  subscriptions, restores every IFEO process recorded in the tool's backup
+  (backups now persist the original process name; the legacy PowerShell
+  `PerfOptionsExists` flag is honoured on read), and deletes the game power
+  plan with previous-active-scheme restoration; user data under
+  `%ProgramData%\GameOptimizer` is kept unless the user opts in during
+  uninstall. Two `GAMEOPTIMIZER_ITEST=1`-gated WMI integration tests cover
+  legacy subscription discovery/removal and WorkingDirectory persistence
+  for isolated VMs. (P4)
+
 - Refactor P3: settings persistence and migration — `games.json` is saved
   atomically (temp file + replace, UTF-8 no BOM, canonical property names,
   non-ASCII unescaped for hand editing); the legacy mixed-array format now
