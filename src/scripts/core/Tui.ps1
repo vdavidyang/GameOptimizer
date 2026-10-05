@@ -80,7 +80,8 @@ function Read-MenuInput {
     }
 }
 
-# 一键全开：顺序应用全部优化（任一步失败不影响后续；仅静默执行，适合快速部署）
+# 一键全开：顺序应用全部优化（任一步失败继续后续步）。
+# 返回 $true 当且仅当全部步骤成功（供 -OneClickOptimize 映射退出码；失败不再谎报成功）。
 function Enable-AllOptimizations {
     param([switch]$Silent)
 
@@ -91,19 +92,28 @@ function Enable-AllOptimizations {
         Write-Host
     }
 
+    $allOk = $true
+
     # 1) 反作弊进程自动优化（WMI 永久订阅）
     try {
         if (Assert-WindowsPowerShell) {
-            New-WMISubscription
-            Write-Host "    [√] 反作弊自动优化（WMI 订阅）已开启" -ForegroundColor Green
+            if (New-WMISubscription) {
+                Write-Host "    [√] 反作弊自动优化（WMI 订阅）已开启" -ForegroundColor Green
+            }
+            else {
+                Write-Host "    [!] 反作弊自动优化开启失败" -ForegroundColor Red
+                Write-Log -Message "一键全开-反作弊WMI失败" -Level "ERROR"
+                $allOk = $false
+            }
         }
     }
     catch {
         Write-Host "    [!] 反作弊自动优化开启失败: $_" -ForegroundColor Red
         Write-Log -Message "一键全开-反作弊WMI失败: $_" -Level "ERROR"
+        $allOk = $false
     }
 
-    # 2) 立即优化当前反作弊进程
+    # 2) 立即优化当前反作弊进程（未找到目标进程属正常，不算失败）
     try {
         $ok = Optimize-RunningProcess -Silent
         Write-Host ("    [√] 立即优化反作弊进程完成" + $(if ($ok) { "" } else { "（当前无运行中的反作弊进程）" })) -ForegroundColor Green
@@ -111,44 +121,67 @@ function Enable-AllOptimizations {
     catch {
         Write-Host "    [!] 立即优化反作弊进程失败: $_" -ForegroundColor Red
         Write-Log -Message "一键全开-立即优化失败: $_" -Level "ERROR"
+        $allOk = $false
     }
 
     # 3) 游戏进程优先级（IFEO 注册表）
     try {
-        Set-AllGamePriorities -Silent
-        Write-Host "    [√] 游戏进程优先级（IFEO）已写入" -ForegroundColor Green
+        if (Set-AllGamePriorities -Silent) {
+            Write-Host "    [√] 游戏进程优先级（IFEO）已写入" -ForegroundColor Green
+        }
+        else {
+            Write-Host "    [!] 游戏进程优先级写入存在失败项" -ForegroundColor Red
+            Write-Log -Message "一键全开-游戏优先级存在失败项" -Level "ERROR"
+            $allOk = $false
+        }
     }
     catch {
         Write-Host "    [!] 游戏进程优先级写入失败: $_" -ForegroundColor Red
         Write-Log -Message "一键全开-游戏优先级失败: $_" -Level "ERROR"
+        $allOk = $false
     }
 
     # 4) 游戏进程 CPU 相关性自动优化（WMI 永久订阅）
     try {
         if (Assert-WindowsPowerShell) {
-            New-GameAffinityWmiSubscription
-            Write-Host "    [√] 游戏CPU相关性自动优化（WMI 订阅）已开启" -ForegroundColor Green
+            if (New-GameAffinityWmiSubscription) {
+                Write-Host "    [√] 游戏CPU相关性自动优化（WMI 订阅）已开启" -ForegroundColor Green
+            }
+            else {
+                Write-Host "    [!] 游戏CPU相关性自动优化开启失败" -ForegroundColor Red
+                Write-Log -Message "一键全开-游戏相关性WMI失败" -Level "ERROR"
+                $allOk = $false
+            }
         }
     }
     catch {
         Write-Host "    [!] 游戏CPU相关性自动优化开启失败: $_" -ForegroundColor Red
         Write-Log -Message "一键全开-游戏相关性WMI失败: $_" -Level "ERROR"
+        $allOk = $false
     }
 
     # 5) 游戏专用电源计划
     try {
-        New-GamePowerPlan -Silent
-        Write-Host "    [√] 游戏专用电源计划已创建并激活" -ForegroundColor Green
+        if (New-GamePowerPlan -Silent) {
+            Write-Host "    [√] 游戏专用电源计划已创建并激活" -ForegroundColor Green
+        }
+        else {
+            Write-Host "    [!] 游戏专用电源计划创建失败" -ForegroundColor Red
+            Write-Log -Message "一键全开-电源计划失败" -Level "ERROR"
+            $allOk = $false
+        }
     }
     catch {
         Write-Host "    [!] 游戏专用电源计划创建失败: $_" -ForegroundColor Red
         Write-Log -Message "一键全开-电源计划失败: $_" -Level "ERROR"
+        $allOk = $false
     }
 
     Write-Host
     Write-Host "    一键全开完成。可随时在分项菜单中关闭或单独调整。" -ForegroundColor Cyan
-    Write-Log -Message "一键全开优化执行完毕" -Level "INFO"
+    Write-Log -Message "一键全开优化执行完毕（全部成功: $allOk）" -Level "INFO"
     if (-not $Silent) { Read-Host "    按 Enter 键继续" }
+    return $allOk
 }
 
 function Invoke-OptimizeAndExit {

@@ -1,81 +1,82 @@
-[
-  {
-    "Name": "英雄联盟",
-    "Process": "League of Legends.exe",
-    "Cpu": 3,
-    "Io": 3
-  },
-  {
-    "Name": "穿越火线",
-    "Process": "crossfire.exe",
-    "Cpu": 3,
-    "Io": 3
-  },
-  {
-    "Name": "无畏契约(WeGame版)",
-    "Process": "VALORANT-Win64-Shipping.exe",
-    "Cpu": 3,
-    "Io": 3
-  },
-  {
-    "Name": "无畏契约(官方版)",
-    "Process": "VALORANT.exe",
-    "Cpu": 3,
-    "Io": 3
-  },
-  {
-    "Name": "三角洲(WeGame版)",
-    "Process": "DeltaForce-Win64-Shipping.exe",
-    "Cpu": 3,
-    "Io": 3
-  },
-  {
-    "Name": "三角洲(官方版)",
-    "Process": "DeltaForceClient-Win64-Shipping.exe",
-    "Cpu": 3,
-    "Io": 3
-  },
-  {
-    "Name": "枪神纪",
-    "Process": "TPS.exe",
-    "Cpu": 3,
-    "Io": 3
-  },
-  {
-    "Name": "界外狂潮",
-    "Process": "FragPunk.exe",
-    "Cpu": 3,
-    "Io": 3
-  },
-  {
-    "Name": "守望先锋",
-    "Process": "Overwatch.exe",
-    "Cpu": 3,
-    "Io": 3
-  },
-  {
-    "Name": "CSGO2",
-    "Process": "cs2.exe",
-    "Cpu": 3,
-    "Io": 3
-  },
-  {
-    "Name": "暗区突围",
-    "Process": "UAgame.exe",
-    "Cpu": 3,
-    "Io": 3
-  },
-  {
-    "Name": "永劫无间",
-    "Process": "NarakaBladepoint.exe",
-    "Cpu": 3,
-    "Io": 3
-  },
-  {
-    "AntiCheat": [
-      { "Name": "TX反作弊-SGuard",    "Process": "SGuard",      "Priority": "Idle" },
-      { "Name": "TX反作弊-SGuard64",  "Process": "SGuard64",    "Priority": "Idle" },
-      { "Name": "TX反作弊-SGuardSvc", "Process": "SGuardSvc64", "Priority": "Idle" }
-    ]
-  }
-]
+{
+  "schemaVersion": 1,
+  "games": [
+    {
+      "Name": "英雄联盟",
+      "Process": "League of Legends.exe",
+      "Cpu": 3,
+      "Io": 3
+    },
+    {
+      "Name": "穿越火线",
+      "Process": "crossfire.exe",
+      "Cpu": 3,
+      "Io": 3
+    },
+    {
+      "Name": "无畏契约(WeGame版)",
+      "Process": "VALORANT-Win64-Shipping.exe",
+      "Cpu": 3,
+      "Io": 3
+    },
+    {
+      "Name": "无畏契约(官方版)",
+      "Process": "VALORANT.exe",
+      "Cpu": 3,
+      "Io": 3
+    },
+    {
+      "Name": "三角洲(WeGame版)",
+      "Process": "DeltaForce-Win64-Shipping.exe",
+      "Cpu": 3,
+      "Io": 3
+    },
+    {
+      "Name": "三角洲(官方版)",
+      "Process": "DeltaForceClient-Win64-Shipping.exe",
+      "Cpu": 3,
+      "Io": 3
+    },
+    {
+      "Name": "枪神纪",
+      "Process": "TPS.exe",
+      "Cpu": 3,
+      "Io": 3
+    },
+    {
+      "Name": "界外狂潮",
+      "Process": "FragPunk.exe",
+      "Cpu": 3,
+      "Io": 3
+    },
+    {
+      "Name": "守望先锋",
+      "Process": "Overwatch.exe",
+      "Cpu": 3,
+      "Io": 3
+    },
+    {
+      "Name": "CSGO2",
+      "Process": "cs2.exe",
+      "Cpu": 3,
+      "Io": 3
+    },
+    {
+      "Name": "暗区突围",
+      "Process": "UAgame.exe",
+      "Cpu": 3,
+      "Io": 3
+    },
+    {
+      "Name": "永劫无间",
+      "Process": "NarakaBladepoint.exe",
+      "Cpu": 3,
+      "Io": 3
+    }
+  ],
+  "antiCheat": [
+    { "Name": "TX反作弊-SGuard", "Process": "SGuard", "Priority": "Idle" },
+    { "Name": "TX反作弊-SGuard64", "Process": "SGuard64", "Priority": "Idle" },
+    { "Name": "TX反作弊-SGuardSvc", "Process": "SGuardSvc64", "Priority": "Idle" }
+  ]
+}

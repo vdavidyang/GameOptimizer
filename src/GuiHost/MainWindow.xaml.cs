@@ -35,6 +35,10 @@ public partial class MainWindow : Window
         foreach (var g in _gameList.Load())
             _games.Add(g);
 
+        if (_gameList.LastLoadWasLegacyFormat)
+            Log("检测到旧版数组格式 games.json，已按新格式加载；下次保存游戏列表时写入带 schemaVersion 的根对象格式。");
+        Log($"游戏列表: {_games.Count} 个游戏，反作弊配置 {_gameList.AntiCheatCount} 项 ({_gameList.JsonPath})");
+
         Log($"脚本路径: {_launcher.ScriptPath}");
         Log("初始化完成，等待用户操作。");
 

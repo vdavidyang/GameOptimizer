@@ -128,8 +128,10 @@ function Assert-WindowsPowerShell {
     return $true
 }
 
-# 精确判定某套 WMI 订阅是否已存在（filter 与 consumer 均按 Name 精确匹配，
-# 不再依赖模糊的 -like 子串匹配，避免筛选器名互为子串时误判）。
+# 精确判定某套 WMI 永久事件订阅是否完整存在：
+# filter、consumer、binding（且 binding 同时精确引用这两个对象）三要素缺一不可。
+# 引用匹配基于对象 __RELPATH 的后缀精确匹配（以引号结尾，名称不可能为子串误命中），
+# 避免筛选器名互为子串时误判。
 function Test-WmiSubscriptionExists {
     param(
         [Parameter(Mandatory = $true)] [string] $FilterName,
@@ -137,24 +139,60 @@ function Test-WmiSubscriptionExists {
     )
     $filter = Get-WmiObject -Class __EventFilter -Namespace $script:WmiNamespace -Filter "Name='$FilterName'" -ErrorAction SilentlyContinue
     $consumer = Get-WmiObject -Class CommandLineEventConsumer -Namespace $script:WmiNamespace -Filter "Name='$ConsumerName'" -ErrorAction SilentlyContinue
-    return ($null -ne $filter) -and ($null -ne $consumer)
+    if ($null -eq $filter -or $null -eq $consumer) { return $false }
+    return ($null -ne (Get-WmiSubscriptionBinding -FilterRelPath ([string]$filter.__RELPATH) -ConsumerRelPath ([string]$consumer.__RELPATH)))
 }
 
-# 内部：根据筛选器名/消费者名删除整套 WMI 订阅（filter + consumer + bindings）
+# 查找同时精确引用给定 filter 与 consumer __RELPATH 的绑定（两者都给定时要求同时匹配；
+# 只给其一时按该引用匹配）。引用形如 \\.\root\subscription:__EventFilter.Name="Xxx"，
+# 按后缀匹配并以引号封尾，等价于完整 __RELPATH 精确匹配（不含机器名前缀差异）。
+function Get-WmiSubscriptionBinding {
+    param(
+        [string] $FilterRelPath,
+        [string] $ConsumerRelPath
+    )
+    foreach ($binding in @(Get-WmiObject -Class __FilterToConsumerBinding -Namespace $script:WmiNamespace -ErrorAction SilentlyContinue)) {
+        $filterRef = $binding.Filter
+        $consumerRef = $binding.Consumer
+        $filterMatch = (-not $FilterRelPath) -or ($filterRef -and ([string]$filterRef).EndsWith($FilterRelPath, [System.StringComparison]::OrdinalIgnoreCase))
+        $consumerMatch = (-not $ConsumerRelPath) -or ($consumerRef -and ([string]$consumerRef).EndsWith($ConsumerRelPath, [System.StringComparison]::OrdinalIgnoreCase))
+        if ($filterMatch -and $consumerMatch) { return $binding }
+    }
+    return $null
+}
+
+# 内部：根据筛选器名/消费者名删除整套 WMI 订阅（filter + consumer + 绑定）。
+# 所有权边界：只删除按精确 Name 命中的本工具对象，以及精确引用这些对象的绑定；
+# 不使用子串通配，不清理其他订阅或 Filter/Consumer 为空的悬空绑定（归属不可判定，保守保留）。
+# 返回 $true 表示删除后 filter 与 consumer 均已不存在（幂等：本就不存在也返回 $true）。
 function Remove-WmiSubscriptionByName {
     param(
         [Parameter(Mandatory = $true)] [string] $FilterName,
         [Parameter(Mandatory = $true)] [string] $ConsumerName
     )
-    Get-WmiObject -Class __FilterToConsumerBinding -Namespace $script:WmiNamespace | Where-Object {
-        $_.Filter -like "*$FilterName*" -or $_.Consumer -like "*$ConsumerName*"
-    } | Remove-WmiObject -ErrorAction SilentlyContinue
+    $filter = Get-WmiObject -Class __EventFilter -Namespace $script:WmiNamespace -Filter "Name='$FilterName'" -ErrorAction SilentlyContinue
+    $consumer = Get-WmiObject -Class CommandLineEventConsumer -Namespace $script:WmiNamespace -Filter "Name='$ConsumerName'" -ErrorAction SilentlyContinue
 
-    Get-WmiObject -Class __EventFilter -Namespace $script:WmiNamespace -Filter "Name='$FilterName'" -ErrorAction SilentlyContinue | Remove-WmiObject
-    Get-WmiObject -Class CommandLineEventConsumer -Namespace $script:WmiNamespace -Filter "Name='$ConsumerName'" -ErrorAction SilentlyContinue | Remove-WmiObject
+    # 先删引用了本工具 filter/consumer 的绑定（必须先于对象删除）
+    foreach ($binding in @(Get-WmiObject -Class __FilterToConsumerBinding -Namespace $script:WmiNamespace -ErrorAction SilentlyContinue)) {
+        $shouldRemove = $false
+        if ($filter -and $binding.Filter -and ([string]$binding.Filter).EndsWith([string]$filter.__RELPATH, [System.StringComparison]::OrdinalIgnoreCase)) { $shouldRemove = $true }
+        if ($consumer -and $binding.Consumer -and ([string]$binding.Consumer).EndsWith([string]$consumer.__RELPATH, [System.StringComparison]::OrdinalIgnoreCase)) { $shouldRemove = $true }
+        if ($shouldRemove) {
+            try { Remove-WmiObject -InputObject $binding -ErrorAction SilentlyContinue } catch { }
+        }
+    }
+
+    if ($filter) { $filter | Remove-WmiObject -ErrorAction SilentlyContinue }
+    if ($consumer) { $consumer | Remove-WmiObject -ErrorAction SilentlyContinue }
+
+    $filterLeft = Get-WmiObject -Class __EventFilter -Namespace $script:WmiNamespace -Filter "Name='$FilterName'" -ErrorAction SilentlyContinue
+    $consumerLeft = Get-WmiObject -Class CommandLineEventConsumer -Namespace $script:WmiNamespace -Filter "Name='$ConsumerName'" -ErrorAction SilentlyContinue
+    return ($null -eq $filterLeft -and $null -eq $consumerLeft)
 }
 
-# 内部：创建一套 WMI 永久事件订阅（filter + consumer + binding，含冲突重试与回滚验证）
+# 内部：创建一套 WMI 永久事件订阅（filter + consumer + binding，含冲突重试与回滚验证）。
+# 返回 $true/$false 表示订阅是否创建并验证成功。
 function New-WmiSubscriptionInternal {
     param(
         [Parameter(Mandatory = $true)] [string] $FilterName,
@@ -168,12 +206,12 @@ function New-WmiSubscriptionInternal {
         $errMsg = "错误：找不到脚本文件: $($script:WmiScriptPath)"
         Write-Error $errMsg
         Write-Log -Message $errMsg -Level "ERROR"
-        return
+        return $false
     }
 
-    # 先清理旧订阅，避免冲突
+    # 先清理旧订阅（仅本工具精确名称的对象与引用），避免冲突
     Write-Host "正在清理旧的 WMI 订阅..." -ForegroundColor Cyan
-    Remove-WmiSubscriptionByName -FilterName $FilterName -ConsumerName $ConsumerName
+    Remove-WmiSubscriptionByName -FilterName $FilterName -ConsumerName $ConsumerName | Out-Null
 
     try {
         $filterPath = Set-WmiInstance -Class __EventFilter -Namespace $script:WmiNamespace -Arguments @{
@@ -188,7 +226,7 @@ function New-WmiSubscriptionInternal {
         $errMsg = "创建筛选器失败: $_"
         Write-Error $errMsg
         Write-Log -Message $errMsg -Level "ERROR"
-        return
+        return $false
     }
 
     try {
@@ -202,9 +240,9 @@ function New-WmiSubscriptionInternal {
         $errMsg = "创建消费者失败: $_"
         Write-Error $errMsg
         Write-Log -Message $errMsg -Level "ERROR"
-        Get-WmiObject -Class __EventFilter -Namespace $script:WmiNamespace -Filter "Name='$FilterName'" | Remove-WmiObject
+        Get-WmiObject -Class __EventFilter -Namespace $script:WmiNamespace -Filter "Name='$FilterName'" -ErrorAction SilentlyContinue | Remove-WmiObject
         Write-Log -Message "已回滚删除筛选器" -Level "WARN"
-        return
+        return $false
     }
 
     try {
@@ -216,50 +254,33 @@ function New-WmiSubscriptionInternal {
     }
     catch {
         $firstErr = $_
-        Write-Log -Message "首次创建绑定失败，尝试清理冲突绑定后重试: $firstErr" -Level "WARN"
+        Write-Log -Message "首次创建绑定失败，检查是否已存在等效绑定后重试: $firstErr" -Level "WARN"
 
-        Get-WmiObject -Class __FilterToConsumerBinding -Namespace $script:WmiNamespace -ErrorAction SilentlyContinue | ForEach-Object {
-            $shouldRemove = $false
+        # 仅当已存在同时精确引用本工具 filter 与 consumer 的绑定时视为幂等成功；
+        # 其他冲突不做模糊清理（不可判定归属的对象一律保留）。
+        $filterRel = $null
+        $consumerRel = $null
+        try { $filterRel = [string](Get-WmiObject -Class __EventFilter -Namespace $script:WmiNamespace -Filter "Name='$FilterName'" -ErrorAction SilentlyContinue).__RELPATH } catch { }
+        try { $consumerRel = [string](Get-WmiObject -Class CommandLineEventConsumer -Namespace $script:WmiNamespace -Filter "Name='$ConsumerName'" -ErrorAction SilentlyContinue).__RELPATH } catch { }
+        if ($filterRel -and $consumerRel -and (Get-WmiSubscriptionBinding -FilterRelPath $filterRel -ConsumerRelPath $consumerRel)) {
+            Write-Log -Message "绑定已存在，视为创建成功（幂等）" -Level "INFO"
+        }
+        else {
             try {
-                if (($null -eq $_.Filter) -or ($null -eq $_.Consumer)) { $shouldRemove = $true }
-                elseif (($_.Filter.Name -eq $FilterName) -or ($_.Consumer.Name -eq $ConsumerName)) { $shouldRemove = $true }
+                Set-WmiInstance -Class __FilterToConsumerBinding -Namespace $script:WmiNamespace -Arguments @{
+                    Filter   = $filterPath
+                    Consumer = $consumerPath
+                } -ErrorAction Stop | Out-Null
+                Write-Log -Message "重试创建绑定成功" -Level "INFO"
             }
-            catch { }
-            if (-not $shouldRemove) {
-                $relpath = $null
-                try { $relpath = $_.__RELPATH } catch { }
-                if ($relpath -and
-                    (($relpath -match [regex]::Escape($FilterName)) -or
-                    ($relpath -match [regex]::Escape($ConsumerName)))) {
-                    $shouldRemove = $true
-                }
-            }
-            if ($shouldRemove) { try { $_.Delete() } catch { } }
-        }
-        Start-Sleep -Milliseconds 300
-
-        try {
-            Set-WmiInstance -Class __FilterToConsumerBinding -Namespace $script:WmiNamespace -Arguments @{
-                Filter   = $filterPath
-                Consumer = $consumerPath
-            } -ErrorAction Stop | Out-Null
-            Write-Log -Message "清理冲突绑定后创建成功" -Level "INFO"
-        }
-        catch {
-            $binding = Get-WmiObject -Class __FilterToConsumerBinding -Namespace $script:WmiNamespace -ErrorAction SilentlyContinue | Where-Object {
-                $_.Filter -like "*$FilterName*"
-            }
-            if ($binding) {
-                Write-Log -Message "绑定已存在，视为创建成功（幂等）" -Level "INFO"
-            }
-            else {
+            catch {
                 $errMsg = "创建绑定失败: $_"
                 Write-Error $errMsg
                 Write-Log -Message $errMsg -Level "ERROR"
-                Get-WmiObject -Class __EventFilter -Namespace $script:WmiNamespace -Filter "Name='$FilterName'" | Remove-WmiObject
-                Get-WmiObject -Class CommandLineEventConsumer -Namespace $script:WmiNamespace -Filter "Name='$ConsumerName'" | Remove-WmiObject
+                Get-WmiObject -Class __EventFilter -Namespace $script:WmiNamespace -Filter "Name='$FilterName'" -ErrorAction SilentlyContinue | Remove-WmiObject
+                Get-WmiObject -Class CommandLineEventConsumer -Namespace $script:WmiNamespace -Filter "Name='$ConsumerName'" -ErrorAction SilentlyContinue | Remove-WmiObject
                 Write-Log -Message "已回滚删除筛选器和消费者" -Level "WARN"
-                return
+                return $false
             }
         }
     }
@@ -268,7 +289,7 @@ function New-WmiSubscriptionInternal {
         $errMsg = "订阅创建验证失败"
         Write-Error $errMsg
         Write-Log -Message $errMsg -Level "ERROR"
-        return
+        return $false
     }
 
     Write-Log -Message "$SuccessMessage 创建并验证成功" -Level "INFO"
@@ -276,14 +297,19 @@ function New-WmiSubscriptionInternal {
     Write-Host "永久事件订阅创建成功！" -ForegroundColor Green
     Write-Host $SuccessMessage -ForegroundColor Cyan
     Write-Host "------------------------------------------------" -ForegroundColor Cyan
+    return $true
 }
 
-# 内部：根据进程名集合生成 WQL 进程创建事件监听查询（统一格式，避免与配置漂移）
+# 内部：根据进程名集合生成 WQL 进程创建事件监听查询（统一格式，避免与配置漂移）。
+# WQL 字符串中的单引号按 WQL 规则转义为两个单引号，防止进程名破坏查询结构。
 function New-WmiProcessCreationQuery {
     param(
         [Parameter(Mandatory = $true)] [string[]] $ProcessNames
     )
-    $conditions = ($ProcessNames | ForEach-Object { "TargetInstance.Name = '$_'" }) -join " OR "
+    $conditions = ($ProcessNames | ForEach-Object {
+        $escapedName = $_.Replace("'", "''")
+        "TargetInstance.Name = '$escapedName'"
+    }) -join " OR "
     return @"
 SELECT * FROM __InstanceCreationEvent WITHIN 5
 WHERE TargetInstance ISA 'Win32_Process'
@@ -294,9 +320,10 @@ AND ($conditions)
 function Remove-WMISubscription {
     Write-Host "正在清理 WMI 永久事件订阅..." -ForegroundColor Cyan
     Write-Log -Message "开始清理 WMI 订阅" -Level "INFO"
-    Remove-WmiSubscriptionByName -FilterName $script:WmiFilterName -ConsumerName $script:WmiConsumerName
+    $ok = Remove-WmiSubscriptionByName -FilterName $script:WmiFilterName -ConsumerName $script:WmiConsumerName
     Write-Host "`n清理完成。" -ForegroundColor Cyan
-    Write-Log -Message "清理操作完成" -Level "INFO"
+    Write-Log -Message "清理操作完成（结果: $ok）" -Level "INFO"
+    return $ok
 }
 
 function New-WMISubscription {
@@ -304,7 +331,7 @@ function New-WMISubscription {
     Write-Log -Message "开始创建 WMI 订阅" -Level "INFO"
     # WQL 由配置（反作弊进程名）生成，避免与硬编码漂移
     $query = New-WmiProcessCreationQuery -ProcessNames ($script:AntiCheatProcessSettings.Keys | ForEach-Object { $_ + '.exe' })
-    New-WmiSubscriptionInternal -FilterName $script:WmiFilterName -ConsumerName $script:WmiConsumerName -Query $query -CallbackArgs "-Silent" -SuccessMessage "监控目标: SGuard, SGuard64, SGuardSvc64"
+    return (New-WmiSubscriptionInternal -FilterName $script:WmiFilterName -ConsumerName $script:WmiConsumerName -Query $query -CallbackArgs "-Silent" -SuccessMessage "监控目标: SGuard, SGuard64, SGuardSvc64")
 }
 # ===========================================
 
@@ -314,9 +341,10 @@ function New-WMISubscription {
 function Remove-GameAffinityWmiSubscription {
     Write-Host "正在清理游戏进程 CPU 相关性 WMI 永久事件订阅..." -ForegroundColor Cyan
     Write-Log -Message "开始清理游戏进程 CPU 相关性 WMI 订阅" -Level "INFO"
-    Remove-WmiSubscriptionByName -FilterName $script:GameWmiFilterName -ConsumerName $script:GameWmiConsumerName
+    $ok = Remove-WmiSubscriptionByName -FilterName $script:GameWmiFilterName -ConsumerName $script:GameWmiConsumerName
     Write-Host "`n清理完成。" -ForegroundColor Cyan
-    Write-Log -Message "清理操作完成" -Level "INFO"
+    Write-Log -Message "清理操作完成（结果: $ok）" -Level "INFO"
+    return $ok
 }
 
 function New-GameAffinityWmiSubscription {
@@ -324,7 +352,7 @@ function New-GameAffinityWmiSubscription {
     Write-Log -Message "开始创建游戏进程 CPU 相关性 WMI 订阅" -Level "INFO"
     # WQL 由配置（游戏列表进程名）生成，避免与硬编码漂移
     $query = New-WmiProcessCreationQuery -ProcessNames $script:GameList.Process
-    New-WmiSubscriptionInternal -FilterName $script:GameWmiFilterName -ConsumerName $script:GameWmiConsumerName -Query $query -CallbackArgs "-GameAffinity -Silent" -SuccessMessage "监控目标: 游戏列表中的全部游戏进程"
+    return (New-WmiSubscriptionInternal -FilterName $script:GameWmiFilterName -ConsumerName $script:GameWmiConsumerName -Query $query -CallbackArgs "-GameAffinity -Silent" -SuccessMessage "监控目标: 游戏列表中的全部游戏进程")
 }
 # ===========================================
 
@@ -332,38 +360,157 @@ function New-GameAffinityWmiSubscription {
 # ================= 桌面快捷方式 =================
 
 function New-DesktopShortcut {
-    $desktop = [Environment]::GetFolderPath('Desktop')
-    $lnkPath = Join-Path $desktop "鱼腥味的游戏优化工具箱.lnk"
-    # 快捷方式直接指向脚本，双击即用且自动提权，不再依赖任何 .bat
-    # 本函数位于 core\ 子目录，入口脚本在上级 scripts\ 目录，需回退一级定位。
-    $target = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "SetAntiCheatOptimizer.ps1"
+    try {
+        $desktop = [Environment]::GetFolderPath('Desktop')
+        $lnkPath = Join-Path $desktop "鱼腥味的游戏优化工具箱.lnk"
+        # 快捷方式直接指向脚本，双击即用且自动提权，不再依赖任何 .bat
+        # 本函数位于 core\ 子目录，入口脚本在上级 scripts\ 目录，需回退一级定位。
+        $target = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "SetAntiCheatOptimizer.ps1"
 
-    # 防御性：确保快捷方式所在目录存在
-    $lnkDir = Split-Path -Parent $lnkPath
-    if (-not (Test-Path $lnkDir)) { New-Item -ItemType Directory -Path $lnkDir -Force | Out-Null }
+        # 防御性：确保快捷方式所在目录存在
+        $lnkDir = Split-Path -Parent $lnkPath
+        if (-not (Test-Path $lnkDir)) { New-Item -ItemType Directory -Path $lnkDir -Force | Out-Null }
 
-    $WshShell = New-Object -ComObject WScript.Shell
-    $shortcut = $WshShell.CreateShortcut($lnkPath)
-    $shortcut.TargetPath = "PowerShell.exe"
-    $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$target`""
-    $shortcut.WorkingDirectory = $PSScriptRoot
-    $shortcut.Description = "鱼腥味的游戏优化工具箱"
-    $shortcut.Save()
+        $WshShell = New-Object -ComObject WScript.Shell
+        $shortcut = $WshShell.CreateShortcut($lnkPath)
+        $shortcut.TargetPath = "PowerShell.exe"
+        $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$target`""
+        $shortcut.WorkingDirectory = $PSScriptRoot
+        $shortcut.Description = "鱼腥味的游戏优化工具箱"
+        $shortcut.Save()
 
-    # 勾选"以管理员身份运行"：置位 .lnk LinkFlags 的 RunAsUser 位（0x15 字节的 0x20 位 = 整体 0x2000 = SLDF_RUN_AS_USER），
-    $bytes = [System.IO.File]::ReadAllBytes($lnkPath)
-    # 双击快捷方式时触发 UAC 自提权。写入前校验文件长度，避免畸形 .lnk 引发越界。
-    if ($bytes.Length -gt 0x15) {
-        $bytes[0x15] = $bytes[0x15] -bor 0x20
-        [System.IO.File]::WriteAllBytes($lnkPath, $bytes)
+        # 勾选"以管理员身份运行"：置位 .lnk LinkFlags 的 RunAsUser 位（0x15 字节的 0x20 位 = 整体 0x2000 = SLDF_RUN_AS_USER），
+        $bytes = [System.IO.File]::ReadAllBytes($lnkPath)
+        # 双击快捷方式时触发 UAC 自提权。写入前校验文件长度，避免畸形 .lnk 引发越界。
+        if ($bytes.Length -gt 0x15) {
+            $bytes[0x15] = $bytes[0x15] -bor 0x20
+            [System.IO.File]::WriteAllBytes($lnkPath, $bytes)
+        }
+        Write-Host "[√] 已在桌面创建快捷方式: $lnkPath" -ForegroundColor Green
+        Write-Log -Message "已在桌面创建快捷方式: $lnkPath" -Level "INFO"
+        return $true
     }
-    Write-Host "[√] 已在桌面创建快捷方式: $lnkPath" -ForegroundColor Green
-    Write-Log -Message "已在桌面创建快捷方式: $lnkPath" -Level "INFO"
+    catch {
+        Write-Host "[!] 创建快捷方式失败: $_" -ForegroundColor Red
+        Write-Log -Message "创建桌面快捷方式失败: $_" -Level "ERROR"
+        return $false
+    }
 }
 # ===========================================
 
 
-# ================= 游戏注册表优先级 =================
+# ================= 游戏注册表优先级（IFEO，含所有权边界） =================
+
+# 所有权规则（P0 基线 §6.3 原则 2）：
+#   - Set 前记录 PerfOptions 原始值/类型/是否存在到 HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup；
+#   - Remove 仅恢复/移除本工具写入的 CpuPriorityClass、IoPriority 两个值，并按备份精确还原；
+#   - 仅当键由本工具创建（原始不存在）且现已为空时才删除键；绝不递归删除整个进程键，
+#     以保留 Debugger、GlobalFlag 等其他工具写入的值。
+
+# 注册表键名只允许有限字符，进程名做防御性清洗（仅用于备份键命名，不影响真实路径）
+function Get-SafeRegistryKeyName {
+    param([Parameter(Mandatory = $true)][string]$Name)
+    return [regex]::Replace($Name, '[\\/:*?"<>|]', '_')
+}
+
+# 读取 PerfOptions 当前状态快照（值是否存在、原始值与注册表类型）
+function Get-PerfOptionsSnapshot {
+    param([Parameter(Mandatory = $true)][string]$ProcessName)
+    $processPath = Join-Path $script:RegPath $ProcessName
+    $perfPath = Join-Path $processPath "PerfOptions"
+    $snap = [ordered]@{
+        ProcessKeyExists  = (Test-Path $processPath)
+        PerfOptionsExists = (Test-Path $perfPath)
+        CpuExists         = $false
+        CpuValue          = $null
+        CpuKind           = $null
+        IoExists          = $false
+        IoValue           = $null
+        IoKind            = $null
+    }
+    if ($snap.PerfOptionsExists) {
+        $key = Get-Item -Path $perfPath
+        foreach ($pair in @(@('CpuPriorityClass', 'Cpu'), @('IoPriority', 'Io'))) {
+            $valueName = $pair[0]
+            $prefix = $pair[1]
+            if ($null -ne $key.GetValue($valueName)) {
+                $snap."$($prefix)Exists" = $true
+                $snap."$($prefix)Value" = $key.GetValue($valueName)
+                $snap."$($prefix)Kind" = [string]$key.GetValueKind($valueName)
+            }
+        }
+    }
+    return [PSCustomObject]$snap
+}
+
+# 把快照持久化到本工具的备份键。已有备份时保留最初记录（避免二次设置把"我们写的值"当成原始值）。
+function Save-PerfOptionsSnapshot {
+    param(
+        [Parameter(Mandatory = $true)][string]$ProcessName,
+        [Parameter(Mandatory = $true)]$Snapshot
+    )
+    try {
+        $backupKey = Join-Path $script:IfeoBackupRegPath (Get-SafeRegistryKeyName -Name $ProcessName)
+        if (Test-Path $backupKey) { return }
+        New-Item -Path $backupKey -Force | Out-Null
+        Set-ItemProperty -Path $backupKey -Name ProcessKeyExists -Value ([int]$Snapshot.ProcessKeyExists) -Type DWord
+        Set-ItemProperty -Path $backupKey -Name PerfOptionsExists -Value ([int]$Snapshot.PerfOptionsExists) -Type DWord
+        foreach ($prefix in @('Cpu', 'Io')) {
+            Set-ItemProperty -Path $backupKey -Name "$($prefix)Exists" -Value ([int]$Snapshot."$($prefix)Exists") -Type DWord
+            if ($Snapshot."$($prefix)Exists") {
+                $kind = [Microsoft.Win32.RegistryValueKind]::String
+                try { $kind = [Microsoft.Win32.RegistryValueKind]$Snapshot."$($prefix)Kind" } catch { }
+                Set-ItemProperty -Path $backupKey -Name "$($prefix)Value" -Value $Snapshot."$($prefix)Value" -Type $kind
+                Set-ItemProperty -Path $backupKey -Name "$($prefix)Kind" -Value ([string]$kind) -Type String
+            }
+        }
+        Write-Log -Message "已记录 $ProcessName 的 PerfOptions 原始状态（供恢复）" -Level "INFO"
+    }
+    catch {
+        # 备份失败时不阻断设置，但 Remove 将无法精确恢复——记录错误提示用户
+        Write-Log -Message "记录 PerfOptions 原始状态失败（删除时将保守处理）: $ProcessName - $_" -Level "ERROR"
+    }
+}
+
+# 读取持久化的快照；无记录返回 $null
+function Get-PerfOptionsBackup {
+    param([Parameter(Mandatory = $true)][string]$ProcessName)
+    $backupKey = Join-Path $script:IfeoBackupRegPath (Get-SafeRegistryKeyName -Name $ProcessName)
+    if (-not (Test-Path $backupKey)) { return $null }
+    $p = Get-ItemProperty -Path $backupKey
+    return [PSCustomObject]@{
+        ProcessKeyExists  = [bool]$p.ProcessKeyExists
+        PerfOptionsExists = [bool]$p.PerfOptionsExists
+        CpuExists         = [bool]$p.CpuExists
+        CpuValue          = $p.CpuValue
+        CpuKind           = [string]$p.CpuKind
+        IoExists          = [bool]$p.IoExists
+        IoValue           = $p.IoValue
+        IoKind            = [string]$p.IoKind
+    }
+}
+
+function Remove-PerfOptionsBackup {
+    param([Parameter(Mandatory = $true)][string]$ProcessName)
+    $backupKey = Join-Path $script:IfeoBackupRegPath (Get-SafeRegistryKeyName -Name $ProcessName)
+    if (Test-Path $backupKey) {
+        Remove-Item -Path $backupKey -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# 仅当键存在且不含任何子键与值时删除（用于清理本工具创建的空壳键）
+function Remove-RegistryKeyIfEmpty {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    if (-not (Test-Path $Path)) { return }
+    $key = Get-Item -Path $Path
+    if ($key.SubKeyCount -eq 0 -and $key.ValueCount -eq 0) {
+        Remove-Item -Path $Path -Force
+        Write-Log -Message "已删除本工具创建的空注册表键: $Path" -Level "INFO"
+    }
+    else {
+        Write-Log -Message "注册表键仍含其他内容，保留不动: $Path" -Level "INFO"
+    }
+}
 
 function Set-GamePriority {
     param(
@@ -378,11 +525,16 @@ function Set-GamePriority {
 
     try {
         $processPath = Join-Path $script:RegPath $ProcessName
+        $perfPath = Join-Path $processPath "PerfOptions"
+
+        # 写入前记录原始状态（已有备份则保留最初记录），供删除时精确恢复
+        $snapshot = Get-PerfOptionsSnapshot -ProcessName $ProcessName
+        Save-PerfOptionsSnapshot -ProcessName $ProcessName -Snapshot $snapshot
+
         if (-not (Test-Path $processPath)) {
             New-Item -Path $processPath -Force | Out-Null
         }
 
-        $perfPath = Join-Path $processPath "PerfOptions"
         if (-not (Test-Path $perfPath)) {
             New-Item -Path $perfPath -Force | Out-Null
         }
@@ -403,29 +555,66 @@ function Set-GamePriority {
 }
 
 function Remove-GamePriority {
+    <#
+    .SYNOPSIS
+        移除本工具对指定进程写入的 IFEO 优先级，并精确恢复原始值。
+    .RETURNS
+        "Removed"   已恢复/移除本工具写入的值
+        "NotOwned"  无本工具的设置记录，未做任何修改（幂等无操作，不算失败）
+        "Error"     操作失败
+    #>
     param(
         [string]$GameName,
         [string]$ProcessName
     )
 
     try {
+        $backup = Get-PerfOptionsBackup -ProcessName $ProcessName
+        if ($null -eq $backup) {
+            # 无本工具的设置记录：绝不递归删除他人的 IFEO 键/值
+            Write-Host ("    [!] 未找到本工具对 " + $ProcessName + " 的优先级设置记录，跳过（不修改其他工具写入的 IFEO 值）") -ForegroundColor Yellow
+            Write-Log -Message "无本工具的设置记录，跳过: $GameName ($ProcessName)" -Level "WARN"
+            return "NotOwned"
+        }
+
         $processPath = Join-Path $script:RegPath $ProcessName
-        if (Test-Path $processPath) {
-            Remove-Item -Path $processPath -Recurse -Force
-            Write-Host ("    [√] 已删除 " + $GameName + "-" + $ProcessName + " 的优先级设置") -ForegroundColor Green
-            Write-Log -Message "删除注册表优先级: $GameName ($ProcessName)" -Level "INFO"
-            return $true
+        $perfPath = Join-Path $processPath "PerfOptions"
+
+        if (Test-Path $perfPath) {
+            foreach ($pair in @(@('CpuPriorityClass', 'Cpu'), @('IoPriority', 'Io'))) {
+                $valueName = $pair[0]
+                $prefix = $pair[1]
+                if ($backup."$($prefix)Exists") {
+                    $kind = [Microsoft.Win32.RegistryValueKind]::String
+                    try { $kind = [Microsoft.Win32.RegistryValueKind]$backup."$($prefix)Kind" } catch { }
+                    Set-ItemProperty -Path $perfPath -Name $valueName -Value $backup."$($prefix)Value" -Type $kind -Force
+                    Write-Log -Message "已恢复原始值 $valueName（$($backup."$($prefix)Kind")）: $ProcessName" -Level "INFO"
+                }
+                else {
+                    Remove-ItemProperty -Path $perfPath -Name $valueName -ErrorAction SilentlyContinue
+                }
+            }
         }
-        else {
-            Write-Host ("    [×] 未找到 " + $GameName + "-" + $ProcessName + " 的注册表项") -ForegroundColor Yellow
-            Write-Log -Message "未找到注册表项（无需删除）: $GameName ($ProcessName)" -Level "WARN"
-            return $false
+
+        # 仅清理本工具创建（原始不存在）的键，且只在完全为空时删除；他人内容一律保留
+        if (-not $backup.PerfOptionsExists) {
+            Remove-RegistryKeyIfEmpty -Path $perfPath
         }
+        if (-not $backup.ProcessKeyExists) {
+            Remove-RegistryKeyIfEmpty -Path $perfPath
+            Remove-RegistryKeyIfEmpty -Path $processPath
+        }
+
+        Remove-PerfOptionsBackup -ProcessName $ProcessName
+
+        Write-Host ("    [√] 已恢复/移除 " + $GameName + "-" + $ProcessName + " 的优先级设置") -ForegroundColor Green
+        Write-Log -Message "已恢复/移除注册表优先级: $GameName ($ProcessName)" -Level "INFO"
+        return "Removed"
     }
     catch {
         Write-Host ("    [×] 删除失败: " + $_.Exception.Message) -ForegroundColor Red
         Write-Log -Message "删除注册表优先级失败: $GameName ($ProcessName) - $($_.Exception.Message)" -Level "ERROR"
-        return $false
+        return "Error"
     }
 }
 
@@ -439,7 +628,9 @@ function Set-AllGamePriorities {
     }
 
     $setSuccess = 0
+    $total = 0
     foreach ($game in $script:GameList) {
+        $total++
         if (Set-GamePriority -GameName $game.Name -ProcessName $game.Process -CpuPriority $game.Cpu -IoPriority $game.Io) {
             $setSuccess++
         }
@@ -453,6 +644,7 @@ function Set-AllGamePriorities {
     Write-Host
 
     if (-not $Silent) { Read-Host "    按 Enter 键继续" }
+    return ($total -gt 0 -and $setSuccess -eq $total)
 }
 
 function Set-CustomGamePriority {
@@ -513,20 +705,23 @@ function Set-CustomGamePriority {
     # —— 静默模式：直接以参数调用，跳过所有交互 ——
     if ([string]::IsNullOrWhiteSpace($ProcessName)) {
         Write-Host "    [×] 静默模式必须提供 -ProcessName。" -ForegroundColor Red
-        return
+        return $false
     }
     [int]$cpuVal = $CpuPriority
     [int]$ioVal = $IoPriority
     if ($cpuVal -lt 1 -or $cpuVal -gt 6) {
         Write-Host "    [×] CPU 优先级无效（应为 1-6）。" -ForegroundColor Red
-        return
+        return $false
     }
     if ($ioVal -lt 0 -or $ioVal -gt 3) {
         Write-Host "    [×] I/O 优先级无效（应为 0-3）。" -ForegroundColor Red
-        return
+        return $false
     }
-    Set-GamePriority -GameName $ProcessName -ProcessName $ProcessName -CpuPriority $cpuVal -IoPriority $ioVal
-    Write-Host "    [√] 已设置 $ProcessName 优先级 (CPU=$cpuVal, IO=$ioVal)。" -ForegroundColor Green
+    $ok = Set-GamePriority -GameName $ProcessName -ProcessName $ProcessName -CpuPriority $cpuVal -IoPriority $ioVal
+    if ($ok) {
+        Write-Host "    [√] 已设置 $ProcessName 优先级 (CPU=$cpuVal, IO=$ioVal)。" -ForegroundColor Green
+    }
+    return $ok
 }
 
 function Show-SetSingleGameMenu {
@@ -575,22 +770,23 @@ function Remove-AllGamePriorities {
         if ($confirmDel -ne "Y" -and $confirmDel -ne "y") {
             Write-Host "    已取消删除操作" -ForegroundColor Yellow
             Start-Sleep -Seconds $script:SleepShort
-            return
+            return $true
         }
 
         Clear-Host
         Show-TitleBox "正在删除所有游戏优先级设置..."
     }
 
-    $success = 0
+    $removed = 0
+    $notOwned = 0
     $failed = 0
 
     foreach ($game in $script:GameList) {
-        if (Remove-GamePriority -GameName $game.Name -ProcessName $game.Process) {
-            $success++
-        }
-        else {
-            $failed++
+        $result = Remove-GamePriority -GameName $game.Name -ProcessName $game.Process
+        switch ($result) {
+            "Removed"  { $removed++ }
+            "NotOwned" { $notOwned++ }
+            default    { $failed++ }
         }
     }
 
@@ -598,14 +794,16 @@ function Remove-AllGamePriorities {
     Show-Line "═" 63
     Write-Host "    ║                    删除统计                                   ║" -ForegroundColor Cyan
     Show-Line "═" 63
-    Write-Host ("    ║              成功删除: " + $success + " 项") -ForegroundColor Green
-    Write-Host ("    ║              未找到项: " + $failed + " 项") -ForegroundColor Yellow
+    Write-Host ("    ║              已移除/恢复: " + $removed + " 项") -ForegroundColor Green
+    Write-Host ("    ║              无需处理:   " + $notOwned + " 项（本工具未设置过）") -ForegroundColor Yellow
+    Write-Host ("    ║              失败:       " + $failed + " 项") -ForegroundColor Red
     Show-Line "═" 63
     Write-Host
-    Write-Host "  注意:未找到项可能表示之前未修改过该进程优先级" -ForegroundColor Gray
+    Write-Host "  注意:无需处理表示此前未通过本工具修改过该进程优先级" -ForegroundColor Gray
     Write-Host
 
     if (-not $Silent) { Read-Host "    按 Enter 键继续" }
+    return ($failed -eq 0)
 }
 
 function Remove-CustomGamePriority {
@@ -631,10 +829,13 @@ function Remove-CustomGamePriority {
 
     if ([string]::IsNullOrWhiteSpace($ProcessName)) {
         Write-Host "    [×] 静默模式必须提供 -ProcessName。" -ForegroundColor Red
-        return
+        return $false
     }
-    Remove-GamePriority -GameName "自定义进程" -ProcessName $ProcessName
-    Write-Host "    [√] 已删除 $ProcessName 的优先级设置。" -ForegroundColor Green
+    $result = Remove-GamePriority -GameName "自定义进程" -ProcessName $ProcessName
+    if ($result -eq "Removed") {
+        Write-Host "    [√] 已恢复/移除 $ProcessName 的优先级设置。" -ForegroundColor Green
+    }
+    return ($result -ne "Error")
 }
 
 function Show-DeleteSingleGameMenu {
@@ -968,6 +1169,11 @@ function Clear-LoLCrossFolder {
 
     $lolPath = Find-LoLPath
     if (-not $lolPath) {
+        # 静默模式（GUI / WMI 回调）无交互能力，找不到路径直接报告失败，避免 Read-Host 挂起
+        if ($Silent) {
+            Write-Log -Message "未找到英雄联盟安装路径，静默模式跳过 Cross 清理" -Level "WARN"
+            return $false
+        }
         Write-Host "    未自动找到英雄联盟安装路径，请手动输入。" -ForegroundColor Yellow
         while ($true) {
             $inputPath = Read-Host "    请输入英雄联盟安装目录（如 C:\Riot Games\League of Legends）"
@@ -1015,7 +1221,7 @@ function Clear-LoLCrossFolder {
         Write-Host "    Cross 文件夹已干净，无需清理。" -ForegroundColor Green
         Write-Host
         if (-not $Silent) { Read-Host "    按 Enter 键继续" }
-        return
+        return $true
     }
 
     Write-Host "    检测到 Cross 文件夹中存在 $($items.Count) 个项目。" -ForegroundColor Yellow
@@ -1050,10 +1256,13 @@ function Clear-LoLCrossFolder {
         $failedItems | ForEach-Object { Write-Host "      $_" -ForegroundColor Red }
         Write-Host "    提示：请以管理员身份运行，并确认游戏 / 客户端已完全关闭后重试。" -ForegroundColor Yellow
         Write-Log -Message "Cross 文件夹清理失败 $($failedItems.Count) 项" -Level "WARN"
+        if (-not $Silent) { Read-Host "    按 Enter 键继续" }
+        return $false
     }
 
     Write-Host
     if (-not $Silent) { Read-Host "    按 Enter 键继续" }
+    return $true
 }
 # ===========================================
 
@@ -1113,6 +1322,77 @@ function Set-GamePowerPlanSettings {
     }
 }
 
+# 读取当前活动电源方案 GUID（解析失败返回 $null）
+function Get-ActivePowerPlanGuid {
+    $out = (powercfg /getactivescheme) 2>$null
+    if ($out -match '([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})') {
+        return $matches[1]
+    }
+    return $null
+}
+
+# 激活本工具电源方案前，把"当前活动方案"记录到 HKLM\SOFTWARE\GameOptimizer\PowerPlan，
+# 供删除时恢复（P1 所有权边界：不再固定切换到“平衡”）。记录失败仅告警。
+function Save-PreviousActivePowerPlan {
+    param([Parameter(Mandatory = $true)][string]$GamePlanGuid)
+    try {
+        $active = Get-ActivePowerPlanGuid
+        if (-not $active -or $active -ieq $GamePlanGuid) { return }
+        if (-not (Test-Path $script:PowerPlanStateRegPath)) {
+            New-Item -Path $script:PowerPlanStateRegPath -Force | Out-Null
+        }
+        Set-ItemProperty -Path $script:PowerPlanStateRegPath -Name PreviousActiveSchemeGuid -Value $active -Type String
+        Write-Log -Message "已记录激活游戏电源计划前的活动方案: $active" -Level "INFO"
+    }
+    catch {
+        Write-Log -Message "记录原活动电源方案失败（删除时将回退内置“平衡”）: $_" -Level "WARN"
+    }
+}
+
+# 恢复记录的“原活动方案”；记录缺失或方案已不存在时回退内置“平衡”。
+# 返回实际切换到的方案 GUID。
+function Restore-PreviousActivePowerPlan {
+    param([Parameter(Mandatory = $true)][string]$GamePlanGuid)
+    try {
+        if (Test-Path $script:PowerPlanStateRegPath) {
+            $recorded = (Get-ItemProperty -Path $script:PowerPlanStateRegPath -Name PreviousActiveSchemeGuid -ErrorAction SilentlyContinue).PreviousActiveSchemeGuid
+            if ($recorded -and ($recorded -ne $GamePlanGuid)) {
+                # 仅当记录的方案仍然存在时才恢复，避免切换到不存在的 GUID
+                $stillExists = powercfg /list | Select-String -SimpleMatch -Pattern $recorded
+                if ($stillExists) {
+                    powercfg /setactive $recorded 2>&1 | Out-Null
+                    if ($LASTEXITCODE -eq 0) {
+                        Write-Log -Message "已恢复删除前的活动电源方案: $recorded" -Level "INFO"
+                        return $recorded
+                    }
+                    Write-Log -Message "恢复原活动方案失败（exit $LASTEXITCODE），回退内置“平衡”" -Level "WARN"
+                }
+                else {
+                    Write-Log -Message "记录的原活动方案已不存在: $recorded，回退内置“平衡”" -Level "WARN"
+                }
+            }
+        }
+    }
+    catch {
+        Write-Log -Message "恢复原活动电源方案失败: $_" -Level "WARN"
+    }
+    powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e 2>&1 | Out-Null
+    Write-Log -Message "已切换到内置“平衡”方案（兜底）" -Level "INFO"
+    return "381b4222-f694-41f0-9685-ff5bb260df2e"
+}
+
+# 清除"原活动方案"记录（删除电源计划成功后调用）
+function Clear-PreviousActivePowerPlanRecord {
+    try {
+        if (Test-Path $script:PowerPlanStateRegPath) {
+            Remove-ItemProperty -Path $script:PowerPlanStateRegPath -Name PreviousActiveSchemeGuid -ErrorAction SilentlyContinue
+        }
+    }
+    catch {
+        Write-Log -Message "清除原活动方案记录失败: $_" -Level "WARN"
+    }
+}
+
 function New-GamePowerPlan {
     param([switch]$Silent)
 
@@ -1127,16 +1407,20 @@ function New-GamePowerPlan {
         Write-Host "    检测到已存在电源方案“$($script:GamePowerPlanName)”，将直接应用优化设置并激活。" -ForegroundColor Yellow
         try {
             Set-GamePowerPlanSettings -SchemeGuid $existingGuid
-            powercfg /setactive $existingGuid | Out-Null
+            Save-PreviousActivePowerPlan -GamePlanGuid $existingGuid
+            powercfg /setactive $existingGuid 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "powercfg /setactive 失败 (exit $LASTEXITCODE)" }
             Write-Host "`n[√] 电源方案已更新并激活：$($script:GamePowerPlanName)" -ForegroundColor Green
             Write-Log -Message "游戏电源计划已存在，已更新并激活" -Level "INFO"
+            if (-not $Silent) { Read-Host "    按 Enter 键继续" }
+            return $true
         }
         catch {
             Write-Host "[!] 更新电源计划失败：$_" -ForegroundColor Red
             Write-Log -Message "更新游戏电源计划失败: $_" -Level "ERROR"
+            if (-not $Silent) { Read-Host "    按 Enter 键继续" }
+            return $false
         }
-        if (-not $Silent) { Read-Host "    按 Enter 键继续" }
-        return
     }
 
     Write-Host "    正在基于“高性能”模板创建电源方案..." -ForegroundColor Cyan
@@ -1157,20 +1441,25 @@ function New-GamePowerPlan {
             Write-Host "[!] 无法获取新电源方案的 GUID，创建失败。" -ForegroundColor Red
             Write-Log -Message "获取游戏电源计划 GUID 失败" -Level "ERROR"
             if (-not $Silent) { Read-Host "    按 Enter 键继续" }
-            return
+            return $false
         }
 
         Set-GamePowerPlanSettings -SchemeGuid $newSchemeGuid
-        powercfg /setactive $newSchemeGuid | Out-Null
+        Save-PreviousActivePowerPlan -GamePlanGuid $newSchemeGuid
+        powercfg /setactive $newSchemeGuid 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "powercfg /setactive 失败 (exit $LASTEXITCODE)" }
 
         Write-Host "`n[√] 电源方案“$($script:GamePowerPlanName)”已创建并成功应用！当前生效中。" -ForegroundColor Green
         Write-Log -Message "游戏电源计划已创建并激活: $newSchemeGuid" -Level "INFO"
+        if (-not $Silent) { Read-Host "    按 Enter 键继续" }
+        return $true
     }
     catch {
         Write-Host "[!] 创建电源计划失败：$_" -ForegroundColor Red
         Write-Log -Message "创建游戏电源计划失败: $_" -Level "ERROR"
+        if (-not $Silent) { Read-Host "    按 Enter 键继续" }
+        return $false
     }
-    if (-not $Silent) { Read-Host "    按 Enter 键继续" }
 }
 
 function Remove-GamePowerPlan {
@@ -1184,32 +1473,33 @@ function Remove-GamePowerPlan {
     $guid = Find-GamePowerPlanGuid
     if (-not $guid) {
         Write-Host "    未找到电源方案“$($script:GamePowerPlanName)”，可能已被删除。" -ForegroundColor Yellow
-        Write-Log -Message "未找到游戏电源计划，无需删除" -Level "WARN"
+        Write-Log -Message "未找到游戏电源计划，无需删除（幂等）" -Level "WARN"
         if (-not $Silent) { Read-Host "    按 Enter 键继续" }
-        return
+        return $true
     }
 
-    # 若该方案当前正被使用，需先切换到内置“平衡”方案（381b4222-...）才能删除
-    $activeScheme = (powercfg /getactivescheme) -replace '.*:\s*'
-    $activeGuid = $null
-    if ($activeScheme -match '([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})') {
-        $activeGuid = $matches[1]
-    }
-    if ($activeGuid -and $activeGuid -eq $guid) {
-        Write-Host "    当前电源方案为待删除项，先切换到“平衡”方案..." -ForegroundColor Cyan
-        powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e | Out-Null
+    # 若该方案当前正被使用，先恢复记录的“原活动方案”（无记录时回退内置“平衡”）再删除
+    $activeGuid = Get-ActivePowerPlanGuid
+    if ($activeGuid -and $activeGuid -ieq $guid) {
+        $restored = Restore-PreviousActivePowerPlan -GamePlanGuid $guid
+        Write-Host "    当前电源方案为待删除项，已恢复原活动方案: $restored" -ForegroundColor Cyan
     }
 
     try {
-        powercfg /delete $guid | Out-Null
+        powercfg /delete $guid 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "powercfg /delete 失败 (exit $LASTEXITCODE)" }
+        Clear-PreviousActivePowerPlanRecord
         Write-Host "[√] 已删除电源方案“$($script:GamePowerPlanName)”。" -ForegroundColor Green
         Write-Log -Message "已删除游戏电源计划: $guid" -Level "INFO"
+        if (-not $Silent) { Read-Host "    按 Enter 键继续" }
+        return $true
     }
     catch {
         Write-Host "[!] 删除电源计划失败：$_" -ForegroundColor Red
         Write-Log -Message "删除游戏电源计划失败: $_" -Level "ERROR"
+        if (-not $Silent) { Read-Host "    按 Enter 键继续" }
+        return $false
     }
-    if (-not $Silent) { Read-Host "    按 Enter 键继续" }
 }
 # ===========================================
 
@@ -1320,42 +1610,59 @@ function Show-About {
     Read-Host "    按 Enter 键返回主菜单"
 }
 
-# 仅运行一次反作弊优化的快速入口（供快捷方式/手动一键优化场景）
+# 查询指定进程是否由本工具写入过 IFEO 优先级（检查本工具拥有的两个值，而非仅键是否存在，
+# 避免"键由其他工具创建但含其他值"时误报 ON）
 function Get-GamePriorityState {
     param([string]$ProcessName)
     if ([string]::IsNullOrWhiteSpace($ProcessName)) { return $false }
     $perfPath = Join-Path (Join-Path $script:RegPath $ProcessName) "PerfOptions"
-    return Test-Path $perfPath
+    $key = Get-Item -Path $perfPath -ErrorAction SilentlyContinue
+    if ($null -eq $key) { return $false }
+    return ($null -ne $key.GetValue('CpuPriorityClass') -or $null -ne $key.GetValue('IoPriority'))
 }
 
+# 只读状态查询。WMI 开关按 filter + consumer + binding 完整组合判定（而非仅 filter）。
+# 传入 -ProcessName 时附加 GamePriority 字段（该进程是否由本工具写入过 IFEO 优先级）。
 function Get-OptimizerStatus {
+    param([string]$ProcessName)
     $antiCheatWmi = $false
     $gameAffinityWmi = $false
     if (Assert-WindowsPowerShell) {
-        $antiCheatWmi = [bool](Get-WmiObject -Namespace $script:WmiNamespace -Class __EventFilter -Filter "Name='$($script:WmiFilterName)'" -ErrorAction SilentlyContinue)
-        $gameAffinityWmi = [bool](Get-WmiObject -Namespace $script:WmiNamespace -Class __EventFilter -Filter "Name='$($script:GameWmiFilterName)'" -ErrorAction SilentlyContinue)
+        $antiCheatWmi = Test-WmiSubscriptionExists -FilterName $script:WmiFilterName -ConsumerName $script:WmiConsumerName
+        $gameAffinityWmi = Test-WmiSubscriptionExists -FilterName $script:GameWmiFilterName -ConsumerName $script:GameWmiConsumerName
     }
     $powerPlanGuid = Find-GamePowerPlanGuid
-    return [PSCustomObject]@{
-        AntiCheatWmi   = $antiCheatWmi
-        GameAffinityWmi = $gameAffinityWmi
-        PowerPlanGuid  = $powerPlanGuid
-        GameListCount  = if ($script:GameList) { $script:GameList.Count } else { 0 }
+    $status = [PSCustomObject]@{
+        AntiCheatWmi    = [bool]$antiCheatWmi
+        GameAffinityWmi = [bool]$gameAffinityWmi
+        PowerPlanGuid   = $powerPlanGuid
+        GameListCount   = if ($script:GameList) { $script:GameList.Count } else { 0 }
     }
+    if (-not [string]::IsNullOrWhiteSpace($ProcessName)) {
+        $status | Add-Member -NotePropertyName GamePriority -NotePropertyValue ([bool](Get-GamePriorityState -ProcessName $ProcessName))
+    }
+    return $status
 }
 
-Export-ModuleMember -Function `
-    Write-Log, Test-Admin, Initialize-Console, Write-Status, `
-    Optimize-RunningProcess, Assert-WindowsPowerShell, `
-    Remove-WMISubscription, New-WMISubscription, `
-    New-GameAffinityWmiSubscription, Remove-GameAffinityWmiSubscription, Optimize-GameAffinity, `
-    New-DesktopShortcut, `
-    Set-GamePriority, Remove-GamePriority, `
-    Find-LoLPath, Clear-LoLCrossFolder, Test-LoLCrossFolder, `
-    Show-Line, Show-TitleBox, Show-GameList, `
-    Set-AllGamePriorities, Set-CustomGamePriority, Show-SetSingleGameMenu, `
-    Remove-AllGamePriorities, Remove-CustomGamePriority, Show-DeleteSingleGameMenu, `
-    Show-GamePriorityMenu, Show-GameAffinityMenu, Show-AntiCheatAutoMenu, Show-GamePowerPlanMenu, Show-MainMenu, Invoke-OptimizeAndExit, `
-    New-GamePowerPlan, Remove-GamePowerPlan, Get-OptimizerStatus, Get-GamePriorityState, `
-    Enable-AllOptimizations, Read-MenuInput, Show-About
+# 把 Get-OptimizerStatus 的结果转换为结构化状态 DTO（供 GUI 解析 JSON，不依赖 stdout 文本标记）
+function ConvertTo-StatusDto {
+    param(
+        [Parameter(Mandatory = $true)] $Status
+    )
+    $dto = [ordered]@{
+        antiCheatWmi    = [bool]$Status.AntiCheatWmi
+        gameAffinityWmi = [bool]$Status.GameAffinityWmi
+        powerPlan       = [PSCustomObject]@{
+            exists = [bool]$Status.PowerPlanGuid
+            guid   = $Status.PowerPlanGuid
+        }
+    }
+    if ($Status.PSObject.Properties['GamePriority']) {
+        $dto.gamePriority = [PSCustomObject]@{ on = [bool]$Status.GamePriority }
+    }
+    return [PSCustomObject]$dto
+}
+
+# 模块导出统一由聚合门面 GameOptimizer.Core.psm1 末尾的 Export-ModuleMember 声明
+# （基线报告 §7.8：收敛为门面单点，避免两份导出清单漂移）。
 # ===========================================

@@ -24,12 +24,14 @@
 
         <Label Grid.Row="2" Grid.Column="0" Content="CPU 优先级" Foreground="White" VerticalAlignment="Center"/>
         <ComboBox x:Name="CmbCpu" Grid.Row="2" Grid.Column="1" Margin="0,4">
+            <!-- 顺序必须与 IFEO CpuPriorityClass 数值语义一致（1=Idle 2=Normal 3=High 4=Realtime 5=BelowNormal 6=AboveNormal），
+                 SelectedIndex = 数值 - 1（见 GameInputDialog.ApplyTo） -->
             <ComboBoxItem Content="1 - 空闲 (Idle)"/>
-            <ComboBoxItem Content="2 - 低于正常 (BelowNormal)"/>
-            <ComboBoxItem Content="3 - 正常 (Normal)"/>
-            <ComboBoxItem Content="4 - 高于正常 (AboveNormal)"/>
-            <ComboBoxItem Content="5 - 高 (High)"/>
-            <ComboBoxItem Content="6 - 实时 (Realtime)"/>
+            <ComboBoxItem Content="2 - 正常 (Normal)"/>
+            <ComboBoxItem Content="3 - 高 (High，推荐)"/>
+            <ComboBoxItem Content="4 - 实时 (Realtime)"/>
+            <ComboBoxItem Content="5 - 低于正常 (BelowNormal)"/>
+            <ComboBoxItem Content="6 - 高于正常 (AboveNormal)"/>
         </ComboBox>
 
         <Label Grid.Row="3" Grid.Column="0" Content="I/O 优先级" Foreground="White" VerticalAlignment="Center"/>

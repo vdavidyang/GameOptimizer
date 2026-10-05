@@ -45,6 +45,8 @@ param(
     [switch]$QueryGameAffinityWmi,
     [switch]$QueryPowerPlan,
     [switch]$QueryGamePriority,
+    # 结构化状态查询（一次输出全部状态 DTO，供 GUI 以 JSON 解析）
+    [switch]$QueryStatus,
     # 一键全开：顺序应用全部优化（供 CLI / 快捷方式静默调用）
     [switch]$OneClickOptimize
 )
@@ -82,41 +84,37 @@ if ($Silent) {
     if ($ok) { exit 0 } else { exit 2 }
 }
 
-# —— GUI 静默开关分支（全部无交互、仅输出到 stdout / 日志）——
-if ($InstallAntiCheatWmi)  { New-WMISubscription; exit 0 }
-if ($RemoveAntiCheatWmi)  { Remove-WMISubscription; exit 0 }
-if ($InstallGameAffinityWmi) { New-GameAffinityWmiSubscription; exit 0 }
-if ($RemoveGameAffinityWmi) { Remove-GameAffinityWmiSubscription; exit 0 }
-if ($NewPowerPlan)  { New-GamePowerPlan -Silent; exit 0 }
-if ($RemovePowerPlan) { Remove-GamePowerPlan -Silent; exit 0 }
-if ($ClearLoLCross)  { Clear-LoLCrossFolder -Silent; exit 0 }
-if ($NewShortcut)   { New-DesktopShortcut; exit 0 }
-if ($ReloadGameList) { Import-GameList; Write-Host "[√] 游戏列表已从 games.json 重新加载。"; exit 0 }
-if ($SetAllGamePriorities)    { Set-AllGamePriorities -Silent; exit 0 }
-if ($RemoveAllGamePriorities) { Remove-AllGamePriorities -Silent; exit 0 }
+# —— GUI 静默开关分支（无交互，stdout 仅输出结果；失败映射为退出码 1）——
+if ($InstallAntiCheatWmi)    { if (New-WMISubscription) { exit 0 } else { exit 1 } }
+if ($RemoveAntiCheatWmi)     { if (Remove-WMISubscription) { exit 0 } else { exit 1 } }
+if ($InstallGameAffinityWmi) { if (New-GameAffinityWmiSubscription) { exit 0 } else { exit 1 } }
+if ($RemoveGameAffinityWmi)  { if (Remove-GameAffinityWmiSubscription) { exit 0 } else { exit 1 } }
+if ($NewPowerPlan)           { if (New-GamePowerPlan -Silent) { exit 0 } else { exit 1 } }
+if ($RemovePowerPlan)        { if (Remove-GamePowerPlan -Silent) { exit 0 } else { exit 1 } }
+if ($ClearLoLCross)          { if (Clear-LoLCrossFolder -Silent) { exit 0 } else { exit 1 } }
+if ($NewShortcut)            { if (New-DesktopShortcut) { exit 0 } else { exit 1 } }
+if ($ReloadGameList)         { Import-GameList | Out-Null; Write-Host "[√] 游戏列表已从 games.json 重新加载。"; exit 0 }
+if ($SetAllGamePriorities)   { if (Set-AllGamePriorities -Silent) { exit 0 } else { exit 1 } }
+if ($RemoveAllGamePriorities){ if (Remove-AllGamePriorities -Silent) { exit 0 } else { exit 1 } }
 if ($SetCustomGamePriority) {
-    Set-CustomGamePriority -Silent -ProcessName $CustomProcess -CpuPriority $CustomCpu -IoPriority $CustomIo
-    exit 0
+    if (Set-CustomGamePriority -Silent -ProcessName $CustomProcess -CpuPriority $CustomCpu -IoPriority $CustomIo) { exit 0 } else { exit 1 }
 }
 if ($RemoveCustomGamePriority) {
-    Remove-CustomGamePriority -Silent -ProcessName $CustomProcess
-    exit 0
+    if (Remove-CustomGamePriority -Silent -ProcessName $CustomProcess) { exit 0 } else { exit 1 }
 }
 
-# 只读状态查询：输出固定标记行，便于 GUI 解析
-if ($QueryAntiCheatWmi -or $QueryGameAffinityWmi -or $QueryPowerPlan -or $QueryGamePriority) {
-    $status = Get-OptimizerStatus
-    if ($QueryAntiCheatWmi)   { Write-Output ($(if ($status.AntiCheatWmi) { "OK" } else { "MISSING" })) }
-    if ($QueryGameAffinityWmi){ Write-Output ($(if ($status.GameAffinityWmi) { "OK" } else { "MISSING" })) }
-    if ($QueryPowerPlan)      { Write-Output ($(if ($status.PowerPlanGuid) { "OK|" + $status.PowerPlanGuid } else { "MISSING" })) }
-    if ($QueryGamePriority)   { Write-Output ($(if (Get-GamePriorityState -ProcessName $CustomProcess) { "ON" } else { "OFF" })) }
+# 只读状态查询：输出单行 JSON 结构化 DTO（由 GUI 用 System.Text.Json 解析，
+# 不再依赖 OK/MISSING 等文本标记）。带 -CustomProcess 时 DTO 附加 gamePriority 字段。
+if ($QueryAntiCheatWmi -or $QueryGameAffinityWmi -or $QueryPowerPlan -or $QueryGamePriority -or $QueryStatus) {
+    $processName = if ($QueryGamePriority -or $QueryStatus) { $CustomProcess } else { $null }
+    $status = Get-OptimizerStatus -ProcessName $processName
+    Write-Output ((ConvertTo-StatusDto -Status $status) | ConvertTo-Json -Compress -Depth 4)
     exit 0
 }
 
 # 一键全开：顺序应用全部优化（无交互）
 if ($OneClickOptimize) {
-    Enable-AllOptimizations -Silent
-    exit 0
+    if (Enable-AllOptimizations -Silent) { exit 0 } else { exit 1 }
 }
 
 Initialize-Console -Title "鱼腥味的游戏优化工具箱"

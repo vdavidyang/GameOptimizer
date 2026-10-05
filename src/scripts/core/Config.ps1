@@ -37,7 +37,8 @@ $script:AntiCheatProcessDefault = @{
 # 缺失/解析失败/无 AntiCheat 段时回退 $script:AntiCheatProcessDefault。
 $script:AntiCheatProcessSettings = $script:AntiCheatProcessDefault.Clone()
 
-# 命名优先级 
+# 命名优先级（反作弊运行时 ProcessPriorityClass 名称 -> 中文；仅这 5 个允许出现在
+# games.json 的 antiCheat 配置中，Realtime 对反作弊过于危险故不开放）
 $script:PriorityMap = @{
     "Idle"        = "低"
     "BelowNormal" = "低于正常"
@@ -46,9 +47,26 @@ $script:PriorityMap = @{
     "High"        = "高"
 }
 
-# 游戏优先级数值 -> 文本映射（供 Set-GamePriority 日志/提示使用）
-#   Cpu 优先级类：Idle=1, BelowNormal=2, Normal=3, AboveNormal=4, High=5, Realtime=6
-#   Io 优先级：0=VeryLow, 1=Low, 2=Normal, 3=High
+# 游戏优先级具名映射（领域模型的唯一权威定义，配置 / GUI 显示 / IFEO 写入 / 文档共用）
+#   Cpu 优先级类（与 Windows IFEO CpuPriorityClass 语义严格一致）：
+#     1=Idle, 2=Normal, 3=High, 4=Realtime, 5=BelowNormal, 6=AboveNormal
+#   Io 优先级（与 Windows IoPriority 语义一致）：0=VeryLow, 1=Low, 2=Normal, 3=High
+$script:CpuPriorityNames = @{
+    1 = "Idle"
+    2 = "Normal"
+    3 = "High"
+    4 = "Realtime"
+    5 = "BelowNormal"
+    6 = "AboveNormal"
+}
+$script:IoPriorityNames = @{
+    0 = "VeryLow"
+    1 = "Low"
+    2 = "Normal"
+    3 = "High"
+}
+
+# 数值 -> 中文显示文本（供 CLI 日志/提示使用，数值语义以上方 *PriorityNames 为准）
 $script:CpuPriorityMap = @{
     1 = "空闲 (Idle)"
     2 = "正常 (Normal)"
@@ -81,18 +99,37 @@ $script:GameWmiConsumerName = "GameAffinityOptimizerConsumer"
 # 游戏 / 反作弊 注册表优先级（IFEO）配置
 $script:RegPath = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options"
 
+# 本工具拥有的系统状态记录（所有权边界）：
+#   PerfOptionsBackup  记录写入 IFEO PerfOptions 前的原始值/类型/是否存在，供精确恢复
+#   PowerPlan          记录创建游戏电源计划前的活动方案 GUID，供删除时恢复
+$script:IfeoBackupRegPath = "HKLM:\SOFTWARE\GameOptimizer\PerfOptionsBackup"
+$script:PowerPlanStateRegPath = "HKLM:\SOFTWARE\GameOptimizer\PowerPlan"
+
 # 游戏进程列表（外置于 games.json，可直接编辑增删，无需改源码）
 # 若设置了 $env:GameOptimizerDataDir（MSIX 沙箱等只读安装场景），优先使用可写数据目录，
-# 否则沿用模块同目录。脚本版不设置该变量，行为不变。
+# 否则沿用模块根目录。脚本版不设置该变量，行为不变。
+# 注意：本片段位于 core\ 子目录，$PSScriptRoot 指向 core\，模块根目录需回退一级
+# （与 WmiScriptPath 的定位方式一致；修复 core/ 拆分引入的数据目录回归）。
+$script:ModuleDir = Split-Path -Path $PSScriptRoot -Parent
 $script:DataDir = if ($env:GameOptimizerDataDir -and (Test-Path $env:GameOptimizerDataDir)) {
     $env:GameOptimizerDataDir
 } else {
-    $PSScriptRoot
+    $script:ModuleDir
 }
 $script:GameListFile = Join-Path $script:DataDir "games.json"
 
+# games.json 根对象格式的当前 schema 版本：
+#   { "schemaVersion": 1, "games": [...], "antiCheat": [...] }
+# 旧数组格式在加载时自动迁移为本结构（保留全部自定义项）。
+$script:GameListSchemaVersion = 1
+
+# 日志文件与轮转阈值（日志写入数据目录，与 games.json 同目录）
+$script:LogFile = Join-Path $script:DataDir "optimizer.log"
+$script:LogMaxBytes = 5MB
+$script:LogMaxBackups = 2
+
 # 内置兜底列表：games.json 缺失 / 解析失败时回退，确保工具仍可使用
-#   Cpu 优先级类：Idle=1, BelowNormal=2, Normal=3, AboveNormal=4, High=5, Realtime=6
+#   Cpu 优先级类（IFEO 语义）：1=Idle 2=Normal 3=High 4=Realtime 5=BelowNormal 6=AboveNormal
 #   Io 优先级：0=VeryLow, 1=Low, 2=Normal, 3=High
 $script:GameListDefault = @(
     @{ Name = "英雄联盟"; Process = "League of Legends.exe"; Cpu = 3; Io = 3 }
