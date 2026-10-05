@@ -262,7 +262,8 @@ public partial class AutoOptimizeViewModel : ObservableObject
         {
             Games = settings.Games,
             AntiCheat = settings.AntiCheat,
-            Callback = BuildCallback(KnownIdentifiers.WorkerCommandOptimizeAntiCheat),
+            AntiCheatCallback = BuildCallback(KnownIdentifiers.WorkerCommandOptimizeAntiCheat),
+            GameAffinityCallback = BuildCallback(KnownIdentifiers.WorkerCommandOptimizeGameAffinity),
         };
 
         _lastOneClick = null;

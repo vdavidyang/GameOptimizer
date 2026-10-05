@@ -42,14 +42,18 @@ public sealed record OneClickResult(IReadOnlyList<OneClickStepResult> Steps)
             .ToList();
 }
 
-/// <summary>一键全开的执行输入（游戏与反作弊配置 + Worker 回调目标）。</summary>
+/// <summary>一键全开的执行输入（游戏与反作弊配置 + 两条订阅各自的 Worker 回调命令）。</summary>
 public sealed record OneClickRequest
 {
     public required IReadOnlyList<GameDefinition> Games { get; init; }
 
     public required IReadOnlyList<AntiCheatDefinition> AntiCheat { get; init; }
 
-    public required WorkerCallbackCommand Callback { get; init; }
+    /// <summary>反作弊订阅回调命令（Worker "optimize-anticheat"）。</summary>
+    public required WorkerCallbackCommand AntiCheatCallback { get; init; }
+
+    /// <summary>游戏相关性订阅回调命令（Worker "optimize-game-affinity"）。</summary>
+    public required WorkerCallbackCommand GameAffinityCallback { get; init; }
 }
 
 /// <summary>一键全开的单个步骤定义（稳定 ID + 展示名；供 UI 预先呈现进度列表）。</summary>
@@ -103,7 +107,7 @@ public sealed class OneClickOptimizationService
 
         steps.Add(RunStep(OneClickStepIds.AntiCheatSubscription, StepName(OneClickStepIds.AntiCheatSubscription), cancellation, () =>
         {
-            var result = _antiCheatSubscriptions.Enable(request.AntiCheat, request.Callback);
+            var result = _antiCheatSubscriptions.Enable(request.AntiCheat, request.AntiCheatCallback);
             return result.Succeeded
                 ? OperationItemResult.Success(OneClickStepIds.AntiCheatSubscription)
                 : OperationItemResult.Failure(OneClickStepIds.AntiCheatSubscription, result.Error ?? "创建订阅失败");
@@ -142,7 +146,7 @@ public sealed class OneClickOptimizationService
 
         steps.Add(RunStep(OneClickStepIds.GameAffinitySubscription, StepName(OneClickStepIds.GameAffinitySubscription), cancellation, () =>
         {
-            var result = _gameAffinitySubscriptions.Enable(request.Games, request.Callback);
+            var result = _gameAffinitySubscriptions.Enable(request.Games, request.GameAffinityCallback);
             return result.Succeeded
                 ? OperationItemResult.Success(OneClickStepIds.GameAffinitySubscription)
                 : OperationItemResult.Failure(OneClickStepIds.GameAffinitySubscription, result.Error ?? "创建订阅失败");

@@ -18,6 +18,7 @@ public sealed class OneClickOptimizationServiceTests
     {
         public List<string> CreatedFilters { get; } = [];
         public List<string> RemovedFilters { get; } = [];
+        public Dictionary<string, WmiSubscriptionRequest> CreatedByFilter { get; } = [];
         public Func<WmiSubscriptionRequest, WmiOperationResult> OnCreate { get; set; } = _ => WmiOperationResult.Ok;
         public Func<string, string, WmiOperationResult> OnRemove { get; set; } = (_, _) => WmiOperationResult.Ok;
 
@@ -27,6 +28,7 @@ public sealed class OneClickOptimizationServiceTests
         public WmiOperationResult Create(WmiSubscriptionRequest request)
         {
             CreatedFilters.Add(request.FilterName);
+            CreatedByFilter[request.FilterName] = request;
             return OnCreate(request);
         }
 
@@ -123,9 +125,12 @@ public sealed class OneClickOptimizationServiceTests
     {
         Games = Games,
         AntiCheat = Targets,
-        Callback = WorkerCallbackCommand.Create(
+        AntiCheatCallback = WorkerCallbackCommand.Create(
             @"C:\Program Files\GameOptimizer\Worker\GameOptimizer.Worker.exe",
             KnownIdentifiers.WorkerCommandOptimizeAntiCheat),
+        GameAffinityCallback = WorkerCallbackCommand.Create(
+            @"C:\Program Files\GameOptimizer\Worker\GameOptimizer.Worker.exe",
+            KnownIdentifiers.WorkerCommandOptimizeGameAffinity),
     };
 
     private static OneClickOptimizationService CreateService(
@@ -165,6 +170,22 @@ public sealed class OneClickOptimizationServiceTests
         Assert.Equal(OperationStatus.Skipped, result.Steps.Single(s => s.Id == OneClickStepIds.AntiCheatImmediate).Status);
         Assert.All(result.Steps.Where(s => s.Id != OneClickStepIds.AntiCheatImmediate), s =>
             Assert.Equal(OperationStatus.Succeeded, s.Status));
+    }
+
+    [Fact]
+    public void Enable_RegistersPerSubscriptionWorkerCommands()
+    {
+        var manager = new FakeWmiManager();
+        var service = CreateService(manager);
+
+        var result = service.Enable(Request());
+
+        Assert.False(result.HasFailures);
+        // 两条订阅的回调命令行必须各自指向对应的 Worker 命令（与 P4 迁移器语义一致）。
+        var antiCheat = manager.CreatedByFilter[KnownIdentifiers.AntiCheatWmiFilterName];
+        Assert.EndsWith(KnownIdentifiers.WorkerCommandOptimizeAntiCheat, antiCheat.ConsumerCommandLineTemplate, StringComparison.Ordinal);
+        var affinity = manager.CreatedByFilter[KnownIdentifiers.GameAffinityWmiFilterName];
+        Assert.EndsWith(KnownIdentifiers.WorkerCommandOptimizeGameAffinity, affinity.ConsumerCommandLineTemplate, StringComparison.Ordinal);
     }
 
     [Fact]
