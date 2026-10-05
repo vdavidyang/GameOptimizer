@@ -289,9 +289,9 @@ GUI 支持：`Get-OptimizerStatus` `Get-GamePriorityState`（只读状态查询�
 
 ---
 
-## 11. WinUI 3 重构（进行中，P0~P3 已完成）
+## 11. WinUI 3 重构（进行中，P0~P4 已完成）
 
-仓库正处于 PowerShell → WinUI 3/C# 的分阶段重构（见 `docs/refactor-execution-plan.md`；P0~P3 报告在同目录）。**P6 之前，第 1~10 节描述的 PowerShell 应用仍是面向用户的产品**；本节描述新增的 C# 解决方案。
+仓库正处于 PowerShell → WinUI 3/C# 的分阶段重构（见 `docs/refactor-execution-plan.md`；P0~P4 报告在同目录）。**P6 之前，第 1~10 节描述的 PowerShell 应用仍是面向用户的产品**；本节描述新增的 C# 解决方案。
 
 ### .NET 10 解决方案（`GameOptimizer.slnx`）
 
@@ -303,7 +303,8 @@ src/
                            powercfg（PowerPlanAdapter，OEM 解码）、进程（WindowsProcessController）、
                            路径探测（LoLPathProber）、快捷方式（COM）；ProgramData 数据目录与 ACL 加固
                            （net10.0-windows10.0.19041.0）
-  GameOptimizer.Worker/    无界面 Worker（WMI 回调目标，P4 接入订阅；selfcheck/--version；退出码 0/1/2）
+  GameOptimizer.Worker/    无界面 Worker（WMI 回调目标 + 维护命令：optimize-anticheat / optimize-game-affinity /
+                           migrate-wmi / uninstall / selfcheck / 版本输出；退出码 0=成功 1=失败 2=用法错误）
   GameOptimizer.App/       WinUI 3 unpackaged 状态页（requireAdministrator，MVVM + DI 组合根；P3 全部用例已注册，P5 接页面）
   Installer/GameOptimizer.nsi   新 NSIS 安装脚本（自包含 Windows App SDK Runtime + icacls ACL 加固）
 tests/
@@ -319,7 +320,7 @@ P1 报告一致；优化功能的用例→适配器映射见 `docs/refactor-p3-r
 
 ```powershell
 dotnet build GameOptimizer.slnx -c Release        # 必须零警告零错误
-dotnet test GameOptimizer.slnx -c Release         # Core 79 项 + Windows 14 项（集成组自动跳过）
+dotnet test GameOptimizer.slnx -c Release         # Core 108 项 + Windows 16 项（集成组自动跳过）
 pwsh scripts/build-winui.ps1                      # build + test + publish + NSIS 全链路
 ```
 
