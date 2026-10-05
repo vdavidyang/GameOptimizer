@@ -40,6 +40,52 @@ public partial class App : Application
         Services = BuildServices();
         _mainWindow = Services.GetRequiredService<MainWindow>();
         _mainWindow.Activate();
+        MigrateLegacyWmiSubscriptionsInBackground();
+    }
+
+    /// <summary>
+    /// P4 首次启动迁移（计划 §3 P4"安装/首次启动迁移"）：仅在检测到指向旧 PowerShell 脚本的
+    /// 订阅时才修改系统，否则为只读查询空操作；后台执行，结果写入 gui.log。
+    /// Worker 路径按安装布局解析（&lt;App 目录&gt;\Worker）；开发运行等布局不存在时迁移如实失败，
+    /// 不做任何修改，旧订阅保持不变。
+    /// </summary>
+    private void MigrateLegacyWmiSubscriptionsInBackground()
+    {
+        _ = Task.Run(() =>
+        {
+            var logger = Services?.GetService<ILoggerFactory>()?.CreateLogger("GameOptimizer.App");
+            try
+            {
+                var migrator = Services!.GetRequiredService<WmiLegacySubscriptionMigrator>();
+                var worker = Services.GetRequiredService<WorkerInstallation>();
+                var result = migrator.Migrate(worker);
+
+                foreach (var note in result.Notes)
+                {
+                    logger?.LogWarning("旧订阅迁移备注：{Note}", note);
+                }
+
+                foreach (var item in result.Items)
+                {
+                    logger?.LogInformation("旧订阅迁移[{Kind}]：{Outcome}{Detail}",
+                        item.Kind, item.Outcome, string.IsNullOrEmpty(item.Detail) ? string.Empty : $" —— {item.Detail}");
+                }
+
+                if (result.StraysRemoved > 0)
+                {
+                    logger?.LogInformation("已精确清理散落旧订阅 {Count} 条", result.StraysRemoved);
+                }
+
+                if (!result.Succeeded)
+                {
+                    logger?.LogError("旧 WMI 订阅迁移失败：{Error}", result.Error);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger?.LogError(ex, "旧 WMI 订阅迁移未执行（旧订阅保持不变，不影响应用其余功能）");
+            }
+        });
     }
 
     private IServiceProvider BuildServices()
@@ -56,6 +102,14 @@ public partial class App : Application
         services.AddSingleton<IProcessController, WindowsProcessController>();
         services.AddSingleton<ISystemInformation, WindowsSystemInformation>();
         services.AddSingleton<IWmiSubscriptionManager, WmiSubscriptionManager>();
+        services.AddSingleton<AntiCheatSubscriptionService>();
+        services.AddSingleton<LegacyWmiSubscriptionFinder>();
+        services.AddSingleton<ILegacyWmiSubscriptionFinder>(sp => sp.GetRequiredService<LegacyWmiSubscriptionFinder>());
+        services.AddSingleton<ILegacyWmiSubscriptionRemover>(sp => sp.GetRequiredService<LegacyWmiSubscriptionFinder>());
+        services.AddSingleton<WmiLegacySubscriptionMigrator>();
+        // P4：订阅回调指向安装布局内的 Worker（NSIS 安装到 <App 目录>\Worker）；
+        // 迁移在首次启动时后台执行。卸载清理不在 App 注册（由安装程序调用 Worker uninstall 命令）。
+        services.AddSingleton(WorkerInstallation.FromAppBase());
         services.AddSingleton<IPowerPlanAdapter, PowerPlanAdapter>();
         services.AddSingleton<IPowerPlanStateStore, PowerPlanStateStore>();
         services.AddSingleton<ILoLPathProber, LoLPathProber>();
