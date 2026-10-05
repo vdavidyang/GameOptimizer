@@ -1,6 +1,8 @@
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.IO;
+using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Status;
+using GameOptimizer.Windows.CrossClean;
 using GameOptimizer.Windows.IO;
 using GameOptimizer.Windows.SystemInterop;
 using Xunit;
@@ -68,7 +70,7 @@ public sealed class SystemIntegrationTests
     }
 
     [Fact]
-    public void IfeoPriorityInspector_UnknownProcess_ReturnsOff()
+    public void IfeoPriorityStore_UnknownProcess_ReturnsOff()
     {
         if (!IntegrationEnabled)
         {
@@ -76,14 +78,14 @@ public sealed class SystemIntegrationTests
             return;
         }
 
-        var state = new IfeoPriorityInspector().GetPriorityState("definitely-not-a-real-process.exe");
+        var state = new IfeoPriorityStore().GetPriorityState("definitely-not-a-real-process.exe");
 
         Assert.True(state.QuerySucceeded, state.Error);
         Assert.False(state.On);
     }
 
     [Fact]
-    public void IfeoPriorityInspector_RejectsPathLikeProcessNames()
+    public void IfeoPriorityStore_RejectsPathLikeProcessNames()
     {
         if (!IntegrationEnabled)
         {
@@ -91,7 +93,7 @@ public sealed class SystemIntegrationTests
             return;
         }
 
-        var state = new IfeoPriorityInspector().GetPriorityState(@"..\evil\proc.exe");
+        var state = new IfeoPriorityStore().GetPriorityState(@"..\evil\proc.exe");
 
         Assert.False(state.QuerySucceeded);
         Assert.NotNull(state.Error);

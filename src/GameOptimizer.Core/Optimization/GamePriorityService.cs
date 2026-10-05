@@ -1,0 +1,71 @@
+using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Operations;
+using GameOptimizer.Core.Settings;
+
+namespace GameOptimizer.Core.Optimization;
+
+/// <summary>
+/// 游戏 IFEO 优先级批量/单项设置与删除用例（P3-1）。
+/// 系统访问全部经由 <see cref="IProcessPriorityStore"/>（Windows 注册表适配器），本用例只做编排与统计。
+/// </summary>
+public sealed class GamePriorityService
+{
+    private readonly IProcessPriorityStore _store;
+
+    public GamePriorityService(IProcessPriorityStore store) => _store = store;
+
+    /// <summary>按游戏列表逐项写入 IFEO 优先级（语义对齐 PS 版 Set-AllGamePriorities）。</summary>
+    public BatchOperationResult SetAll(IReadOnlyList<GameDefinition> games)
+    {
+        var items = new List<OperationItemResult>();
+        foreach (var game in games)
+        {
+            items.Add(SetSingle(game));
+        }
+
+        return new BatchOperationResult(items);
+    }
+
+    public OperationItemResult SetSingle(GameDefinition game) =>
+        SetPriority(game.Name, game.Process, game.Cpu, game.Io);
+
+    /// <summary>自定义进程设置（语义对齐 PS 版 Set-CustomGamePriority 静默分支：先校验再写入）。</summary>
+    public OperationItemResult SetCustom(string processName, CpuPriority cpu, IoPriority io, string? displayName = null)
+    {
+        var probe = new GameDefinition { Name = displayName ?? processName, Process = processName, Cpu = cpu, Io = io };
+        if (!GameSettingsValidator.IsValid(probe))
+        {
+            return OperationItemResult.Failure(processName, "无效输入：进程名不得为空，CPU 优先级须为 1-6，I/O 优先级须为 0-3");
+        }
+
+        return SetPriority(probe.Name, probe.Process, probe.Cpu, probe.Io);
+    }
+
+    /// <summary>按游戏列表逐项删除并精确恢复（NotOwned 计为跳过，不算失败；对齐 PS 版 Remove-AllGamePriorities 统计）。</summary>
+    public BatchOperationResult RemoveAll(IReadOnlyList<GameDefinition> games)
+    {
+        var items = new List<OperationItemResult>();
+        foreach (var game in games)
+        {
+            var result = _store.RemovePriority(game.Process);
+            items.Add(result.Status switch
+            {
+                PriorityRemovalStatus.Removed => OperationItemResult.Success(game.Name, "已恢复/移除本工具写入的优先级"),
+                PriorityRemovalStatus.NotOwned => OperationItemResult.Skipped(game.Name, "本工具未设置过该进程的优先级，未做修改"),
+                _ => OperationItemResult.Failure(game.Name, result.Error ?? "删除失败"),
+            });
+        }
+
+        return new BatchOperationResult(items);
+    }
+
+    public PriorityRemovalResult RemoveSingle(string processName) => _store.RemovePriority(processName);
+
+    private OperationItemResult SetPriority(string displayName, string processName, CpuPriority cpu, IoPriority io)
+    {
+        var result = _store.SetPriority(processName, cpu, io);
+        return result.Succeeded
+            ? OperationItemResult.Success(displayName, $"已设置 {processName} 的 CPU/I/O 优先级")
+            : OperationItemResult.Failure(displayName, result.Error ?? "设置失败");
+    }
+}

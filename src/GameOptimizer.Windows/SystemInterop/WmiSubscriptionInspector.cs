@@ -40,7 +40,7 @@ public sealed class WmiSubscriptionInspector : IWmiSubscriptionInspector
         };
     }
 
-    private static ManagementBaseObject? GetSingleInstance(ManagementScope scope, string className, string name)
+    internal static ManagementBaseObject? GetSingleInstance(ManagementScope scope, string className, string name)
     {
         // 名称来自本工具常量，但仍按 P1 纪律做 WQL 单引号转义，防御性一致。
         var escaped = name.Replace("'", "''", StringComparison.Ordinal);
@@ -53,7 +53,7 @@ public sealed class WmiSubscriptionInspector : IWmiSubscriptionInspector
         return null;
     }
 
-    private static bool BindingExists(ManagementScope scope, string? filterRelPath, string? consumerRelPath)
+    internal static bool BindingExists(ManagementScope scope, string? filterRelPath, string? consumerRelPath)
     {
         if (string.IsNullOrEmpty(filterRelPath) || string.IsNullOrEmpty(consumerRelPath))
         {

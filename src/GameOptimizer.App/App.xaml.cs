@@ -2,6 +2,7 @@ using GameOptimizer.App.ViewModels;
 
 using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Logging;
+using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
 using GameOptimizer.Windows.IO;
@@ -45,9 +46,19 @@ public partial class App : Application
         var services = new ServiceCollection();
         services.AddSingleton<IGameDataLocations>(locations);
         services.AddSingleton<IGameSettingsStore>(new JsonGameSettingsStore(locations.GamesJsonPath));
+        // P3：IFEO 优先级存储（同一单例同时实现只读状态查询接口）。
+        services.AddSingleton<IProcessPriorityStore, IfeoPriorityStore>();
+        services.AddSingleton<IProcessController, WindowsProcessController>();
+        services.AddSingleton<ISystemInformation, WindowsSystemInformation>();
+        services.AddSingleton<IWmiSubscriptionManager, WmiSubscriptionManager>();
+        services.AddSingleton<GamePriorityService>();
+        services.AddSingleton<RuntimeOptimizationService>();
+        services.AddSingleton<GameAffinityService>();
+        services.AddSingleton<GameAffinitySubscriptionService>();
+        // 状态查询链路（P2）。
         services.AddSingleton<IWmiSubscriptionInspector, WmiSubscriptionInspector>();
         services.AddSingleton<IPowerPlanInspector, PowerPlanInspector>();
-        services.AddSingleton<IProcessPriorityInspector, IfeoPriorityInspector>();
+        services.AddSingleton<IProcessPriorityInspector>(sp => sp.GetRequiredService<IProcessPriorityStore>());
         services.AddSingleton<IOptimizerStatusService, OptimizerStatusService>();
         services.AddSingleton<StatusViewModel>();
         services.AddSingleton<MainWindow>();
