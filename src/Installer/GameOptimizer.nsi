@@ -90,6 +90,15 @@ Section "Main" SEC01
     DetailPrint "警告：数据目录 ACL 加固失败（icacls 退出码 $0），应用首次运行时会重试。"
   ${EndIf}
 
+  ; P4：旧版（PowerShell）WMI 订阅迁移 —— Worker 验证自身可用后，以同名稳定对象把指向
+  ; SetAntiCheatOptimizer.ps1 的旧订阅替换为指向本 Worker 的回调；失败时旧订阅原样保留
+  ; （详见 %ProgramData%\GameOptimizer\logs\worker.log），不阻塞安装。
+  DetailPrint "正在迁移旧版 WMI 订阅到 Worker..."
+  ExecWait '"$INSTDIR\Worker\GameOptimizer.Worker.exe" migrate-wmi' $0
+  ${If} $0 != 0
+    DetailPrint "警告：旧 WMI 订阅迁移未完成（退出码 $0）。旧订阅保持不变，请查看数据目录 logs\worker.log。"
+  ${EndIf}
+
   ; 快捷方式
   CreateDirectory "$SMPROGRAMS\GameOptimizer"
   CreateShortcut "$SMPROGRAMS\GameOptimizer\GameOptimizer.lnk" "$INSTDIR\GameOptimizer.App.exe"
@@ -105,6 +114,17 @@ SectionEnd
 
 ; ----------------------------- 卸载段 -----------------------------
 Section "Uninstall"
+  ; P4 卸载策略：删除文件前先清理本工具创建的系统级状态（此时 Worker 仍在磁盘上）：
+  ;   1) 两条稳定命名 WMI 订阅 —— 回调指向将被删除的 Worker，必须移除，否则永久断链；
+  ;   2) 恢复本工具写入的 IFEO 优先级（按备份精确还原原始值/类型）；
+  ;   3) 删除游戏专用电源计划并优先恢复记录的原活动方案。
+  ; 清理失败不阻塞卸载，但如实提示（详见数据目录 logs\worker.log）。
+  DetailPrint "正在清理 WMI 订阅、IFEO 优先级与游戏电源计划..."
+  ExecWait '"$INSTDIR\Worker\GameOptimizer.Worker.exe" uninstall' $0
+  ${If} $0 != 0
+    DetailPrint "警告：系统状态清理未全部完成（退出码 $0），可能残留 WMI 订阅，请查看数据目录 logs\worker.log。"
+  ${EndIf}
+
   ; 删除安装目录（含 Worker）
   RMDir /r "$INSTDIR"
 
@@ -118,6 +138,11 @@ Section "Uninstall"
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer"
   DeleteRegKey HKLM "Software\GameOptimizer"
 
-  ; 保留数据目录 %ProgramData%\GameOptimizer（用户配置与日志）与既有 WMI 订阅/IFEO 值：
-  ; 卸载策略在 P4（订阅/系统状态迁移）与 P6（卸载验收）细化，当前阶段不清理。
+  ; 用户数据（%ProgramData%\GameOptimizer 的配置与日志）默认保留；由用户选择是否删除。
+  ExpandEnvStrings $DataDir "%ProgramData%"
+  MessageBox MB_YESNO|MB_DEFBUTTON2 "是否同时删除用户配置与日志？$\r$\n$\r$\n$DataDir\GameOptimizer$\r$\n$\r$\n选「否」保留数据（推荐：重装时可沿用游戏列表配置）。" IDYES deleteData
+  Goto afterData
+deleteData:
+  RMDir /r "$DataDir\GameOptimizer"
+afterData:
 SectionEnd
