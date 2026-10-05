@@ -1,7 +1,9 @@
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Logging;
+using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
+using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Windows.IO;
 using GameOptimizer.Windows.SystemInterop;
@@ -28,6 +30,8 @@ internal static class Program
         "selfcheck",
         KnownIdentifiers.WorkerCommandOptimizeAntiCheat,
         KnownIdentifiers.WorkerCommandOptimizeGameAffinity,
+        "migrate-wmi",
+        "uninstall",
     ];
 
     private static int Main(string[] args)
@@ -78,6 +82,12 @@ internal static class Program
             case KnownIdentifiers.WorkerCommandOptimizeGameAffinity:
                 return RunOptimizeGameAffinity(logger, locations);
 
+            case "migrate-wmi":
+                return RunMigrateWmi(logger, locations);
+
+            case "uninstall":
+                return RunUninstall(logger);
+
             default:
                 logger.LogError("未知命令：{Command}。允许的命令：{AllowedCommands}", args[0], string.Join("、", AllowedCommands));
                 return ExitUsage;
@@ -120,6 +130,83 @@ internal static class Program
 
         return ExitSuccess;
     }
+
+    /// <summary>
+    /// 旧 PowerShell 订阅迁移（P4，安装时由 NSIS 调用）：识别指向 SetAntiCheatOptimizer.ps1
+    /// 的订阅并以 Worker 回调替换；Worker 自身即回调目标，以本进程绝对路径登记，不依赖环境变量。
+    /// </summary>
+    private static int RunMigrateWmi(ILogger logger, ProgramDataLocations locations)
+    {
+        var workerPath = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(workerPath))
+        {
+            logger.LogError("无法确定 Worker 可执行文件路径（Environment.ProcessPath 为空），迁移中止，旧订阅保留");
+            return ExitFailure;
+        }
+
+        var finder = new LegacyWmiSubscriptionFinder();
+        var migrator = new WmiLegacySubscriptionMigrator(
+            new WmiSubscriptionManager(),
+            finder,
+            finder,
+            new JsonGameSettingsStore(locations.GamesJsonPath));
+        var result = migrator.Migrate(new WorkerInstallation(workerPath));
+
+        foreach (var note in result.Notes)
+        {
+            logger.LogWarning("迁移备注：{Note}", note);
+        }
+
+        foreach (var item in result.Items)
+        {
+            logger.LogInformation("迁移[{Kind}]：{Outcome}{Detail}",
+                item.Kind, item.Outcome, FormatDetail(item.Detail));
+        }
+
+        if (result.StraysRemoved > 0)
+        {
+            logger.LogInformation("已精确清理散落旧订阅 {Count} 条", result.StraysRemoved);
+        }
+
+        if (result.Succeeded)
+        {
+            logger.LogInformation("旧 WMI 订阅迁移完成");
+            return ExitSuccess;
+        }
+
+        logger.LogError("旧 WMI 订阅迁移失败：{Error}", result.Error);
+        return ExitFailure;
+    }
+
+    /// <summary>
+    /// 卸载清理（P4，卸载时由 NSIS 在删除文件前调用）：移除本工具 WMI 订阅、恢复 IFEO 优先级、
+    /// 删除游戏电源计划；用户数据（games.json、日志）不动，由安装程序按用户选择保留或删除。
+    /// </summary>
+    private static int RunUninstall(ILogger logger)
+    {
+        var cleanup = new UninstallCleanupService(
+            new WmiSubscriptionManager(),
+            new IfeoPriorityStore(),
+            new PowerPlanService(new PowerPlanAdapter(), new PowerPlanStateStore()));
+        var result = cleanup.Run();
+
+        foreach (var step in result.Steps)
+        {
+            if (step.Succeeded)
+            {
+                logger.LogInformation("卸载清理[{Step}]：完成{Detail}", step.Step, FormatDetail(step.Detail));
+            }
+            else
+            {
+                logger.LogError("卸载清理[{Step}]：失败{Detail}", step.Step, FormatDetail(step.Detail));
+            }
+        }
+
+        return result.Succeeded ? ExitSuccess : ExitFailure;
+    }
+
+    private static string FormatDetail(string? detail) =>
+        string.IsNullOrEmpty(detail) ? string.Empty : $" —— {detail}";
 
     private static OptimizerSettings LoadSettings(ILogger logger, ProgramDataLocations locations)
     {
