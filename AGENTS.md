@@ -289,6 +289,41 @@ GUI 支持：`Get-OptimizerStatus` `Get-GamePriorityState`（只读状态查询�
 
 ---
 
+## 11. WinUI 3 重构（进行中，P0~P2 已完成）
+
+仓库正处于 PowerShell → WinUI 3/C# 的分阶段重构（见 `docs/refactor-execution-plan.md`；P0/P1/P2 报告在同目录）。**P6 之前，第 1~10 节描述的 PowerShell 应用仍是面向用户的产品**；本节描述新增的 C# 解决方案。
+
+### .NET 10 解决方案（`GameOptimizer.slnx`）
+
+```
+src/
+  GameOptimizer.Core/      领域模型、IGameSettingsStore/状态用例/接口、统一文件日志（net10.0，零 Windows 依赖）
+  GameOptimizer.Windows/   WMI/电源计划/IFEO 适配器 + ProgramData 数据目录与 ACL 加固（net10.0-windows10.0.19041.0）
+  GameOptimizer.Worker/    无界面 Worker（WMI 回调目标，P4 接入订阅；selfcheck/--version；退出码 0/1/2）
+  GameOptimizer.App/       WinUI 3 unpackaged 状态页（requireAdministrator，MVVM + DI 组合根）
+  Installer/GameOptimizer.nsi   新 NSIS 安装脚本（自包含 Windows App SDK Runtime + icacls ACL 加固）
+tests/
+  GameOptimizer.Core.Tests/     纯 .NET 单测（dotnet test 直接跑）
+  GameOptimizer.Windows.Tests/  真实系统集成测试，GAMEOPTIMIZER_ITEST=1 门控（隔离 VM 跑）
+```
+
+依赖方向：`App/Worker → Core + Windows`，`Windows 实现 Core 接口`，Core 不引用 WinUI/WMI/注册表。
+
+### 构建与测试
+
+```powershell
+dotnet build GameOptimizer.slnx -c Release        # 必须零警告零错误
+dotnet test GameOptimizer.slnx -c Release         # Core 30 项 + Windows 9 项（集成组自动跳过）
+pwsh scripts/build-winui.ps1                      # build + test + publish + NSIS 全链路
+```
+
+注意：
+- SDK 由 `global.json` 固定 10.0.400；平台统一 x64（`Directory.Build.props` 只作用于新 `GameOptimizer.*` 项目，旧 GuiHost 不受影响）。
+- **XAML 代码后置类必须放根命名空间 `GameOptimizer.App`**：嵌套子命名空间（如 `.Views`）+ 复杂 x:Bind 模板会触发 WinAppSDK 2.5.1 XAML 编译器 pass1 静默失败（0 字节 .g.cs，无 MSBuild 报错），详见 `docs/refactor-p2-report.md` §2。
+- 机器级数据目录为 `%ProgramData%\GameOptimizer`（SYSTEM/Administrators 完全控制、Users 只读）；Worker 日志在 `logs/worker.log`、GUI 日志在 `logs/gui.log`。
+
+---
+
 <!-- CODEGRAPH_START -->
 
 ## CodeGraph
