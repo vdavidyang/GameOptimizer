@@ -1,0 +1,125 @@
+name: Build Release
+
+# 当推送新版本（形如 vX.Y.Z 的 tag）后自动构建并发布三个打包版本
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write # 用于创建 GitHub Release 并上传附件
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: 安装 PSScriptAnalyzer 与 Pester
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer, Pester -Force -Scope CurrentUser -SkipPublisherCheck
+
+      - name: PowerShell 静态分析
+        shell: pwsh
+        run: |
+          $issues = Invoke-ScriptAnalyzer -Path "src/scripts" -Recurse -Severity Error
+          if ($issues) { $issues | Format-Table -AutoSize; exit 1 }
+          Write-Host "PSScriptAnalyzer：未发现 Error 级问题。"
+
+      - name: 运行 Pester 单元测试
+        shell: pwsh
+        run: |
+          $res = Invoke-Pester -Path "tests" -PassThru
+          if ($res.FailedCount -gt 0) { exit 1 }
+
+      - name: 构建 GUI（自包含发布）
+        shell: pwsh
+        run: |
+          dotnet publish src/GuiHost/GameOptimizer.GuiHost.csproj `
+            -c Release -r win-x64 --self-contained true
+
+      - name: 打包三个版本
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}"
+          $guiPublish = "src/GuiHost/bin/Release/net8.0-windows/win-x64/publish"
+
+          # ---------- 1) GUI + 脚本完整版 ----------
+          $full = "GameOptimizer-$version-Full"
+          New-Item -ItemType Directory -Path "$full" -Force | Out-Null
+          Copy-Item -Path "src" -Destination "$full\src" -Recurse
+          New-Item -ItemType Directory -Path "$full\docs" -Force | Out-Null
+          Copy-Item -Path "docs\使用指南.pdf" -Destination "$full\docs\使用指南.pdf" -Force
+          Copy-Item -Path "LICENSE" -Destination "$full\LICENSE" -Force
+          Copy-Item -Path "README.md" -Destination "$full\README.md" -Force
+
+          # ---------- 2) 仅 GUI 版 ----------
+          $gui = "GameOptimizer-$version-GUI"
+          New-Item -ItemType Directory -Path "$gui" -Force | Out-Null
+          Copy-Item -Path "$guiPublish\*" -Destination "$gui" -Recurse
+          Copy-Item -Path "LICENSE" -Destination "$gui\LICENSE" -Force
+          Copy-Item -Path "README.md" -Destination "$gui\README.md" -Force
+
+          # ---------- 3) 仅脚本版 ----------
+          $scripts = "GameOptimizer-$version-Scripts"
+          New-Item -ItemType Directory -Path "$scripts" -Force | Out-Null
+          New-Item -ItemType Directory -Path "$scripts\scripts" -Force | Out-Null
+          Copy-Item -Path "src\scripts\*.ps1" -Destination "$scripts\scripts" -Force
+          Copy-Item -Path "src\scripts\*.psm1" -Destination "$scripts\scripts" -Force
+          # 核心模块已按职责物理拆分为 core/ 子目录，必须一并复制（聚合模块点源加载），否则脚本版无法运行
+          Copy-Item -Path "src\scripts\core" -Destination "$scripts\scripts\core" -Recurse
+          Copy-Item -Path "src\scripts\games.json" -Destination "$scripts\scripts" -Force
+          Copy-Item -Path "src\启动优化工具.bat" -Destination "$scripts\启动优化工具.bat" -Force
+          New-Item -ItemType Directory -Path "$scripts\docs" -Force | Out-Null
+          Copy-Item -Path "docs\使用指南.pdf" -Destination "$scripts\docs\使用指南.pdf" -Force
+          Copy-Item -Path "LICENSE" -Destination "$scripts\LICENSE" -Force
+          Copy-Item -Path "README.md" -Destination "$scripts\README.md" -Force
+
+          # ---------- 压缩 ----------
+          Compress-Archive -Path "$full\*"    -DestinationPath "$full.zip"    -Force
+          Compress-Archive -Path "$gui\*"     -DestinationPath "$gui.zip"     -Force
+          Compress-Archive -Path "$scripts\*" -DestinationPath "$scripts.zip" -Force
+
+          Write-Host "已生成压缩包："
+          Get-ChildItem -Path "." -Filter "GameOptimizer-$version-*.zip" | Select-Object Name
+
+      - name: 安装 NSIS
+        shell: pwsh
+        run: |
+          choco install nsis -y
+          echo "C:\Program Files (x86)\NSIS" >> $env:GITHUB_PATH
+
+      - name: 打包 NSIS 安装包
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart("vV")
+          # 仅取主.次.修订
+          $ver = ($version.Split('.') | Select-Object -First 3) -join "."
+          $root = Resolve-Path "."
+          makensis.exe /DVERSION=$ver /DROOT="$root" scripts/GameOptimizer.nsi
+          Get-ChildItem -Path "." -Filter "GameOptimizer-*-Setup.exe" | Select-Object Name
+
+      - name: 上传压缩包为工作流产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameOptimizer-${{ github.ref_name }}
+          path: |
+            GameOptimizer-${{ github.ref_name }}-*.zip
+            GameOptimizer-*-Setup.exe
+          if-no-files-found: error
+
+      - name: 创建 Release 并上传附件
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: GameOptimizer ${{ github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          files: |
+            GameOptimizer-${{ github.ref_name }}-Full.zip
+            GameOptimizer-${{ github.ref_name }}-GUI.zip
+            GameOptimizer-${{ github.ref_name }}-Scripts.zip
+            GameOptimizer-*-Setup.exe
+          generate_release_notes: true
