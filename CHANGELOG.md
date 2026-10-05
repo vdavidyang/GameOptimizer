@@ -9,6 +9,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Refactor P2: .NET 10 solution skeleton (`GameOptimizer.slnx`, SDK pinned to
+  10.0.400 via `global.json`, x64-only via `Directory.Build.props`) with four
+  new projects — `GameOptimizer.Core` (domain model, use cases, interfaces,
+  unified file logger), `GameOptimizer.Windows` (WMI / power plan / IFEO
+  adapters, `%ProgramData%\GameOptimizer` data locations with minimal-ACL
+  provisioning), `GameOptimizer.Worker` (headless WinExe entry for the future
+  WMI callback, `selfcheck` / `--version` commands, documented exit codes) and
+  `GameOptimizer.App` (WinUI 3 unpackaged shell, `requireAdministrator`
+  manifest, MVVM status page with busy-state-gated refresh command and a DI
+  composition root). System access is confined to the Windows adapters;
+  ViewModels and XAML code-behind only see Core interfaces. (P2)
+- Refactor P2: read-only status query vertical slice — status page → Core use
+  case (`OptimizerStatusService`) → Windows inspectors (WMI subscription
+  three-part check, power plan via `powercfg` with locale-safe GUID parsing,
+  read-only IFEO `PerfOptions` lookup) → structured status result. Any
+  inspector failure isolates to its own section. (P2)
+- Refactor P2: NSIS installer for the new stack (`src/Installer/GameOptimizer.nsi`)
+  plus `scripts/build-winui.ps1` (build → test → publish → package). Deployment
+  strategy: self-contained Windows App SDK runtime (no bootstrapper, no runtime
+  install); the WinUI split package is referenced instead of the meta package to
+  skip the AI/ML payload. Installer writes `EstimatedSize`/uninstall keys,
+  installs the Worker into its own subdirectory (future absolute WMI callback
+  target) and hardens `%ProgramData%\GameOptimizer` ACLs via `icacls` (SYSTEM and
+  Administrators full control, Users read-only, inheritance disabled). (P2)
+- 39 .NET tests: settings validation/priority-enum locks, JSON settings store
+  (new format, corrupt file, legacy array explicit fallback, per-item
+  skip-with-warning), status use-case orchestration with fake inspectors,
+  powercfg output parsing (zh-CN and en-US samples). Real-system integration
+  tests are gated behind `GAMEOPTIMIZER_ITEST=1` for isolated VMs. (P2)
+
+### Added
+
 - Refactor P1: versioned root-object format for `games.json`
   (`{ "schemaVersion": 1, "games": [...], "antiCheat": [...] }`) with an automatic
   migrator for the legacy mixed-array format; user-customized games, priorities and
