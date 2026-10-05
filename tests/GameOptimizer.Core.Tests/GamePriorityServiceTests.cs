@@ -31,6 +31,8 @@ public sealed class GamePriorityServiceTests
 
         public GamePriorityStatus GetPriorityState(string processName) =>
             new() { Process = processName, On = SetCalls.Any(c => c.StartsWith(processName + ":", StringComparison.Ordinal)) };
+
+        public IReadOnlyList<string> GetBackedUpProcessNames() => RemoveCalls.ToList();
     }
 
     private static readonly GameDefinition[] Games =

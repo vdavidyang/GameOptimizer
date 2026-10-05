@@ -35,4 +35,7 @@ public interface IProcessPriorityStore : IProcessPriorityInspector
 
     /// <summary>移除并按备份精确恢复；无本工具记录时返回 NotOwned（幂等无操作，不算失败）。</summary>
     PriorityRemovalResult RemovePriority(string processName);
+
+    /// <summary>枚举本工具记录过 IFEO 快照的进程名（用于卸载时全量恢复系统状态，P4）。</summary>
+    IReadOnlyList<string> GetBackedUpProcessNames();
 }

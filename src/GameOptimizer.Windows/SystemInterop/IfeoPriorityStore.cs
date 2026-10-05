@@ -227,6 +227,8 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
         }
 
         using var backupKey = Registry.LocalMachine.CreateSubKey(backupPath);
+        // 记录原始进程名（P4）：备份键名经过非法字符清洗，可能无法还原原名；卸载全量恢复时按此读取。
+        backupKey.SetValue("ProcessName", processName, RegistryValueKind.String);
         backupKey.SetValue("ProcessKeyExists", snapshot.ProcessKeyExists ? 1 : 0, RegistryValueKind.DWord);
         backupKey.SetValue("PerfOptionsKeyExists", snapshot.PerfOptionsKeyExists ? 1 : 0, RegistryValueKind.DWord);
         SaveValueSnapshot(backupKey, "Cpu", snapshot.Cpu);
@@ -257,10 +259,42 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
         return new PerfOptionsSnapshot
         {
             ProcessKeyExists = ReadFlag(backupKey, "ProcessKeyExists"),
-            PerfOptionsKeyExists = ReadFlag(backupKey, "PerfOptionsKeyExists"),
+            // 兼容旧 PowerShell 版备份：旧版把该标志写作 "PerfOptionsExists"（升级场景保留原记录语义）。
+            PerfOptionsKeyExists = ReadFlag(backupKey, "PerfOptionsKeyExists") || ReadFlag(backupKey, "PerfOptionsExists"),
             Cpu = ReadPersistedValue(backupKey, "Cpu"),
             Io = ReadPersistedValue(backupKey, "Io"),
         };
+    }
+
+    /// <summary>
+    /// 枚举备份根键下记录过的进程名（P4 卸载全量恢复）。
+    /// 优先读备份键内记录的原始进程名；旧版（PowerShell）备份无该值时回退清洗后的键名
+    /// （进程名不含非法字符时两者一致）。
+    /// </summary>
+    public IReadOnlyList<string> GetBackedUpProcessNames()
+    {
+        var names = new List<string>();
+        using var root = Registry.LocalMachine.OpenSubKey(BackupRoot);
+        if (root is null)
+        {
+            return names;
+        }
+
+        foreach (var keyName in root.GetSubKeyNames())
+        {
+            try
+            {
+                using var backupKey = root.OpenSubKey(keyName);
+                var original = backupKey?.GetValue("ProcessName") as string;
+                names.Add(string.IsNullOrWhiteSpace(original) ? keyName : original);
+            }
+            catch (Exception)
+            {
+                // 单个备份键读取失败不阻断其余条目的枚举。
+            }
+        }
+
+        return names;
     }
 
     private static bool ReadFlag(RegistryKey key, string name) =>
