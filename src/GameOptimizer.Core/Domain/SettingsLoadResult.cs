@@ -14,7 +14,7 @@ public enum SettingsSource
 
 /// <summary>
 /// 设置加载结果：<see cref="Settings"/> 非空时可用；回退时 <see cref="FallbackReason"/>
-/// 说明原因（供状态页展示，不做静默覆盖）。旧数组格式的自动迁移在 P3 实现。
+/// 说明原因（供状态页展示，不做静默覆盖）。旧数组格式的自动迁移（备份原文件后原子写入新格式）已随 P3 落地。
 /// </summary>
 public sealed class SettingsLoadResult
 {

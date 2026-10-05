@@ -113,20 +113,28 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
 
     /// <summary>旧数组格式：P2 阶段明确报告“旧格式”并回退默认（迁移器在 P3 落地），不得静默按对象解析。</summary>
     [Fact]
-    public void Load_LegacyArrayFormat_FallsBackWithExplicitReason()
+    /// <summary>P3 语义：旧数组格式在加载时自动迁移为新根对象格式（P2 阶段为显式回退，计划 P3-1 改为迁移）。</summary>
+    public void Load_LegacyArrayFormat_MigratesInPlaceToRootObject()
     {
-        File.WriteAllText(_filePath, """
+        var legacy = """
             [
               { "Name": "英雄联盟", "Process": "League of Legends.exe", "Cpu": 3, "Io": 3 }
             ]
-            """);
+            """;
+        File.WriteAllText(_filePath, legacy);
         var store = new JsonGameSettingsStore(_filePath);
 
         var result = store.Load();
 
-        Assert.Equal(SettingsSource.Defaults, result.Source);
-        Assert.NotNull(result.FallbackReason);
-        Assert.Contains("旧数组格式", result.FallbackReason);
+        Assert.Equal(SettingsSource.File, result.Source);
+        Assert.Null(result.FallbackReason);
+        Assert.Single(result.Settings.Games);
+        Assert.Contains("旧数组格式", result.Warnings[0]);
+        // 原文件已备份且当前文件已被迁移为新格式。
+        Assert.NotEmpty(Directory.GetFiles(_directory, "games.json.Legacy-*.bak"));
+        var migrated = File.ReadAllText(_filePath);
+        Assert.Contains("\"schemaVersion\": 1", migrated);
+        Assert.Contains("\"antiCheat\": []", migrated);
     }
 
     /// <summary>条目级失败跳过、其余保留（对齐 PS 版 Import-GameList 语义），并产生警告。</summary>
@@ -167,6 +175,113 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
 
         Assert.Equal(SettingsSource.Defaults, result.Source);
         Assert.NotNull(result.FallbackReason);
+    }
+
+    // ---------- P3：保存与迁移 ----------
+
+    [Fact]
+    public void Save_Then_Load_RoundTripsAllFields()
+    {
+        var store = new JsonGameSettingsStore(_filePath);
+        var settings = new OptimizerSettings
+        {
+            Games = [new GameDefinition { Name = "测试游戏", Process = "test.exe", Cpu = CpuPriority.BelowNormal, Io = IoPriority.Low }],
+            AntiCheat = [new AntiCheatDefinition { Name = "反作弊", Process = "ac.exe", Priority = AntiCheatPriority.High }],
+        };
+
+        var save = store.Save(settings);
+        var load = store.Load();
+
+        Assert.True(save.Succeeded, save.Error);
+        Assert.Equal(SettingsSource.File, load.Source);
+        var game = Assert.Single(load.Settings.Games);
+        Assert.Equal("测试游戏", game.Name);
+        Assert.Equal("test.exe", game.Process);
+        Assert.Equal(CpuPriority.BelowNormal, game.Cpu);
+        Assert.Equal(IoPriority.Low, game.Io);
+        var antiCheat = Assert.Single(load.Settings.AntiCheat);
+        Assert.Equal(AntiCheatPriority.High, antiCheat.Priority);
+    }
+
+    /// <summary>保存为 UTF-8 无 BOM，属性名与既有 games.json 完全一致（根小写、条目 PascalCase）。</summary>
+    [Fact]
+    public void Save_WritesUtf8NoBom_WithCanonicalPropertyNames()
+    {
+        var store = new JsonGameSettingsStore(_filePath);
+
+        store.Save(DefaultSettings.Create());
+
+        var bytes = File.ReadAllBytes(_filePath);
+        Assert.False(bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF, "不应写入 BOM");
+        var json = File.ReadAllText(_filePath);
+        Assert.Contains("\"schemaVersion\": 1", json);
+        Assert.Contains("\"games\": [", json);
+        Assert.Contains("\"antiCheat\": [", json);
+        Assert.Contains("\"Name\": \"英雄联盟\"", json);
+        Assert.Contains("\"Priority\": \"Idle\"", json);
+    }
+
+    /// <summary>P1 缺陷回归（P3 迁移版）：旧数组末位 AntiCheat 迁移后保留，自定义优先级不丢。</summary>
+    [Fact]
+    public void Load_LegacyArray_WithTrailingAntiCheat_MigratesAllEntries()
+    {
+        File.WriteAllText(_filePath, """
+            [
+              { "Name": "自定义游戏", "Process": "mygame.exe", "Cpu": 5, "Io": 1 },
+              { "AntiCheat": [ { "Process": "SGuard", "Priority": "Idle" }, { "Name": "自定义AC", "Process": "myac.exe", "Priority": "High" } ] }
+            ]
+            """);
+        var store = new JsonGameSettingsStore(_filePath);
+
+        var result = store.Load();
+
+        Assert.Equal(SettingsSource.File, result.Source);
+        var game = Assert.Single(result.Settings.Games);
+        Assert.Equal(CpuPriority.BelowNormal, game.Cpu);
+        Assert.Equal(IoPriority.Low, game.Io);
+        Assert.Equal(2, result.Settings.AntiCheat.Count);
+        Assert.Equal("SGuard", result.Settings.AntiCheat[0].Process);
+        Assert.Equal(AntiCheatPriority.Idle, result.Settings.AntiCheat[0].Priority);
+        // 旧格式允许 Name 缺失：以 Process 兜底，避免迁移丢项。
+        Assert.Equal("自定义AC", result.Settings.AntiCheat[1].Name);
+        // 原文件已备份，当前文件已是新格式。
+        Assert.NotEmpty(Directory.GetFiles(_directory, "games.json.Legacy-*.bak"));
+        Assert.Contains("\"antiCheat\": [", File.ReadAllText(_filePath));
+    }
+
+    /// <summary>旧数组中的非法条目跳过并告警，其余迁移（对齐 PS 条目级语义）。</summary>
+    [Fact]
+    public void Load_LegacyArray_InvalidEntries_SkippedWithWarnings()
+    {
+        File.WriteAllText(_filePath, """
+            [
+              { "Name": "有效游戏", "Process": "ok.exe", "Cpu": 3, "Io": 3 },
+              { "Name": "越界游戏", "Process": "bad.exe", "Cpu": 9, "Io": 3 }
+            ]
+            """);
+        var store = new JsonGameSettingsStore(_filePath);
+
+        var result = store.Load();
+
+        var game = Assert.Single(result.Settings.Games);
+        Assert.Equal("ok.exe", game.Process);
+        Assert.Contains(result.Warnings, w => w.Contains("无效游戏条目"));
+    }
+
+    /// <summary>P1 语义（P3 保持）：损坏文件备份为 .Invalid、原文件逐字节不动、回退默认。</summary>
+    [Fact]
+    public void Load_CorruptFile_BackedUpAsInvalid_OriginalUntouched()
+    {
+        var corrupt = "{ \"schemaVersion\": 1, \"games\": [ BROKEN";
+        File.WriteAllText(_filePath, corrupt);
+        var store = new JsonGameSettingsStore(_filePath);
+
+        var result = store.Load();
+
+        Assert.Equal(SettingsSource.Defaults, result.Source);
+        Assert.Contains("解析失败", result.FallbackReason);
+        Assert.Equal(corrupt, File.ReadAllText(_filePath));
+        Assert.NotEmpty(Directory.GetFiles(_directory, "games.json.Invalid-*.bak"));
     }
 }
 
