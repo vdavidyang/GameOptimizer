@@ -29,6 +29,9 @@
     <!-- 引用 WinUI 拆分包而非 WindowsAppSDK 元包：元包连带 AI/ML/Search/Widgets 组件
          （onnxruntime/DirectML 等约 40MB），状态页用不到；拆分包仅含 WinUI 所需部分。 -->
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.3.9" />
+    <!-- 显式固定 WinUI 2.3.9 的传递依赖：源中 2.1.8 不可用时 NU1603 警告（解析到 2.1.9）。
+         显式引用同一解析版本以保持零警告构建（运行时行为不变）。 -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.1.9" />
   </ItemGroup>
 
   <ItemGroup>

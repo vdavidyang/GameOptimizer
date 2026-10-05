@@ -1,22 +1,29 @@
-using System.Diagnostics;
-using System.Globalization;
-using System.Text;
 using System.Text.RegularExpressions;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Status;
 
 namespace GameOptimizer.Windows.SystemInterop;
 
 /// <summary>
 /// 电源计划检查器：调用 powercfg /list 与 /getactivescheme（需管理员权限的场景由调用方保证）。
-/// 输出按系统 OEM 代码页解码（powercfg 重定向输出不使用 UTF-8）。
+/// powercfg 子进程与输出解码复用 <see cref="PowerCfgRunner"/>（OEM 代码页）。
 /// </summary>
 public sealed class PowerPlanInspector : IPowerPlanInspector
 {
     public PowerPlanStatus GetStatus()
     {
-        var listOutput = RunPowerCfg("/list");
-        var activeOutput = RunPowerCfg("/getactivescheme");
+        var (listExit, listOutput) = PowerCfgRunner.Run("/list");
+        if (listExit != 0)
+        {
+            throw new InvalidOperationException($"powercfg /list 退出码 {listExit}");
+        }
+
+        var (activeExit, activeOutput) = PowerCfgRunner.Run("/getactivescheme");
+        if (activeExit != 0)
+        {
+            throw new InvalidOperationException($"powercfg /getactivescheme 退出码 {activeExit}");
+        }
 
         var activeGuid = PowerPlanOutputParser.ExtractGuid(activeOutput);
         var plan = PowerPlanOutputParser.FindPlanByName(listOutput, KnownIdentifiers.PowerPlanName);
@@ -29,42 +36,6 @@ public sealed class PowerPlanInspector : IPowerPlanInspector
                 Guid = plan.Value.Guid,
                 IsActive = activeGuid is not null && string.Equals(activeGuid, plan.Value.Guid, StringComparison.OrdinalIgnoreCase),
             };
-    }
-
-    private static string RunPowerCfg(string arguments)
-    {
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = "powercfg",
-            Arguments = arguments,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-            StandardOutputEncoding = GetConsoleEncoding(),
-        };
-
-        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("无法启动 powercfg 进程。");
-        var output = process.StandardOutput.ReadToEnd();
-        process.WaitForExit(30_000);
-        if (process.ExitCode != 0)
-        {
-            throw new InvalidOperationException($"powercfg {arguments} 退出码 {process.ExitCode}");
-        }
-
-        return output;
-    }
-
-    private static Encoding GetConsoleEncoding()
-    {
-        try
-        {
-            return Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
-        }
-        catch (Exception)
-        {
-            return Console.OutputEncoding;
-        }
     }
 }
 
@@ -114,5 +85,39 @@ public static class PowerPlanOutputParser
         }
 
         return null;
+    }
+
+    /// <summary>解析 /list 输出中的全部方案（GUID + 名称 + 是否活动）。名称取 GUID 之后的行尾文本（去除活动标记）。</summary>
+    public static IReadOnlyList<PowerPlanScheme> ParseSchemes(string listOutput)
+    {
+        var schemes = new List<PowerPlanScheme>();
+        foreach (var line in listOutput.Split('\n'))
+        {
+            var trimmed = line.TrimEnd('\r');
+            var match = GuidRegex.Match(trimmed);
+            if (!match.Success)
+            {
+                continue;
+            }
+
+            var remainder = trimmed[(match.Index + match.Length)..].Trim();
+            // 去除 (活动) / (* 活动 *) / (Active) 标记后即为名称。
+            var isActive = false;
+            foreach (var marker in new[] { "(* 活动 *)", "(活动)", "(Active)" })
+            {
+                var comparison = marker == "(Active)" ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                var index = remainder.IndexOf(marker, comparison);
+                if (index >= 0)
+                {
+                    isActive = true;
+                    remainder = remainder.Remove(index, marker.Length).Trim();
+                    break;
+                }
+            }
+
+            schemes.Add(new PowerPlanScheme(match.Groups[1].Value, remainder, isActive));
+        }
+
+        return schemes;
     }
 }
