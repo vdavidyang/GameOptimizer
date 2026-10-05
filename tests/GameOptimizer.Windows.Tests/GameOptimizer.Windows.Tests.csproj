@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    GameOptimizer.Windows.Tests — Windows 集成验证（计划 §2：仅在隔离测试机运行）。
+    纯解析逻辑的单元测试默认运行；触碰真实 WMI/注册表/powercfg 的集成测试
+    用环境变量 GAMEOPTIMIZER_ITEST=1 门控（见 run-tests.ps1 与 P2 报告）。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <RootNamespace>GameOptimizer.Windows.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\GameOptimizer.Windows\GameOptimizer.Windows.csproj" />
+  </ItemGroup>
+
+</Project>

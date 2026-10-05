@@ -1,0 +1,25 @@
+<Project>
+
+  <!--
+    Shared settings for the .NET 10 refactor solution (P2 of docs/refactor-execution-plan.md).
+    Scoped to the new GameOptimizer.* projects only: the legacy WPF shell
+    (GameOptimizer.GuiHost) and PowerShell sources keep their current settings until P6 removes them.
+  -->
+  <PropertyGroup
+    Condition="'$(MSBuildProjectName)' != 'GameOptimizer.GuiHost' and $(MSBuildProjectName.StartsWith('GameOptimizer.'))">
+
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+    <AnalysisLevel>latest</AnalysisLevel>
+
+    <!-- Fixed x64 release configuration (plan §3 P2): the product only ships 64-bit.
+         Force Platform=x64 regardless of entry point (plain dotnet build passes AnyCPU at solution level,
+         which WindowsAppSDKSelfContained rejects as a non-Windows architecture). -->
+    <Platform Condition="'$(Platform)' == '' or '$(Platform)' == 'AnyCPU'">x64</Platform>
+    <Platforms>x64</Platforms>
+
+  </PropertyGroup>
+
+</Project>

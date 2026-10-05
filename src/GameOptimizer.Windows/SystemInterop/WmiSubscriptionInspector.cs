@@ -1,0 +1,90 @@
+using System.Management;
+using GameOptimizer.Core.Status;
+
+namespace GameOptimizer.Windows.SystemInterop;
+
+/// <summary>
+/// WMI 永久事件订阅检查器（root\subscription）。
+/// 判定语义对齐 PowerShell 版 Test-WmiSubscriptionExists（P1）：filter、consumer、
+/// binding（binding 同时精确引用两者的 __RELPATH）三要素缺一不可。
+/// </summary>
+public sealed class WmiSubscriptionInspector : IWmiSubscriptionInspector
+{
+    public WmiSubscriptionState Inspect(string filterName, string consumerName)
+    {
+        var scope = new ManagementScope(WmiNamespaces.Subscription);
+
+        var filter = GetSingleInstance(scope, WmiClasses.EventFilter, filterName);
+        var consumer = GetSingleInstance(scope, WmiClasses.CommandLineEventConsumer, consumerName);
+        if (filter is null || consumer is null)
+        {
+            return new WmiSubscriptionState
+            {
+                FilterName = filterName,
+                ConsumerName = consumerName,
+                FilterExists = filter is not null,
+                ConsumerExists = consumer is not null,
+                BindingExists = false,
+            };
+        }
+
+        var bindingExists = BindingExists(scope, filter.GetPropertyValue("__RELPATH") as string, consumer.GetPropertyValue("__RELPATH") as string);
+
+        return new WmiSubscriptionState
+        {
+            FilterName = filterName,
+            ConsumerName = consumerName,
+            FilterExists = true,
+            ConsumerExists = true,
+            BindingExists = bindingExists,
+        };
+    }
+
+    private static ManagementBaseObject? GetSingleInstance(ManagementScope scope, string className, string name)
+    {
+        // 名称来自本工具常量，但仍按 P1 纪律做 WQL 单引号转义，防御性一致。
+        var escaped = name.Replace("'", "''", StringComparison.Ordinal);
+        using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {className} WHERE Name = '{escaped}'"));
+        foreach (var instance in searcher.Get())
+        {
+            return instance; // Name 唯一；多命中只取第一个（与 PS 版行为一致）。
+        }
+
+        return null;
+    }
+
+    private static bool BindingExists(ManagementScope scope, string? filterRelPath, string? consumerRelPath)
+    {
+        if (string.IsNullOrEmpty(filterRelPath) || string.IsNullOrEmpty(consumerRelPath))
+        {
+            return false;
+        }
+
+        using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {WmiClasses.FilterToConsumerBinding}"));
+        foreach (var binding in searcher.Get())
+        {
+            var filterRef = binding.GetPropertyValue("Filter") as string;
+            var consumerRef = binding.GetPropertyValue("Consumer") as string;
+            var filterMatch = filterRef is not null && filterRef.EndsWith(filterRelPath, StringComparison.OrdinalIgnoreCase);
+            var consumerMatch = consumerRef is not null && consumerRef.EndsWith(consumerRelPath, StringComparison.OrdinalIgnoreCase);
+            if (filterMatch && consumerMatch)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
+
+internal static class WmiNamespaces
+{
+    public const string Subscription = @"root\subscription";
+}
+
+internal static class WmiClasses
+{
+    public const string EventFilter = "__EventFilter";
+    public const string CommandLineEventConsumer = "CommandLineEventConsumer";
+    public const string FilterToConsumerBinding = "__FilterToConsumerBinding";
+}

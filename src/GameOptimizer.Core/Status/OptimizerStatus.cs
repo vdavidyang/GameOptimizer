@@ -1,0 +1,39 @@
+using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Settings;
+
+namespace GameOptimizer.Core.Status;
+
+/// <summary>状态查询请求（当前仅支持是否附加每个游戏进程的 IFEO 优先级状态）。</summary>
+public sealed record StatusRequest
+{
+    public static StatusRequest Default { get; } = new();
+
+    /// <summary>是否逐游戏查询 IFEO 优先级写入状态（每游戏一次注册表读取）。</summary>
+    public bool IncludeGamePriorities { get; init; }
+}
+
+/// <summary>只读状态汇总结果（结构化，供 UI / DTO 使用，不依赖文本标记解析）。</summary>
+public sealed class OptimizerStatus
+{
+    public required WmiSubscriptionState AntiCheatWmi { get; init; }
+    public required WmiSubscriptionState GameAffinityWmi { get; init; }
+    public required PowerPlanStatus PowerPlan { get; init; }
+
+    /// <summary>当前生效的游戏列表条数（含回退默认列表）。</summary>
+    public int GameListCount { get; init; }
+
+    /// <summary>当前生效的游戏列表（含回退默认列表）。</summary>
+    public IReadOnlyList<GameDefinition> Games { get; init; } = [];
+
+    /// <summary>游戏列表来源（文件 / 内置默认）。</summary>
+    public SettingsSource SettingsSource { get; init; } = SettingsSource.File;
+
+    /// <summary>设置加载回退原因（未回退时为 null）。</summary>
+    public string? SettingsFallbackReason { get; init; }
+
+    /// <summary>设置解析警告（条目级跳过等）。</summary>
+    public IReadOnlyList<string> SettingsWarnings { get; init; } = [];
+
+    /// <summary>逐游戏 IFEO 优先级状态（未请求时为空列表）。</summary>
+    public IReadOnlyList<GamePriorityStatus> GamePriorities { get; init; } = [];
+}
