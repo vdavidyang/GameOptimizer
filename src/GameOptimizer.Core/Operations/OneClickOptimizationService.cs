@@ -52,6 +52,9 @@ public sealed record OneClickRequest
     public required WorkerCallbackCommand Callback { get; init; }
 }
 
+/// <summary>一键全开的单个步骤定义（稳定 ID + 展示名；供 UI 预先呈现进度列表）。</summary>
+public sealed record OneClickStepDefinition(string Id, string Name);
+
 /// <summary>
 /// 一键全开优化（P5，步骤组成对齐 PS 版 Enable-AllOptimizations）：依次应用反作弊订阅、
 /// 立即优化、游戏 IFEO 优先级、游戏相关性订阅、电源计划。
@@ -60,6 +63,16 @@ public sealed record OneClickRequest
 /// </summary>
 public sealed class OneClickOptimizationService
 {
+    /// <summary>计划步骤（与 Enable 的执行顺序一致）。</summary>
+    public static IReadOnlyList<OneClickStepDefinition> PlannedSteps { get; } =
+    [
+        new(OneClickStepIds.AntiCheatSubscription, "开启反作弊自动优化（WMI 订阅）"),
+        new(OneClickStepIds.AntiCheatImmediate, "立即优化运行中的反作弊进程"),
+        new(OneClickStepIds.GamePriority, "写入游戏进程优先级（IFEO）"),
+        new(OneClickStepIds.GameAffinitySubscription, "开启游戏 CPU 相关性自动优化（WMI 订阅）"),
+        new(OneClickStepIds.PowerPlan, "创建并激活游戏专用电源计划"),
+    ];
+
     private readonly AntiCheatSubscriptionService _antiCheatSubscriptions;
     private readonly GameAffinitySubscriptionService _gameAffinitySubscriptions;
     private readonly GamePriorityService _gamePriorities;
@@ -80,59 +93,70 @@ public sealed class OneClickOptimizationService
         _runtimeOptimization = runtimeOptimization;
     }
 
-    /// <summary>依次执行全部步骤；返回逐步骤结果（失败不阻断后续步骤）。</summary>
-    public OneClickResult Enable(OneClickRequest request, CancellationToken cancellation = default)
+    /// <summary>
+    /// 依次执行全部步骤；返回逐步骤结果（失败不阻断后续步骤）。
+    /// <paramref name="progress"/> 在每个步骤完成后收到该步骤结果（供 UI 逐步展示进度）。
+    /// </summary>
+    public OneClickResult Enable(OneClickRequest request, CancellationToken cancellation = default, IProgress<OneClickStepResult>? progress = null)
     {
-        var steps = new List<OneClickStepResult>
+        var steps = new List<OneClickStepResult>();
+
+        steps.Add(RunStep(OneClickStepIds.AntiCheatSubscription, StepName(OneClickStepIds.AntiCheatSubscription), cancellation, () =>
         {
-            RunStep(OneClickStepIds.AntiCheatSubscription, "开启反作弊自动优化（WMI 订阅）", cancellation, () =>
-            {
-                var result = _antiCheatSubscriptions.Enable(request.AntiCheat, request.Callback);
-                return result.Succeeded
-                    ? OperationItemResult.Success(OneClickStepIds.AntiCheatSubscription)
-                    : OperationItemResult.Failure(OneClickStepIds.AntiCheatSubscription, result.Error ?? "创建订阅失败");
-            }),
-            RunStep(OneClickStepIds.AntiCheatImmediate, "立即优化运行中的反作弊进程", cancellation, () =>
-            {
-                var result = _runtimeOptimization.OptimizeAntiCheat(request.AntiCheat);
-                if (!result.EnvironmentSupported)
-                {
-                    return OperationItemResult.Failure(OneClickStepIds.AntiCheatImmediate, result.UnsupportedReason ?? "环境不支持");
-                }
+            var result = _antiCheatSubscriptions.Enable(request.AntiCheat, request.Callback);
+            return result.Succeeded
+                ? OperationItemResult.Success(OneClickStepIds.AntiCheatSubscription)
+                : OperationItemResult.Failure(OneClickStepIds.AntiCheatSubscription, result.Error ?? "创建订阅失败");
+        }));
+        progress?.Report(steps[^1]);
 
-                return result.AppliedCount > 0
-                    ? OperationItemResult.Success(OneClickStepIds.AntiCheatImmediate, $"已优化 {result.AppliedCount} 个进程")
-                    : OperationItemResult.Skipped(OneClickStepIds.AntiCheatImmediate, "当前无运行中的反作弊进程");
-            }),
-            RunStep(OneClickStepIds.GamePriority, "写入游戏进程优先级（IFEO）", cancellation, () =>
+        steps.Add(RunStep(OneClickStepIds.AntiCheatImmediate, StepName(OneClickStepIds.AntiCheatImmediate), cancellation, () =>
+        {
+            var result = _runtimeOptimization.OptimizeAntiCheat(request.AntiCheat);
+            if (!result.EnvironmentSupported)
             {
-                if (request.Games.Count == 0)
-                {
-                    return OperationItemResult.Skipped(OneClickStepIds.GamePriority, "游戏列表为空");
-                }
+                return OperationItemResult.Failure(OneClickStepIds.AntiCheatImmediate, result.UnsupportedReason ?? "环境不支持");
+            }
 
-                var batch = _gamePriorities.SetAll(request.Games);
-                return !batch.HasFailures
-                    ? OperationItemResult.Success(OneClickStepIds.GamePriority, $"已写入 {batch.SucceededCount} 项")
-                    : OperationItemResult.Failure(
-                        OneClickStepIds.GamePriority,
-                        $"成功 {batch.SucceededCount} 项，失败 {batch.FailedCount} 项：{string.Join("；", batch.Items.Where(i => i.Status == OperationStatus.Failed).Select(i => $"{i.Target}：{i.Message}"))}");
-            }),
-            RunStep(OneClickStepIds.GameAffinitySubscription, "开启游戏 CPU 相关性自动优化（WMI 订阅）", cancellation, () =>
+            return result.AppliedCount > 0
+                ? OperationItemResult.Success(OneClickStepIds.AntiCheatImmediate, $"已优化 {result.AppliedCount} 个进程")
+                : OperationItemResult.Skipped(OneClickStepIds.AntiCheatImmediate, "当前无运行中的反作弊进程");
+        }));
+        progress?.Report(steps[^1]);
+
+        steps.Add(RunStep(OneClickStepIds.GamePriority, StepName(OneClickStepIds.GamePriority), cancellation, () =>
+        {
+            if (request.Games.Count == 0)
             {
-                var result = _gameAffinitySubscriptions.Enable(request.Games, request.Callback);
-                return result.Succeeded
-                    ? OperationItemResult.Success(OneClickStepIds.GameAffinitySubscription)
-                    : OperationItemResult.Failure(OneClickStepIds.GameAffinitySubscription, result.Error ?? "创建订阅失败");
-            }),
-            RunStep(OneClickStepIds.PowerPlan, "创建并激活游戏专用电源计划", cancellation, () =>
-            {
-                var result = _powerPlans.CreateOrUpdate();
-                return result.Succeeded
-                    ? OperationItemResult.Success(OneClickStepIds.PowerPlan, result.Message)
-                    : OperationItemResult.Failure(OneClickStepIds.PowerPlan, result.Error ?? "电源计划操作失败");
-            }),
-        };
+                return OperationItemResult.Skipped(OneClickStepIds.GamePriority, "游戏列表为空");
+            }
+
+            var batch = _gamePriorities.SetAll(request.Games);
+            return !batch.HasFailures
+                ? OperationItemResult.Success(OneClickStepIds.GamePriority, $"已写入 {batch.SucceededCount} 项")
+                : OperationItemResult.Failure(
+                    OneClickStepIds.GamePriority,
+                    $"成功 {batch.SucceededCount} 项，失败 {batch.FailedCount} 项：{string.Join("；", batch.Items.Where(i => i.Status == OperationStatus.Failed).Select(i => $"{i.Target}：{i.Message}"))}");
+        }));
+        progress?.Report(steps[^1]);
+
+        steps.Add(RunStep(OneClickStepIds.GameAffinitySubscription, StepName(OneClickStepIds.GameAffinitySubscription), cancellation, () =>
+        {
+            var result = _gameAffinitySubscriptions.Enable(request.Games, request.Callback);
+            return result.Succeeded
+                ? OperationItemResult.Success(OneClickStepIds.GameAffinitySubscription)
+                : OperationItemResult.Failure(OneClickStepIds.GameAffinitySubscription, result.Error ?? "创建订阅失败");
+        }));
+        progress?.Report(steps[^1]);
+
+        steps.Add(RunStep(OneClickStepIds.PowerPlan, StepName(OneClickStepIds.PowerPlan), cancellation, () =>
+        {
+            var result = _powerPlans.CreateOrUpdate();
+            return result.Succeeded
+                ? OperationItemResult.Success(OneClickStepIds.PowerPlan, result.Message)
+                : OperationItemResult.Failure(OneClickStepIds.PowerPlan, result.Error ?? "电源计划操作失败");
+        }));
+        progress?.Report(steps[^1]);
 
         return new OneClickResult(steps);
     }
@@ -186,6 +210,10 @@ public sealed class OneClickOptimizationService
         result.Succeeded
             ? OperationItemResult.Success(displayName)
             : OperationItemResult.Failure(displayName, result.Error ?? "操作失败");
+
+
+    private static string StepName(string id) =>
+        PlannedSteps.FirstOrDefault(s => s.Id == id)?.Name ?? id;
 
     private OneClickStepResult RunStep(string id, string name, CancellationToken cancellation, Func<OperationItemResult> action)
     {
