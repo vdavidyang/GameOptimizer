@@ -9,6 +9,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Refactor P3: settings persistence and migration — `games.json` is saved
+  atomically (temp file + replace, UTF-8 no BOM, canonical property names,
+  non-ASCII unescaped for hand editing); the legacy mixed-array format now
+  auto-migrates on load with the original backed up (`*.Legacy-<ts>.bak`,
+  corrupt files are backed up as `*.Invalid-<ts>.bak` and left untouched); a
+  `GameSettingsService` use case adds/updates/removes games with shared
+  validation and duplicate-process rejection. (P3-1)
+- Refactor P3: IFEO priority store — original `PerfOptions` values, registry
+  kinds and existence are snapshotted under `HKLM\SOFTWARE\GameOptimizer\
+  PerfOptionsBackup` before first write; removal restores only the two
+  tool-owned values with their exact kinds, deletes tool-created keys only
+  when empty, never recurses into foreign IFEO subtrees and reports
+  `NotOwned` (not failure) when nothing was set. (P3-1)
+- Refactor P3: immediate process optimization — anti-cheat runtime priority
+  and last-core CPU affinity, and game affinity that clears only core 0;
+  >64-logical-processor machines are conservatively refused (single mask
+  cannot span processor groups), process exit / access denied / not-running
+  outcomes are reported per process. A shared operation-result vocabulary
+  (Succeeded/Failed/Skipped + batch counts) keeps failures observable. (P3-2, P3-3)
+- Refactor P3: WMI permanent subscription manager — create / inspect / exact
+  remove with three-part (filter + consumer + binding) verification, precise
+  name matching, rollback on partial failure and idempotent re-runs; the
+  game-affinity subscription use case builds its WQL from the current game
+  list and keeps the consumer command line a parameter for P4's Worker
+  callback. (P3-3)
+- Refactor P3: game power plan service — creation from the built-in high
+  performance template with a fixed GUID, idempotent update of an existing
+  plan, every `powercfg` invocation's exit code checked (per-setting failure
+  collection), the previously active scheme recorded before activation and
+  restored on delete with the built-in Balanced fallback; deletion is
+  cancelled when the active scheme cannot be determined. (P3-4)
+- Refactor P3: LoL Cross cache cleaner with probing (WeGame / Riot defaults,
+  registry, config.json, uninstall entries) separated from deletion; only
+  existing `Cross` directories may be cleaned, running League client
+  processes block until confirmed, and locked items are reported one by one.
+- Refactor P3: desktop shortcut service (WScript.Shell COM via IDispatch) for
+  the App executable; 90 automated tests (Core 79 + Windows 11) cover the
+  migrated behavior; read-only integration probes are gated behind
+  `GAMEOPTIMIZER_ITEST=1` for isolated VMs. (P3)
+
+### Fixed
+
+- Refactor P3: pin `Microsoft.WindowsAppSDK.InteractiveExperiences` 2.1.9
+  explicitly so the WinUI split package's transitive drift (NU1603 on the
+  NuGet feed) no longer breaks the zero-warning build. (P3)
+
+### Added
+
 - Refactor P2: .NET 10 solution skeleton (`GameOptimizer.slnx`, SDK pinned to
   10.0.400 via `global.json`, x64-only via `Directory.Build.props`) with four
   new projects — `GameOptimizer.Core` (domain model, use cases, interfaces,
