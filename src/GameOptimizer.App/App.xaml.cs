@@ -4,6 +4,7 @@ using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Logging;
 using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Shortcuts;
@@ -123,15 +124,31 @@ public partial class App : Application
         services.AddSingleton<RuntimeOptimizationService>();
         services.AddSingleton<GameAffinityService>();
         services.AddSingleton<GameAffinitySubscriptionService>();
+        services.AddSingleton<GameAffinitySubscriptionRefresher>();
         services.AddSingleton<PowerPlanService>();
         services.AddSingleton<CrossCacheService>();
         services.AddSingleton<DesktopShortcutService>();
+        // P5：一键全开编排（步骤进度 + 撤销）与 UI 在途操作计数（延迟窗口关闭）。
+        services.AddSingleton<OneClickOptimizationService>();
+        services.AddSingleton<UiBusyTracker>();
         // 状态查询链路（P2）：IProcessPriorityInspector 由 IfeoPriorityStore 同一单例实现。
         services.AddSingleton<IWmiSubscriptionInspector, WmiSubscriptionInspector>();
         services.AddSingleton<IPowerPlanInspector, PowerPlanInspector>();
         services.AddSingleton<IProcessPriorityInspector>(sp => sp.GetRequiredService<IProcessPriorityStore>());
         services.AddSingleton<IOptimizerStatusService, OptimizerStatusService>();
+        // P5 页面与 ViewModel（页面单例：页面状态在导航间保留；系统访问全部经 Core 用例）。
         services.AddSingleton<StatusViewModel>();
+        services.AddSingleton<AutoOptimizeViewModel>();
+        services.AddSingleton<GamePriorityViewModel>();
+        services.AddSingleton<ToolsViewModel>();
+        services.AddSingleton<LogViewModel>();
+        services.AddSingleton<AboutViewModel>();
+        services.AddSingleton<StatusPage>();
+        services.AddSingleton<AutoOptimizePage>();
+        services.AddSingleton<GamePriorityPage>();
+        services.AddSingleton<ToolsPage>();
+        services.AddSingleton<LogPage>();
+        services.AddSingleton<AboutPage>();
         services.AddSingleton<MainWindow>();
 
         var loggerFactory = LoggerFactory.Create(builder =>
