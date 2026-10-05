@@ -1,18 +1,141 @@
-﻿function Import-GameList {
+﻿# ---------- JSON 文件原子写入与备份 ----------
+
+# 原子写入 UTF-8(无 BOM) 文本：先写临时文件，再原子替换目标，避免写一半被读到损坏内容。
+function Write-TextFileAtomic {
+    param(
+        [Parameter(Mandatory = $true)] [string] $Path,
+        [Parameter(Mandatory = $true)] [string] $Content
+    )
+    $dir = Split-Path -Parent $Path
+    if (-not (Test-Path -LiteralPath $dir)) {
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    }
+    $tmp = "$Path.tmp"
+    $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+    [System.IO.File]::WriteAllText($tmp, $Content, $utf8NoBom)
+    try {
+        # Move-Item -Force 底层走 MoveFileEx(REPLACE_EXISTING)，同卷替换为原子操作；
+        # 不用 [IO.File]::Replace（实测部分环境抛"路径的形式不合法"）。
+        Move-Item -LiteralPath $tmp -Destination $Path -Force -ErrorAction Stop
+    }
+    catch {
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        throw
+    }
+}
+
+# 备份 games.json（解析失败 / 迁移前），返回备份路径；失败仅告警不阻断。
+function Backup-GameListFile {
+    param(
+        [Parameter(Mandatory = $true)] [string] $Path,
+        [Parameter(Mandatory = $true)] [ValidateSet('Invalid', 'Legacy')] [string] $Reason
+    )
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    try {
+        $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+        $bak = "$Path.$Reason-$stamp.bak"
+        Copy-Item -LiteralPath $Path -Destination $bak -Force -ErrorAction Stop
+        Write-Log -Message "已备份原 games.json 到: $bak（原因: $Reason）" -Level "INFO"
+        return $bak
+    }
+    catch {
+        Write-Log -Message "备份 games.json 失败（不影响主流程）: $_" -Level "WARN"
+        return $null
+    }
+}
+
+# ---------- games.json 校验（PS 与 GUI 共享同一规则） ----------
+
+# 校验规则（与 GUI GameListManager 一致）：
+#   Name / Process 非空；Cpu ∈ 1..6（IFEO 语义 1=Idle 2=Normal 3=High 4=Realtime 5=BelowNormal 6=AboveNormal）；
+#   Io ∈ 0..3（0=VeryLow 1=Low 2=Normal 3=High）。非法项记日志跳过，不阻断其余项。
+function Get-ValidGameEntries {
+    param($RawEntries)
+    $valid = @()
+    if ($null -eq $RawEntries) { return ,$valid }
+    foreach ($item in @($RawEntries)) {
+        if ($null -eq $item) { continue }
+        $name = [string]$item.Name
+        $proc = [string]$item.Process
+        $cpu = $item.Cpu
+        $io = $item.Io
+        if ([string]::IsNullOrWhiteSpace($name) -or [string]::IsNullOrWhiteSpace($proc)) {
+            Write-Log -Message "跳过无效游戏项：缺少 Name 或 Process" -Level "WARN"
+            continue
+        }
+        if ($null -eq $cpu -or $null -eq $io -or $cpu -notin 1..6 -or $io -notin 0..3) {
+            Write-Log -Message "跳过游戏项 '$name'：Cpu($cpu)/Io($io) 超出合法范围(1-6 / 0-3)" -Level "WARN"
+            continue
+        }
+        $valid += [PSCustomObject]@{
+            Name    = $name
+            Process = $proc
+            Cpu     = [int]$cpu
+            Io      = [int]$io
+        }
+    }
+    return ,$valid
+}
+
+function Get-ValidAntiCheatEntries {
+    param($RawEntries)
+    $valid = @()
+    if ($null -eq $RawEntries) { return ,$valid }
+    foreach ($item in @($RawEntries)) {
+        if ($null -eq $item) { continue }
+        $name = [string]$item.Name
+        $proc = [string]$item.Process
+        $pri = [string]$item.Priority
+        if ([string]::IsNullOrWhiteSpace($proc) -or [string]::IsNullOrWhiteSpace($pri)) {
+            Write-Log -Message "跳过无效反作弊项：缺少 Process 或 Priority" -Level "WARN"
+            continue
+        }
+        if ($script:PriorityMap.Keys -notcontains $pri) {
+            Write-Log -Message "跳过反作弊项 '$proc'：Priority($pri) 非法（应为 Idle/BelowNormal/Normal/AboveNormal/High）" -Level "WARN"
+            continue
+        }
+        $valid += [PSCustomObject]@{
+            Name     = $name
+            Process  = $proc
+            Priority = $pri
+        }
+    }
+    return ,$valid
+}
+
+# 判断对象是否含指定属性（兼容 PSCustomObject 与哈希表两种形态）
+function Test-JsonObjectHasProperty {
+    param($Object, [string]$Name)
+    if ($null -eq $Object) { return $false }
+    if ($Object -is [System.Collections.IDictionary]) { return $Object.Contains($Name) }
+    return ($null -ne $Object.PSObject.Properties[$Name])
+}
+
+function Get-JsonObjectProperty {
+    param($Object, [string]$Name)
+    if ($Object -is [System.Collections.IDictionary]) { return $Object[$Name] }
+    return $Object.PSObject.Properties[$Name].Value
+}
+
+function Import-GameList {
     <#
     .SYNOPSIS
-        从 games.json 加载游戏列表并校验，失败时回退内置默认列表。
+        从 games.json 加载游戏列表与反作弊配置，失败时回退内置默认列表。
     .DESCRIPTION
-        读取与模块同目录的 games.json（外置游戏列表），逐条校验必填字段与
-        优先级取值范围；解析失败或无有效项时回退 $script:GameListDefault，
-        确保工具在缺文件/坏文件情况下仍可运行。
+        支持两种格式：
+          1. 根对象格式（当前）：{ "schemaVersion": 1, "games": [...], "antiCheat": [...] }
+          2. 旧混合数组格式：游戏项 + 最后一个含 AntiCheat 键的元素（加载时自动迁移为格式 1，
+             迁移保留全部自定义游戏与反作弊项；原文件先备份为 *.legacy-<时间戳>.bak）。
+        解析失败时备份原文件为 *.invalid-<时间戳>.bak 并报告错误，不静默覆盖，
+        回退 $script:GameListDefault / $script:AntiCheatProcessDefault 保证工具可用。
     #>
     if (-not (Test-Path -Path $script:GameListFile)) {
         # 数据目录来自环境变量（安装/只读场景）时，若模块同目录存在 games.json，
         # 自动复制过来作为首次运行的单一事实来源，避免“环境变量指向空目录却静默
         # 回退默认列表”的隐性不一致（GUI 宿主也会做同样复制，此处为防御性兜底）。
         if ($env:GameOptimizerDataDir -and $script:DataDir -eq $env:GameOptimizerDataDir) {
-            $fallback = Join-Path -Path $PSScriptRoot -ChildPath "games.json"
+            # 模块根目录下的 games.json 为发布/仓库中的初始副本（$script:ModuleDir 见 Config.ps1）
+            $fallback = Join-Path -Path $script:ModuleDir -ChildPath "games.json"
             if (Test-Path -Path $fallback) {
                 try {
                     Copy-Item -Path $fallback -Destination $script:GameListFile -Force -ErrorAction Stop
@@ -20,98 +143,133 @@
                 }
                 catch {
                     Write-Log -Message "数据目录 games.json 缺失且复制失败，使用内置默认列表: $_" -Level "WARN"
-                    return $script:GameListDefault
+                    $script:AntiCheatProcessSettings = $script:AntiCheatProcessDefault.Clone()
+                    return ,$script:GameListDefault
                 }
             }
             else {
                 Write-Log -Message "游戏列表配置文件不存在: $($script:GameListFile)，使用内置默认列表" -Level "WARN"
-                return $script:GameListDefault
+                $script:AntiCheatProcessSettings = $script:AntiCheatProcessDefault.Clone()
+                return ,$script:GameListDefault
             }
         }
         else {
             Write-Log -Message "游戏列表配置文件不存在: $($script:GameListFile)，使用内置默认列表" -Level "WARN"
-            return $script:GameListDefault
+            $script:AntiCheatProcessSettings = $script:AntiCheatProcessDefault.Clone()
+            return ,$script:GameListDefault
         }
     }
     try {
         $jsonText = Get-Content -Path $script:GameListFile -Raw -Encoding UTF8 -ErrorAction Stop
         if ([string]::IsNullOrWhiteSpace($jsonText)) { throw "配置文件内容为空" }
-        $items = $jsonText | ConvertFrom-Json -ErrorAction Stop
-        if ($null -eq $items) { throw "解析结果为空" }
-        if ($items -isnot [System.Collections.IEnumerable] -or $items -is [System.Collections.IDictionary]) {
-            $items = @($items)
+        $parsed = $jsonText | ConvertFrom-Json -ErrorAction Stop
+        if ($null -eq $parsed) { throw "解析结果为空" }
+
+        # ---- 结构识别：根对象（当前格式）或数组（旧格式）----
+        # 注意：ConvertFrom-Json 会把单元素数组展开为标量对象，因此还需识别
+        # "旧数组格式的单个元素"形态（仅一个游戏或仅一个 AntiCheat 元素的旧文件）。
+        $gamesRaw = @()
+        $acRaw = $null
+        $isLegacy = $false
+        $hasGamesKey = Test-JsonObjectHasProperty -Object $parsed -Name 'games'
+        $hasAntiCheatKey = Test-JsonObjectHasProperty -Object $parsed -Name 'antiCheat'
+        $hasSchemaKey = Test-JsonObjectHasProperty -Object $parsed -Name 'schemaVersion'
+        $isList = $parsed -is [System.Collections.IList]
+        $isRootObjectDocument = (-not $isList) -and ($hasGamesKey -or $hasAntiCheatKey -or $hasSchemaKey)
+        if ($isList) {
+            # 旧混合数组格式：游戏项 + 任意位置的 AntiCheat 元素。
+            # 修复：此前仅检查数组首项，AntiCheat 在末尾时被静默忽略（见 P0 基线 §7.2）。
+            $isLegacy = $true
+            foreach ($el in $parsed) {
+                if ($null -eq $el) { continue }
+                if (Test-JsonObjectHasProperty -Object $el -Name 'AntiCheat') {
+                    $acRaw = Get-JsonObjectProperty -Object $el -Name 'AntiCheat'
+                }
+                elseif ((Test-JsonObjectHasProperty -Object $el -Name 'Name') -and (Test-JsonObjectHasProperty -Object $el -Name 'Process')) {
+                    $gamesRaw += , $el
+                }
+            }
+        }
+        elseif ($isRootObjectDocument) {
+            $gamesRaw = if ($hasGamesKey) { Get-JsonObjectProperty -Object $parsed -Name 'games' } else { $null }
+            $acRaw = if ($hasAntiCheatKey) { Get-JsonObjectProperty -Object $parsed -Name 'antiCheat' } else { $null }
+            if (-not $hasSchemaKey) {
+                Write-Log -Message "games.json 为根对象但缺少 schemaVersion，按版本 1 处理" -Level "WARN"
+            }
+        }
+        elseif ($parsed -is [System.Management.Automation.PSCustomObject] -or $parsed -is [System.Collections.IDictionary]) {
+            # 单元素旧数组被展开的标量形态：按旧格式迁移
+            $isLegacy = $true
+            if (Test-JsonObjectHasProperty -Object $parsed -Name 'AntiCheat') {
+                $acRaw = Get-JsonObjectProperty -Object $parsed -Name 'AntiCheat'
+            }
+            else {
+                $gamesRaw += , $parsed
+            }
+        }
+        else {
+            throw "无法识别的 games.json 结构（根既不是对象也不是数组）"
         }
 
-        $cpuRange = 1..6
-        $ioRange  = 0..3
-        $result   = @()
-        foreach ($item in $items) {
-            $name = [string]$item.Name
-            $proc = [string]$item.Process
-            $cpu  = $item.Cpu
-            $io   = $item.Io
-            if ([string]::IsNullOrWhiteSpace($name) -or [string]::IsNullOrWhiteSpace($proc)) {
-                Write-Log -Message "跳过无效游戏项：缺少 Name 或 Process" -Level "WARN"
-                continue
-            }
-            if ($null -eq $cpu -or $null -eq $io -or $cpu -notin $cpuRange -or $io -notin $ioRange) {
-                Write-Log -Message "跳过游戏项 '$name'：Cpu($cpu)/Io($io) 超出合法范围(1-6 / 0-3)" -Level "WARN"
-                continue
-            }
-            $result += [PSCustomObject]@{
-                Name    = $name
-                Process = $proc
-                Cpu     = [int]$cpu
-                Io      = [int]$io
-            }
-        }
-        if ($result.Count -eq 0) { throw "解析后无有效游戏项" }
-        Write-Log -Message "已从 $($script:GameListFile) 加载 $($result.Count) 个游戏" -Level "INFO"
+        $games = Get-ValidGameEntries -RawEntries $gamesRaw
+        $antiCheatEntries = Get-ValidAntiCheatEntries -RawEntries $acRaw
 
-        # 反作弊进程列表：优先使用 games.json 的 AntiCheat 数组（支持增删新反作弊），
-        # 数组缺失/为空/全部非法时回退内置默认列表。
-        $ac = $null
-        if ($items -is [System.Collections.IDictionary] -and $items.ContainsKey('AntiCheat')) {
-            $ac = $items.AntiCheat
+        if ($games.Count -eq 0 -and $antiCheatEntries.Count -eq 0) {
+            throw "解析后无有效配置项"
         }
-        elseif ($items -is [System.Collections.ICollection] -and $items.Count -gt 0 -and $items[0] -is [System.Collections.IDictionary] -and $items[0].ContainsKey('AntiCheat')) {
-            $ac = $items[0].AntiCheat
+
+        # ---- 旧格式迁移：备份原文件后原子写入新格式（尽力而为，失败仅告警不影响本次加载）----
+        if ($isLegacy) {
+            Backup-GameListFile -Path $script:GameListFile -Reason 'Legacy' | Out-Null
+            try {
+                $document = [ordered]@{
+                    schemaVersion = $script:GameListSchemaVersion
+                    games         = @($games)
+                    antiCheat     = @($antiCheatEntries)
+                }
+                # 注意：PS 5.1 管道会把单元素数组展开为单个对象，必须用 -InputObject 保留数组结构
+                $migratedJson = ConvertTo-Json -InputObject $document -Depth 6
+                Write-TextFileAtomic -Path $script:GameListFile -Content $migratedJson
+                Write-Log -Message "已将旧数组格式 games.json 迁移为带 schemaVersion 的根对象格式（保留 $($games.Count) 个游戏 / $($antiCheatEntries.Count) 个反作弊项）" -Level "INFO"
+            }
+            catch {
+                Write-Log -Message "迁移后的 games.json 写入失败（保留原文件，本次仅内存生效）: $_" -Level "WARN"
+            }
         }
-        if ($null -eq $ac) {
+
+        if ($games.Count -eq 0) {
+            Write-Log -Message "games.json 无有效游戏项，使用内置默认列表（反作弊配置不受影响）" -Level "WARN"
+            $result = ,$script:GameListDefault
+        }
+        else {
+            Write-Log -Message "已从 $($script:GameListFile) 加载 $($games.Count) 个游戏" -Level "INFO"
+            $result = $games
+        }
+
+        # 反作弊进程列表：使用 games.json 的 antiCheat 配置（支持增删新反作弊），
+        # 缺失/为空/全部非法时回退内置默认列表。
+        if ($antiCheatEntries.Count -eq 0) {
             $script:AntiCheatProcessSettings = $script:AntiCheatProcessDefault.Clone()
-            Write-Log -Message "games.json 无 AntiCheat 段，使用内置默认反作弊列表" -Level "INFO"
+            Write-Log -Message "games.json 无有效反作弊配置，使用内置默认反作弊列表" -Level "INFO"
         }
         else {
             $acResult = @{}
-            foreach ($entry in $ac) {
-                $proc = [string]$entry.Process
-                $pri  = [string]$entry.Priority
-                if ([string]::IsNullOrWhiteSpace($proc) -or [string]::IsNullOrWhiteSpace($pri)) {
-                    Write-Log -Message "跳过无效反作弊项：缺少 Process 或 Priority" -Level "WARN"
-                    continue
-                }
-                if ($script:PriorityMap.Keys -notcontains $pri) {
-                    Write-Log -Message "跳过反作弊项 '$proc'：Priority($pri) 非法（应为 Idle/BelowNormal/Normal/AboveNormal/High）" -Level "WARN"
-                    continue
-                }
-                $acResult[$proc] = @{ Priority = $pri; Name = [string]$entry.Name }
+            foreach ($entry in $antiCheatEntries) {
+                $acResult[$entry.Process] = @{ Priority = $entry.Priority; Name = $entry.Name }
             }
-            if ($acResult.Count -eq 0) {
-                $script:AntiCheatProcessSettings = $script:AntiCheatProcessDefault.Clone()
-                Write-Log -Message "games.json 的 AntiCheat 段无有效项，使用内置默认反作弊列表" -Level "WARN"
-            }
-            else {
-                $script:AntiCheatProcessSettings = $acResult
-                Write-Log -Message "已从 games.json 加载 $($acResult.Count) 个反作弊进程" -Level "INFO"
-            }
+            $script:AntiCheatProcessSettings = $acResult
+            Write-Log -Message "已从 games.json 加载 $($acResult.Count) 个反作弊进程" -Level "INFO"
         }
 
-        return $result
+        # 返回数组用一元逗号包裹，避免 PowerShell 在函数边界展开单元素数组
+        return ,$result
     }
     catch {
+        # 解析失败：备份原文件并报告，不静默覆盖；回退内置默认保证可用
+        Backup-GameListFile -Path $script:GameListFile -Reason 'Invalid' | Out-Null
         $script:AntiCheatProcessSettings = $script:AntiCheatProcessDefault.Clone()
-        Write-Log -Message "解析游戏列表失败: $($_.Exception.Message)；使用内置默认列表" -Level "ERROR"
-        return $script:GameListDefault
+        Write-Log -Message "解析游戏列表失败: $($_.Exception.Message)；已备份原文件并使用内置默认列表" -Level "ERROR"
+        return ,$script:GameListDefault
     }
 }
 

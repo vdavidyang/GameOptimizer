@@ -65,5 +65,5 @@ Export-ModuleMember -Function `
     Set-AllGamePriorities, Set-CustomGamePriority, Show-SetSingleGameMenu, `
     Remove-AllGamePriorities, Remove-CustomGamePriority, Show-DeleteSingleGameMenu, `
     Show-GamePriorityMenu, Show-GameAffinityMenu, Show-AntiCheatAutoMenu, Show-GamePowerPlanMenu, Show-MainMenu, Invoke-OptimizeAndExit, `
-    New-GamePowerPlan, Remove-GamePowerPlan, Get-OptimizerStatus, Get-GamePriorityState, `
-    Enable-AllOptimizations, Read-MenuInput
+    New-GamePowerPlan, Remove-GamePowerPlan, Get-OptimizerStatus, Get-GamePriorityState, ConvertTo-StatusDto, `
+    Enable-AllOptimizations, Read-MenuInput, Show-About

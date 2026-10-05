@@ -161,9 +161,9 @@
                                                    TextTrimming="CharacterEllipsis">
                                             <Run Text="{Binding Process}"/>
                                             <Run Text="  |  CPU "/>
-                                            <Run Text="{Binding Cpu}"/>
+                                            <Run Text="{Binding CpuName}"/>
                                             <Run Text="  I/O "/>
-                                            <Run Text="{Binding Io}"/>
+                                            <Run Text="{Binding IoName}"/>
                                         </TextBlock>
                                         <CheckBox Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right"
                                                   IsChecked="{Binding Enabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"

@@ -78,14 +78,23 @@ Test-Query @("-QueryGameAffinityWmi") "QueryGameAffinityWmi"
 Test-Query @("-QueryPowerPlan") "QueryPowerPlan"
 Test-Query @("-QueryGamePriority", "-CustomProcess", "League of Legends.exe") "QueryGamePriority(custom process)"
 
-# 3) games.json parse
-$report.Add("==> [3] Parse games.json...")
-Write-Host "==> [3] Parse games.json..." -ForegroundColor Cyan
+# 3) games.json parse (versioned root-object format)
+$report.Add("==> [3] Parse games.json (schemaVersion 1 root object)...")
+Write-Host "==> [3] Parse games.json (schemaVersion 1 root object)..." -ForegroundColor Cyan
 if (Test-Path $gamesJson) {
     try {
-        $items = Get-Content $gamesJson -Raw -Encoding UTF8 | ConvertFrom-Json
-        $report.Add("    Parsed OK, items: $($items.Count)")
-        Write-Host "    Parsed OK, items: $($items.Count)" -ForegroundColor Green
+        $obj = Get-Content $gamesJson -Raw -Encoding UTF8 | ConvertFrom-Json
+        $gamesCount = @($obj.games).Count
+        $acCount = @($obj.antiCheat).Count
+        if ($obj.schemaVersion -eq 1 -and $gamesCount -gt 0) {
+            $report.Add("    Parsed OK: schemaVersion=$($obj.schemaVersion), games=$gamesCount, antiCheat=$acCount")
+            Write-Host "    Parsed OK: schemaVersion=$($obj.schemaVersion), games=$gamesCount, antiCheat=$acCount" -ForegroundColor Green
+        }
+        else {
+            $report.Add("    Parse FAILED: unexpected structure (schemaVersion=$($obj.schemaVersion), games=$gamesCount)")
+            Write-Host "    Parse FAILED: unexpected structure (schemaVersion=$($obj.schemaVersion), games=$gamesCount)" -ForegroundColor Red
+            $fail++
+        }
     }
     catch {
         $report.Add("    Parse FAILED: $_")

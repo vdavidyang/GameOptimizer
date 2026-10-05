@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 
 namespace GameOptimizer.GuiHost;
@@ -10,6 +12,7 @@ namespace GameOptimizer.GuiHost;
 /// <summary>
 /// 壳与 PowerShell 核心脚本之间的桥：以子进程方式调用 SetAntiCheatOptimizer.ps1 的静默开关，
 /// 复用已验证的 5.1 自动切换、WMI 兼容等逻辑。GUI 不内嵌 PowerShell SDK。
+/// 状态查询使用 -QueryStatus 输出的单行 JSON 结构化 DTO，不解析文本标记。
 /// </summary>
 public sealed class PowerShellLauncher
 {
@@ -75,24 +78,29 @@ public sealed class PowerShellLauncher
         return sb.ToString().Trim();
     }
 
-    public async Task<bool> QueryAntiCheatWmiAsync()
-        => (await RunScriptAsync("-QueryAntiCheatWmi")).StartsWith("OK", StringComparison.OrdinalIgnoreCase);
-
-    public async Task<bool> QueryGameAffinityWmiAsync()
-        => (await RunScriptAsync("-QueryGameAffinityWmi")).StartsWith("OK", StringComparison.OrdinalIgnoreCase);
-
-    public async Task<(bool exists, string? guid)> QueryPowerPlanAsync()
+    /// <summary>
+    /// 查询当前状态（只读）：单次调用 -QueryStatus，解析结构化 JSON DTO，
+    /// 返回 AntiCheatWmi / GameAffinityWmi / PowerPlan 状态。
+    /// </summary>
+    public async Task<OptimizerStatus> QueryStatusAsync()
     {
-        var o = await RunScriptAsync("-QueryPowerPlan");
-        if (o.StartsWith("OK|", StringComparison.OrdinalIgnoreCase))
-            return (true, o.Substring(3).Trim());
-        return (false, null);
+        var json = await RunScriptAsync("-QueryStatus");
+        var dto = ParseStatusDto(json);
+        return new OptimizerStatus
+        {
+            AntiCheatWmiExists = dto.AntiCheatWmi,
+            GameAffinityWmiExists = dto.GameAffinityWmi,
+            PowerPlanExists = dto.PowerPlan?.Exists ?? false,
+            PowerPlanGuid = dto.PowerPlan?.Guid
+        };
     }
 
+    /// <summary>查询指定进程是否由本工具写入过 IFEO 优先级（结构化 DTO 中的 gamePriority.on）。</summary>
     public async Task<bool> QueryGamePriorityAsync(string process)
     {
-        var o = await RunScriptAsync("-QueryGamePriority", $"-CustomProcess \"{process}\"");
-        return o.IndexOf("ON", StringComparison.OrdinalIgnoreCase) >= 0;
+        var json = await RunScriptAsync("-QueryGamePriority", $"-CustomProcess \"{process}\"");
+        var dto = ParseStatusDto(json);
+        return dto.GamePriority?.On ?? false;
     }
 
     public async Task<int> SetGamePriorityAsync(string process, int cpu, int io, Action<string>? onOutput = null)
@@ -101,8 +109,25 @@ public sealed class PowerShellLauncher
     public async Task<int> RemoveGamePriorityAsync(string process, Action<string>? onOutput = null)
         => await RunAsync(new[] { "-RemoveCustomGamePriority", $"-CustomProcess \"{process}\"" }, onOutput);
 
+    /// <summary>解析核心模块输出的状态 DTO（单行 JSON）；解析失败抛出带原文摘要的异常。</summary>
+    internal static StatusDto ParseStatusDto(string json)
+    {
+        try
+        {
+            var dto = JsonSerializer.Deserialize<StatusDto>(json);
+            if (dto == null) throw new JsonException("DTO 为空");
+            return dto;
+        }
+        catch (Exception ex)
+        {
+            var snippet = json.Length > 200 ? json.Substring(0, 200) + "..." : json;
+            throw new InvalidOperationException($"状态 DTO 解析失败: {ex.Message}；原始输出: {snippet}", ex);
+        }
+    }
+
     /// <summary>
-    /// 异步运行一个静默动作，逐行回传 stdout/stderr 到 onOutput。返回进程退出码。
+    /// 异步运行一个静默动作，逐行回传 stdout/stderr 到 onOutput。返回进程退出码
+    /// （核心模块自 P1 起对失败返回 1，GUI 依据退出码判断成功与否）。
     /// </summary>
     public async Task<int> RunAsync(IEnumerable<string> args, Action<string>? onOutput = null)
     {
@@ -122,9 +147,6 @@ public sealed class PowerShellLauncher
         psi.Environment["GameOptimizerDataDir"] = _dataDir;
 
         using var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        var stdoutTask = Task.CompletedTask;
-        var stderrTask = Task.CompletedTask;
-
         proc.OutputDataReceived += (_, e) =>
         {
             if (e.Data != null) onOutput?.Invoke(e.Data);
@@ -142,20 +164,6 @@ public sealed class PowerShellLauncher
         return proc.ExitCode;
     }
 
-    /// <summary>
-    /// 查询当前状态（只读）：返回 AntiCheatWmi / GameAffinityWmi / PowerPlanGuid。
-    /// </summary>
-    public async Task<OptimizerStatus> QueryStatusAsync()
-    {
-        var status = new OptimizerStatus();
-        status.AntiCheatWmiExists = await QueryAntiCheatWmiAsync();
-        status.GameAffinityWmiExists = await QueryGameAffinityWmiAsync();
-        var pp = await QueryPowerPlanAsync();
-        status.PowerPlanExists = pp.exists;
-        status.PowerPlanGuid = pp.guid;
-        return status;
-    }
-
     private string BuildArguments(IEnumerable<string> args)
     {
         var sb = new StringBuilder("-NoProfile -ExecutionPolicy Bypass -File \"");
@@ -168,6 +176,30 @@ public sealed class PowerShellLauncher
         }
         return sb.ToString();
     }
+}
+
+/// <summary>核心模块状态 DTO（SetAntiCheatOptimizer.ps1 -QueryStatus 输出的 JSON 结构）。</summary>
+internal sealed class StatusDto
+{
+    [JsonPropertyName("antiCheatWmi")] public bool AntiCheatWmi { get; set; }
+
+    [JsonPropertyName("gameAffinityWmi")] public bool GameAffinityWmi { get; set; }
+
+    [JsonPropertyName("powerPlan")] public PowerPlanDto? PowerPlan { get; set; }
+
+    [JsonPropertyName("gamePriority")] public GamePriorityDto? GamePriority { get; set; }
+}
+
+internal sealed class PowerPlanDto
+{
+    [JsonPropertyName("exists")] public bool Exists { get; set; }
+
+    [JsonPropertyName("guid")] public string? Guid { get; set; }
+}
+
+internal sealed class GamePriorityDto
+{
+    [JsonPropertyName("on")] public bool On { get; set; }
 }
 
 public sealed class OptimizerStatus
