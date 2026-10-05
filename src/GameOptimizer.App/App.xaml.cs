@@ -51,13 +51,16 @@ public partial class App : Application
     /// </summary>
     private void MigrateLegacyWmiSubscriptionsInBackground()
     {
+        // OnLaunched 已先赋值 Services 再调用本方法；捕获到局部量供后台任务使用
+        // （避免对 Services 混用 ?. 与直接访问触发可空流分析警告）。
+        var services = Services;
+        var logger = services.GetService<ILoggerFactory>()?.CreateLogger("GameOptimizer.App");
         _ = Task.Run(() =>
         {
-            var logger = Services?.GetService<ILoggerFactory>()?.CreateLogger("GameOptimizer.App");
             try
             {
-                var migrator = Services!.GetRequiredService<WmiLegacySubscriptionMigrator>();
-                var worker = Services.GetRequiredService<WorkerInstallation>();
+                var migrator = services.GetRequiredService<WmiLegacySubscriptionMigrator>();
+                var worker = services.GetRequiredService<WorkerInstallation>();
                 var result = migrator.Migrate(worker);
 
                 foreach (var note in result.Notes)
