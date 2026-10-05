@@ -5,7 +5,7 @@ using Xunit;
 
 namespace GameOptimizer.Core.Tests;
 
-/// <summary>游戏相关性 WMI 订阅用例（P3-3）：查询由游戏列表动态生成，filter/consumer 用固定命名。</summary>
+/// <summary>游戏相关性 WMI 订阅用例（P3-3，P4 接入 Worker 回调）：查询由游戏列表动态生成，filter/consumer 用固定命名。</summary>
 public sealed class GameAffinitySubscriptionServiceTests
 {
     private sealed class FakeManager : IWmiSubscriptionManager
@@ -39,21 +39,44 @@ public sealed class GameAffinitySubscriptionServiceTests
         new() { Name = "游戏二", Process = "it's game2.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
     ];
 
+    private static WorkerCallbackCommand Callback() =>
+        WorkerCallbackCommand.Create(
+            @"C:\Program Files\GameOptimizer\Worker\GameOptimizer.Worker.exe",
+            KnownIdentifiers.WorkerCommandOptimizeGameAffinity);
+
     [Fact]
-    public void Enable_BuildsQueryFromGameList_WithFixedNames()
+    public void Enable_BuildsQueryFromGameList_WithFixedNamesAndWorkerCallback()
     {
         var manager = new FakeManager();
         var service = new GameAffinitySubscriptionService(manager);
 
-        var result = service.Enable(Games, "Worker.exe optimize-game-affinity");
+        var result = service.Enable(Games, Callback());
 
         Assert.True(result.Succeeded, result.Error);
         Assert.Equal(KnownIdentifiers.GameAffinityWmiFilterName, manager.LastRequest!.FilterName);
         Assert.Equal(KnownIdentifiers.GameAffinityWmiConsumerName, manager.LastRequest.ConsumerName);
-        Assert.Equal("Worker.exe optimize-game-affinity", manager.LastRequest.ConsumerCommandLineTemplate);
         Assert.Contains("TargetInstance.Name = 'game1.exe'", manager.LastRequest.Query);
         // WQL 转义同样适用于游戏列表（含单引号的进程名）。
         Assert.Contains("TargetInstance.Name = 'it''s game2.exe'", manager.LastRequest.Query);
+        Assert.Contains(
+            "\"C:\\Program Files\\GameOptimizer\\Worker\\GameOptimizer.Worker.exe\"",
+            manager.LastRequest.ConsumerCommandLineTemplate);
+        Assert.EndsWith(KnownIdentifiers.WorkerCommandOptimizeGameAffinity, manager.LastRequest.ConsumerCommandLineTemplate, StringComparison.Ordinal);
+        Assert.Equal(@"C:\Program Files\GameOptimizer\Worker", manager.LastRequest.WorkingDirectory);
+    }
+
+    /// <summary>手编 games.json 的进程名缺 .exe 后缀时补齐，避免 WQL 匹配不到任何进程。</summary>
+    [Fact]
+    public void Enable_ProcessNameMissingExeSuffix_Normalized()
+    {
+        var manager = new FakeManager();
+        var service = new GameAffinitySubscriptionService(manager);
+        var games = new[] { new GameDefinition { Name = "游戏", Process = "game", Cpu = CpuPriority.High, Io = IoPriority.High } };
+
+        var result = service.Enable(games, Callback());
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Contains("TargetInstance.Name = 'game.exe'", manager.LastRequest!.Query);
     }
 
     [Fact]
@@ -62,7 +85,7 @@ public sealed class GameAffinitySubscriptionServiceTests
         var manager = new FakeManager();
         var service = new GameAffinitySubscriptionService(manager);
 
-        var result = service.Enable([], "Worker.exe optimize-game-affinity");
+        var result = service.Enable([], Callback());
 
         Assert.False(result.Succeeded);
         Assert.Null(manager.LastRequest);
@@ -74,7 +97,7 @@ public sealed class GameAffinitySubscriptionServiceTests
         var manager = new FakeManager { OnCreate = _ => WmiOperationResult.Fail("创建绑定失败") };
         var service = new GameAffinitySubscriptionService(manager);
 
-        var result = service.Enable(Games, "cmd");
+        var result = service.Enable(Games, Callback());
 
         Assert.False(result.Succeeded);
         Assert.Equal("创建绑定失败", result.Error);

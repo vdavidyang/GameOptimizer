@@ -12,7 +12,7 @@ namespace GameOptimizer.Windows.SystemInterop;
 ///   三要素组合验证；
 /// - 移除：只删除精确 Name 命中的对象及精确引用其 __RELPATH 的绑定（先绑定后对象），
 ///   不清理其他订阅或归属不可判定的悬空绑定；幂等（本就不存在也返回成功）。
-/// 回调命令行模板由调用方提供（P4 将指向 Worker 绝对路径）。
+/// 回调命令行与工作目录由调用方提供（P4 起为 Worker 绝对路径与其安装目录）。
 /// </summary>
 public sealed class WmiSubscriptionManager : IWmiSubscriptionManager
 {
@@ -162,6 +162,12 @@ public sealed class WmiSubscriptionManager : IWmiSubscriptionManager
         var consumer = (ManagementObject)consumerClass.CreateInstance();
         consumer["Name"] = request.ConsumerName;
         consumer["CommandLineTemplate"] = request.ConsumerCommandLineTemplate;
+        if (!string.IsNullOrEmpty(request.WorkingDirectory))
+        {
+            // 明确的工作目录（Worker 安装目录），回调不依赖 PATH 或用户环境变量（P4）。
+            consumer["WorkingDirectory"] = request.WorkingDirectory;
+        }
+
         consumer.Put();
         return consumer;
     }

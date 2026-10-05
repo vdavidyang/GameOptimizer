@@ -29,4 +29,13 @@ public static class KnownIdentifiers
 
     /// <summary>Windows 内置"平衡"方案固定 GUID（记录的原活动方案不可恢复时的兜底）。</summary>
     public const string BalancedPowerPlanGuid = "381b4222-f694-41f0-9685-ff5bb260df2e";
+
+    /// <summary>旧 PowerShell 版入口脚本文件名（P4 迁移识别依据：订阅消费者命令行引用此脚本即视为旧订阅）。</summary>
+    public const string LegacyPowerShellScriptName = "SetAntiCheatOptimizer.ps1";
+
+    /// <summary>Worker 回调命令：反作弊进程即时优化（对齐旧版 -Silent 回调）。</summary>
+    public const string WorkerCommandOptimizeAntiCheat = "optimize-anticheat";
+
+    /// <summary>Worker 回调命令：游戏进程 CPU 相关性优化（对齐旧版 -GameAffinity -Silent 回调）。</summary>
+    public const string WorkerCommandOptimizeGameAffinity = "optimize-game-affinity";
 }

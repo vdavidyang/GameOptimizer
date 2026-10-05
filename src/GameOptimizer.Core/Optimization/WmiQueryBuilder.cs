@@ -8,6 +8,10 @@ namespace GameOptimizer.Core.Optimization;
 /// </summary>
 public static class WmiQueryBuilder
 {
+    /// <summary>WQL 按 Win32_Process.Name（含 .exe）匹配：缺失 .exe 后缀时补齐（对齐旧版反作弊键 + '.exe' 的行为）。</summary>
+    public static string NormalizeProcessName(string processName) =>
+        processName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? processName : processName + ".exe";
+
     public static string BuildProcessCreationQuery(IEnumerable<string> processNames)
     {
         var conditions = string.Join(" OR ", processNames.Select(name =>

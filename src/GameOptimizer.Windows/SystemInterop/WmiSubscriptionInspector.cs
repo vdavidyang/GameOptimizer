@@ -25,6 +25,8 @@ public sealed class WmiSubscriptionInspector : IWmiSubscriptionInspector
                 FilterExists = filter is not null,
                 ConsumerExists = consumer is not null,
                 BindingExists = false,
+                FilterQuery = filter is not null ? filter.GetPropertyValue("Query") as string : null,
+                ConsumerCommandLine = consumer is not null ? consumer.GetPropertyValue("CommandLineTemplate") as string : null,
             };
         }
 
@@ -37,6 +39,8 @@ public sealed class WmiSubscriptionInspector : IWmiSubscriptionInspector
             FilterExists = true,
             ConsumerExists = true,
             BindingExists = bindingExists,
+            FilterQuery = filter.GetPropertyValue("Query") as string,
+            ConsumerCommandLine = consumer.GetPropertyValue("CommandLineTemplate") as string,
         };
     }
 
