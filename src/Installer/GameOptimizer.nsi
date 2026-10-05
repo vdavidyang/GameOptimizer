@@ -1,0 +1,123 @@
+﻿; GameOptimizer NSIS 安装脚本（WinUI 3 / .NET 10 重构版，P2 起）
+; 由 scripts/build-winui.ps1 通过 /DVERSION=x.y.z 与 /DROOT=<仓库根绝对路径> 传入。
+; 用法： makensis.exe /DVERSION=1.0.0 /DROOT=E:\path\to\repo src\Installer\GameOptimizer.nsi
+;
+; 部署策略（P2 确定）：自包含 Windows App SDK Runtime（WindowsAppSDKSelfContained=true）
+;   —— 安装包免装 Runtime、免引导组件，代价是安装体积增大约 170MB（见 P2 报告 §3）。
+; Worker 安装到 $INSTDIR\Worker 子目录：P4 的 WMI CommandLineEventConsumer 将以绝对路径引用它。
+; 机器级数据目录：%ProgramData%\GameOptimizer（SYSTEM / Administrators 完全控制，Users 只读）。
+;
+; 注意（过渡期）：旧版 WPF 安装包（scripts\GameOptimizer.nsi）与本脚本共用卸载注册表键
+; Software\GameOptimizer。本安装包仅在干净机器上验证（P2 完成条件）；旧安装链路在 P6 移除。
+
+Unicode true ; 以 UTF-8 处理含中文的脚本（避免 Bad text encoding）
+
+!ifndef VERSION
+  !define VERSION "1.0.0"
+!endif
+
+; 项目根目录：优先使用命令行传入的 /DROOT（build.ps1 / CI 提供绝对路径），
+; 否则回退当前工作目录（需从仓库根运行 makensis）。
+!ifdef ROOT
+  !define REPO "${ROOT}"
+!else
+  !define REPO "."
+!endif
+!define APP_PUBLISH "${REPO}\artifacts\publish\app"
+!define WORKER_PUBLISH "${REPO}\artifacts\publish\worker"
+!define LICENSE_FILE "${REPO}\LICENSE"
+!define ICON_FILE "${REPO}\src\GuiHost\Assets\AppIcon.ico" ; P6 前复用旧版图标资产
+!define OUTFILE "${REPO}\GameOptimizer-${VERSION}-Setup.exe"
+
+; ----------------------------- 头文件 -----------------------------
+!include "MUI2.nsh"
+!include "LogicLib.nsh" ; ${If} 判断 icacls 退出码
+
+Var DataDir ; %ProgramData% 路径（安装/卸载段共用）
+
+; ----------------------------- 基本信息 -----------------------------
+Name "GameOptimizer ${VERSION}"
+OutFile "${OUTFILE}"
+InstallDir "$PROGRAMFILES\GameOptimizer"
+InstallDirRegKey HKLM "Software\GameOptimizer" "InstallDir"
+RequestExecutionLevel admin ; 写入 Program Files / HKLM / ProgramData ACL 需要管理员
+SetCompressor /SOLID lzma
+
+; ----------------------------- UI 设置 -----------------------------
+!define MUI_ABORTWARNING
+!define MUI_ICON "${ICON_FILE}"
+!define MUI_UNICON "${ICON_FILE}"
+!define MUI_WELCOMEPAGE_TEXT "GameOptimizer 是一个 Windows 游戏性能优化工具，可调整游戏 / 反作弊进程的 CPU 与 I/O 优先级、创建游戏专用电源计划等。$\r$\n$\r$\n本安装包需要管理员权限，并会将机器级配置与日志安装到 %ProgramData%\GameOptimizer（普通用户只读）。"
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_LICENSE "${LICENSE_FILE}"
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+
+!insertmacro MUI_LANGUAGE "SimpChinese"
+
+; ----------------------------- 安装段 -----------------------------
+Section "Main" SEC01
+  SetOutPath "$INSTDIR"
+  ; GUI（WinUI 3）自包含发布产物（含 Windows App SDK Runtime，无需另装组件）
+  File /r "${APP_PUBLISH}\*.*"
+  ; Worker 安装到独立子目录（P4 WMI 订阅以绝对路径引用 $INSTDIR\Worker\GameOptimizer.Worker.exe）
+  SetOutPath "$INSTDIR\Worker"
+  File /r "${WORKER_PUBLISH}\*.*"
+  SetOutPath "$INSTDIR"
+
+  ; 写入卸载信息
+  WriteRegStr HKLM "Software\GameOptimizer" "InstallDir" "$INSTDIR"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "DisplayName" "GameOptimizer"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "DisplayIcon" "$\"$INSTDIR\GameOptimizer.App.exe$\""
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "DisplayVersion" "${VERSION}"
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "NoModify" 1
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "NoRepair" 1
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+
+  ; 机器级数据目录：SYSTEM / Administrators 完全控制，Users 只读，禁用继承。
+  ; 使用 SID 写法（*S-1-5-18 等），跨语言环境一致。GUI（管理员）与 Worker（SYSTEM）可写，
+  ; 普通用户不可篡改 SYSTEM 回调读取的配置（计划 §3 P2）。
+  ExpandEnvStrings $DataDir "%ProgramData%"
+  CreateDirectory "$DataDir\GameOptimizer"
+  nsExec::ExecToLog 'icacls "$DataDir\GameOptimizer" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX"'
+  Pop $0
+  ${If} $0 != 0
+    DetailPrint "警告：数据目录 ACL 加固失败（icacls 退出码 $0），应用首次运行时会重试。"
+  ${EndIf}
+
+  ; 快捷方式
+  CreateDirectory "$SMPROGRAMS\GameOptimizer"
+  CreateShortcut "$SMPROGRAMS\GameOptimizer\GameOptimizer.lnk" "$INSTDIR\GameOptimizer.App.exe"
+  CreateShortcut "$DESKTOP\GameOptimizer.lnk" "$INSTDIR\GameOptimizer.App.exe"
+  CreateShortcut "$SMPROGRAMS\GameOptimizer\卸载 GameOptimizer.lnk" "$INSTDIR\Uninstall.exe"
+
+  SectionGetSize ${SEC01} $0
+  IntFmt $1 "0x%08X" $0
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "EstimatedSize" "$1"
+
+  DetailPrint "安装完成。数据目录：$DataDir\GameOptimizer（Users 只读）"
+SectionEnd
+
+; ----------------------------- 卸载段 -----------------------------
+Section "Uninstall"
+  ; 删除安装目录（含 Worker）
+  RMDir /r "$INSTDIR"
+
+  ; 删除开始菜单与桌面快捷方式
+  Delete "$SMPROGRAMS\GameOptimizer\GameOptimizer.lnk"
+  Delete "$SMPROGRAMS\GameOptimizer\卸载 GameOptimizer.lnk"
+  RMDir "$SMPROGRAMS\GameOptimizer"
+  Delete "$DESKTOP\GameOptimizer.lnk"
+
+  ; 删除卸载注册表项
+  DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer"
+  DeleteRegKey HKLM "Software\GameOptimizer"
+
+  ; 保留数据目录 %ProgramData%\GameOptimizer（用户配置与日志）与既有 WMI 订阅/IFEO 值：
+  ; 卸载策略在 P4（订阅/系统状态迁移）与 P6（卸载验收）细化，当前阶段不清理。
+SectionEnd
