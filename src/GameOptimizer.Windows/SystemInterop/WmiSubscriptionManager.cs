@@ -121,7 +121,8 @@ public sealed class WmiSubscriptionManager : IWmiSubscriptionManager
         }
     }
 
-    private static void DeleteReferencingBindings(ManagementScope scope, string? filterRelPath, string? consumerRelPath)
+    /// <summary>删除精确引用给定 filter/consumer __RELPATH 的绑定（供旧订阅清理复用；P1 纪律：不用子串通配）。</summary>
+    internal static void DeleteReferencingBindings(ManagementScope scope, string? filterRelPath, string? consumerRelPath)
     {
         if (string.IsNullOrEmpty(filterRelPath) && string.IsNullOrEmpty(consumerRelPath))
         {
@@ -190,7 +191,7 @@ public sealed class WmiSubscriptionManager : IWmiSubscriptionManager
         }
     }
 
-    private static void TryDelete(ManagementObject instance)
+    internal static void TryDelete(ManagementObject instance)
     {
         try
         {

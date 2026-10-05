@@ -1,0 +1,366 @@
+using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Status;
+using Xunit;
+
+namespace GameOptimizer.Core.Tests;
+
+/// <summary>
+/// 旧 PowerShell 订阅 → Worker 订阅迁移用例（P4）：
+/// 先验证 Worker、同名替换、失败按快照恢复、残余精确清理、终验无旧脚本引用。
+/// </summary>
+public sealed class WmiLegacySubscriptionMigratorTests
+{
+    private const string LegacyCommandLine =
+        "PowerShell -ExecutionPolicy Bypass -WindowStyle Hidden -File \"C:\\Scripts\\SetAntiCheatOptimizer.ps1\" -Silent";
+
+    private sealed class FakeManager : IWmiSubscriptionManager
+    {
+        public Dictionary<(string Filter, string Consumer), WmiSubscriptionState> States { get; } = new();
+        public List<WmiSubscriptionRequest> CreatedRequests { get; } = new();
+        public List<string> RemovedConsumers { get; } = new();
+        public Func<WmiSubscriptionRequest, WmiOperationResult> OnCreate { get; set; } = _ => WmiOperationResult.Ok;
+
+        public WmiSubscriptionState Inspect(string filterName, string consumerName) =>
+            States.TryGetValue((filterName, consumerName), out var state)
+                ? state
+                : new WmiSubscriptionState { FilterName = filterName, ConsumerName = consumerName };
+
+        public WmiOperationResult Create(WmiSubscriptionRequest request)
+        {
+            CreatedRequests.Add(request);
+            return OnCreate(request);
+        }
+
+        public WmiOperationResult Remove(string filterName, string consumerName)
+        {
+            RemovedConsumers.Add(consumerName);
+            States.Remove((filterName, consumerName));
+            return WmiOperationResult.Ok;
+        }
+    }
+
+    private sealed class FakeFinder : ILegacyWmiSubscriptionFinder
+    {
+        /// <summary>按调用次序返回的扫描结果（迁移流程至少扫描两次：清理 + 终验）。</summary>
+        public Queue<IReadOnlyList<LegacyWmiSubscriptionInfo>> Results { get; } = new();
+
+        public int CallCount { get; private set; }
+
+        public IReadOnlyList<LegacyWmiSubscriptionInfo> FindReferencing(string scriptFileName)
+        {
+            CallCount++;
+            return Results.Count > 0 ? Results.Dequeue() : [];
+        }
+    }
+
+    private sealed class FakeRemover : ILegacyWmiSubscriptionRemover
+    {
+        public List<LegacyWmiSubscriptionInfo> Removed { get; } = new();
+        public Func<LegacyWmiSubscriptionInfo, WmiOperationResult> OnRemove { get; set; } = _ => WmiOperationResult.Ok;
+
+        public WmiOperationResult Remove(LegacyWmiSubscriptionInfo subscription)
+        {
+            Removed.Add(subscription);
+            return OnRemove(subscription);
+        }
+    }
+
+    private sealed class FakeSettingsStore : IGameSettingsStore
+    {
+        public SettingsLoadResult Load() => new()
+        {
+            Settings = new OptimizerSettings
+            {
+                Games = [new GameDefinition { Name = "游戏", Process = "game.exe", Cpu = CpuPriority.High, Io = IoPriority.High }],
+                AntiCheat = [new AntiCheatDefinition { Name = "SGuard", Process = "SGuard", Priority = AntiCheatPriority.Idle }],
+            },
+            Source = SettingsSource.File,
+        };
+
+        public SettingsSaveResult Save(OptimizerSettings settings) => SettingsSaveResult.Ok;
+    }
+
+    private static WmiSubscriptionState CompleteState(string? commandLine, string? query = "OLD-QUERY") => new()
+    {
+        FilterName = "f",
+        ConsumerName = "c",
+        FilterExists = true,
+        ConsumerExists = true,
+        BindingExists = true,
+        FilterQuery = query,
+        ConsumerCommandLine = commandLine,
+    };
+
+    private static WorkerInstallation CreateWorkerFile()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"go-p4-worker-{Guid.NewGuid():N}.exe");
+        File.WriteAllText(path, "worker");
+        return new WorkerInstallation(path);
+    }
+
+    private static (WmiLegacySubscriptionMigrator Migrator, FakeManager Manager, FakeFinder Finder, FakeRemover Remover)
+        CreateMigrator()
+    {
+        var manager = new FakeManager();
+        var finder = new FakeFinder();
+        var remover = new FakeRemover();
+        var migrator = new WmiLegacySubscriptionMigrator(manager, finder, remover, new FakeSettingsStore());
+        return (migrator, manager, finder, remover);
+    }
+
+    [Fact]
+    public void Migrate_WorkerMissing_FailsWithoutAnyChange()
+    {
+        var (migrator, manager, finder, remover) = CreateMigrator();
+        manager.States[(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName)] =
+            CompleteState(LegacyCommandLine);
+
+        var result = migrator.Migrate(new WorkerInstallation(@"C:\nonexistent\GameOptimizer.Worker.exe"));
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("未做任何修改，旧订阅保留", result.Error);
+        Assert.Empty(manager.CreatedRequests);
+        Assert.Empty(manager.RemovedConsumers);
+        Assert.Empty(remover.Removed);
+        Assert.Equal(0, finder.CallCount);
+    }
+
+    [Fact]
+    public void Migrate_NothingPresent_SucceedsWithoutCreate()
+    {
+        var (migrator, manager, finder, _) = CreateMigrator();
+        finder.Results.Enqueue([]);
+        finder.Results.Enqueue([]);
+        var worker = CreateWorkerFile();
+        try
+        {
+            var result = migrator.Migrate(worker);
+
+            Assert.True(result.Succeeded, result.Error);
+            Assert.All(result.Items, i => Assert.Equal(WmiMigrationOutcome.NotPresent, i.Outcome));
+            Assert.Empty(manager.CreatedRequests);
+            Assert.Equal(0, result.StraysRemoved);
+        }
+        finally
+        {
+            File.Delete(worker.ExePath);
+        }
+    }
+
+    [Fact]
+    public void Migrate_LegacyStableSubscriptions_ReplacedWithWorkerCallbacks()
+    {
+        var (migrator, manager, finder, _) = CreateMigrator();
+        manager.States[(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName)] =
+            CompleteState(LegacyCommandLine, "OLD-AC-QUERY");
+        manager.States[(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName)] =
+            CompleteState(LegacyCommandLine, "OLD-GAME-QUERY");
+        finder.Results.Enqueue([]);
+        finder.Results.Enqueue([]);
+        var worker = CreateWorkerFile();
+        try
+        {
+            var result = migrator.Migrate(worker);
+
+            Assert.True(result.Succeeded, result.Error);
+            Assert.All(result.Items, i => Assert.Equal(WmiMigrationOutcome.Migrated, i.Outcome));
+            Assert.Equal(2, manager.CreatedRequests.Count);
+
+            var antiCheat = manager.CreatedRequests[0];
+            Assert.Equal(KnownIdentifiers.AntiCheatWmiFilterName, antiCheat.FilterName);
+            Assert.Contains("TargetInstance.Name = 'SGuard.exe'", antiCheat.Query);
+            Assert.Contains($"\"{worker.ExePath}\"", antiCheat.ConsumerCommandLineTemplate);
+            Assert.EndsWith(KnownIdentifiers.WorkerCommandOptimizeAntiCheat, antiCheat.ConsumerCommandLineTemplate, StringComparison.Ordinal);
+            Assert.Equal(Path.GetDirectoryName(worker.ExePath), antiCheat.WorkingDirectory);
+
+            var game = manager.CreatedRequests[1];
+            Assert.Equal(KnownIdentifiers.GameAffinityWmiFilterName, game.FilterName);
+            Assert.Contains("TargetInstance.Name = 'game.exe'", game.Query);
+            Assert.EndsWith(KnownIdentifiers.WorkerCommandOptimizeGameAffinity, game.ConsumerCommandLineTemplate, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(worker.ExePath);
+        }
+    }
+
+    [Fact]
+    public void Migrate_AlreadyCurrent_SkipsCreate()
+    {
+        var (migrator, manager, finder, _) = CreateMigrator();
+        var worker = CreateWorkerFile();
+        manager.States[(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName)] =
+            CompleteState($"\"{worker.ExePath}\" optimize-anticheat");
+        manager.States[(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName)] =
+            CompleteState($"\"{worker.ExePath}\" optimize-game-affinity");
+        finder.Results.Enqueue([]);
+        finder.Results.Enqueue([]);
+        try
+        {
+            var result = migrator.Migrate(worker);
+
+            Assert.True(result.Succeeded, result.Error);
+            Assert.All(result.Items, i => Assert.Equal(WmiMigrationOutcome.AlreadyCurrent, i.Outcome));
+            Assert.Empty(manager.CreatedRequests);
+        }
+        finally
+        {
+            File.Delete(worker.ExePath);
+        }
+    }
+
+    [Fact]
+    public void Migrate_ForeignCommandLine_LeavesSubscriptionUntouched()
+    {
+        var (migrator, manager, finder, _) = CreateMigrator();
+        manager.States[(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName)] =
+            CompleteState("some-other-tool.exe --watch");
+        finder.Results.Enqueue([]);
+        finder.Results.Enqueue([]);
+        var worker = CreateWorkerFile();
+        try
+        {
+            var result = migrator.Migrate(worker);
+
+            Assert.True(result.Succeeded, result.Error);
+            Assert.Equal(WmiMigrationOutcome.ForeignCommandLine, result.Items[0].Outcome);
+            Assert.Empty(manager.CreatedRequests);
+        }
+        finally
+        {
+            File.Delete(worker.ExePath);
+        }
+    }
+
+    [Fact]
+    public void Migrate_PartialLegacy_MigratesOnlyLegacyKind()
+    {
+        var (migrator, manager, finder, _) = CreateMigrator();
+        var worker = CreateWorkerFile();
+        manager.States[(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName)] =
+            CompleteState(LegacyCommandLine, "OLD-AC-QUERY");
+        manager.States[(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName)] =
+            CompleteState($"\"{worker.ExePath}\" optimize-game-affinity");
+        finder.Results.Enqueue([]);
+        finder.Results.Enqueue([]);
+        try
+        {
+            var result = migrator.Migrate(worker);
+
+            Assert.True(result.Succeeded, result.Error);
+            Assert.Equal(WmiMigrationOutcome.Migrated, result.Items[0].Outcome);
+            Assert.Equal(WmiMigrationOutcome.AlreadyCurrent, result.Items[1].Outcome);
+            _ = Assert.Single(manager.CreatedRequests);
+        }
+        finally
+        {
+            File.Delete(worker.ExePath);
+        }
+    }
+
+    [Fact]
+    public void Migrate_CreateFails_RestoresLegacySubscriptionFromSnapshot()
+    {
+        var (migrator, manager, finder, _) = CreateMigrator();
+        var worker = CreateWorkerFile();
+        manager.States[(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName)] =
+            CompleteState(LegacyCommandLine, "OLD-AC-QUERY");
+        manager.States[(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName)] =
+            CompleteState($"\"{worker.ExePath}\" optimize-game-affinity");
+        // 调用序列：[0] 反作弊新订阅失败 → [1] 反作弊旧订阅恢复成功 → [2] 游戏新订阅成功。
+        var calls = 0;
+        manager.OnCreate = _ => ++calls == 1 ? WmiOperationResult.Fail("创建消费者失败") : WmiOperationResult.Ok;
+        finder.Results.Enqueue([]);
+        finder.Results.Enqueue([]);
+        try
+        {
+            var result = migrator.Migrate(worker);
+
+            Assert.False(result.Succeeded);
+            Assert.Equal(WmiMigrationOutcome.Failed, result.Items[0].Outcome);
+            Assert.Contains("旧订阅已按快照恢复", result.Items[0].Detail);
+            // 恢复调用使用旧查询与旧命令行（不含工作目录，保持原状）。
+            var restore = manager.CreatedRequests[1];
+            Assert.Equal("OLD-AC-QUERY", restore.Query);
+            Assert.Equal(LegacyCommandLine, restore.ConsumerCommandLineTemplate);
+            Assert.Null(restore.WorkingDirectory);
+            // 失败不影响另一条订阅继续迁移。
+            Assert.Equal(WmiMigrationOutcome.AlreadyCurrent, result.Items[1].Outcome);
+            Assert.Equal(2, manager.CreatedRequests.Count);
+        }
+        finally
+        {
+            File.Delete(worker.ExePath);
+        }
+    }
+
+    [Fact]
+    public void Migrate_StrayLegacySubscription_RemovedPrecisely()
+    {
+        var (migrator, manager, finder, remover) = CreateMigrator();
+        var stray = new LegacyWmiSubscriptionInfo(
+            "SomeOldCopy",
+            LegacyCommandLine,
+            [new LegacyWmiFilterInfo("SomeOldFilter", "SELECT * FROM __InstanceCreationEvent")]);
+        finder.Results.Enqueue([stray]); // 清理扫描
+        finder.Results.Enqueue([]);      // 终验扫描
+        var worker = CreateWorkerFile();
+        try
+        {
+            var result = migrator.Migrate(worker);
+
+            Assert.True(result.Succeeded, result.Error);
+            Assert.Equal(1, result.StraysRemoved);
+            Assert.Single(remover.Removed);
+            Assert.Equal("SomeOldCopy", remover.Removed[0].ConsumerName);
+        }
+        finally
+        {
+            File.Delete(worker.ExePath);
+        }
+    }
+
+    [Fact]
+    public void Migrate_ResidualRemainsAfterCleanup_Fails()
+    {
+        var (migrator, manager, finder, remover) = CreateMigrator();
+        var stray = new LegacyWmiSubscriptionInfo("StuckCopy", LegacyCommandLine, []);
+        finder.Results.Enqueue([stray]);
+        finder.Results.Enqueue([stray]); // 终验仍发现 → 失败
+        var worker = CreateWorkerFile();
+        try
+        {
+            var result = migrator.Migrate(worker);
+
+            Assert.False(result.Succeeded);
+            Assert.Contains("仍残留指向旧脚本的订阅：StuckCopy", result.Error);
+        }
+        finally
+        {
+            File.Delete(worker.ExePath);
+        }
+    }
+
+    [Fact]
+    public void Migrate_StatusQueryFails_ReportsWithoutChanges()
+    {
+        var (migrator, manager, finder, _) = CreateMigrator();
+        manager.States[(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName)] =
+            WmiSubscriptionState.Failed(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName, "WMI 不可用");
+        var worker = CreateWorkerFile();
+        try
+        {
+            var result = migrator.Migrate(worker);
+
+            Assert.False(result.Succeeded);
+            Assert.Contains("订阅状态查询失败", result.Items[0].Detail);
+            Assert.Empty(manager.CreatedRequests);
+        }
+        finally
+        {
+            File.Delete(worker.ExePath);
+        }
+    }
+}
