@@ -1,0 +1,488 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.Operations;
+using GameOptimizer.Core.PowerPlan;
+using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Status;
+using Microsoft.Extensions.Logging;
+
+namespace GameOptimizer.App.ViewModels;
+
+/// <summary>一键全开步骤条目（UI 模型；StateLevel：Pending=等待 Normal=成功 Caution=跳过 Error=失败）。</summary>
+public sealed partial class OneClickStepItem : ObservableObject
+{
+    public required string Name { get; init; }
+
+    [ObservableProperty]
+    public partial string StateText { get; set; } = "等待中…";
+
+    [ObservableProperty]
+    public partial string StateLevel { get; set; } = "Pending";
+}
+
+/// <summary>
+/// 自动优化页 ViewModel（P5）：三个开关展示从系统读取的真实状态（加载中禁用并显示"检测中…"，
+/// 回填不触发修改）；一键全开逐步展示进度与成功/失败，失败不计为成功且提供"撤销已应用步骤"
+/// 恢复入口；全部耗时操作经 Task.Run 异步执行，操作期间通过 UiBusyTracker 延迟窗口关闭。
+/// 系统访问全部经由 Core 用例，不触碰注册表/WMI。
+/// </summary>
+public partial class AutoOptimizeViewModel : ObservableObject
+{
+    private readonly IOptimizerStatusService _statusService;
+    private readonly GameSettingsService _settingsService;
+    private readonly AntiCheatSubscriptionService _antiCheatSubscriptions;
+    private readonly GameAffinitySubscriptionService _gameAffinitySubscriptions;
+    private readonly PowerPlanService _powerPlans;
+    private readonly RuntimeOptimizationService _runtimeOptimization;
+    private readonly GameAffinityService _gameAffinity;
+    private readonly OneClickOptimizationService _oneClick;
+    private readonly WorkerInstallation _worker;
+    private readonly UiBusyTracker _tracker;
+    private readonly ILogger<AutoOptimizeViewModel> _logger;
+
+    private CancellationTokenSource? _oneClickCancellation;
+    private OneClickResult? _lastOneClick;
+
+    public AutoOptimizeViewModel(
+        IOptimizerStatusService statusService,
+        GameSettingsService settingsService,
+        AntiCheatSubscriptionService antiCheatSubscriptions,
+        GameAffinitySubscriptionService gameAffinitySubscriptions,
+        PowerPlanService powerPlans,
+        RuntimeOptimizationService runtimeOptimization,
+        GameAffinityService gameAffinity,
+        OneClickOptimizationService oneClick,
+        WorkerInstallation worker,
+        UiBusyTracker tracker,
+        ILogger<AutoOptimizeViewModel> logger)
+    {
+        _statusService = statusService;
+        _settingsService = settingsService;
+        _antiCheatSubscriptions = antiCheatSubscriptions;
+        _gameAffinitySubscriptions = gameAffinitySubscriptions;
+        _powerPlans = powerPlans;
+        _runtimeOptimization = runtimeOptimization;
+        _gameAffinity = gameAffinity;
+        _oneClick = oneClick;
+        _worker = worker;
+        _tracker = tracker;
+        _logger = logger;
+    }
+
+    // ---- 开关状态：加载中（StatesKnown=false）与系统实际状态分开呈现 ----
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanToggle))]
+    public partial bool IsBusy { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanToggle))]
+    public partial bool StatesKnown { get; set; }
+
+    [ObservableProperty]
+    public partial bool AntiCheatOn { get; set; }
+
+    [ObservableProperty]
+    public partial bool GameAffinityOn { get; set; }
+
+    [ObservableProperty]
+    public partial bool PowerPlanOn { get; set; }
+
+    [ObservableProperty]
+    public partial string AntiCheatDetail { get; set; } = "检测中…";
+
+    [ObservableProperty]
+    public partial string GameAffinityDetail { get; set; } = "检测中…";
+
+    [ObservableProperty]
+    public partial string PowerPlanDetail { get; set; } = "检测中…";
+
+    /// <summary>最近一次操作的用户可读结果（供页面提示条展示）。</summary>
+    [ObservableProperty]
+    public partial string LastMessage { get; set; } = string.Empty;
+
+    /// <summary>开关仅在"状态已知且当前无在途操作"时可操作（回填期间禁用，防误触发）。</summary>
+    public bool CanToggle => StatesKnown && !IsBusy;
+
+    // ---- 一键全开 ----
+
+    public ObservableCollection<OneClickStepItem> OneClickSteps { get; } = [];
+
+    [ObservableProperty]
+    public partial bool OneClickRunning { get; set; }
+
+    [ObservableProperty]
+    public partial bool HasRevertableSteps { get; set; }
+
+    // ---- 状态刷新 ----
+
+    [RelayCommand]
+    private async Task RefreshStatesAsync()
+    {
+        if (IsBusy)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        using (_tracker.Begin())
+        {
+            try
+            {
+                await RefreshStatesCoreAsync();
+                _logger.LogInformation("自动优化页状态刷新完成");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "自动优化页状态刷新失败");
+                LastMessage = $"状态刷新失败：{ex.Message}";
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+        }
+    }
+
+    /// <summary>从系统读取真实状态并回填（先回填开关值、最后置 StatesKnown，保证回填不触发修改）。</summary>
+    private async Task RefreshStatesCoreAsync()
+    {
+        var status = await Task.Run(() => _statusService.GetStatus(new StatusRequest { IncludeGamePriorities = false }));
+
+        AntiCheatOn = status.AntiCheatWmi.IsComplete;
+        GameAffinityOn = status.GameAffinityWmi.IsComplete;
+        PowerPlanOn = status.PowerPlan.QuerySucceeded && status.PowerPlan.Exists && status.PowerPlan.IsActive == true;
+
+        AntiCheatDetail = DescribeWmi(status.AntiCheatWmi);
+        GameAffinityDetail = DescribeWmi(status.GameAffinityWmi);
+        PowerPlanDetail = DescribePowerPlan(status.PowerPlan);
+
+        StatesKnown = true;
+    }
+
+    // ---- 开关操作（页面 Toggled 事件转发；回填/忙碌/无变化时不触发系统修改） ----
+
+    public void ApplyAntiCheatToggle(bool enabled) =>
+        DispatchToggle(enabled, AntiCheatOn, "反作弊自动优化订阅", () => ToggleAntiCheatCoreAsync(enabled));
+
+    public void ApplyGameAffinityToggle(bool enabled) =>
+        DispatchToggle(enabled, GameAffinityOn, "游戏相关性自动优化订阅", () => ToggleGameAffinityCoreAsync(enabled));
+
+    public void ApplyPowerPlanToggle(bool enabled) =>
+        DispatchToggle(enabled, PowerPlanOn, "游戏专用电源计划", () => TogglePowerPlanCoreAsync(enabled));
+
+    private void DispatchToggle(bool enabled, bool knownState, string displayName, Func<Task> operation)
+    {
+        if (!CanToggle || enabled == knownState)
+        {
+            // 回填或拒绝执行：强制 INPC 通知，让控件回到与系统一致的显示。
+            OnPropertyChanged(nameof(AntiCheatOn));
+            OnPropertyChanged(nameof(GameAffinityOn));
+            OnPropertyChanged(nameof(PowerPlanOn));
+            return;
+        }
+
+        _ = RunExclusiveAsync($"{(enabled ? "开启" : "关闭")}{displayName}", async () =>
+        {
+            await operation();
+            await RefreshStatesCoreAsync();
+        });
+    }
+
+    private async Task ToggleAntiCheatCoreAsync(bool enable)
+    {
+        var result = enable
+            ? await Task.Run(() => _antiCheatSubscriptions.Enable(LoadSettings().AntiCheat, BuildCallback(KnownIdentifiers.WorkerCommandOptimizeAntiCheat)))
+            : await Task.Run(() => _antiCheatSubscriptions.Disable());
+        SetOutcome(enable ? "开启反作弊自动优化订阅" : "关闭反作弊自动优化订阅",
+            result.Succeeded, result.Error ?? "订阅三要素已确认完整");
+    }
+
+    private async Task ToggleGameAffinityCoreAsync(bool enable)
+    {
+        var result = enable
+            ? await Task.Run(() => _gameAffinitySubscriptions.Enable(LoadSettings().Games, BuildCallback(KnownIdentifiers.WorkerCommandOptimizeGameAffinity)))
+            : await Task.Run(() => _gameAffinitySubscriptions.Disable());
+        SetOutcome(enable ? "开启游戏相关性自动优化订阅" : "关闭游戏相关性自动优化订阅",
+            result.Succeeded, result.Error ?? "订阅三要素已确认完整");
+    }
+
+    private async Task TogglePowerPlanCoreAsync(bool enable)
+    {
+        var result = enable
+            ? await Task.Run(() => _powerPlans.CreateOrUpdate())
+            : await Task.Run(() => _powerPlans.Remove());
+        SetOutcome(enable ? "创建游戏专用电源计划" : "删除游戏专用电源计划",
+            result.Succeeded, result.Error ?? result.Message ?? "已完成");
+    }
+
+    // ---- 立即优化 ----
+
+    [RelayCommand(CanExecute = nameof(CanRunImmediate))]
+    private async Task OptimizeAntiCheatNowAsync()
+    {
+        await RunExclusiveAsync("立即优化反作弊进程", async () =>
+        {
+            var targets = LoadSettings().AntiCheat;
+            var result = await Task.Run(() => _runtimeOptimization.OptimizeAntiCheat(targets));
+            LastMessage = DescribeRuntime("反作弊进程", result);
+            _logger.LogInformation("立即优化反作弊进程完成：{Message}", LastMessage);
+        }, refreshAfter: false);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRunImmediate))]
+    private async Task OptimizeGameAffinityNowAsync()
+    {
+        await RunExclusiveAsync("立即优化游戏亲和性", async () =>
+        {
+            var games = LoadSettings().Games;
+            var result = await Task.Run(() => _gameAffinity.OptimizeRunningGames(games));
+            LastMessage = DescribeRuntime("游戏进程亲和性", result);
+            _logger.LogInformation("立即优化游戏亲和性完成：{Message}", LastMessage);
+        }, refreshAfter: false);
+    }
+
+    private bool CanRunImmediate() => !IsBusy;
+
+    // ---- 一键全开（步骤进度 + 取消 + 撤销） ----
+
+    [RelayCommand(CanExecute = nameof(CanStartOneClick))]
+    private async Task RunOneClickAsync()
+    {
+        if (IsBusy)
+        {
+            return;
+        }
+
+        var settings = LoadSettings();
+        var request = new OneClickRequest
+        {
+            Games = settings.Games,
+            AntiCheat = settings.AntiCheat,
+            Callback = BuildCallback(KnownIdentifiers.WorkerCommandOptimizeAntiCheat),
+        };
+
+        _lastOneClick = null;
+        HasRevertableSteps = false;
+        OneClickRunning = true;
+        _oneClickCancellation = new CancellationTokenSource();
+        NotifyOneClickCommands();
+
+        // 先呈现全部计划步骤为"等待中…"，随执行进度逐个更新结局。
+        OneClickSteps.Clear();
+        foreach (var step in OneClickOptimizationService.PlannedSteps)
+        {
+            OneClickSteps.Add(new OneClickStepItem { Name = step.Name });
+        }
+
+        // Progress<T> 在 UI 线程回调；Enable 在线程池执行，逐步上报。
+        var progress = new Progress<OneClickStepResult>(ApplyStepResult);
+        var cancellation = _oneClickCancellation.Token;
+        try
+        {
+            IsBusy = true;
+            using (_tracker.Begin())
+            {
+                var result = await Task.Run(() => _oneClick.Enable(request, cancellation, progress));
+                _lastOneClick = result;
+
+                // 统一按最终结果重绘（Progress 回调可能与返回次序交错）。
+                foreach (var step in result.Steps)
+                {
+                    ApplyStepResult(step);
+                }
+
+                HasRevertableSteps = result.AppliedRevertableSteps.Count > 0;
+                LastMessage = result.HasFailures
+                    ? $"一键全开完成：{result.Steps.Count(s => s.Status == OperationStatus.Failed)} 个步骤失败；已成功应用的步骤可点击“撤销已应用步骤”恢复"
+                    : "一键全开完成：全部步骤成功";
+                _logger.LogInformation("一键全开完成：{Summary}", string.Join("；", result.Steps.Select(s => $"{s.Name}={s.Status}")));
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "一键全开执行异常");
+            LastMessage = $"一键全开执行异常：{ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+            OneClickRunning = false;
+            _oneClickCancellation?.Dispose();
+            _oneClickCancellation = null;
+            NotifyOneClickCommands();
+        }
+    }
+
+    /// <summary>取消一键全开：令牌只在步骤之间检查，进行中步骤的内部系统写入会完整执行。</summary>
+    [RelayCommand(CanExecute = nameof(CanCancelOneClick))]
+    private void CancelOneClick()
+    {
+        _oneClickCancellation?.Cancel();
+        _logger.LogInformation("一键全开取消请求已提交（在当前步骤结束后生效）");
+        LastMessage = "已请求取消：当前步骤完成后停止，剩余步骤记为跳过。";
+    }
+
+    /// <summary>恢复入口：撤销一键全开中已成功应用（改动系统状态）的步骤。</summary>
+    [RelayCommand(CanExecute = nameof(CanRevertOneClick))]
+    private async Task RevertOneClickAsync()
+    {
+        if (_lastOneClick is null)
+        {
+            return;
+        }
+
+        var stepIds = _lastOneClick.AppliedRevertableSteps;
+        if (stepIds.Count == 0)
+        {
+            return;
+        }
+
+        await RunExclusiveAsync("撤销一键全开已应用步骤", async () =>
+        {
+            var games = LoadSettings().Games;
+            var result = await Task.Run(() => _oneClick.Revert(stepIds, games));
+            LastMessage = $"撤销完成：成功 {result.SucceededCount} 项，失败 {result.FailedCount} 项"
+                + (result.HasFailures ? $"（{string.Join("；", result.Items.Where(i => i.Status == OperationStatus.Failed).Select(i => $"{i.Target}：{i.Message}"))}）" : string.Empty);
+            _logger.LogInformation("一键全开撤销完成：{Message}", LastMessage);
+            _lastOneClick = null;
+            HasRevertableSteps = false;
+        });
+    }
+
+    private bool CanStartOneClick() => !IsBusy && !OneClickRunning;
+    private bool CanCancelOneClick() => OneClickRunning;
+    private bool CanRevertOneClick() => !IsBusy && HasRevertableSteps;
+
+    private void NotifyOneClickCommands()
+    {
+        RunOneClickCommand.NotifyCanExecuteChanged();
+        CancelOneClickCommand.NotifyCanExecuteChanged();
+        RevertOneClickCommand.NotifyCanExecuteChanged();
+    }
+
+    private void ApplyStepResult(OneClickStepResult step)
+    {
+        var item = OneClickSteps.FirstOrDefault(i => i.Name == step.Name);
+        if (item is null)
+        {
+            return;
+        }
+
+        item.StateLevel = step.Status switch
+        {
+            OperationStatus.Succeeded => "Normal",
+            OperationStatus.Skipped => "Caution",
+            _ => "Error",
+        };
+        item.StateText = step.Status switch
+        {
+            OperationStatus.Succeeded => "成功",
+            OperationStatus.Skipped => step.Detail ?? "跳过",
+            _ => "失败",
+        };
+    }
+
+    // ---- 公共辅助 ----
+
+    /// <summary>独占执行一个操作：忙碌期间拒绝重入，操作期间登记在途（延迟窗口关闭），完成后刷新状态。</summary>
+    private async Task RunExclusiveAsync(string operationName, Func<Task> operation, bool refreshAfter = true)
+    {
+        if (IsBusy)
+        {
+            _logger.LogWarning("操作 {Operation} 被拒绝：已有操作进行中", operationName);
+            return;
+        }
+
+        IsBusy = true;
+        NotifyOneClickCommands();
+        using (_tracker.Begin())
+        {
+            try
+            {
+                _logger.LogInformation("开始执行：{Operation}", operationName);
+                await operation();
+                if (refreshAfter)
+                {
+                    await RefreshStatesCoreAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "操作 {Operation} 异常", operationName);
+                LastMessage = $"操作失败：{operationName} —— {ex.Message}";
+            }
+            finally
+            {
+                IsBusy = false;
+                NotifyOneClickCommands();
+            }
+        }
+    }
+
+    private OptimizerSettings LoadSettings() => _settingsService.Load().Settings;
+
+    private WorkerCallbackCommand BuildCallback(string command) =>
+        WorkerCallbackCommand.Create(_worker.ExePath, command);
+
+    private void SetOutcome(string operation, bool succeeded, string detail)
+    {
+        LastMessage = succeeded ? $"{operation}成功" : $"{operation}失败：{detail}";
+        _logger.LogInformation("{Operation}：{Outcome}", operation, LastMessage);
+    }
+
+    private static string DescribeWmi(WmiSubscriptionState state)
+    {
+        if (!state.QuerySucceeded)
+        {
+            return state.Error ?? "查询失败";
+        }
+
+        return state.IsComplete
+            ? "filter / consumer / binding 三要素齐全"
+            : $"三要素缺失：filter={state.FilterExists}，consumer={state.ConsumerExists}，binding={state.BindingExists}";
+    }
+
+    private static string DescribePowerPlan(PowerPlanStatus status)
+    {
+        if (!status.QuerySucceeded)
+        {
+            return status.Error ?? "查询失败";
+        }
+
+        if (!status.Exists)
+        {
+            return "未创建";
+        }
+
+        return status.IsActive == true
+            ? $"已创建并激活（GUID：{status.Guid}）"
+            : $"已创建（未激活；GUID：{status.Guid}）";
+    }
+
+    private static string DescribeRuntime(string kind, RuntimeOptimizationResult result)
+    {
+        if (!result.EnvironmentSupported)
+        {
+            return $"{kind}：当前环境不支持 —— {result.UnsupportedReason}";
+        }
+
+        var failed = result.Items.Count(i => i.Status == OperationStatus.Failed);
+        var skipped = result.Items.Count(i => i.Status == OperationStatus.Skipped);
+        if (result.AppliedCount > 0)
+        {
+            var suffix = failed > 0 ? $"（另有 {failed} 项失败）" : string.Empty;
+            return $"{kind}：已优化 {result.AppliedCount} 项{suffix}";
+        }
+
+        if (failed > 0)
+        {
+            return $"{kind}：优化失败 {failed} 项（{string.Join("；", result.Items.Where(i => i.Status == OperationStatus.Failed).Select(i => i.Message))}）";
+        }
+
+        return $"{kind}：当前无运行中的目标进程（跳过 {skipped} 项）";
+    }
+}
