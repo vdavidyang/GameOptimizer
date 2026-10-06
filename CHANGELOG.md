@@ -114,10 +114,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `NotOwned` (not failure) when nothing was set. (P3-1)
 - Refactor P3: immediate process optimization — anti-cheat runtime priority
   and last-core CPU affinity, and game affinity that clears only core 0;
-  >64-logical-processor machines are conservatively refused (single mask
-  cannot span processor groups), process exit / access denied / not-running
-  outcomes are reported per process. A shared operation-result vocabulary
-  (Succeeded/Failed/Skipped + batch counts) keeps failures observable. (P3-2, P3-3)
+  >64-logical-processor machines refuse the anti-cheat last-core binding
+  (single mask cannot span processor groups), process exit / access denied /
+  not-running outcomes are reported per process. A shared operation-result
+  vocabulary (Succeeded/Failed/Skipped + batch counts) keeps failures
+  observable. (P3-2, P3-3; the >64 policy was settled for both paths by
+  SYS-01 — see Changed)
 - Refactor P3: WMI permanent subscription manager — create / inspect / exact
   remove with three-part (filter + consumer + binding) verification, precise
   name matching, rollback on partial failure and idempotent re-runs; the
@@ -186,6 +188,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Settled the processor-group affinity policy (engineering review SYS-01):
+  the frozen >64-logical-processor rule now keys the conservative refusal on
+  masks **constructed** from the logical processor count — the anti-cheat
+  last-core binding keeps refusing beyond 64 — and explicitly allows the game
+  affinity optimization on any machine as the single frozen exception: it only
+  clears bit 0 of the process's current (primary-group) mask, a strict subset
+  of the affinity the OS already granted, with an empty-mask skip and
+  per-process failure reporting (Win32 `Get/SetProcessAffinityMask` interpret
+  the 64-bit mask over the primary group on Windows 10 and 11 alike, so no
+  cross-group mask is ever written). `AGENTS.md` constraint 6, the
+  system-integration doc and the VM acceptance matrix state the decided
+  policy; use-case doc comments record it; a Core test locks that a full
+  64-bit wide mask loses only bit 0 and the use case never reports the
+  environment as unsupported. No runtime behavior change. (2026-10-07)
 - Docs overhaul (2026-10-07): added the engineering documentation set —
   `docs/README.md` (index), `docs/architecture.md`, `docs/system-integration.md`,
   `docs/data-and-migrations.md`, `docs/testing-and-vm-acceptance.md`,

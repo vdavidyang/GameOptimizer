@@ -23,7 +23,9 @@ public sealed record RuntimeOptimizationResult(
 /// <summary>
 /// 反作弊进程即时优化用例（P3-2，对齐 旧版实现 Optimize-RunningProcess 的系统行为）：
 /// 逐个目标进程设置配置的优先级类，并绑定到最后一个 CPU 核心。
-/// 超过 64 逻辑核心（需处理器组）时单个 Int64 掩码无法跨组表达，保守拒绝并报告（不改变既有策略）。
+/// 超过 64 逻辑核心（需处理器组）时保守拒绝并报告：末核掩码由逻辑处理器总数构造
+/// （1L &lt;&lt; (核心数-1)），单个 Int64 无法跨处理器组表达。游戏亲和性只清除现有掩码的
+/// bit 0、不构造掩码，是已定案的例外（见 <see cref="GameAffinityService"/>）。
 /// 进程退出 / 权限拒绝按进程捕获并如实报告；未运行的进程记为跳过。
 /// </summary>
 public sealed class RuntimeOptimizationService

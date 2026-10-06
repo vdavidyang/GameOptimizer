@@ -188,4 +188,24 @@ public sealed class RuntimeOptimizationServiceTests
         var item = Assert.Single(result.Items);
         Assert.Equal(OperationStatus.Skipped, item.Status);
     }
+
+    /// <summary>
+    /// SYS-01 定案锁定：游戏亲和性不按逻辑处理器总数拒绝——64 位全宽掩码
+    /// （&gt;64 逻辑处理器机器上主组默认掩码的形态）也只清除 bit 0，环境始终报告为受支持。
+    /// </summary>
+    [Fact]
+    public void OptimizeRunningGames_WideMask_ClearsOnlyBit0()
+    {
+        var controller = new FakeController();
+        const long fullWideMask = -1L; // 0xFFFFFFFFFFFFFFFF
+        controller.AddProcess("game1", 200, affinity: fullWideMask);
+        var service = new GameAffinityService(controller);
+
+        var result = service.OptimizeRunningGames(Games);
+
+        Assert.True(result.EnvironmentSupported);
+        var item = Assert.Single(result.Items);
+        Assert.Equal(OperationStatus.Succeeded, item.Status);
+        Assert.Equal(unchecked((long)0xFFFF_FFFF_FFFF_FFFE), controller.GetAffinityMask(200)); // 只清 bit 0
+    }
 }
