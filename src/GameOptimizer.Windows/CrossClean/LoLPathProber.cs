@@ -10,6 +10,10 @@ namespace GameOptimizer.Windows.CrossClean;
 /// WeGameApp 注册表 → 系统卸载项。候选逐一经 <see cref="ResolveCrossFolderRoot"/> 验证，返回首个命中。
 /// 探测失败不抛异常（记录失败继续下一个数据源），沿用旧版实现。
 /// </summary>
+/// <remarks>
+/// 候选解析与排序提取为 <c>internal</c> 纯函数（评审 TEST-01），由 LoLPathProberTests
+/// 在不访问真实注册表 / 安装状态的前提下锁定行为；各探测源的系统读取保持原样。
+/// </remarks>
 public sealed class LoLPathProber : ILoLPathProber
 {
     public string? FindInstallPathWithCross()
@@ -48,7 +52,7 @@ public sealed class LoLPathProber : ILoLPathProber
 
     private static IEnumerable<string> CollectCandidates()
     {
-        var candidates = new List<string>();
+        var weGameDriveCandidates = new List<string>();
 
         // 常见驱动器下的 WeGame 安装目录（仅本地固定磁盘，排除网络盘/光驱）。
         try
@@ -61,8 +65,7 @@ public sealed class LoLPathProber : ILoLPathProber
                 }
 
                 var root = drive.Name.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                candidates.Add(Path.Combine(root, "WeGameApps", "英雄联盟"));
-                candidates.Add(Path.Combine(root, "WeGameApps", "英雄联盟", "英雄联盟"));
+                weGameDriveCandidates.AddRange(ExpandWeGameLibraryCandidates(Path.Combine(root, "WeGameApps")));
             }
         }
         catch (Exception)
@@ -71,20 +74,21 @@ public sealed class LoLPathProber : ILoLPathProber
         }
 
         // Riot 官方默认路径。
-        candidates.Add(@"C:\Riot Games\League of Legends");
+        var riotDefaultCandidates = new List<string> { @"C:\Riot Games\League of Legends" };
         var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         if (!string.IsNullOrEmpty(programFiles))
         {
-            candidates.Add(Path.Combine(programFiles, "Riot Games", "League of Legends"));
+            riotDefaultCandidates.Add(Path.Combine(programFiles, "Riot Games", "League of Legends"));
         }
 
         var programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
         if (!string.IsNullOrEmpty(programFilesX86))
         {
-            candidates.Add(Path.Combine(programFilesX86, "Riot Games", "League of Legends"));
+            riotDefaultCandidates.Add(Path.Combine(programFilesX86, "Riot Games", "League of Legends"));
         }
 
         // WeGame 本体安装路径（注册表 InstallPath/Path → 推导游戏库 WeGameApps 目录）。
+        var weGameRegistryCandidates = new List<string>();
         foreach (var root in new[]
                  {
                      (Registry.CurrentUser, @"Software\Tencent\WeGame"),
@@ -98,8 +102,7 @@ public sealed class LoLPathProber : ILoLPathProber
                 var installPath = (key?.GetValue("InstallPath") ?? key?.GetValue("Path")) as string;
                 if (!string.IsNullOrEmpty(installPath) && Directory.Exists(installPath))
                 {
-                    candidates.Add(Path.Combine(installPath, "WeGameApps", "英雄联盟"));
-                    candidates.Add(Path.Combine(installPath, "WeGameApps", "英雄联盟", "英雄联盟"));
+                    weGameRegistryCandidates.AddRange(ExpandWeGameLibraryCandidates(Path.Combine(installPath, "WeGameApps")));
                 }
             }
             catch (Exception)
@@ -109,26 +112,12 @@ public sealed class LoLPathProber : ILoLPathProber
         }
 
         // WeGame 配置文件中的自定义游戏库目录。
-        try
-        {
-            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var config = Path.Combine(localAppData, "Tencent", "WeGame", "config", "config.json");
-            if (File.Exists(config))
-            {
-                var raw = File.ReadAllText(config);
-                foreach (Match match in Regex.Matches(raw, @"[A-Za-z]:\\(?:[^""\\]+\\)*WeGameApps"))
-                {
-                    candidates.Add(Path.Combine(match.Value, "英雄联盟"));
-                    candidates.Add(Path.Combine(match.Value, "英雄联盟", "英雄联盟"));
-                }
-            }
-        }
-        catch (Exception)
-        {
-            // 解析失败继续。
-        }
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var weGameConfigCandidates = ReadWeGameConfigCandidates(
+            Path.Combine(localAppData, "Tencent", "WeGame", "config", "config.json"));
 
         // WeGameApp 注册表（精确匹配安装路径类属性名，避免误命中 UninstallString/DisplayIcon）。
+        var weGameAppRegistryCandidates = new List<string>();
         foreach (var root in new[]
                  {
                      (Registry.CurrentUser, @"Software\Tencent\WeGameApp"),
@@ -147,15 +136,14 @@ public sealed class LoLPathProber : ILoLPathProber
 
                 foreach (var valueName in key.GetValueNames())
                 {
-                    var looksLikeInstallPath = valueName == "InstallLocation"
-                        || Regex.IsMatch(valueName, @"League|英雄联盟|安装路径");
-                    if (!looksLikeInstallPath || key.GetValue(valueName) is not string value
+                    if (!IsLoLInstallValueName(valueName)
+                        || key.GetValue(valueName) is not string value
                         || !Directory.Exists(value))
                     {
                         continue;
                     }
 
-                    candidates.Add(value);
+                    weGameAppRegistryCandidates.Add(value);
                 }
             }
             catch (Exception)
@@ -165,6 +153,7 @@ public sealed class LoLPathProber : ILoLPathProber
         }
 
         // "卸载"注册表项中 League of Legends / 英雄联盟 的 InstallLocation。
+        var uninstallRegistryCandidates = new List<string>();
         foreach (var uninstallRoot in new[]
                  {
                      (Registry.LocalMachine, @"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
@@ -184,8 +173,7 @@ public sealed class LoLPathProber : ILoLPathProber
                 {
                     using var subKey = rootKey.OpenSubKey(subKeyName);
                     var displayName = subKey?.GetValue("DisplayName") as string;
-                    if (displayName is null
-                        || !Regex.IsMatch(displayName, @"League of Legends|英雄联盟"))
+                    if (!IsLoLDisplayName(displayName))
                     {
                         continue;
                     }
@@ -193,7 +181,7 @@ public sealed class LoLPathProber : ILoLPathProber
                     if (subKey?.GetValue("InstallLocation") is string installLocation
                         && Directory.Exists(installLocation))
                     {
-                        candidates.Add(installLocation);
+                        uninstallRegistryCandidates.Add(installLocation);
                     }
                 }
             }
@@ -203,9 +191,91 @@ public sealed class LoLPathProber : ILoLPathProber
             }
         }
 
-        // 去重（顺序无关大小写，与 PS Select-Object -Unique 一致），保留首次出现顺序。
+        return MergeCandidatesByPriority(
+            weGameDriveCandidates,
+            riotDefaultCandidates,
+            weGameRegistryCandidates,
+            weGameConfigCandidates,
+            weGameAppRegistryCandidates,
+            uninstallRegistryCandidates);
+    }
+
+    /// <summary>WeGame 游戏库目录的两级候选：<c>库\英雄联盟</c> 优先于 <c>库\英雄联盟\英雄联盟</c>（父目录先于子目录）。</summary>
+    internal static IReadOnlyList<string> ExpandWeGameLibraryCandidates(string weGameAppsDirectory)
+    {
+        var library = Path.Combine(weGameAppsDirectory, "英雄联盟");
+        return [library, Path.Combine(library, "英雄联盟")];
+    }
+
+    /// <summary>从 WeGame config.json 原文解析自定义游戏库 WeGameApps 目录（保持出现顺序）；不含盘符开头的 WeGameApps 根时返回空。</summary>
+    internal static IReadOnlyList<string> ParseWeGameConfigLibraries(string? configText)
+    {
+        if (string.IsNullOrEmpty(configText))
+        {
+            return [];
+        }
+
+        var roots = new List<string>();
+        foreach (Match match in Regex.Matches(configText, @"[A-Za-z]:\\(?:[^""\\]+\\)*WeGameApps"))
+        {
+            roots.Add(match.Value);
+        }
+
+        return roots;
+    }
+
+    /// <summary>读取 WeGame config.json 并展开库候选；文件缺失 / 不可读 / 解析失败返回空（不抛异常）。</summary>
+    internal static IReadOnlyList<string> ReadWeGameConfigCandidates(string configFilePath)
+    {
+        try
+        {
+            if (!File.Exists(configFilePath))
+            {
+                return [];
+            }
+
+            var candidates = new List<string>();
+            foreach (var root in ParseWeGameConfigLibraries(File.ReadAllText(configFilePath)))
+            {
+                candidates.AddRange(ExpandWeGameLibraryCandidates(root));
+            }
+
+            return candidates;
+        }
+        catch (Exception)
+        {
+            // 读取 / 解析失败继续。
+            return [];
+        }
+    }
+
+    /// <summary>WeGameApp 注册表值名筛选：仅 InstallLocation 或名称含 League / 英雄联盟 / 安装路径 的值视为安装路径。</summary>
+    internal static bool IsLoLInstallValueName(string valueName) =>
+        valueName == "InstallLocation" || Regex.IsMatch(valueName, @"League|英雄联盟|安装路径");
+
+    /// <summary>卸载项 DisplayName 筛选：仅接受含 League of Legends / 英雄联盟 的显示名。</summary>
+    internal static bool IsLoLDisplayName(string? displayName) =>
+        displayName is not null && Regex.IsMatch(displayName, @"League of Legends|英雄联盟");
+
+    /// <summary>
+    /// 按探测源优先级合并候选（固定盘 WeGame → Riot 默认 → WeGame 注册表 → config.json →
+    /// WeGameApp 注册表 → 卸载项），跳过空白项，按大小写不敏感去重并保留首次出现顺序（与 PS Select-Object -Unique 一致）。
+    /// </summary>
+    internal static IEnumerable<string> MergeCandidatesByPriority(
+        IEnumerable<string?> weGameDriveCandidates,
+        IEnumerable<string?> riotDefaultCandidates,
+        IEnumerable<string?> weGameRegistryCandidates,
+        IEnumerable<string?> weGameConfigCandidates,
+        IEnumerable<string?> weGameAppRegistryCandidates,
+        IEnumerable<string?> uninstallRegistryCandidates)
+    {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var candidate in candidates)
+        foreach (var candidate in weGameDriveCandidates
+                     .Concat(riotDefaultCandidates)
+                     .Concat(weGameRegistryCandidates)
+                     .Concat(weGameConfigCandidates)
+                     .Concat(weGameAppRegistryCandidates)
+                     .Concat(uninstallRegistryCandidates))
         {
             if (!string.IsNullOrWhiteSpace(candidate) && seen.Add(candidate))
             {
