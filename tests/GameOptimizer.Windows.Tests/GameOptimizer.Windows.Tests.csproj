@@ -2,8 +2,8 @@
 
   <!--
     GameOptimizer.Windows.Tests — Windows 集成验证（计划 §2：仅在隔离测试机运行）。
-    纯解析逻辑的单元测试默认运行；触碰真实 WMI/注册表/powercfg 的集成测试
-    用环境变量 GAMEOPTIMIZER_ITEST=1 门控（见 run-tests.ps1 与 P2 报告）。
+    纯解析/文件系统逻辑的单元测试默认运行；触碰真实 WMI/注册表/powercfg 的集成测试
+    用环境变量 GAMEOPTIMIZER_ITEST=1 门控（见 scripts/build-winui.ps1 与 P2 报告）。
   -->
   <PropertyGroup>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>

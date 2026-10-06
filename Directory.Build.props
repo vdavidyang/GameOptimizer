@@ -1,12 +1,11 @@
 <Project>
 
   <!--
-    Shared settings for the .NET 10 refactor solution (P2 of docs/refactor-execution-plan.md).
-    Scoped to the new GameOptimizer.* projects only: the legacy WPF shell
-    (GameOptimizer.GuiHost) and PowerShell sources keep their current settings until P6 removes them.
+    Shared settings for the GameOptimizer .NET solution (introduced in P2 of
+    docs/refactor-execution-plan.md). P6 removed the legacy WPF shell and the
+    PowerShell sources, so every project in the repository is a GameOptimizer.* one.
   -->
-  <PropertyGroup
-    Condition="'$(MSBuildProjectName)' != 'GameOptimizer.GuiHost' and $(MSBuildProjectName.StartsWith('GameOptimizer.'))">
+  <PropertyGroup Condition="$(MSBuildProjectName.StartsWith('GameOptimizer.'))">
 
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
