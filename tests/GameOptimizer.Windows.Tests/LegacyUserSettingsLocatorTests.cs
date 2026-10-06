@@ -74,6 +74,34 @@ public sealed class LegacyUserSettingsLocatorTests : IDisposable
         Assert.Equal(stamp, candidate.LastWriteTime.UtcDateTime);
     }
 
+    [Fact]
+    public void FindCandidates_InstallDirectoryCopy_IsIncludedAsLowestPrioritySource()
+    {
+        var installDirectory = Path.Combine(_usersRoot, "install");
+        Directory.CreateDirectory(installDirectory);
+        var shippedCopy = Path.Combine(installDirectory, "games.json");
+        File.WriteAllText(shippedCopy, """{ "schemaVersion": 1, "games": [], "antiCheat": [] }""");
+
+        var candidates = new LegacyUserSettingsLocator(_usersRoot)
+            .FindCandidates(includeCurrentUser: false, installDirectory: installDirectory);
+
+        var candidate = Assert.Single(candidates);
+        Assert.Equal(shippedCopy, candidate.FilePath);
+        Assert.Equal("安装目录", candidate.Owner);
+    }
+
+    [Fact]
+    public void FindCandidates_InstallDirectoryWithoutGamesJson_IsSkipped()
+    {
+        var installDirectory = Path.Combine(_usersRoot, "install");
+        Directory.CreateDirectory(installDirectory);
+
+        var candidates = new LegacyUserSettingsLocator(_usersRoot)
+            .FindCandidates(includeCurrentUser: false, installDirectory: installDirectory);
+
+        Assert.Empty(candidates);
+    }
+
     private string WriteUserConfig(string owner, string content)
     {
         var configDirectory = Path.Combine(_usersRoot, owner, "AppData", "Local", "GameOptimizer");
