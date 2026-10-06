@@ -1,7 +1,8 @@
 # check-repo-hygiene.ps1
 # Fails when files that must never be committed are tracked by git
 # (build outputs, temporary logs, test results, publish/staging directories).
-# The rule set mirrors .gitignore: anything ignored there should stay out of
+# The rule set mirrors the build-output, log and scratch-directory rules of
+# .gitignore: anything ignored there should stay out of
 # the index, and this script turns that policy into a CI gate. It scans
 # `git ls-files` (the tracked set) — untracked working-tree files are never
 # flagged, and no file is modified or deleted.
@@ -39,8 +40,8 @@ $rules = @(
         Pattern = '(\.log$|(^|/)TestResults/|\.coverage$|(^|/)coverage[^/]*\.xml$)'
     },
     @{
-        Name    = 'publish/staging output (dist/ or temp/)'
-        Pattern = '^(dist|temp)/'
+        Name    = 'publish/staging/scratch output (artifacts/, dist/, temp/, out/ or scratch/)'
+        Pattern = '^(artifacts|dist|temp|out|scratch)/'
     }
 )
 
@@ -62,6 +63,9 @@ if ($SelfTest) {
     $mustFlag = @(
         'src/GameOptimizer.App/bin/x64/Release/GameOptimizer.App.exe',
         'src/GameOptimizer.Core/obj/project.assets.json',
+        'artifacts/publish/app/GameOptimizer.App.exe',
+        'out/some-output.bin',
+        'scratch/experiment.txt',
         'scripts/optimizer.log',
         'tests/GameOptimizer.Core.Tests/TestResults/results.trx',
         'tests/GameOptimizer.Windows.Tests/coverage.coverage',
@@ -73,7 +77,7 @@ if ($SelfTest) {
         'src/GameOptimizer.App/GameOptimizer.App.csproj',
         'scripts/check-repo-hygiene.ps1',
         'AGENTS.md',
-        'docs/refactor-p6-report.md',
+        'docs/archive/refactor-p6-report.md',
         'CHANGELOG.md'
     )
     $failed = $false
