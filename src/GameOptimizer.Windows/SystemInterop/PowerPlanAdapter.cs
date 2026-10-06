@@ -95,7 +95,7 @@ public sealed class PowerPlanAdapter : IPowerPlanAdapter
         }
 
         var processorSubGroup = "54533251-82be-4824-96c1-47b60b740d00";
-        // [设置GUID, AC值, DC值]（与 PS 版 Set-GamePowerPlanSettings 逐值一致）
+        // [设置GUID, AC值, DC值]（沿用旧版实现的逐值设置）
         var processorSettings = new[]
         {
             ("性能提高阈值", "06cadf0e-64ed-448a-8927-ce7bf90eb35d", 1, 1),

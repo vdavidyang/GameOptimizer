@@ -6,7 +6,7 @@ namespace GameOptimizer.Windows.Shortcuts;
 
 /// <summary>
 /// .lnk 快捷方式创建（WScript.Shell COM，经 IDispatch 动态绑定，无外部依赖）。
-/// RunAsAdmin 置位 .lnk LinkFlags 的 SLDF_RUN_AS_USER（0x15 字节 0x20 位），与 PS 版一致；
+/// RunAsAdmin 置位 .lnk LinkFlags 的 SLDF_RUN_AS_USER（0x15 字节 0x20 位），沿用旧版实现；
 /// 写入前校验文件长度，避免畸形 .lnk 引发越界。
 /// </summary>
 public sealed class WindowsShortcutService : IShortcutService

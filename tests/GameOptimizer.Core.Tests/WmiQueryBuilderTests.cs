@@ -5,7 +5,7 @@ namespace GameOptimizer.Core.Tests;
 
 public sealed class WmiQueryBuilderTests
 {
-    /// <summary>多进程名 OR 拼接，格式与 PS 版 New-WmiProcessCreationQuery 语义一致（换行为确定的 '\n'）。</summary>
+    /// <summary>多进程名 OR 拼接，格式沿用旧版实现的查询语义（换行为确定的 '\n'）。</summary>
     [Fact]
     public void Build_MultipleNames_OrJoined()
     {

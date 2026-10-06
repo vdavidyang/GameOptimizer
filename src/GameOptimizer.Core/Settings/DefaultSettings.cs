@@ -3,7 +3,7 @@ using GameOptimizer.Core.Domain;
 namespace GameOptimizer.Core.Settings;
 
 /// <summary>
-/// games.json 不可用时的内置兜底列表（12 项，与 PowerShell 版 Config.ps1 的 $script:GameListDefault 一致），
+/// games.json 不可用时的内置兜底列表（12 项，沿用旧版实现的兜底列表），
 /// 保证工具在缺文件或坏文件情况下仍可运行。
 /// </summary>
 public static class DefaultSettings

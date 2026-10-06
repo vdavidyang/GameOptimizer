@@ -4,7 +4,7 @@ using GameOptimizer.Core.PowerPlan;
 
 namespace GameOptimizer.Core.Operations;
 
-/// <summary>一键全开的步骤稳定标识（UI 进度展示与撤销定位共用，顺序对齐 PS 版 Enable-AllOptimizations）。</summary>
+/// <summary>一键全开的步骤稳定标识（UI 进度展示与撤销定位共用，顺序对齐旧版实现的一键全开步骤）。</summary>
 public static class OneClickStepIds
 {
     /// <summary>开启反作弊自动优化（WMI 永久订阅）。</summary>
@@ -60,9 +60,9 @@ public sealed record OneClickRequest
 public sealed record OneClickStepDefinition(string Id, string Name);
 
 /// <summary>
-/// 一键全开优化（P5，步骤组成对齐 PS 版 Enable-AllOptimizations）：依次应用反作弊订阅、
+/// 一键全开优化（P5，步骤组成对齐旧版实现的一键全开步骤）：依次应用反作弊订阅、
 /// 立即优化、游戏 IFEO 优先级、游戏相关性订阅、电源计划。
-/// 单步失败如实报告且不阻断后续步骤（与 PS 版各步独立 try/catch 一致）；取消令牌只在
+/// 单步失败如实报告且不阻断后续步骤（各步独立处理、互不阻断）；取消令牌只在
 /// 步骤之间检查（步骤内部的系统写入不可分割），取消后未开始的步骤记为跳过。
 /// </summary>
 public sealed class OneClickOptimizationService

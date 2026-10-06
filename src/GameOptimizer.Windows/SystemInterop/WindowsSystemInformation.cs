@@ -5,8 +5,8 @@ namespace GameOptimizer.Windows.SystemInterop;
 
 /// <summary>
 /// 系统信息适配器：逻辑核心数优先经 WMI Win32_ComputerSystem 读取物理机总数
-/// （与 PS 版 Get-CimInstance 一致，$env:NUMBER_OF_PROCESSORS 上限 64 且不可靠）；
-/// 查询失败回退进程可见核心数（对齐 PS 版 catch 分支）。
+/// （与 CIM 查询一致，$env:NUMBER_OF_PROCESSORS 上限 64 且不可靠）；
+/// 查询失败回退进程可见核心数（回退进程可见核心数）。
 /// </summary>
 public sealed class WindowsSystemInformation : ISystemInformation
 {
@@ -27,7 +27,7 @@ public sealed class WindowsSystemInformation : ISystemInformation
         }
         catch (Exception)
         {
-            // 查询失败回退进程可见核心数（与 PS 版 catch 语义一致）。
+            // 查询失败回退进程可见核心数（回退进程可见核心数）。
         }
 
         return Environment.ProcessorCount;

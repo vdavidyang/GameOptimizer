@@ -2,7 +2,7 @@ namespace GameOptimizer.Core.Optimization;
 
 /// <summary>
 /// WQL 进程创建事件监听查询的统一构造器（纯函数，可单测）。
-/// 输出格式与 PS 版 New-WmiProcessCreationQuery 语义一致，避免两套实现漂移；
+/// 输出格式沿用旧版实现的查询语义，避免两套实现漂移；
 /// 进程名中的单引号按 WQL 规则转义为两个单引号。
 /// 换行用显式 '\n'（WQL 语义无关换行风格；避免输出随源文件行尾漂移）。
 /// </summary>

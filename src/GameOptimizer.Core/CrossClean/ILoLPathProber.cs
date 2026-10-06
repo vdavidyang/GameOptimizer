@@ -8,7 +8,7 @@ namespace GameOptimizer.Core.CrossClean;
 public interface ILoLPathProber
 {
     /// <summary>
-    /// 解析候选安装目录下实际含 Cross 文件夹的根目录（语义对齐 PS 版 Test-LoLCrossFolder）：
+    /// 解析候选安装目录下实际含 Cross 文件夹的根目录（语义对齐 旧版实现 Test-LoLCrossFolder）：
     /// &lt;目录&gt;\Cross 存在返回该目录；&lt;目录&gt;\英雄联盟\Cross 存在返回"英雄联盟"子目录；否则返回 null。
     /// </summary>
     string? ResolveCrossFolderRoot(string? candidatePath);

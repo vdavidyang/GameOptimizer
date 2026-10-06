@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging;
 
 namespace GameOptimizer.Core.Logging;
 
-/// <summary>统一文件日志的配置（对齐 PowerShell 版：5MB 滚动、保留 2 份备份、UTF-8 无 BOM）。</summary>
+/// <summary>统一文件日志的配置（对齐 旧版实现：5MB 滚动、保留 2 份备份、UTF-8 无 BOM）。</summary>
 public sealed class FileLoggerOptions
 {
     public required string FilePath { get; init; }
@@ -14,7 +14,7 @@ public sealed class FileLoggerOptions
 
 /// <summary>
 /// 极简文件日志提供器：GUI 与 Worker 共用（“统一日志”要求）。
-/// 写失败不影响主流程（吞掉异常，与 PS 版 Write-Log 语义一致）。
+/// 写失败不影响主流程（吞掉异常，与旧版实现的日志语义一致）。
 /// </summary>
 public sealed class FileLoggerProvider : ILoggerProvider
 {
@@ -50,7 +50,7 @@ public sealed class FileLoggerProvider : ILoggerProvider
         }
         catch
         {
-            // 日志写入失败不影响主流程（对齐 PS 版 Write-Log 行为）。
+            // 日志写入失败不影响主流程（沿用旧版实现的日志行为）。
         }
     }
 

@@ -1,6 +1,6 @@
 namespace GameOptimizer.Core.Domain;
 
-/// <summary>优先级数值 → 展示文本的唯一权威映射（对齐 PowerShell 版 core/Config.ps1 的显示层）。</summary>
+/// <summary>优先级数值 → 展示文本的唯一权威映射（显示层的唯一权威映射）。</summary>
 public static class PriorityNames
 {
     public static string Cpu(CpuPriority value) => value switch

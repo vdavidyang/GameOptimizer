@@ -137,7 +137,7 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
         Assert.Contains("\"antiCheat\": []", migrated);
     }
 
-    /// <summary>条目级失败跳过、其余保留（对齐 PS 版 Import-GameList 语义），并产生警告。</summary>
+    /// <summary>条目级失败跳过、其余保留（对齐 旧版实现 Import-GameList 语义），并产生警告。</summary>
     [Fact]
     public void Load_InvalidEntries_SkippedWithWarnings()
     {
@@ -287,7 +287,7 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
 
 public class DefaultSettingsTests
 {
-    /// <summary>兜底列表必须与 PowerShell 版 Config.ps1 的 $script:GameListDefault 一致（12 游戏 + 3 反作弊）。</summary>
+    /// <summary>兜底列表必须沿用旧版实现的兜底列表（12 游戏 + 3 反作弊）。</summary>
     [Fact]
     public void Defaults_MatchPowerShellBaseline()
     {

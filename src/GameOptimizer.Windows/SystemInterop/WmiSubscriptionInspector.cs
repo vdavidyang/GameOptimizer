@@ -5,7 +5,7 @@ namespace GameOptimizer.Windows.SystemInterop;
 
 /// <summary>
 /// WMI 永久事件订阅检查器（root\subscription）。
-/// 判定语义对齐 PowerShell 版 Test-WmiSubscriptionExists（P1）：filter、consumer、
+/// 判定语义沿用旧版实现的完整组合判定（P1 定稿）：filter、consumer、
 /// binding（binding 同时精确引用两者的 __RELPATH）三要素缺一不可。
 /// </summary>
 public sealed class WmiSubscriptionInspector : IWmiSubscriptionInspector
@@ -51,7 +51,7 @@ public sealed class WmiSubscriptionInspector : IWmiSubscriptionInspector
         using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {className} WHERE Name = '{escaped}'"));
         foreach (var instance in searcher.Get())
         {
-            return instance; // Name 唯一；多命中只取第一个（与 PS 版行为一致）。
+            return instance; // Name 唯一；多命中只取第一个（沿用旧版实现行为）。
         }
 
         return null;

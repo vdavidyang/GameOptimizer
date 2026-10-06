@@ -6,7 +6,7 @@ namespace GameOptimizer.Windows.SystemInterop;
 
 /// <summary>
 /// WMI 永久事件订阅管理器（root\subscription）。
-/// 创建/移除语义与 PS 版 New-WmiSubscriptionInternal / Remove-WmiSubscriptionByName 一致（P1 定稿）：
+/// 创建/移除语义沿用旧版实现的所有权语义（P1 定稿）：
 /// - 创建：先按精确名称清理本工具旧订阅 → 建 filter → 建 consumer（失败回滚 filter）→
 ///   建 binding（失败时仅当已存在精确引用本工具两者的绑定时视为幂等，否则重试一次，再失败回滚全部）→
 ///   三要素组合验证；

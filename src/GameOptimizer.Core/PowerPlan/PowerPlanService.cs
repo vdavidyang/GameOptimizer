@@ -11,7 +11,7 @@ public sealed record PowerPlanOperationResult(bool Succeeded, string? Error = nu
 }
 
 /// <summary>
-/// 游戏专用电源计划用例（P3-4，系统行为对齐 PS 版 New-/Remove-GamePowerPlan 的 P1 语义）：
+/// 游戏专用电源计划用例（P3-4，系统行为对齐 旧版实现 New-/Remove-GamePowerPlan 的 P1 语义）：
 /// 创建基于内置"高性能"模板（固定目标 GUID），幂等复用已有方案（重复创建不产生多个同名方案）；
 /// 激活前把当前活动方案记录到状态存储（当前方案已是本工具方案时不覆盖）；
 /// 删除时优先恢复记录的原活动方案（校验其仍存在），记录缺失/无效回退内置"平衡"；
@@ -147,7 +147,7 @@ public sealed class PowerPlanService
         var active = _adapter.GetActiveScheme();
         if (!active.Succeeded)
         {
-            // 记录失败不阻断：删除时将回退内置"平衡"（与 PS 版告警语义一致）。
+            // 记录失败不阻断：删除时将回退内置"平衡"（沿用旧版实现的告警语义）。
             return;
         }
 

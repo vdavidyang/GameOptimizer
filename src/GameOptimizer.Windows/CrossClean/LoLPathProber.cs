@@ -5,10 +5,10 @@ using Microsoft.Win32;
 namespace GameOptimizer.Windows.CrossClean;
 
 /// <summary>
-/// 英雄联盟安装路径探测（多源，顺序与 PS 版 Find-LoLPath 一致）：
+/// 英雄联盟安装路径探测（多源，顺序沿用旧版实现的探测顺序）：
 /// 本地固定盘 WeGame 目录 → Riot 默认路径 → WeGame 注册表 → WeGame config.json →
 /// WeGameApp 注册表 → 系统卸载项。候选逐一经 <see cref="ResolveCrossFolderRoot"/> 验证，返回首个命中。
-/// 探测失败不抛异常（记录失败继续下一个数据源），与 PS 版一致。
+/// 探测失败不抛异常（记录失败继续下一个数据源），沿用旧版实现。
 /// </summary>
 public sealed class LoLPathProber : ILoLPathProber
 {

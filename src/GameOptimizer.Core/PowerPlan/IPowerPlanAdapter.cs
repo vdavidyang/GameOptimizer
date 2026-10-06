@@ -78,7 +78,7 @@ public interface IPowerPlanAdapter
 
 /// <summary>
 /// 本工具记录的"激活游戏电源计划前的原活动方案"（HKLM\SOFTWARE\GameOptimizer\PowerPlan，
-/// 与 PS 版 P1 语义一致：删除游戏方案时优先恢复该记录而非固定切"平衡"）。
+/// 与 旧版实现 P1 语义一致：删除游戏方案时优先恢复该记录而非固定切"平衡"）。
 /// </summary>
 public interface IPowerPlanStateStore
 {

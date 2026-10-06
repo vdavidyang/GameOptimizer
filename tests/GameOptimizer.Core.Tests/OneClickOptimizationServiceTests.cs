@@ -9,7 +9,7 @@ using Xunit;
 namespace GameOptimizer.Core.Tests;
 
 /// <summary>
-/// 一键全开用例（P5）：步骤组成与顺序对齐 PS 版 Enable-AllOptimizations；
+/// 一键全开用例（P5）：步骤组成与顺序对齐旧版实现的一键全开步骤；
 /// 失败不谎报成功、不阻断后续步骤；取消只在步骤之间生效；撤销只针对可撤销步骤。
 /// </summary>
 public sealed class OneClickOptimizationServiceTests
@@ -166,7 +166,7 @@ public sealed class OneClickOptimizationServiceTests
                 OneClickStepIds.PowerPlan,
             ],
             result.Steps.Select(s => s.Id));
-        // 未运行目标进程的"立即优化"为跳过（对齐 PS 版语义），其余步骤全部成功。
+        // 未运行目标进程的"立即优化"为跳过（沿用旧版实现语义），其余步骤全部成功。
         Assert.Equal(OperationStatus.Skipped, result.Steps.Single(s => s.Id == OneClickStepIds.AntiCheatImmediate).Status);
         Assert.All(result.Steps.Where(s => s.Id != OneClickStepIds.AntiCheatImmediate), s =>
             Assert.Equal(OperationStatus.Succeeded, s.Status));

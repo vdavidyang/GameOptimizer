@@ -14,7 +14,7 @@ public sealed class GamePriorityService
 
     public GamePriorityService(IProcessPriorityStore store) => _store = store;
 
-    /// <summary>按游戏列表逐项写入 IFEO 优先级（语义对齐 PS 版 Set-AllGamePriorities）。</summary>
+    /// <summary>按游戏列表逐项写入 IFEO 优先级（语义对齐 旧版实现 Set-AllGamePriorities）。</summary>
     public BatchOperationResult SetAll(IReadOnlyList<GameDefinition> games)
     {
         var items = new List<OperationItemResult>();
@@ -29,7 +29,7 @@ public sealed class GamePriorityService
     public OperationItemResult SetSingle(GameDefinition game) =>
         SetPriority(game.Name, game.Process, game.Cpu, game.Io);
 
-    /// <summary>自定义进程设置（语义对齐 PS 版 Set-CustomGamePriority 静默分支：先校验再写入）。</summary>
+    /// <summary>自定义进程设置（语义对齐 旧版实现 Set-CustomGamePriority 静默分支：先校验再写入）。</summary>
     public OperationItemResult SetCustom(string processName, CpuPriority cpu, IoPriority io, string? displayName = null)
     {
         var probe = new GameDefinition { Name = displayName ?? processName, Process = processName, Cpu = cpu, Io = io };
@@ -41,7 +41,7 @@ public sealed class GamePriorityService
         return SetPriority(probe.Name, probe.Process, probe.Cpu, probe.Io);
     }
 
-    /// <summary>按游戏列表逐项删除并精确恢复（NotOwned 计为跳过，不算失败；对齐 PS 版 Remove-AllGamePriorities 统计）。</summary>
+    /// <summary>按游戏列表逐项删除并精确恢复（NotOwned 计为跳过，不算失败；对齐 旧版实现 Remove-AllGamePriorities 统计）。</summary>
     public BatchOperationResult RemoveAll(IReadOnlyList<GameDefinition> games)
     {
         var items = new List<OperationItemResult>();

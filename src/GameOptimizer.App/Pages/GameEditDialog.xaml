@@ -7,7 +7,7 @@
     CloseButtonText="取消"
     DefaultButton="Primary">
 
-    <!-- 新增/编辑游戏输入对话框（对齐旧 GuiHost 的 GameInputDialog）：
+    <!-- 新增/编辑游戏输入对话框：
          空值在客户端即时校验；重名/越界等服务端校验错误经 SubmitValidator 回传并保持对话框打开。 -->
     <StackPanel Spacing="12" MinWidth="420">
         <StackPanel Spacing="4">
