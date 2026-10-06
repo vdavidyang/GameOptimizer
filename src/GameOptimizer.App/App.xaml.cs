@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 using GameOptimizer.App.ViewModels;
 
 using GameOptimizer.Core.CrossClean;
@@ -269,7 +271,27 @@ public partial class App : Application
         var logger = Services?.GetService<ILoggerFactory>()?.CreateLogger("GameOptimizer.App");
         logger?.LogCritical(args.Exception, "UI 未处理异常：{Message}", args.Message);
         args.Handled = true;
+
+        // 主窗口尚未创建 = 启动期异常：只标记 Handled 会留下一个无窗口、静默退出的进程
+        // （用户视角"双击无反应"，1.0.0 的 MainWindow XamlParseException 即如此）。
+        // 此时 ContentDialog 不可用（没有窗口），用 Win32 MessageBox 给出可见报错后退出。
+        if (_mainWindow is not null)
+        {
+            return;
+        }
+
+        var logPath = Services?.GetService<IGameDataLocations>()?.GuiLogPath;
+        var message = "GameOptimizer 启动失败：" + args.Message
+            + (string.IsNullOrEmpty(logPath) ? string.Empty : $"{Environment.NewLine}{Environment.NewLine}详细信息见日志：{logPath}");
+        MessageBoxW(IntPtr.Zero, message, "GameOptimizer", MbIconError | MbSystemModal);
+        Environment.Exit(1);
     }
+
+    private const uint MbIconError = 0x10;     // MB_ICONERROR
+    private const uint MbSystemModal = 0x1000; // MB_SYSTEMMODAL：置顶显示，避免被其他窗口遮挡而再次"看不到报错"
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
 
     private void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs args)
     {
