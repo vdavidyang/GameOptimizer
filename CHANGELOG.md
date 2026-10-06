@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- App 1.0.0: fresh installs could not launch — the navigation items in
+  `MainWindow.xaml` used the UWP-style string shorthand `Icon="Info"`,
+  which the XAML compiler does not check; at runtime the parser threw
+  `XamlParseException` ("Failed to create a 'IconElement' from the text
+  'Info'") because the `Symbol` enum has no `Info` member, the main window
+  was never created and the process exited silently ("double-click does
+  nothing"). The icons are now explicit, compile-checked
+  `SymbolIcon`/`FontIcon` elements. (2026-10-06)
+- App 1.0.0: unhandled UI exceptions raised before the main window exists
+  are no longer swallowed silently (which presents as "double-click does
+  nothing"); the app now shows a visible error MessageBox with the gui.log
+  path and exits with a non-zero code. (2026-10-06)
+
 ### Removed
 
 - Refactor P6: the legacy implementation is gone — `src/scripts`
