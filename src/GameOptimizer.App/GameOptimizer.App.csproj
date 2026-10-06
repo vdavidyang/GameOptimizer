@@ -13,6 +13,9 @@
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <RootNamespace>GameOptimizer.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- P6：图标资产随 App 项目维护（原 src\GuiHost\Assets\AppIcon.ico），
+         同时作为 exe 文件图标（此属性）与窗口图标（MainWindow 代码后置按绝对路径加载）。 -->
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <UseWinUI>true</UseWinUI>
     <!-- Unpackaged + 自包含 WinAppSDK Runtime -->
     <WindowsPackageType>None</WindowsPackageType>
@@ -32,6 +35,15 @@
     <!-- 显式固定 WinUI 2.3.9 的传递依赖：源中 2.1.8 不可用时 NU1603 警告（解析到 2.1.9）。
          显式引用同一解析版本以保持零警告构建（运行时行为不变）。 -->
     <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.1.9" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 窗口图标：移除 WinUI 默认的 Assets/** 复制项，改以 Link 发布到应用目录根
+         （MainWindow 代码后置按绝对路径加载；不用 pack URI，避免解析失败）。 -->
+    <Content Remove="Assets\AppIcon.ico" />
+    <Content Include="Assets\AppIcon.ico" Link="AppIcon.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 
   <ItemGroup>

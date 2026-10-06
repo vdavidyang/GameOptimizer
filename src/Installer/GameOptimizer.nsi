@@ -26,7 +26,7 @@ Unicode true ; 以 UTF-8 处理含中文的脚本（避免 Bad text encoding）
 !define APP_PUBLISH "${REPO}\artifacts\publish\app"
 !define WORKER_PUBLISH "${REPO}\artifacts\publish\worker"
 !define LICENSE_FILE "${REPO}\LICENSE"
-!define ICON_FILE "${REPO}\src\GuiHost\Assets\AppIcon.ico" ; P6 前复用旧版图标资产
+!define ICON_FILE "${REPO}\src\GameOptimizer.App\Assets\AppIcon.ico"
 !define OUTFILE "${REPO}\GameOptimizer-${VERSION}-Setup.exe"
 
 ; ----------------------------- 头文件 -----------------------------
