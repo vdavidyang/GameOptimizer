@@ -33,7 +33,7 @@ These are hard boundaries that must never be violated:
 
 5. **Machine-level data & ACL**: all machine configuration and logs live in `%ProgramData%\GameOptimizer` (`games.json`, `logs\gui.log`, `logs\worker.log`) with hardened ACLs — SYSTEM / Administrators full control, Users read-only, inheritance disabled (installer `icacls` with SID notation; `DataDirectoryProvisioner` is the first-run fallback). The Worker reads this same directory in Session 0, so the GUI and the callbacks always see one configuration.
 
-6. **>64 logical processors**: a single affinity mask cannot span processor groups — the affinity optimization **conservatively refuses** and reports structurally. Never silently succeed or fail.
+6. **>64 logical processors**: a single affinity mask cannot span processor groups — affinity operations must never **construct** a mask from the logical processor count. The anti-cheat last-core binding therefore **conservatively refuses** beyond 64 logical processors and reports structurally — never silently succeeds or fails. The one frozen exception is the game affinity optimization: it only clears bit 0 of the process's current (primary-group) mask — a strict subset of the affinity the OS already granted — skips a process bound only to that core, and reports read/write failures per process (SYS-01 decision, see the engineering review plan).
 
 ## Build & Test
 
