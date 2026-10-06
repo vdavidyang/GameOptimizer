@@ -186,6 +186,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Docs overhaul (2026-10-07): added the engineering documentation set —
+  `docs/README.md` (index), `docs/architecture.md`, `docs/system-integration.md`,
+  `docs/data-and-migrations.md`, `docs/testing-and-vm-acceptance.md`,
+  `docs/troubleshooting.md` and `DESIGN.md` (WinUI UI guidelines, English) —
+  and moved the refactor history into `docs/archive/` (P0–P6 reports and the
+  refactor execution plan, now tracked instead of gitignored). The dated
+  engineering review plan stays at `docs/engineering-review-execution-plan-2026-10-06.md`
+  as the active plan (its P1/P2 tasks are still pending) and was brought to the
+  shared review-plan format: status header, gate-run baseline record, closed
+  DOC-02 task entry and a versioned footer. Fixed the resulting stale
+  cross-references in `AGENTS.md` / `CONTRIBUTING.md` / `docs/README.md`
+  (30 broken links), and aligned user-facing copy with the implementation: the
+  actual button labels ("全部写入", "立即优化反作弊进程"), the undocumented
+  "立即优化游戏亲和性" action, the pre-main-window scope of the startup error
+  MessageBox, the WMI deletion-order description, and the >64-logical-processor
+  statement (the anti-cheat last-core path refuses; the game-affinity path only
+  clears core 0, pending SYS-01). The user guide title now carries the full
+  product name (鱼腥味的游戏优化工具箱).
+- Added `scripts/check-doc-links.ps1` and a CI step that runs it right after
+  the hygiene gate: every relative Markdown link in tracked docs must resolve
+  (anchors are stripped, not validated).
+- `scripts/check-repo-hygiene.ps1` now also flags tracked `artifacts/`, `out/`
+  and `scratch/` paths, so the CI gate covers everything the pre-commit
+  checklist documents; self-test samples updated accordingly.
 - Docs overhaul: `AGENTS.md` rewritten in English with a source-verified
   file map and notes that `docs/refactor-execution-plan.md` is untracked
   and the zero-warning build is a review-enforced policy;
