@@ -40,28 +40,35 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         Services = BuildServices();
+
+        // 旧配置导入在窗口出现前同步完成（只读旧文件 + 一次原子写入，耗时毫秒级）：
+        // 否则"页面读到的列表"可能与"稍后写入的导入结果"竞争，用户抢先编辑会把旧列表覆盖掉。
+        var logger = Services.GetService<ILoggerFactory>()?.CreateLogger("GameOptimizer.App");
+        var imported = ImportLegacyUserSettings(Services, logger);
+
         _mainWindow = Services.GetRequiredService<MainWindow>();
         _mainWindow.Activate();
-        RunUpgradeMigrationInBackground();
+
+        // WMI 迁移与订阅刷新涉及系统查询，放后台执行，不阻塞窗口显示。
+        RunUpgradeMigrationInBackground(imported);
     }
 
     /// <summary>
-    /// 旧版升级迁移（计划 §3 P4 / P6）：先把旧版用户级 games.json 合并进机器级配置目录
-    /// （仅在机器级配置不存在时执行，合并语义见 P0 报告 §8.3），再迁移指向旧 PowerShell 脚本的
-    /// WMI 订阅 —— 订阅 WQL 依据合并后的配置生成。三步都是幂等空操作直到发现旧数据；
-    /// 失败只记录、不修改系统（旧配置与旧订阅保持原样）。结果写入 gui.log。
+    /// WMI 部分的后台升级迁移（计划 §3 P4 / P6）：迁移指向旧 PowerShell 脚本的 WMI 订阅，
+    /// 并在本次导入过旧配置时按最终配置刷新已开启订阅的 WQL（导入已在
+    /// <see cref="OnLaunched"/> 同步完成 —— 订阅 WQL 依据导入后的配置生成）。
+    /// 两步都是幂等空操作直到发现旧数据；失败只记录、不修改系统。结果写入 gui.log。
     /// </summary>
-    private void RunUpgradeMigrationInBackground()
+    private void RunUpgradeMigrationInBackground(bool settingsImported)
     {
-        // OnLaunched 已先赋值 Services 再调用本方法；捕获到局部量供后台任务使用
+        // 捕获到局部量供后台任务使用
         // （避免对 Services 混用 ?. 与直接访问触发可空流分析警告）。
         var services = Services;
         var logger = services.GetService<ILoggerFactory>()?.CreateLogger("GameOptimizer.App");
         _ = Task.Run(() =>
         {
-            var imported = ImportLegacyUserSettings(services, logger);
             MigrateLegacyWmiSubscriptions(services, logger);
-            if (imported)
+            if (settingsImported)
             {
                 RefreshSubscriptionsFromImportedSettings(services, logger);
             }
