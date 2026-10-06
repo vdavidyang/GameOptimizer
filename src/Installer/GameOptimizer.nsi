@@ -1,5 +1,5 @@
-﻿; GameOptimizer NSIS 安装脚本（WinUI 3 / .NET 10 重构版，P2 起）
-; 由 scripts/build-winui.ps1 通过 /DVERSION=x.y.z 与 /DROOT=<仓库根绝对路径> 传入。
+﻿; GameOptimizer NSIS 安装脚本（WinUI 3 / .NET 10，唯一分发形式）
+; 由 scripts/build-winui.ps1 / CI 通过 /DVERSION=x.y.z 与 /DROOT=<仓库根绝对路径> 传入。
 ; 用法： makensis.exe /DVERSION=1.0.0 /DROOT=E:\path\to\repo src\Installer\GameOptimizer.nsi
 ;
 ; 部署策略（P2 确定）：自包含 Windows App SDK Runtime（WindowsAppSDKSelfContained=true）
@@ -7,8 +7,9 @@
 ; Worker 安装到 $INSTDIR\Worker 子目录：P4 的 WMI CommandLineEventConsumer 将以绝对路径引用它。
 ; 机器级数据目录：%ProgramData%\GameOptimizer（SYSTEM / Administrators 完全控制，Users 只读）。
 ;
-; 注意（过渡期）：旧版 WPF 安装包（scripts\GameOptimizer.nsi）与本脚本共用卸载注册表键
-; Software\GameOptimizer。本安装包仅在干净机器上验证（P2 完成条件）；旧安装链路在 P6 移除。
+; 升级路径（P6）：旧版 WPF 安装包与本脚本使用同一 $INSTDIR 与同一卸载注册表键
+; Software\GameOptimizer，因此旧版安装可直接被本安装包覆盖升级；安装段在 migrate-wmi 成功后
+; 清理旧版 PowerShell / WPF 入口文件（见下），失败则原样保留以便回退。
 
 Unicode true ; 以 UTF-8 处理含中文的脚本（避免 Bad text encoding）
 
@@ -16,7 +17,7 @@ Unicode true ; 以 UTF-8 处理含中文的脚本（避免 Bad text encoding）
   !define VERSION "1.0.0"
 !endif
 
-; 项目根目录：优先使用命令行传入的 /DROOT（build.ps1 / CI 提供绝对路径），
+; 项目根目录：优先使用命令行传入的 /DROOT（build-winui.ps1 / CI 提供绝对路径），
 ; 否则回退当前工作目录（需从仓库根运行 makensis）。
 !ifdef ROOT
   !define REPO "${ROOT}"
@@ -28,6 +29,10 @@ Unicode true ; 以 UTF-8 处理含中文的脚本（避免 Bad text encoding）
 !define LICENSE_FILE "${REPO}\LICENSE"
 !define ICON_FILE "${REPO}\src\GameOptimizer.App\Assets\AppIcon.ico"
 !define OUTFILE "${REPO}\GameOptimizer-${VERSION}-Setup.exe"
+
+; 广播环境变量变更（卸载段清理旧版 HKCU 变量后通知已打开进程）
+!define MY_WM_WININICHANGE 0x1A
+!define MY_HWND_BROADCAST 0xFFFF
 
 ; ----------------------------- 头文件 -----------------------------
 !include "MUI2.nsh"
@@ -95,8 +100,24 @@ Section "Main" SEC01
   ; （详见 %ProgramData%\GameOptimizer\logs\worker.log），不阻塞安装。
   DetailPrint "正在迁移旧版 WMI 订阅到 Worker..."
   ExecWait '"$INSTDIR\Worker\GameOptimizer.Worker.exe" migrate-wmi' $0
-  ${If} $0 != 0
-    DetailPrint "警告：旧 WMI 订阅迁移未完成（退出码 $0）。旧订阅保持不变，请查看数据目录 logs\worker.log。"
+  ${If} $0 == 0
+    ; P6：迁移成功（含"本就没有旧订阅"）才移除旧版入口文件 —— 顺序不可颠倒：
+    ; 若迁移失败仍保留脚本，指向它的旧订阅不至于立即断链，回退安装旧版本也仍可用。
+    ; 注意保留 $INSTDIR\games.json：新版 App 首次启动会把它合并进机器级配置目录并改名备份。
+    DetailPrint "正在清理旧版 PowerShell / WPF 入口文件..."
+    Delete "$INSTDIR\SetAntiCheatOptimizer.ps1"
+    Delete "$INSTDIR\GameOptimizer.Core.psm1"
+    RMDir /r "$INSTDIR\core"
+    Delete "$INSTDIR\启动优化工具.bat"
+    Delete "$INSTDIR\GameOptimizer.GuiHost.exe"
+    Delete "$INSTDIR\GameOptimizer.GuiHost.dll"
+    Delete "$INSTDIR\GameOptimizer.GuiHost.pdb"
+    Delete "$INSTDIR\GameOptimizer.GuiHost.deps.json"
+    Delete "$INSTDIR\GameOptimizer.GuiHost.runtimeconfig.json"
+    Delete "$SMPROGRAMS\GameOptimizer\鱼腥味的游戏优化工具箱(脚本版).lnk"
+    Delete "$DESKTOP\鱼腥味的游戏优化工具箱.lnk"
+  ${Else}
+    DetailPrint "警告：旧 WMI 订阅迁移未完成（退出码 $0）。旧订阅与旧版入口文件保持不变，请查看数据目录 logs\worker.log。"
   ${EndIf}
 
   ; 快捷方式
@@ -128,15 +149,23 @@ Section "Uninstall"
   ; 删除安装目录（含 Worker）
   RMDir /r "$INSTDIR"
 
-  ; 删除开始菜单与桌面快捷方式
+  ; 删除开始菜单与桌面快捷方式（含旧版遗留项：升级时迁移失败会保留它们）
   Delete "$SMPROGRAMS\GameOptimizer\GameOptimizer.lnk"
   Delete "$SMPROGRAMS\GameOptimizer\卸载 GameOptimizer.lnk"
+  Delete "$SMPROGRAMS\GameOptimizer\鱼腥味的游戏优化工具箱(脚本版).lnk"
   RMDir "$SMPROGRAMS\GameOptimizer"
   Delete "$DESKTOP\GameOptimizer.lnk"
+  Delete "$DESKTOP\鱼腥味的游戏优化工具箱.lnk"
 
   ; 删除卸载注册表项
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer"
   DeleteRegKey HKLM "Software\GameOptimizer"
+
+  ; 清理旧版（PowerShell 版）安装时写入的用户级数据目录环境变量（HKCU\Environment）。
+  ; 新栈不再读取它（数据目录固定为 %ProgramData%\GameOptimizer）；该变量按用户存储，
+  ; 此处只能清理当前管理员账号的那一份，其余账号的残留不影响功能。
+  DeleteRegValue HKCU "Environment" "GameOptimizerDataDir"
+  SendMessage ${MY_HWND_BROADCAST} ${MY_WM_WININICHANGE} 0 "STR:Environment" /TIMEOUT=5000
 
   ; 用户数据（%ProgramData%\GameOptimizer 的配置与日志）默认保留；由用户选择是否删除。
   ExpandEnvStrings $DataDir "%ProgramData%"
