@@ -15,6 +15,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 确定性单元测试访问 internal 纯函数（同 GameOptimizer.Core 对 Core.Tests 的先例）。 -->
+    <InternalsVisibleTo Include="GameOptimizer.Windows.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\GameOptimizer.Core\GameOptimizer.Core.csproj" />
   </ItemGroup>
 

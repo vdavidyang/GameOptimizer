@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Deterministic behavior tests for the LoL install-path prober
+  (engineering review TEST-01): the pure parsing / candidate-ordering logic
+  was extracted from `LoLPathProber.CollectCandidates` into internal static
+  functions — WeGame library two-level candidate expansion (parent before
+  child), `config.json` WeGameApps-root parsing, the config-file read with
+  its swallow-failures behavior, the WeGameApp registry value-name and
+  uninstall-entry display-name filters, and the six-source priority merge
+  with case-insensitive first-occurrence dedup. 40 new test cases in
+  `LoLPathProberTests` lock these behaviors on temp directories without
+  touching the real registry or install state; the probing sources and
+  their ordering are unchanged and the `GAMEOPTIMIZER_ITEST=1`-gated
+  read-only smoke test remains in place. (2026-10-07)
+
 - Refactor P6: legacy user-settings import on upgrade — `LegacyUserSettingsImporter`
   (Core) merges the old per-user and install-directory `games.json` copies
   into the machine-level store by process name (newest file wins, every
