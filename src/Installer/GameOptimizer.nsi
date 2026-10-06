@@ -95,9 +95,12 @@ Section "Main" SEC01
     DetailPrint "警告：数据目录 ACL 加固失败（icacls 退出码 $0），应用首次运行时会重试。"
   ${EndIf}
 
-  ; P4：旧版（PowerShell）WMI 订阅迁移 —— Worker 验证自身可用后，以同名稳定对象把指向
-  ; SetAntiCheatOptimizer.ps1 的旧订阅替换为指向本 Worker 的回调；失败时旧订阅原样保留
-  ; （详见 %ProgramData%\GameOptimizer\logs\worker.log），不阻塞安装。
+  ; P4 / MIG-01：旧版（PowerShell）WMI 订阅迁移 —— 本步骤是"安全门"而非权威迁移：
+  ; 把指向 SetAntiCheatOptimizer.ps1 的旧订阅替换为指向本 Worker 的回调，保证升级全程回调链路
+  ; 不断，并以此作为删除旧入口文件的门禁；失败时旧订阅原样保留（回退安装旧版本仍可用），
+  ; 不阻塞安装。此阶段机器级 games.json 可能尚不存在（旧配置由 App 启动时导入），查询或基于
+  ; 内置默认生成；App 每次启动会按最终配置核对并仅在不一致时重建（MIG-01 定案，
+  ; 详见 docs/data-and-migrations.md）。迁移结果见 %ProgramData%\GameOptimizer\logs\worker.log。
   DetailPrint "正在迁移旧版 WMI 订阅到 Worker..."
   ExecWait '"$INSTDIR\Worker\GameOptimizer.Worker.exe" migrate-wmi' $0
   ${If} $0 == 0

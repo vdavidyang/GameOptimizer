@@ -13,6 +13,14 @@ public sealed class AntiCheatSubscriptionService
 
     public AntiCheatSubscriptionService(IWmiSubscriptionManager manager) => _manager = manager;
 
+    /// <summary>
+    /// 由反作弊列表构造监控查询（纯函数）：<see cref="Enable"/> 与刷新核对共用同一构造，
+    /// 保证"比对用的期望查询"与"实际创建的查询"不会漂移。
+    /// </summary>
+    public static string BuildQuery(IReadOnlyList<AntiCheatDefinition> targets) =>
+        WmiQueryBuilder.BuildProcessCreationQuery(
+            targets.Select(t => WmiQueryBuilder.NormalizeProcessName(t.Process)));
+
     /// <summary>创建（或幂等重建）反作弊进程自动优化订阅。</summary>
     public WmiOperationResult Enable(IReadOnlyList<AntiCheatDefinition> targets, WorkerCallbackCommand callback)
     {
@@ -21,8 +29,7 @@ public sealed class AntiCheatSubscriptionService
             return WmiOperationResult.Fail("反作弊进程列表为空，无法生成监控查询");
         }
 
-        var query = WmiQueryBuilder.BuildProcessCreationQuery(
-            targets.Select(t => WmiQueryBuilder.NormalizeProcessName(t.Process)));
+        var query = BuildQuery(targets);
         return _manager.Create(new WmiSubscriptionRequest
         {
             FilterName = KnownIdentifiers.AntiCheatWmiFilterName,
