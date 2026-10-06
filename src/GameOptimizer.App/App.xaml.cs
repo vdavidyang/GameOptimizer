@@ -1,6 +1,7 @@
 using GameOptimizer.App.ViewModels;
 
 using GameOptimizer.Core.CrossClean;
+using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Logging;
 using GameOptimizer.Core.Optimization;
@@ -47,7 +48,7 @@ public partial class App : Application
     /// <summary>
     /// 旧版升级迁移（计划 §3 P4 / P6）：先把旧版用户级 games.json 合并进机器级配置目录
     /// （仅在机器级配置不存在时执行，合并语义见 P0 报告 §8.3），再迁移指向旧 PowerShell 脚本的
-    /// WMI 订阅 —— 订阅 WQL 依据合并后的配置生成。两步都是幂等空操作直到发现旧数据；
+    /// WMI 订阅 —— 订阅 WQL 依据合并后的配置生成。三步都是幂等空操作直到发现旧数据；
     /// 失败只记录、不修改系统（旧配置与旧订阅保持原样）。结果写入 gui.log。
     /// </summary>
     private void RunUpgradeMigrationInBackground()
@@ -58,17 +59,22 @@ public partial class App : Application
         var logger = services.GetService<ILoggerFactory>()?.CreateLogger("GameOptimizer.App");
         _ = Task.Run(() =>
         {
-            ImportLegacyUserSettings(services, logger);
+            var imported = ImportLegacyUserSettings(services, logger);
             MigrateLegacyWmiSubscriptions(services, logger);
+            if (imported)
+            {
+                RefreshSubscriptionsFromImportedSettings(services, logger);
+            }
         });
     }
 
-    private static void ImportLegacyUserSettings(IServiceProvider services, ILogger? logger)
+    private static bool ImportLegacyUserSettings(IServiceProvider services, ILogger? logger)
     {
         try
         {
             var result = services.GetRequiredService<LegacyUserSettingsImporter>()
-                .Import(services.GetRequiredService<LegacyUserSettingsLocator>().FindCandidates());
+                .Import(services.GetRequiredService<LegacyUserSettingsLocator>()
+                    .FindCandidates(installDirectory: AppContext.BaseDirectory));
 
             if (result.Performed)
             {
@@ -90,10 +96,13 @@ public partial class App : Application
             {
                 logger?.LogInformation("旧配置文件已备份保留：{Backup}", backup);
             }
+
+            return result.Performed;
         }
         catch (Exception ex)
         {
             logger?.LogError(ex, "旧版用户配置导入未执行（旧配置保持不变，不影响应用其余功能）");
+            return false;
         }
     }
 
@@ -129,6 +138,40 @@ public partial class App : Application
         catch (Exception ex)
         {
             logger?.LogError(ex, "旧 WMI 订阅迁移未执行（旧订阅保持不变，不影响应用其余功能）");
+        }
+    }
+
+    /// <summary>
+    /// 导入旧配置后同步已开启订阅的 WQL：安装程序执行 migrate-wmi 时机器级配置可能尚不存在
+    /// （回退内置默认生成查询），而导入的用户列表与之不同；订阅已存在且完整时按最终配置幂等重建，
+    /// 保证"订阅监控的进程"与"配置页展示的列表"一致。未开启的订阅保持现状。
+    /// </summary>
+    private static void RefreshSubscriptionsFromImportedSettings(IServiceProvider services, ILogger? logger)
+    {
+        try
+        {
+            var settings = services.GetRequiredService<IGameSettingsStore>().Load();
+            var worker = services.GetRequiredService<WorkerInstallation>();
+
+            var antiCheat = services.GetRequiredService<AntiCheatSubscriptionRefresher>()
+                .RefreshIfEnabled(
+                    settings.Settings.AntiCheat,
+                    WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat));
+            logger?.LogInformation("反作弊订阅按导入配置刷新：{Outcome}{Detail}",
+                antiCheat.Succeeded ? "完成" : "失败",
+                antiCheat.Error is null ? string.Empty : $" —— {antiCheat.Error}");
+
+            var gameAffinity = services.GetRequiredService<GameAffinitySubscriptionRefresher>()
+                .RefreshIfEnabled(
+                    settings.Settings.Games,
+                    WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity));
+            logger?.LogInformation("相关性订阅按导入配置刷新：{Outcome}{Detail}",
+                gameAffinity.Succeeded ? "完成" : "失败",
+                gameAffinity.Error is null ? string.Empty : $" —— {gameAffinity.Error}");
+        }
+        catch (Exception ex)
+        {
+            logger?.LogError(ex, "按导入配置刷新订阅未执行（订阅保持原样，可在自动优化页手动重开）");
         }
     }
 
@@ -169,6 +212,7 @@ public partial class App : Application
         services.AddSingleton<GameAffinityService>();
         services.AddSingleton<GameAffinitySubscriptionService>();
         services.AddSingleton<GameAffinitySubscriptionRefresher>();
+        services.AddSingleton<AntiCheatSubscriptionRefresher>();
         services.AddSingleton<PowerPlanService>();
         services.AddSingleton<CrossCacheService>();
         services.AddSingleton<DesktopShortcutService>();
