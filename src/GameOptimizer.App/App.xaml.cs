@@ -41,16 +41,16 @@ public partial class App : Application
         Services = BuildServices();
         _mainWindow = Services.GetRequiredService<MainWindow>();
         _mainWindow.Activate();
-        MigrateLegacyWmiSubscriptionsInBackground();
+        RunUpgradeMigrationInBackground();
     }
 
     /// <summary>
-    /// P4 首次启动迁移（计划 §3 P4"安装/首次启动迁移"）：仅在检测到指向旧 PowerShell 脚本的
-    /// 订阅时才修改系统，否则为只读查询空操作；后台执行，结果写入 gui.log。
-    /// Worker 路径按安装布局解析（&lt;App 目录&gt;\Worker）；开发运行等布局不存在时迁移如实失败，
-    /// 不做任何修改，旧订阅保持不变。
+    /// 旧版升级迁移（计划 §3 P4 / P6）：先把旧版用户级 games.json 合并进机器级配置目录
+    /// （仅在机器级配置不存在时执行，合并语义见 P0 报告 §8.3），再迁移指向旧 PowerShell 脚本的
+    /// WMI 订阅 —— 订阅 WQL 依据合并后的配置生成。两步都是幂等空操作直到发现旧数据；
+    /// 失败只记录、不修改系统（旧配置与旧订阅保持原样）。结果写入 gui.log。
     /// </summary>
-    private void MigrateLegacyWmiSubscriptionsInBackground()
+    private void RunUpgradeMigrationInBackground()
     {
         // OnLaunched 已先赋值 Services 再调用本方法；捕获到局部量供后台任务使用
         // （避免对 Services 混用 ?. 与直接访问触发可空流分析警告）。
@@ -58,38 +58,78 @@ public partial class App : Application
         var logger = services.GetService<ILoggerFactory>()?.CreateLogger("GameOptimizer.App");
         _ = Task.Run(() =>
         {
-            try
-            {
-                var migrator = services.GetRequiredService<WmiLegacySubscriptionMigrator>();
-                var worker = services.GetRequiredService<WorkerInstallation>();
-                var result = migrator.Migrate(worker);
-
-                foreach (var note in result.Notes)
-                {
-                    logger?.LogWarning("旧订阅迁移备注：{Note}", note);
-                }
-
-                foreach (var item in result.Items)
-                {
-                    logger?.LogInformation("旧订阅迁移[{Kind}]：{Outcome}{Detail}",
-                        item.Kind, item.Outcome, string.IsNullOrEmpty(item.Detail) ? string.Empty : $" —— {item.Detail}");
-                }
-
-                if (result.StraysRemoved > 0)
-                {
-                    logger?.LogInformation("已精确清理散落旧订阅 {Count} 条", result.StraysRemoved);
-                }
-
-                if (!result.Succeeded)
-                {
-                    logger?.LogError("旧 WMI 订阅迁移失败：{Error}", result.Error);
-                }
-            }
-            catch (Exception ex)
-            {
-                logger?.LogError(ex, "旧 WMI 订阅迁移未执行（旧订阅保持不变，不影响应用其余功能）");
-            }
+            ImportLegacyUserSettings(services, logger);
+            MigrateLegacyWmiSubscriptions(services, logger);
         });
+    }
+
+    private static void ImportLegacyUserSettings(IServiceProvider services, ILogger? logger)
+    {
+        try
+        {
+            var result = services.GetRequiredService<LegacyUserSettingsImporter>()
+                .Import(services.GetRequiredService<LegacyUserSettingsLocator>().FindCandidates());
+
+            if (result.Performed)
+            {
+                logger?.LogInformation(
+                    "旧版用户配置导入完成：游戏 {Games} 项，反作弊 {AntiCheat} 项，原文件备份 {Backups} 份",
+                    result.GamesImported, result.AntiCheatImported, result.Backups.Count);
+            }
+            else
+            {
+                logger?.LogInformation("旧版用户配置导入跳过：{Reason}", result.Reason);
+            }
+
+            foreach (var note in result.Notes)
+            {
+                logger?.LogWarning("旧配置导入备注：{Note}", note);
+            }
+
+            foreach (var backup in result.Backups)
+            {
+                logger?.LogInformation("旧配置文件已备份保留：{Backup}", backup);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger?.LogError(ex, "旧版用户配置导入未执行（旧配置保持不变，不影响应用其余功能）");
+        }
+    }
+
+    private static void MigrateLegacyWmiSubscriptions(IServiceProvider services, ILogger? logger)
+    {
+        try
+        {
+            var migrator = services.GetRequiredService<WmiLegacySubscriptionMigrator>();
+            var worker = services.GetRequiredService<WorkerInstallation>();
+            var result = migrator.Migrate(worker);
+
+            foreach (var note in result.Notes)
+            {
+                logger?.LogWarning("旧订阅迁移备注：{Note}", note);
+            }
+
+            foreach (var item in result.Items)
+            {
+                logger?.LogInformation("旧订阅迁移[{Kind}]：{Outcome}{Detail}",
+                    item.Kind, item.Outcome, string.IsNullOrEmpty(item.Detail) ? string.Empty : $" —— {item.Detail}");
+            }
+
+            if (result.StraysRemoved > 0)
+            {
+                logger?.LogInformation("已精确清理散落旧订阅 {Count} 条", result.StraysRemoved);
+            }
+
+            if (!result.Succeeded)
+            {
+                logger?.LogError("旧 WMI 订阅迁移失败：{Error}", result.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger?.LogError(ex, "旧 WMI 订阅迁移未执行（旧订阅保持不变，不影响应用其余功能）");
+        }
     }
 
     private IServiceProvider BuildServices()
@@ -100,7 +140,10 @@ public partial class App : Application
 
         var services = new ServiceCollection();
         services.AddSingleton<IGameDataLocations>(locations);
-        services.AddSingleton<IGameSettingsStore>(new JsonGameSettingsStore(locations.GamesJsonPath));
+        var settingsStore = new JsonGameSettingsStore(locations.GamesJsonPath);
+        services.AddSingleton<IGameSettingsStore>(settingsStore);
+        // P6：旧版用户级配置 → 机器级配置目录的一次性导入（仅机器级配置不存在时执行）。
+        services.AddSingleton(new LegacyUserSettingsImporter(locations.GamesJsonPath, settingsStore));
         // P3 优化功能用例（系统访问全部经 Core 接口 → Windows 适配器；P5 页面按需消费）。
         services.AddSingleton<IProcessPriorityStore, IfeoPriorityStore>();
         services.AddSingleton<IProcessController, WindowsProcessController>();
@@ -111,6 +154,7 @@ public partial class App : Application
         services.AddSingleton<ILegacyWmiSubscriptionFinder>(sp => sp.GetRequiredService<LegacyWmiSubscriptionFinder>());
         services.AddSingleton<ILegacyWmiSubscriptionRemover>(sp => sp.GetRequiredService<LegacyWmiSubscriptionFinder>());
         services.AddSingleton<WmiLegacySubscriptionMigrator>();
+        services.AddSingleton<LegacyUserSettingsLocator>();
         // P4：订阅回调指向安装布局内的 Worker（NSIS 安装到 <App 目录>\Worker）；
         // 迁移在首次启动时后台执行。卸载清理不在 App 注册（由安装程序调用 Worker uninstall 命令）。
         services.AddSingleton(WorkerInstallation.FromAppBase());
