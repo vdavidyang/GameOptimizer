@@ -13,12 +13,40 @@
                     IsTitleBarAutoPaddingEnabled="True"
                     SelectionChanged="OnNavSelectionChanged">
         <NavigationView.MenuItems>
-            <NavigationViewItem Content="状态总览" Tag="status" Icon="Home" />
-            <NavigationViewItem Content="自动优化" Tag="auto" Icon="Sync" />
-            <NavigationViewItem Content="游戏优先级" Tag="priority" Icon="Library" />
-            <NavigationViewItem Content="其他工具" Tag="tools" Icon="Folder" />
-            <NavigationViewItem Content="日志" Tag="logs" Icon="Document" />
-            <NavigationViewItem Content="关于" Tag="about" Icon="Info" />
+            <!-- 导航图标必须写显式 SymbolIcon/FontIcon：字符串简写 Icon="Xxx" 不做编译期检查，
+                 坏值会延迟到运行时才抛 XamlParseException（1.0.0 的 Icon="Info" 即因此启动即崩——
+                 Symbol 枚举没有 Info 成员，其余五项的合法名称能通过运行时转换）。 -->
+            <NavigationViewItem Content="状态总览" Tag="status">
+                <NavigationViewItem.Icon>
+                    <SymbolIcon Symbol="Home" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="自动优化" Tag="auto">
+                <NavigationViewItem.Icon>
+                    <SymbolIcon Symbol="Sync" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="游戏优先级" Tag="priority">
+                <NavigationViewItem.Icon>
+                    <SymbolIcon Symbol="Library" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="其他工具" Tag="tools">
+                <NavigationViewItem.Icon>
+                    <SymbolIcon Symbol="Folder" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="日志" Tag="logs">
+                <NavigationViewItem.Icon>
+                    <SymbolIcon Symbol="Document" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="关于" Tag="about">
+                <!-- Symbol 枚举没有 Info 成员，用标准 Info 字形（Segoe Fluent Icons E946）。 -->
+                <NavigationViewItem.Icon>
+                    <FontIcon Glyph="&#xE946;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
         </NavigationView.MenuItems>
         <Grid>
             <Grid.RowDefinitions>
