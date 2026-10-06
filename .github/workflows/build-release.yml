@@ -27,6 +27,10 @@ jobs:
         shell: pwsh
         run: ./scripts/check-repo-hygiene.ps1
 
+      - name: 文档链接检查（相对链接断链即失败）
+        shell: pwsh
+        run: ./scripts/check-doc-links.ps1
+
       - name: 构建（Release，零警告零错误）
         shell: pwsh
         run: dotnet build GameOptimizer.slnx -c Release --nologo
