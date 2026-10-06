@@ -188,6 +188,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Settled the upgrade migration contract (engineering review MIG-01): the
+  installer-phase `migrate-wmi` is defined as a **safety gate, not the
+  authoritative migration** — it keeps the Worker callback chain alive across
+  the upgrade and gates the deletion of the legacy entry files, while its WQL
+  may be built from the built-in defaults when the machine-level `games.json`
+  does not exist yet. The App startup sequence (import → migrate → reconcile)
+  is the authoritative convergence and now runs at **every launch**: the two
+  subscription refreshers compare the live filter query and the Worker callback
+  command line against the values the current configuration generates and
+  rebuild only on divergence (read-only when consistent), so the final WQL
+  always matches the final settings even if an earlier convergence failed.
+  `AGENTS.md` constraint 4, the data-and-migrations / system-integration docs
+  and the VM acceptance matrix state the decided contract; the NSIS install
+  section documents the gate semantics. Six new Core tests lock the reconcile
+  behavior (consistent skip, query divergence rebuild, command-line divergence
+  rebuild). No installer logic change; the migrate-failure rollback guarantee
+  (legacy scripts and subscriptions stay in place) is unchanged. (2026-10-07)
 - Settled the processor-group affinity policy (engineering review SYS-01):
   the frozen >64-logical-processor rule now keys the conservative refusal on
   masks **constructed** from the logical processor count — the anti-cheat

@@ -46,22 +46,22 @@ public partial class App : Application
         // 旧配置导入在窗口出现前同步完成（只读旧文件 + 一次原子写入，耗时毫秒级）：
         // 否则"页面读到的列表"可能与"稍后写入的导入结果"竞争，用户抢先编辑会把旧列表覆盖掉。
         var logger = Services.GetService<ILoggerFactory>()?.CreateLogger("GameOptimizer.App");
-        var imported = ImportLegacyUserSettings(Services, logger);
+        ImportLegacyUserSettings(Services, logger);
 
         _mainWindow = Services.GetRequiredService<MainWindow>();
         _mainWindow.Activate();
 
-        // WMI 迁移与订阅刷新涉及系统查询，放后台执行，不阻塞窗口显示。
-        RunUpgradeMigrationInBackground(imported);
+        // WMI 迁移与订阅核对涉及系统查询，放后台执行，不阻塞窗口显示。
+        RunUpgradeMigrationInBackground();
     }
 
     /// <summary>
-    /// WMI 部分的后台升级迁移（计划 §3 P4 / P6）：迁移指向旧 PowerShell 脚本的 WMI 订阅，
-    /// 并在本次导入过旧配置时按最终配置刷新已开启订阅的 WQL（导入已在
-    /// <see cref="OnLaunched"/> 同步完成 —— 订阅 WQL 依据导入后的配置生成）。
-    /// 两步都是幂等空操作直到发现旧数据；失败只记录、不修改系统。结果写入 gui.log。
+    /// WMI 部分的后台升级迁移（计划 §3 P4 / P6；MIG-01 定案）：迁移指向旧 PowerShell 脚本的
+    /// WMI 订阅，并按当前配置核对已启用订阅 —— 安装期 migrate-wmi 是安全门迁移（其查询可能
+    /// 基于内置默认），此处每次启动以机器级最终配置核对收敛：一致则只读跳过，漂移才重建。
+    /// 两步都是幂等空操作直到发现旧数据 / 差异；失败只记录、不修改系统。结果写入 gui.log。
     /// </summary>
-    private void RunUpgradeMigrationInBackground(bool settingsImported)
+    private void RunUpgradeMigrationInBackground()
     {
         // 捕获到局部量供后台任务使用
         // （避免对 Services 混用 ?. 与直接访问触发可空流分析警告）。
@@ -70,14 +70,11 @@ public partial class App : Application
         _ = Task.Run(() =>
         {
             MigrateLegacyWmiSubscriptions(services, logger);
-            if (settingsImported)
-            {
-                RefreshSubscriptionsFromImportedSettings(services, logger);
-            }
+            RefreshSubscriptionsFromCurrentSettings(services, logger);
         });
     }
 
-    private static bool ImportLegacyUserSettings(IServiceProvider services, ILogger? logger)
+    private static void ImportLegacyUserSettings(IServiceProvider services, ILogger? logger)
     {
         try
         {
@@ -105,13 +102,10 @@ public partial class App : Application
             {
                 logger?.LogInformation("旧配置文件已备份保留：{Backup}", backup);
             }
-
-            return result.Performed;
         }
         catch (Exception ex)
         {
             logger?.LogError(ex, "旧版用户配置导入未执行（旧配置保持不变，不影响应用其余功能）");
-            return false;
         }
     }
 
@@ -151,11 +145,13 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// 导入旧配置后同步已开启订阅的 WQL：安装程序执行 migrate-wmi 时机器级配置可能尚不存在
-    /// （回退内置默认生成查询），而导入的用户列表与之不同；订阅已存在且完整时按最终配置幂等重建，
-    /// 保证"订阅监控的进程"与"配置页展示的列表"一致。未开启的订阅保持现状。
+    /// 按机器级最终配置核对已开启订阅（MIG-01 定案）：安装程序执行 migrate-wmi 时机器级配置可能
+    /// 尚不存在（查询或基于内置默认生成），导入旧配置后的列表与之不同；核对发现 WQL 或回调命令行
+    /// 与当前配置不一致时幂等重建，保证"订阅监控的进程"与"配置页展示的列表"一致。
+    /// 每次启动都执行：一致时只读跳过（无 WMI 写入），上次启动核对失败也会在本次重试收敛。
+    /// 未开启的订阅保持现状。
     /// </summary>
-    private static void RefreshSubscriptionsFromImportedSettings(IServiceProvider services, ILogger? logger)
+    private static void RefreshSubscriptionsFromCurrentSettings(IServiceProvider services, ILogger? logger)
     {
         try
         {
@@ -166,7 +162,7 @@ public partial class App : Application
                 .RefreshIfEnabled(
                     settings.Settings.AntiCheat,
                     WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat));
-            logger?.LogInformation("反作弊订阅按导入配置刷新：{Outcome}{Detail}",
+            logger?.LogInformation("反作弊订阅与当前配置核对：{Outcome}{Detail}",
                 antiCheat.Succeeded ? "完成" : "失败",
                 antiCheat.Error is null ? string.Empty : $" —— {antiCheat.Error}");
 
@@ -174,13 +170,13 @@ public partial class App : Application
                 .RefreshIfEnabled(
                     settings.Settings.Games,
                     WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity));
-            logger?.LogInformation("相关性订阅按导入配置刷新：{Outcome}{Detail}",
+            logger?.LogInformation("相关性订阅与当前配置核对：{Outcome}{Detail}",
                 gameAffinity.Succeeded ? "完成" : "失败",
                 gameAffinity.Error is null ? string.Empty : $" —— {gameAffinity.Error}");
         }
         catch (Exception ex)
         {
-            logger?.LogError(ex, "按导入配置刷新订阅未执行（订阅保持原样，可在自动优化页手动重开）");
+            logger?.LogError(ex, "按当前配置核对订阅未执行（订阅保持原样，可在自动优化页手动重开）");
         }
     }
 
