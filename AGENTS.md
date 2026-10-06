@@ -2,190 +2,301 @@
 
 This file provides guidance to Agents when working with code in this mono repository.
 
-## 1. 项目概览
+## Project Overview
 
-**GameOptimizer** 是一个 Windows 下的游戏性能优化工具，核心目标：
+**GameOptimizer** is a Windows gaming-performance tool that reduces game stutter and improves LOW frames by adjusting the **CPU priority, I/O priority and CPU affinity of game / anti-cheat processes**, creating a **dedicated game power plan**, and providing **League of Legends Cross cache cleanup** and **desktop shortcut** helpers.
 
-- 调整**游戏 / 反作弊进程**的 CPU 优先级与 I/O 优先级，减少卡顿；
-- 通过 **WMI 永久事件订阅**实现"反作弊/游戏进程一启动就自动优化"的免值守机制；
-- 提供**英雄联盟 Cross 文件夹缓存清理**、**游戏专用电源计划**、**桌面快捷方式**等辅助功能。
+Unattended auto-optimization is the core mechanism: **WMI permanent event subscriptions** (`root\subscription`) fire on process creation and invoke a headless Worker in the system context, so optimizations apply the moment an anti-cheat or game process starts — no app needs to be running.
 
-它**不修改任何游戏内存或文件**，仅调整系统调度规则与注册表（IFEO）、WMI 订阅、电源计划。
+```
+WMI process-created event → CommandLineEventConsumer → GameOptimizer.Worker.exe (Session 0)
+                                                      → priority / affinity applied
+```
 
-技术栈为 **.NET 10 + WinUI 3（unpackaged）+ C#**（2026-10 完成从 PowerShell/WPF 的重写，见 `docs/refactor-execution-plan.md` 与 P0~P6 报告）。**仓库中不再有 PowerShell 实现**：旧 `.ps1` / `.psm1` / `.bat` 与 WPF 外壳已在 P6 删除。
+The tool **never modifies game memory or files** — it only adjusts system scheduling rules: registry IFEO `PerfOptions`, WMI permanent subscriptions, running-process priority/affinity, and power plans.
 
----
+Tech stack: **.NET 10 + WinUI 3 (unpackaged) + C#** (the PowerShell/WPF implementation was fully rewritten in 2026-10; the legacy `.ps1`/`.psm1`/`.bat` sources and WPF shell were deleted in refactor phase P6 — see `docs/refactor-p6-report.md`).
 
-## 2. 仓库布局与文件地图
+**Core principle**: the UI never touches the system. Pages and ViewModels call **Core use-case interfaces only**; all registry/WMI/powercfg/process/file access lives in **GameOptimizer.Windows adapters that implement Core interfaces**; **Core has zero Windows dependencies** (plain `net10.0`).
+
+## Architecture Constraints (Frozen)
+
+These are hard boundaries that must never be violated:
+
+1. **Dependency direction is one-way**: `App / Worker → Core + Windows`, `Windows implements Core interfaces`, and `Core references no WinUI / WMI / registry / PowerShell`. Business logic belongs in Core (use cases / domain) or Windows (adapters) — never in ViewModels or XAML code-behind.
+
+2. **Ownership & precise restore**: before first write, the original IFEO `PerfOptions` values (value, registry kind, existence) are snapshotted under `HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup`; restore/removal touches **only the two values this tool wrote** (`CpuPriorityClass`, `IoPriority`) and never recurses into process keys (other tools may own `Debugger` etc.). The game power plan records the previously active scheme before activation and restores it on delete; deletion is cancelled when the active scheme cannot be read. Every `powercfg` invocation's exit code is checked.
+
+3. **WMI three-part completeness**: every subscription operation must verify the complete filter + consumer + binding combination. Deletion matches only exact object names and exact `__RELPATH` references — **substring-based cleanup is forbidden**.
+
+4. **Upgrade migration order is fixed and cannot be reordered**: import legacy user settings → migrate legacy WMI subscriptions → rebuild enabled subscriptions from the final configuration. The NSIS installer deletes legacy entry files **only after** `migrate-wmi` succeeds (on failure the old subscriptions and scripts stay intact so the previous version remains usable).
+
+5. **Machine-level data & ACL**: all machine configuration and logs live in `%ProgramData%\GameOptimizer` (`games.json`, `logs\gui.log`, `logs\worker.log`) with hardened ACLs — SYSTEM / Administrators full control, Users read-only, inheritance disabled (installer `icacls` with SID notation; `DataDirectoryProvisioner` is the first-run fallback). The Worker reads this same directory in Session 0, so the GUI and the callbacks always see one configuration.
+
+6. **>64 logical processors**: a single affinity mask cannot span processor groups — the affinity optimization **conservatively refuses** and reports structurally. Never silently succeed or fail.
+
+## Build & Test
+
+### Prerequisites
+
+- **Windows 10/11 x64** (the product targets `net10.0-windows10.0.19041.0`)
+- **.NET SDK pinned to 10.0.400** in `global.json` (`rollForward: latestFeature` — a newer patch in the same feature band also works)
+- **PowerShell** (pwsh) for the build/hygiene scripts
+- **NSIS** (`makensis.exe` on PATH or `D:\NSIS\`) — only needed to package the installer
+
+### Common Commands
+
+```powershell
+# THE gate: Release build must complete with zero warnings AND zero errors.
+# (This is a review-enforced policy — TreatWarningsAsErrors is deliberately NOT set.)
+dotnet build GameOptimizer.slnx -c Release --nologo
+
+# All deterministic tests (Core 135 + Windows 22 at the time of writing, all green).
+# Real-system integration tests auto-skip unless GAMEOPTIMIZER_ITEST=1.
+dotnet test GameOptimizer.slnx -c Release --nologo
+
+# Iterate with a focused project instead of the full suite
+dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo
+dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
+
+# Full pipeline: build + test + publish (self-contained win-x64) + NSIS installer
+pwsh scripts/build-winui.ps1
+# Artifacts: artifacts/publish/app, artifacts/publish/worker, GameOptimizer-<version>-Setup.exe
+
+# Repository hygiene gate (same script CI runs)
+pwsh scripts/check-repo-hygiene.ps1
+
+# NSIS directly (build-winui.ps1 wraps this)
+makensis.exe /DVERSION=x.y.z /DROOT=<repo-root> src\Installer\GameOptimizer.nsi
+```
+
+### Test Philosophy
+
+- **Default suite is deterministic and system-free**: `GameOptimizer.Core.Tests` is pure .NET and runs on any machine; it is the backbone of the commit gate.
+- **Integration tests are environment-gated**: `GameOptimizer.Windows.Tests` runs its parsing/filesystem tests everywhere, but tests touching real WMI / registry / `powercfg` only execute when `GAMEOPTIMIZER_ITEST=1` is set — those belong on an isolated VM (they inspect system state read-only).
+- **Publish layout is self-contained multi-file**: `PublishSingleFile` is not used (it breaks WinUI window subclassing with `DllNotFoundException`); the installer packages the publish directories as-is.
+
+### Verification Policy
+
+Run the smallest thing that can catch the mistake; re-running a green suite on unchanged code produces no new information.
+
+- **While editing**: focused project tests only.
+- **Before committing**: one `dotnet build` + `dotnet test` (Release, zero warnings/errors) on the final code state — do not re-run on an unchanged tree.
+- **System-behavior changes** (WMI, IFEO, power plans, uninstall cleanup): additionally record isolated-VM acceptance results; if not run, say so explicitly with the reason.
+- **Docs-only changes**: no test run needed.
+
+## Project Structure
 
 ```
 GameOptimizer/
-├── AGENTS.md                      # 本文件
-├── README.md                      # 人类可读产品说明
-├── CHANGELOG.md                   # Keep a Changelog 格式变更记录
-├── CONTRIBUTING.md                # 分支 / 提交 / 评审约定
-├── GameOptimizer.slnx             # .NET 10 解决方案
-├── global.json                    # SDK 固定 10.0.400（rollForward latestFeature）
-├── Directory.Build.props          # GameOptimizer.* 项目公共设置（x64、Nullable、零警告基线）
+├── AGENTS.md                      # This file
+├── CLAUDE.md                      # Pointer to AGENTS.md
+├── README.md                      # User-facing product intro (Chinese)
+├── CHANGELOG.md                   # Keep a Changelog format
+├── CONTRIBUTING.md                # Branch / commit / review conventions
+├── GameOptimizer.slnx             # .NET 10 solution (XML format)
+├── global.json                    # SDK pinned to 10.0.400
+├── Directory.Build.props          # Shared GameOptimizer.* settings (x64-only, Nullable)
+├── .github/workflows/
+│   └── build-release.yml          # CI: hygiene → build → test → publish → NSIS → Release (v* tags / manual)
 ├── src/
-│   ├── GameOptimizer.Core/        # 领域模型、用例、接口、统一文件日志（net10.0，零 Windows 依赖）
-│   │   ├── Domain/                # OptimizerSettings、优先级枚举与显示名、KnownIdentifiers（系统对象命名）
-│   │   ├── Settings/              # JsonGameSettingsStore（原子写 + 旧格式迁移）、校验、CRUD、
-│   │   │                          # LegacyUserSettingsImporter（P6 升级导入）
-│   │   ├── Optimization/          # 即时优化、WMI 订阅用例/迁移器/刷新器、一键全开编排、Worker 回调命令
-│   │   ├── PowerPlan/             # 电源计划用例
-│   │   ├── CrossClean/            # Cross 清理用例（路径探测在 Windows 适配器）
-│   │   ├── Shortcuts/             # 桌面快捷方式用例
-│   │   ├── Status/                # 状态查询编排（OptimizerStatusService）与结构化 DTO
-│   │   ├── Maintenance/           # 卸载清理用例
-│   │   └── Logging/               # FileLoggerProvider（5MB 滚动、UTF-8 无 BOM）
-│   ├── GameOptimizer.Windows/     # 适配器实现（net10.0-windows10.0.19041.0）
-│   │   ├── SystemInterop/         # IfeoPriorityStore（快照/精确恢复）、WmiSubscriptionManager/Inspector、
-│   │   │                          # WindowsProcessController、WindowsSystemInformation、PowerPlanStateStore
-│   │   ├── IO/                    # ProgramDataLocations、DataDirectoryProvisioner（ACL 加固）、
-│   │   │                          # LegacyUserSettingsLocator（旧用户配置探测）
-│   │   ├── PowerPlan/             # PowerPlanAdapter（powercfg，退出码检查、OEM 解码）
-│   │   ├── CrossClean/            # LoLPathProber（WeGame/Riot/注册表/config.json 探测）
-│   │   ├── Shortcuts/             # WindowsShortcutService（WScript.Shell COM）
-│   │   └── Process/               # RunningProcessScanner
-│   ├── GameOptimizer.Worker/      # 无界面 Worker（WinExe）：WMI 回调 + 维护命令，退出码 0/1/2
-│   ├── GameOptimizer.App/         # WinUI 3 桌面应用（requireAdministrator，MVVM + DI 组合根）
-│   │   ├── App.xaml(.cs)          # 组合根（ServiceCollection）+ 启动迁移编排 + 全局异常
-│   │   ├── MainWindow.xaml(.cs)   # NavigationView 导航壳 + 窗口关闭延迟（UiBusyTracker）
-│   │   ├── Pages/                 # 状态总览 / 自动优化 / 游戏优先级 / 其他工具 / 日志 / 关于 + 编辑对话框
-│   │   ├── ViewModels/            # 每页一个 ViewModel（CommunityToolkit.Mvvm）
-│   │   └── Assets/AppIcon.ico     # exe 文件图标 + 窗口图标（窗口图标按绝对路径加载）
-│   └── Installer/GameOptimizer.nsi # NSIS 安装脚本（唯一分发形式 Setup.exe）
+│   ├── GameOptimizer.Core/        # Domain, use cases, interfaces, unified file logger (net10.0, zero Windows deps)
+│   │   ├── Domain/                # OptimizerSettings, priority enums + display names, KnownIdentifiers
+│   │   ├── Settings/              # JsonGameSettingsStore (atomic write + legacy migration), validation, CRUD,
+│   │   │                          #   LegacyUserSettingsImporter (P6 upgrade import)
+│   │   ├── Optimization/          # Runtime optimization, WMI subscription use cases / migrator / refreshers,
+│   │   │                          #   WQL builder, worker-callback command constants
+│   │   ├── Operations/            # OneClickOptimizationService + shared operation-result vocabulary
+│   │   ├── PowerPlan/             # Power plan use case
+│   │   ├── CrossClean/            # Cross cache use case (path probing is a Windows adapter)
+│   │   ├── Shortcuts/             # Desktop shortcut use case
+│   │   ├── Status/                # OptimizerStatusService + structured DTOs
+│   │   ├── Maintenance/           # Uninstall cleanup use case
+│   │   ├── IO/                    # IGameDataLocations
+│   │   └── Logging/               # FileLoggerProvider (5 MB rolling, UTF-8 no BOM)
+│   ├── GameOptimizer.Windows/     # Adapter implementations (net10.0-windows10.0.19041.0)
+│   │   ├── SystemInterop/         # IfeoPriorityStore (snapshot / exact restore), WmiSubscriptionManager + Inspector,
+│   │   │                          #   LegacyWmiSubscriptionFinder, WindowsProcessController, WindowsSystemInformation,
+│   │   │                          #   PowerPlanAdapter + PowerCfgRunner + PowerPlanInspector
+│   │   ├── IO/                    # ProgramDataLocations, DataDirectoryProvisioner (ACL hardening),
+│   │   │                          #   LegacyUserSettingsLocator, PowerPlanStateStore
+│   │   ├── CrossClean/            # LoLPathProber (WeGame/Riot/registry/config.json), RunningProcessScanner
+│   │   └── Shortcuts/             # WindowsShortcutService (WScript.Shell COM)
+│   ├── GameOptimizer.Worker/      # Headless Worker (WinExe, single Program.cs): WMI callbacks + maintenance commands,
+│   │                              #   exit codes 0/1/2
+│   └── Installer/GameOptimizer.nsi # NSIS installer script (the only distribution form is Setup.exe)
 ├── tests/
-│   ├── GameOptimizer.Core.Tests/      # 纯 .NET 单测（dotnet test 直接跑）
-│   └── GameOptimizer.Windows.Tests/   # 解析类单测 + GAMEOPTIMIZER_ITEST=1 门控的真实系统集成测试
+│   ├── GameOptimizer.Core.Tests/      # Pure .NET unit tests (dotnet test anywhere)
+│   └── GameOptimizer.Windows.Tests/   # Parsing unit tests + GAMEOPTIMIZER_ITEST=1-gated real-system tests
 ├── scripts/
-│   ├── build-winui.ps1                # build + test + publish + NSIS 全链路
-│   └── check-repo-hygiene.ps1         # 仓库卫生门禁（禁止提交构建产物/临时日志）
-└── docs/                              # 使用指南.md + 重构执行计划与 P0~P6 报告
+│   ├── build-winui.ps1                # build + test + publish + NSIS full pipeline
+│   └── check-repo-hygiene.ps1         # Repository hygiene gate (forbidden tracked files)
+└── docs/                              # 使用指南.md (user guide) + refactor P0–P6 reports
 ```
 
----
+`temp/` and `dist/` are local scratch / build-output directories — untracked and never committed (`scripts/check-repo-hygiene.ps1` gates this).
 
-## 3. 运行方式（进程与入口链路）
+### Key Files & Configs
 
-### 3.1 桌面应用（唯一用户入口）
+| File/Dir | Purpose |
+| --- | --- |
+| `GameOptimizer.slnx` | Solution: 4 src projects + 2 test projects |
+| `global.json` | Pins SDK to 10.0.400 (`rollForward latestFeature`, no prerelease) |
+| `Directory.Build.props` | Shared settings for all `GameOptimizer.*` projects: x64-only platform, `Nullable` enable, `LangVersion latest` |
+| `scripts/build-winui.ps1` | Version defaults to the latest `v*` git tag, falling back to `1.0.0`; finds `makensis.exe` on PATH or `D:\NSIS\` |
+| `scripts/check-repo-hygiene.ps1` | CI gate scanning `git ls-files` for tracked build outputs / logs / publish dirs (mirrors `.gitignore`) |
+| `src/Installer/GameOptimizer.nsi` | Installs to `$PROGRAMFILES\GameOptimizer`, Worker into `$INSTDIR\Worker\`, hardens `%ProgramData%` ACLs, runs `migrate-wmi`, defines uninstall cleanup |
+| `src/GameOptimizer.App/Assets/AppIcon.ico` | exe file icon + window icon (loaded by absolute path) |
+| `docs/refactor-p0-baseline.md` … `refactor-p6-report.md` | Tracked refactor phase reports (history) |
+| `docs/refactor-execution-plan.md` | Refactor plan — **gitignored local working doc; absent in fresh clones**. When its verification checklist needs updating on a fresh clone, record the update in the phase reports or CHANGELOG instead |
+
+## Module Architecture
+
+### GameOptimizer.Core (`src/GameOptimizer.Core/`)
+
+- **Domain**: `OptimizerSettings` (versioned root object, `schemaVersion = 1`), priority enums with localized display names, `KnownIdentifiers` (all system-object names — see table below)
+- **Settings**: `JsonGameSettingsStore` (atomic temp-file + replace, UTF-8 no BOM, non-ASCII unescaped, legacy array format auto-migrates with backup, corrupt files backed up as `*.Invalid-*.bak` with the original untouched), `GameSettingsService` (CRUD + duplicate-process rejection), `LegacyUserSettingsImporter` (merges old per-user/install-dir `games.json` into the machine store, renames consumed originals to `games.json.migrated-<owner>-<timestamp>.bak`)
+- **Optimization**: `GamePriorityService` (IFEO), `RuntimeOptimizationService` + `GameAffinityService` (running-process priority/affinity), `AntiCheatSubscriptionService` / `GameAffinitySubscriptionService` (create/enable), `AntiCheatSubscriptionRefresher` / `GameAffinitySubscriptionRefresher` (rebuild WQL from current settings), `WmiLegacySubscriptionMigrator`, `WmiQueryBuilder` (WQL quote escaping)
+- **Operations**: `OneClickOptimizationService` (applies every step in sequence, streams progress, honours cancellation between steps, reverts exactly the steps that changed system state) and the shared `Succeeded/Failed/Skipped` result vocabulary
+- **Status**: `OptimizerStatusService` orchestrating read-only inspectors into structured DTOs — any single inspector failure isolates to its own section
+- **Others**: `PowerPlanService`, `CrossCacheService` (probing separated from deletion), `DesktopShortcutService`, `UninstallCleanupService`, `FileLoggerProvider` (5 MB rolling)
+
+**Rule**: Core defines interfaces (`IProcessPriorityStore`, `IWmiSubscriptionManager`, `IPowerPlanAdapter`, `ICrossCacheCleaner`, `IShortcutService`, …) and must never reference WinUI, WMI, the registry, or `System.Management`.
+
+### GameOptimizer.Windows (`src/GameOptimizer.Windows/`)
+
+- **SystemInterop/**: `IfeoPriorityStore` (snapshot before write, exact-kind restore, `NotOwned` reported as non-failure), `WmiSubscriptionManager` + `WmiSubscriptionInspector` (three-part verification, rollback on partial failure, idempotent), `LegacyWmiSubscriptionFinder` (discovery + precise removal of subscriptions referencing `SetAntiCheatOptimizer.ps1`), `WindowsProcessController`, `WindowsSystemInformation` (>64-logical-processor detection), `PowerPlanAdapter` / `PowerCfgRunner` / `PowerPlanInspector` (exit-code checked `powercfg`, locale-safe GUID parsing)
+- **IO/**: `ProgramDataLocations` (single source of data/log paths), `DataDirectoryProvisioner` (ACL hardening fallback), `LegacyUserSettingsLocator` (per-profile discovery, skips inaccessible profiles), `PowerPlanStateStore` (persists the previously active scheme)
+- **CrossClean/**: `LoLPathProber` (WeGame / Riot defaults, registry, `config.json`, uninstall entries), `RunningProcessScanner`
+- **Shortcuts/**: `WindowsShortcutService` (WScript.Shell COM via IDispatch)
+
+### GameOptimizer.Worker (`src/GameOptimizer.Worker/`)
+
+- Single `Program.cs` entry; designed as a **LocalSystem / Session 0 non-interactive process**: no WinUI, no window, no interactive input; all output goes to `worker.log`
+- Loads machine-level settings from the ACL-protected data directory (no user-profile reliance)
+- Commands and exit codes are a fixed contract — see [Worker Quick Reference](#worker-quick-reference)
+
+### GameOptimizer.App (`src/GameOptimizer.App/`)
+
+- **Composition root** (`App.xaml.cs`): `ServiceCollection` registers every Core use case and Windows adapter as DI singletons; unhandled UI exceptions surface a visible error MessageBox with the `gui.log` path (never a silent exit)
+- **Startup migration** runs before the window appears and is idempotent fail-safe (failures are logged, never thrown): 1) `LegacyUserSettingsImporter` → 2) `WmiLegacySubscriptionMigrator` → 3) `AntiCheatSubscriptionRefresher` + `GameAffinitySubscriptionRefresher`
+- **MainWindow**: NavigationView shell hosting six DI-singleton pages — Status overview / Auto-optimize / Game priority (+ `GameEditDialog`) / Tools / Log / About; `UiBusyTracker` defers window close while operations are in flight
+- **MVVM**: one ViewModel per page (CommunityToolkit.Mvvm 8.4.2); every system operation runs via `Task.Run` under a per-page exclusive `IsBusy` gate; toggle backfill is guarded so programmatic state never counts as a user modification
+- **Packaging**: unpackaged (`WindowsPackageType=None`) + `WindowsAppSDKSelfContained`, `requireAdministrator` manifest, references the WinUI split package (`Microsoft.WindowsAppSDK.WinUI`) instead of the meta package to skip the AI/ML payload
+
+## Development Workflow
+
+### Making Changes
+
+1. **Scope first**: is this a Core use case, a Windows adapter, a Worker command, or App UI? UI-only changes must not reach past Core interfaces.
+2. **Write/update tests alongside the change** — Core validation/orchestration logic is covered by `Core.Tests`; adapter parsing by `Windows.Tests`.
+3. **Verify** per the [verification policy](#verification-policy): focused tests while editing, one full Release build + test on the final state before committing.
+4. **System-behavior changes** (WMI / IFEO / power plans / uninstall): isolated-VM acceptance per `docs/refactor-p0-baseline.md` §9, recorded honestly.
+5. **Update docs + CHANGELOG**: behavior changes → `README.md` / `docs/使用指南.md` / this file; new changelog entries go under `[Unreleased]`.
+
+### Change Completeness Rules
+
+- **New/changed default game list** → edit only `DefaultSettings.cs` (the fallback when `games.json` is missing). The user's actual list lives in the machine-level data directory and never changes with code.
+- **New system-level objects** (WMI / registry / power plan) → register the exact names in `KnownIdentifiers` and follow the ownership / precise-restore semantics in [Architecture Constraints](#architecture-constraints-frozen).
+- **Don't remove legacy-path recognition** — `LegacyUserSettingsImporter` / `WmiLegacySubscriptionMigrator` and the `SetAntiCheatOptimizer.ps1` constant are the upgrade-compatibility key; those file names still appear on upgraded installs.
+- **Worker stays headless** — never give it start-menu/desktop shortcuts, startup entries, or interactive input; it is not a user-facing program.
+
+### Git Workflow
+
+Short-lived branches from `main`, merged back when done (Conventional Commits, **commit messages in English**):
 
 ```
-GameOptimizer.App.exe (WinUI 3, app.manifest 要求管理员 → UAC)
-   ├─ App.xaml.cs 组合根：注册全部 Core 用例与 Windows 适配器（DI 单例）
-   ├─ 页面经 Core 接口访问系统；所有系统操作 Task.Run 异步 + 每页 IsBusy 独占闸门
-   │   ├─ 自动优化页：反作弊订阅开关（AntiCheatSubscriptionService）、相关性订阅开关
-   │   │   （GameAffinitySubscriptionService）、电源计划开关（PowerPlanService）、
-   │   │   立即优化（RuntimeOptimizationService / GameAffinityService）、一键全开
-   │   │   （OneClickOptimizationService，逐步进度 + 撤销已应用步骤）
-   │   ├─ 游戏优先级页：列表 CRUD（GameSettingsService，保存即原子落盘 games.json）+
-   │   │   开关（GamePriorityService → IFEO）+ 保存后刷新相关性订阅
-   │   ├─ 其他工具页：CrossCacheService（探测与删除分离）、DesktopShortcutService
-   │   └─ 状态总览 / 日志页：OptimizerStatusService 结构化查询 + 日志尾部
-   └─ 启动后台迁移（幂等空操作直到发现旧数据，失败只记录不修改系统）：
-        1) LegacyUserSettingsImporter 合并旧版用户级 games.json → 机器级配置
-        2) WmiLegacySubscriptionMigrator 把指向旧 PowerShell 脚本的 WMI 订阅换成本 Worker
-        3) AntiCheat/GameAffinity SubscriptionRefresher 按最终配置重建已开启订阅的 WQL
+feature/<name>   fix/<name>   docs/<name>   refactor/<name>
+
+feat(core): add game affinity refresher
+fix(windows): restore IFEO registry value kinds exactly
+docs(readme): describe the auto-optimize page
+refactor(app): extract the composition root
 ```
 
-### 3.2 Worker（无界面，不面向普通用户）
+Pre-commit checklist:
+
+- One green Release `dotnet build` + `dotnet test` on the committed code state
+- No unexpected `bin/` / `obj/` / `artifacts/` / `dist/` / `temp/` / stray logs (`pwsh scripts/check-repo-hygiene.ps1`)
+- Docs and `CHANGELOG.md` updated
+- System-behavior changes: isolated-VM results recorded, or explicitly marked as pending with the reason
+
+## Common Pitfalls
+
+### XAML / WinUI
+
+- **Code-behind classes must live in the root namespace `GameOptimizer.App`** — nested namespaces combined with complex `x:Bind` templates make the XAML compiler's pass-1 fail silently (0-byte `.g.cs`, no MSBuild error). See P2 report §2.
+- **`x:Bind` constraints** (P5): function bindings must be instance methods (static → CS0176); referenced properties cannot be `const`; `ContentDialog` subclasses must not use `init`-only properties (XamlTypeInfo assignment → CS8852).
+- **Fix C# errors first**: when the App project has C# errors, the XAML compiler emits misleading `WMC9999` / `WMC1509` noise on top.
+- **Window icon loads by absolute path** (`AppWindow.SetIcon`), never a pack URI (parse failure → `XamlParseException`). The icon asset is published to the application root via a `Link` `Content` item (the default `Assets/**` copy is removed to avoid duplication).
+
+### UI Thread & Lifecycle
+
+- All system operations go through `Task.Run`; each page has an exclusive `IsBusy` gate (re-entrant operations are rejected).
+- Toggle switches backfill from real system state; when a query result differs from the control, the change is suppressed and a forced INPC notification resets the control — programmatic backfill must never register as a user edit.
+- Window close is deferred by `UiBusyTracker` while operations are in flight (cancel + InfoBar notice, auto-close when done) so system writes are never cut in half.
+
+### System Interop Ownership
+
+- Never enumerate-and-delete WMI objects by substring; bindings go first by exact `__RELPATH`, then consumers, then filters only when no binding references them.
+- IFEO restore handles only `CpuPriorityClass` / `IoPriority`; a missing backup or un-owned key reports `NotOwned` instead of failing.
+- Power-plan deletion is cancelled when the previously active scheme cannot be determined; `powercfg` parsing never depends on localized display names (fixed GUIDs only; ACLs use SID notation like `*S-1-5-18`).
+
+### Data & Migration
+
+- `games.json` is a **versioned root object** (`schemaVersion` / `games` / `antiCheat`), written atomically, UTF-8 without BOM; the legacy mixed-array format migrates on load with a `*.Legacy-<ts>.bak` backup; corrupt files are backed up as `*.Invalid-<ts>.bak` and the original is never touched.
+- The migration sequence import → migrate → refresh must stay in order in both the installer (`migrate-wmi`) and the App startup.
+
+## Domain Constants Index (`src/GameOptimizer.Core/Domain/KnownIdentifiers.cs`)
+
+| Constant | Value | Notes |
+| --- | --- | --- |
+| `AntiCheatWmiFilterName` | `SGuardProcessCreated` | Anti-cheat event filter name |
+| `AntiCheatWmiConsumerName` | `SGuardOptimizerConsumer` | Anti-cheat consumer name |
+| `GameAffinityWmiFilterName` | `GameProcessCreated` | Game affinity event filter name |
+| `GameAffinityWmiConsumerName` | `GameAffinityOptimizerConsumer` | Game affinity consumer name |
+| `PowerPlanName` | `游戏专用高性能` | Game power plan name |
+| `HighPerformancePlanTemplateGuid` | `8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c` | Built-in High performance template (locale-independent) |
+| `GamePowerPlanGuid` | `af527407-532b-4391-90c8-5e943dd66c90` | This tool's power plan GUID |
+| `BalancedPowerPlanGuid` | `381b4222-f694-41f0-9685-ff5bb260df2e` | Built-in Balanced fallback |
+| `LegacyPowerShellScriptName` | `SetAntiCheatOptimizer.ps1` | Legacy subscription recognition (keep for upgrade compatibility) |
+| `WorkerCommandOptimizeAntiCheat` | `optimize-anticheat` | Worker anti-cheat callback command |
+| `WorkerCommandOptimizeGameAffinity` | `optimize-game-affinity` | Worker affinity callback command |
+
+These names are byte-for-byte identical to the legacy PowerShell implementation on purpose — upgrade migration locates existing objects by them. Never rename.
+
+## Key Documentation
+
+| Doc | Coverage |
+| --- | --- |
+| [`README.md`](README.md) | User-facing product intro, features, FAQ (Chinese) |
+| [`docs/使用指南.md`](docs/使用指南.md) | Step-by-step user guide (Chinese) |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Branch / commit / PR conventions |
+| [`CHANGELOG.md`](CHANGELOG.md) | Keep a Changelog; new entries go under `[Unreleased]` |
+| [`docs/refactor-p0-baseline.md`](docs/refactor-p0-baseline.md) … [`refactor-p6-report.md`](docs/refactor-p6-report.md) | Refactor phase reports (tracked history, includes the VM acceptance process in P0 §9) |
+| [`docs/refactor-execution-plan.md`](docs/refactor-execution-plan.md) | Refactor plan (gitignored local working doc; may not exist in fresh clones) |
+| [`CLAUDE.md`](CLAUDE.md) | Pointer to this file |
+
+## Worker Quick Reference
 
 ```
-GameOptimizer.Worker.exe <命令>            # 恰好一个固定命令，未知/多参 → 退出码 2
-   ├─ optimize-anticheat                # 反作弊 WMI 回调：Idle 优先级 + 绑定最后一个 CPU 核心
-   ├─ optimize-game-affinity            # 游戏 WMI 回调：仅清除核心 0 亲和位
-   ├─ migrate-wmi                       # NSIS 安装段：旧 PowerShell 订阅 → Worker 回调（失败保留旧订阅）
-   ├─ uninstall                         # NSIS 卸载段：移除订阅、按备份还原 IFEO、删电源计划恢复原方案
-   ├─ selfcheck                         # 诊断：版本/目录/ACL
-   └─ --version
+GameOptimizer.Worker.exe optimize-anticheat      # WMI callback: anti-cheat → Idle priority + last-core affinity
+GameOptimizer.Worker.exe optimize-game-affinity  # WMI callback: game → clear core 0 affinity bit only
+GameOptimizer.Worker.exe migrate-wmi             # NSIS install section: legacy PowerShell subscriptions → Worker callbacks
+GameOptimizer.Worker.exe uninstall               # NSIS uninstall section: remove subscriptions, restore IFEO, remove power plan
+GameOptimizer.Worker.exe selfcheck               # Diagnostics: version / data directory / ACL
+GameOptimizer.Worker.exe --version
 ```
 
-WMI `CommandLineEventConsumer` 以**绝对路径 + 明确工作目录**引用 Worker（`$INSTDIR\Worker\`），回调在系统上下文（Session 0）执行；Worker 不加载 WinUI、不显示窗口、不读交互输入。**不要**为 Worker 创建开始菜单/桌面快捷方式（它不是普通用户入口）。
+Exit codes: `0` = success, `1` = execution failure, `2` = usage error (unknown command or wrong argument count — exactly one fixed command is accepted).
 
-### 3.3 数据目录与 ACL
+The WMI `CommandLineEventConsumer` references the Worker by **absolute quoted path with an explicit `WorkingDirectory`** (`$INSTDIR\Worker\`), so callbacks never depend on `PATH` or the user environment.
 
-- 机器级数据目录 `%ProgramData%\GameOptimizer`：`games.json`、`logs\gui.log`、`logs\worker.log`。
-- ACL：SYSTEM / Administrators 完全控制，Users 只读，禁用继承（安装器 `icacls` 落地，`DataDirectoryProvisioner` 首次运行兜底）。
-- 旧版用户级目录 `%LocalAppData%\GameOptimizer` 与旧安装目录的 `games.json` 仅作**导入来源**读取一次，改名备份后保留，不删除。
-
----
-
-## 4. 构建与测试
+To inspect WMI subscriptions manually (any PowerShell):
 
 ```powershell
-dotnet build GameOptimizer.slnx -c Release        # 必须零警告零错误
-dotnet test GameOptimizer.slnx -c Release        # Core + Windows（集成组未设 GAMEOPTIMIZER_ITEST=1 时自动跳过）
-pwsh scripts/build-winui.ps1                     # build + test + publish + NSIS 全链路
-pwsh scripts/check-repo-hygiene.ps1              # 仓库卫生门禁
+$ns = 'root\subscription'
+Get-CimInstance -Namespace $ns -ClassName __EventFilter
+Get-CimInstance -Namespace $ns -ClassName CommandLineEventConsumer
+Get-CimInstance -Namespace $ns -ClassName __FilterToConsumerBinding
 ```
-
-- SDK 由 `global.json` 固定 10.0.400；平台统一 x64（`Directory.Build.props`）。
-- 发布为**自包含多文件**（`artifacts/publish/app`、`artifacts/publish/worker`）；安装器按目录整体打包，不要引入单文件发布。
-- NSIS：`makensis.exe /DVERSION=x.y.z /DROOT=<仓库根> src\Installer\GameOptimizer.nsi`（`scripts/build-winui.ps1` 已封装）。产物 `GameOptimizer-<版本>-Setup.exe`（唯一分发形式，免签名）。
-- CI（`.github/workflows/build-release.yml`）：hygiene → build → test → publish → NSIS → Release 附件，仅在 `vX.Y.Z` tag 或手动触发时运行。
-
----
-
-## 5. 关键技术约束（踩坑记录，改动前必读）
-
-1. **XAML 代码后置类必须在根命名空间 `GameOptimizer.App`**：嵌套子命名空间 + 复杂 x:Bind 模板会触发 XAML 编译器 pass1 静默失败（0 字节 .g.cs，无 MSBuild 报错），见 P2 报告 §2。
-2. **x:Bind 约束**（P5）：函数绑定必须是实例方法（静态报 CS0176）；被引用属性不能是 `const`；ContentDialog 子类不要用 `init`-only 属性（XamlTypeInfo 赋值报 CS8852）。App 编译报错时 XAML 编译器会连带输出 `WMC9999` / `WMC1509` 噪音，先修 C# 错误。
-3. **窗口图标按绝对路径加载**（`AppWindow.SetIcon`），不要用 pack URI（解析失败会触发 XamlParseException）；图标资产在 `src/GameOptimizer.App/Assets/AppIcon.ico`，csproj 以 `Link` 发布到应用根目录（`Content Remove` 默认 `Assets/**` 复制项，避免重复）。
-4. **UI 线程纪律**：所有系统操作经 `Task.Run`；每页 `IsBusy` 独占闸门防重入；开关回填以"值与已知系统状态一致"守卫忽略，忽略时强制 INPC 通知回正控件（避免程序回填触发修改）。
-5. **窗口关闭延迟**：`UiBusyTracker` 记录在途操作，关闭时存在在途操作则取消关闭并提示，完成后自动补关（不打断系统写入一半）。
-6. **WMI 三要素与精确名称**：任何订阅操作都必须验证 filter + consumer + binding 完整组合；删除只按精确名称与精确 `__RELPATH` 引用，禁止子串清理。
-7. **IFEO 所有权**：写入前快照原始值/类型/存在性到 `HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup`；恢复只处理本工具写过的两个值，绝不递归删除进程键。
-8. **电源计划**：创建前记录当前活动方案，删除时优先恢复它（读不到活动方案则取消删除）；每条 `powercfg` 命令检查退出码。
-9. **跨语言环境**：内置电源方案用固定 GUID（高性能 `8c5e7fda-…`、平衡 `381b4222-…`）；ACL 用 SID（`*S-1-5-18` 等）；powercfg 输出解析不能依赖显示名。
-10. **>64 逻辑处理器**：单一亲和性掩码无法跨处理器组，相关性优化保守拒绝并结构化报告（不静默失败）。
-11. **配置格式**：`games.json` 为带版本的根对象（`schemaVersion`/`games`/`antiCheat`）；保存先写临时文件再原子替换，UTF-8 无 BOM、非 ASCII 不转义；旧数组格式加载即迁移（备份后写入新格式）；解析失败备份为 `*.Invalid-*.bak` 且原文件逐字节不动。
-12. **升级迁移顺序不可颠倒**：先导入旧配置 → 再迁移旧订阅 → 后按最终配置刷新订阅；NSIS 仅在 `migrate-wmi` 成功后才删除旧入口文件（失败时旧订阅与旧脚本原样保留，保证可回退）。
-
----
-
-## 6. 领域常量索引（`src/GameOptimizer.Core/Domain/KnownIdentifiers.cs`）
-
-| 常量 | 值 | 说明 |
-| --- | --- | --- |
-| `AntiCheatWmiFilterName` | `SGuardProcessCreated` | 反作弊事件筛选器名 |
-| `AntiCheatWmiConsumerName` | `SGuardOptimizerConsumer` | 反作弊消费者名 |
-| `GameAffinityWmiFilterName` | `GameProcessCreated` | 游戏相关性筛选器名 |
-| `GameAffinityWmiConsumerName` | `GameAffinityOptimizerConsumer` | 游戏相关性消费者名 |
-| `PowerPlanName` | `游戏专用高性能` | 游戏电源计划名 |
-| `HighPerformancePlanTemplateGuid` | `8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c` | 内置"高性能"模板 |
-| `GamePowerPlanGuid` | `af527407-532b-4391-90c8-5e943dd66c90` | 本工具电源计划 GUID |
-| `BalancedPowerPlanGuid` | `381b4222-f694-41f0-9685-ff5bb260df2e` | 兜底"平衡"方案 |
-| `LegacyPowerShellScriptName` | `SetAntiCheatOptimizer.ps1` | 旧订阅识别依据（迁移逻辑保留此常量，用于升级兼容） |
-| `WorkerCommandOptimizeAntiCheat` | `optimize-anticheat` | Worker 反作弊回调命令 |
-| `WorkerCommandOptimizeGameAffinity` | `optimize-game-affinity` | Worker 相关性回调命令 |
-
----
-
-## 7. 如何验证 / 测试
-
-- **单元测试**：`dotnet test GameOptimizer.slnx -c Release`（Core 135 项 + Windows 22 项，集成组默认跳过）。
-- **真实系统集成测试**：隔离 VM 上设 `GAMEOPTIMIZER_ITEST=1` 后跑 Windows.Tests（只读探针）。
-- **全链路**：`pwsh scripts/build-winui.ps1` → 检查 `GameOptimizer-<版本>-Setup.exe`。
-- **手工 e2e（隔离 VM）**：安装 → UAC 启动 → 六个页面渲染 → 开启两条订阅（核对 `root\subscription` 三要素与消费者命令行为 Worker 路径）→ 启动游戏/反作弊观察回调 → 重启后订阅仍在 → 覆盖安装旧版本验证迁移 → 卸载后确认 WMI/IFEO/电源计划已清理、用户数据按选择保留。
-- **查看 WMI 订阅状态**（任意 PowerShell）：
-  ```powershell
-  $ns='root/subscription'
-  Get-CimInstance -Namespace $ns -ClassName __EventFilter
-  Get-CimInstance -Namespace $ns -ClassName CommandLineEventConsumer
-  Get-CimInstance -Namespace $ns -ClassName __FilterToConsumerBinding
-  ```
-
----
-
-## 8. 改动须知（Do / Don't）
-
-- **Do**：新增/修改业务逻辑只动 `src/GameOptimizer.Core`（用例/领域）与 `src/GameOptimizer.Windows`（系统适配器）；界面只经 Core 接口。改完跑 `dotnet build` + `dotnet test`。
-- **Do**：增删默认游戏只需改 `DefaultSettings.cs`（`games.json` 缺失时的兜底）；用户实际列表在机器级数据目录，不随代码变更。
-- **Do**：保持依赖方向单调：`App / Worker → Core + Windows`，`Windows 实现 Core 接口`，`Core 不引用 WinUI / WMI / 注册表`。
-- **Do**：新增系统级对象（WMI/注册表/电源计划）时，在 `KnownIdentifiers` 登记名称，并遵循第 5 节的"所有权/精确恢复"语义。
-- **Do**：改动破坏性系统行为（WMI、IFEO、电源计划、卸载清理）时同步更新 `docs/refactor-execution-plan.md` 验证清单与报告，并在隔离 VM 验收。
-- **Don't**：不要在 ViewModel / 页面代码后置里直接调用注册表、WMI、powercfg 或 Process.Start 改系统状态。
-- **Don't**：不要删除 `LegacyUserSettingsImporter` / `WmiLegacySubscriptionMigrator` 的旧路径识别逻辑 —— 那是旧版升级兼容的关键（`SetAntiCheatOptimizer.ps1` 类文件名在迁移期仍会出现）。
-- **Don't**：不要把 Worker 作为普通用户菜单程序发布、创建快捷方式或写进启动项。
-- **Don't**：不要在仓库根留下除 `GameOptimizer-*-Setup.exe` 之外的构建产物；`scripts/check-repo-hygiene.ps1` 是 CI 门禁。

@@ -7,39 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- App 1.0.0: fresh installs could not launch — the navigation items in
-  `MainWindow.xaml` used the UWP-style string shorthand `Icon="Info"`,
-  which the XAML compiler does not check; at runtime the parser threw
-  `XamlParseException` ("Failed to create a 'IconElement' from the text
-  'Info'") because the `Symbol` enum has no `Info` member, the main window
-  was never created and the process exited silently ("double-click does
-  nothing"). The icons are now explicit, compile-checked
-  `SymbolIcon`/`FontIcon` elements. (2026-10-06)
-- App 1.0.0: unhandled UI exceptions raised before the main window exists
-  are no longer swallowed silently (which presents as "double-click does
-  nothing"); the app now shows a visible error MessageBox with the gui.log
-  path and exits with a non-zero code. (2026-10-06)
-
-### Removed
-
-- Refactor P6: the legacy implementation is gone — `src/scripts`
-  (PowerShell core module, `core/` fragments, entry script, in-tree
-  `games.json`), the script entry point `src/启动优化工具.bat`, the WPF
-  shell `src/GuiHost`, the old `scripts/GameOptimizer.nsi`,
-  `scripts/build.ps1`/`build.bat`/`run-tests.ps1`/`run-tests.bat` and the
-  Pester suite `tests/GameOptimizer.Tests.ps1`. Normal user workflows no
-  longer depend on PowerShell in any way: the interactive CLI/TUI and the
-  WPF GUI are superseded by `GameOptimizer.App`, and WMI callbacks already
-  target `GameOptimizer.Worker.exe`. (P6)
-- Refactor P6: the CLI-era CI published Full/GUI/Scripts zips and ran
-  PSScriptAnalyzer/Pester over sources that no longer exist; the release
-  workflow now builds, tests, publishes and packages the .NET solution and
-  ships the single `Setup.exe`. The outdated `docs/使用指南.pdf` (a guide
-  for the removed batch scripts) is replaced by the rewritten markdown
-  guide. (P6)
-
 ### Added
 
 - Refactor P6: legacy user-settings import on upgrade — `LegacyUserSettingsImporter`
@@ -62,22 +29,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   old install-directory `games.json` for the importer; uninstall also
   removes the legacy shortcuts and the per-user `GameOptimizerDataDir`
   environment variable. (P6)
-
-### Changed
-
-- Refactor P6: the app icon moved from the deleted WPF project into
-  `src/GameOptimizer.App/Assets/AppIcon.ico`; the App project owns it as
-  `<ApplicationIcon>` and publishes it to the application root, `MainWindow`
-  sets the window icon via `AppWindow.SetIcon` from that absolute path, and
-  the NSIS `MUI_ICON`/`MUI_UNICON` follow. (P6)
-- Refactor P6: `Directory.Build.props` dropped the `GameOptimizer.GuiHost`
-  exclusion (every project in the repository is now a `GameOptimizer.*` one);
-  README, `docs/使用指南.md`, `AGENTS.md` and `CONTRIBUTING.md` now describe
-  the WinUI 3 / C# architecture, the machine-level data directory, the
-  upgrade path and the uninstall behavior. (P6)
-
-### Added
-
 - Refactor P5: full WinUI page set behind a navigation shell — the main
   window hosts status overview (home), auto-optimize, game priority,
   tools, log and about pages as DI singletons, wiring every P3 use case
@@ -188,14 +139,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   migrated behavior; read-only integration probes are gated behind
   `GAMEOPTIMIZER_ITEST=1` for isolated VMs. (P3)
 
-### Fixed
-
-- Refactor P3: pin `Microsoft.WindowsAppSDK.InteractiveExperiences` 2.1.9
-  explicitly so the WinUI split package's transitive drift (NU1603 on the
-  NuGet feed) no longer breaks the zero-warning build. (P3)
-
-### Added
-
 - Refactor P2: .NET 10 solution skeleton (`GameOptimizer.slnx`, SDK pinned to
   10.0.400 via `global.json`, x64-only via `Directory.Build.props`) with four
   new projects — `GameOptimizer.Core` (domain model, use cases, interfaces,
@@ -226,8 +169,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   powercfg output parsing (zh-CN and en-US samples). Real-system integration
   tests are gated behind `GAMEOPTIMIZER_ITEST=1` for isolated VMs. (P2)
 
-### Added
-
 - Refactor P1: versioned root-object format for `games.json`
   (`{ "schemaVersion": 1, "games": [...], "antiCheat": [...] }`) with an automatic
   migrator for the legacy mixed-array format; user-customized games, priorities and
@@ -245,18 +186,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Docs overhaul: `AGENTS.md` rewritten in English with a source-verified
+  file map and notes that `docs/refactor-execution-plan.md` is untracked
+  and the zero-warning build is a review-enforced policy;
+  `CONTRIBUTING.md` drops examples carried over from another project and
+  unifies its structure; the `[Unreleased]` section headers are merged to
+  one per type (all entries preserved); `scripts/check-repo-hygiene.ps1`
+  no longer carries Visio/EA rules, header text and self-test samples
+  over from another project. (2026-10-06)
+- Refactor P6: the app icon moved from the deleted WPF project into
+  `src/GameOptimizer.App/Assets/AppIcon.ico`; the App project owns it as
+  `<ApplicationIcon>` and publishes it to the application root, `MainWindow`
+  sets the window icon via `AppWindow.SetIcon` from that absolute path, and
+  the NSIS `MUI_ICON`/`MUI_UNICON` follow. (P6)
+- Refactor P6: `Directory.Build.props` dropped the `GameOptimizer.GuiHost`
+  exclusion (every project in the repository is now a `GameOptimizer.*` one);
+  README, `docs/使用指南.md`, `AGENTS.md` and `CONTRIBUTING.md` now describe
+  the WinUI 3 / C# architecture, the machine-level data directory, the
+  upgrade path and the uninstall behavior. (P6)
 - Refactor P1: silent operations now return real exit codes (0 success / 1 failure)
   instead of always exiting 0; the one-click optimization reports per-step failures
   honestly. (P1)
-- GUI game list displays named CPU/I/O priorities (Idle/Normal/High/Realtime/…)
+- Refactor P1: GUI game list displays named CPU/I/O priorities (Idle/Normal/High/Realtime/…)
   instead of raw numbers; the priority input dialog order now matches the Windows IFEO
   semantics. (P1)
 - Data and log directory resolution now points to the module root
   (`src/scripts`), fixing a regression introduced by the `core/` split where the
   repository `games.json` was silently ignored. (P1)
 
+### Removed
+
+- Refactor P6: the legacy implementation is gone — `src/scripts`
+  (PowerShell core module, `core/` fragments, entry script, in-tree
+  `games.json`), the script entry point `src/启动优化工具.bat`, the WPF
+  shell `src/GuiHost`, the old `scripts/GameOptimizer.nsi`,
+  `scripts/build.ps1`/`build.bat`/`run-tests.ps1`/`run-tests.bat` and the
+  Pester suite `tests/GameOptimizer.Tests.ps1`. Normal user workflows no
+  longer depend on PowerShell in any way: the interactive CLI/TUI and the
+  WPF GUI are superseded by `GameOptimizer.App`, and WMI callbacks already
+  target `GameOptimizer.Worker.exe`. (P6)
+- Refactor P6: the CLI-era CI published Full/GUI/Scripts zips and ran
+  PSScriptAnalyzer/Pester over sources that no longer exist; the release
+  workflow now builds, tests, publishes and packages the .NET solution and
+  ships the single `Setup.exe`. The outdated `docs/使用指南.pdf` (a guide
+  for the removed batch scripts) is replaced by the rewritten markdown
+  guide. (P6)
+
 ### Fixed
 
+- App 1.0.0: fresh installs could not launch — the navigation items in
+  `MainWindow.xaml` used the UWP-style string shorthand `Icon="Info"`,
+  which the XAML compiler does not check; at runtime the parser threw
+  `XamlParseException` ("Failed to create a 'IconElement' from the text
+  'Info'") because the `Symbol` enum has no `Info` member, the main window
+  was never created and the process exited silently ("double-click does
+  nothing"). The icons are now explicit, compile-checked
+  `SymbolIcon`/`FontIcon` elements. (2026-10-06)
+- App 1.0.0: unhandled UI exceptions raised before the main window exists
+  are no longer swallowed silently (which presents as "double-click does
+  nothing"); the app now shows a visible error MessageBox with the gui.log
+  path and exits with a non-zero code. (2026-10-06)
+- Refactor P3: pin `Microsoft.WindowsAppSDK.InteractiveExperiences` 2.1.9
+  explicitly so the WinUI split package's transitive drift (NU1603 on the
+  NuGet feed) no longer breaks the zero-warning build. (P3)
 - Refactor P1: anti-cheat configuration in `games.json` was only read from the first
   array item (and silently dropped by GUI saves); it is now read from any array item in
   the legacy format and from the `antiCheat` root property in the new format. (P1)
