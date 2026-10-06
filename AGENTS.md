@@ -15,7 +15,7 @@ WMI process-created event → CommandLineEventConsumer → GameOptimizer.Worker.
 
 The tool **never modifies game memory or files** — it only adjusts system scheduling rules: registry IFEO `PerfOptions`, WMI permanent subscriptions, running-process priority/affinity, and power plans.
 
-Tech stack: **.NET 10 + WinUI 3 (unpackaged) + C#** (the PowerShell/WPF implementation was fully rewritten in 2026-10; the legacy `.ps1`/`.psm1`/`.bat` sources and WPF shell were deleted in refactor phase P6 — see `docs/refactor-p6-report.md`).
+Tech stack: **.NET 10 + WinUI 3 (unpackaged) + C#** (the PowerShell/WPF implementation was fully rewritten in 2026-10; the legacy `.ps1`/`.psm1`/`.bat` sources and WPF shell were deleted in refactor phase P6 — see `docs/archive/refactor-p6-report.md`).
 
 **Core principle**: the UI never touches the system. Pages and ViewModels call **Core use-case interfaces only**; all registry/WMI/powercfg/process/file access lives in **GameOptimizer.Windows adapters that implement Core interfaces**; **Core has zero Windows dependencies** (plain `net10.0`).
 
@@ -98,7 +98,7 @@ GameOptimizer/
 ├── global.json                    # SDK pinned to 10.0.400
 ├── Directory.Build.props          # Shared GameOptimizer.* settings (x64-only, Nullable)
 ├── .github/workflows/
-│   └── build-release.yml          # CI: hygiene → build → test → publish → NSIS → Release (v* tags / manual)
+│   └── build-release.yml          # CI: hygiene → doc links → build → test → publish → NSIS → Release (v* tags / manual)
 ├── src/
 │   ├── GameOptimizer.Core/        # Domain, use cases, interfaces, unified file logger (net10.0, zero Windows deps)
 │   │   ├── Domain/                # OptimizerSettings, priority enums + display names, KnownIdentifiers
@@ -130,8 +130,12 @@ GameOptimizer/
 │   └── GameOptimizer.Windows.Tests/   # Parsing unit tests + GAMEOPTIMIZER_ITEST=1-gated real-system tests
 ├── scripts/
 │   ├── build-winui.ps1                # build + test + publish + NSIS full pipeline
-│   └── check-repo-hygiene.ps1         # Repository hygiene gate (forbidden tracked files)
-└── docs/                              # 使用指南.md (user guide) + refactor P0–P6 reports
+│   ├── check-repo-hygiene.ps1         # Repository hygiene gate (forbidden tracked files)
+│   └── check-doc-links.ps1            # Docs gate: relative Markdown links must resolve
+└── docs/                              # 使用指南.md (user guide), engineering docs (architecture /
+                                        #   system-integration / data-and-migrations / testing-and-vm-acceptance /
+                                        #   troubleshooting / engineering review plan / README.md index),
+                                        #   archive/ (refactor P0–P6 reports + refactor execution plan)
 ```
 
 `temp/` and `dist/` are local scratch / build-output directories — untracked and never committed (`scripts/check-repo-hygiene.ps1` gates this).
@@ -145,10 +149,11 @@ GameOptimizer/
 | `Directory.Build.props` | Shared settings for all `GameOptimizer.*` projects: x64-only platform, `Nullable` enable, `LangVersion latest` |
 | `scripts/build-winui.ps1` | Version defaults to the latest `v*` git tag, falling back to `1.0.0`; finds `makensis.exe` on PATH or `D:\NSIS\` |
 | `scripts/check-repo-hygiene.ps1` | CI gate scanning `git ls-files` for tracked build outputs / logs / publish dirs (mirrors `.gitignore`) |
+| `scripts/check-doc-links.ps1` | CI + local gate verifying that relative Markdown links in tracked docs resolve |
 | `src/Installer/GameOptimizer.nsi` | Installs to `$PROGRAMFILES\GameOptimizer`, Worker into `$INSTDIR\Worker\`, hardens `%ProgramData%` ACLs, runs `migrate-wmi`, defines uninstall cleanup |
 | `src/GameOptimizer.App/Assets/AppIcon.ico` | exe file icon + window icon (loaded by absolute path) |
-| `docs/refactor-p0-baseline.md` … `refactor-p6-report.md` | Tracked refactor phase reports (history) |
-| `docs/refactor-execution-plan.md` | Refactor plan — **gitignored local working doc; absent in fresh clones**. When its verification checklist needs updating on a fresh clone, record the update in the phase reports or CHANGELOG instead |
+| `docs/archive/refactor-p0-baseline.md` … `refactor-p6-report.md` | Tracked refactor phase reports (history) |
+| `docs/archive/refactor-execution-plan.md` | Refactor plan (tracked historical archive alongside the P0–P6 reports) |
 
 ## Module Architecture
 
@@ -178,7 +183,7 @@ GameOptimizer/
 
 ### GameOptimizer.App (`src/GameOptimizer.App/`)
 
-- **Composition root** (`App.xaml.cs`): `ServiceCollection` registers every Core use case and Windows adapter as DI singletons; unhandled UI exceptions surface a visible error MessageBox with the `gui.log` path (never a silent exit)
+- **Composition root** (`App.xaml.cs`): `ServiceCollection` registers every Core use case and Windows adapter as DI singletons; startup failures raised before the main window exists surface a visible error MessageBox with the `gui.log` path and a non-zero exit (never a silent exit)
 - **Startup migration** runs before the window appears and is idempotent fail-safe (failures are logged, never thrown): 1) `LegacyUserSettingsImporter` → 2) `WmiLegacySubscriptionMigrator` → 3) `AntiCheatSubscriptionRefresher` + `GameAffinitySubscriptionRefresher`
 - **MainWindow**: NavigationView shell hosting six DI-singleton pages — Status overview / Auto-optimize / Game priority (+ `GameEditDialog`) / Tools / Log / About; `UiBusyTracker` defers window close while operations are in flight
 - **MVVM**: one ViewModel per page (CommunityToolkit.Mvvm 8.4.2); every system operation runs via `Task.Run` under a per-page exclusive `IsBusy` gate; toggle backfill is guarded so programmatic state never counts as a user modification
@@ -191,7 +196,7 @@ GameOptimizer/
 1. **Scope first**: is this a Core use case, a Windows adapter, a Worker command, or App UI? UI-only changes must not reach past Core interfaces.
 2. **Write/update tests alongside the change** — Core validation/orchestration logic is covered by `Core.Tests`; adapter parsing by `Windows.Tests`.
 3. **Verify** per the [verification policy](#verification-policy): focused tests while editing, one full Release build + test on the final state before committing.
-4. **System-behavior changes** (WMI / IFEO / power plans / uninstall): isolated-VM acceptance per `docs/refactor-p0-baseline.md` §9, recorded honestly.
+4. **System-behavior changes** (WMI / IFEO / power plans / uninstall): isolated-VM acceptance per `docs/archive/refactor-p0-baseline.md` §9, recorded honestly.
 5. **Update docs + CHANGELOG**: behavior changes → `README.md` / `docs/使用指南.md` / this file; new changelog entries go under `[Unreleased]`.
 
 ### Change Completeness Rules
@@ -217,7 +222,7 @@ refactor(app): extract the composition root
 Pre-commit checklist:
 
 - One green Release `dotnet build` + `dotnet test` on the committed code state
-- No unexpected `bin/` / `obj/` / `artifacts/` / `dist/` / `temp/` / stray logs (`pwsh scripts/check-repo-hygiene.ps1`)
+- No unexpected `bin/` / `obj/` / `artifacts/` / `dist/` / `temp/` / `out/` / `scratch/` / stray logs (`pwsh scripts/check-repo-hygiene.ps1`)
 - Docs and `CHANGELOG.md` updated
 - System-behavior changes: isolated-VM results recorded, or explicitly marked as pending with the reason
 
@@ -238,7 +243,7 @@ Pre-commit checklist:
 
 ### System Interop Ownership
 
-- Never enumerate-and-delete WMI objects by substring; bindings go first by exact `__RELPATH`, then consumers, then filters only when no binding references them.
+- Never enumerate-and-delete WMI objects by substring; bindings always go first, matched by exact `__RELPATH` reference (suffix-bound match). The legacy-migration cleanup then removes consumers and deletes filters only when no binding references them; the plain subscription delete removes filter then consumer after the bindings.
 - IFEO restore handles only `CpuPriorityClass` / `IoPriority`; a missing backup or un-owned key reports `NotOwned` instead of failing.
 - Power-plan deletion is cancelled when the previously active scheme cannot be determined; `powercfg` parsing never depends on localized display names (fixed GUIDs only; ACLs use SID notation like `*S-1-5-18`).
 
@@ -273,8 +278,16 @@ These names are byte-for-byte identical to the legacy PowerShell implementation 
 | [`docs/使用指南.md`](docs/使用指南.md) | Step-by-step user guide (Chinese) |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Branch / commit / PR conventions |
 | [`CHANGELOG.md`](CHANGELOG.md) | Keep a Changelog; new entries go under `[Unreleased]` |
-| [`docs/refactor-p0-baseline.md`](docs/refactor-p0-baseline.md) … [`refactor-p6-report.md`](docs/refactor-p6-report.md) | Refactor phase reports (tracked history, includes the VM acceptance process in P0 §9) |
-| [`docs/refactor-execution-plan.md`](docs/refactor-execution-plan.md) | Refactor plan (gitignored local working doc; may not exist in fresh clones) |
+| [`docs/README.md`](docs/README.md) | Technical documentation index and reading paths |
+| [`docs/architecture.md`](docs/architecture.md) | Project boundaries, entry points, and runtime flows |
+| [`docs/system-integration.md`](docs/system-integration.md) | WMI, IFEO, process, power-plan, install, and uninstall behavior |
+| [`docs/data-and-migrations.md`](docs/data-and-migrations.md) | Machine settings, schema, legacy import, and backups |
+| [`docs/testing-and-vm-acceptance.md`](docs/testing-and-vm-acceptance.md) | Test layers and isolated Windows VM acceptance |
+| [`docs/troubleshooting.md`](docs/troubleshooting.md) | Logs and read-only diagnostics |
+| [`DESIGN.md`](DESIGN.md) | WinUI visual and interaction guidelines (English) |
+| [`docs/engineering-review-execution-plan-2026-10-06.md`](docs/engineering-review-execution-plan-2026-10-06.md) | Active engineering review plan (2026-10-06); P1/P2 tasks pending, archived after closure |
+| [`docs/archive/refactor-p0-baseline.md`](docs/archive/refactor-p0-baseline.md) … [`refactor-p6-report.md`](docs/archive/refactor-p6-report.md) | Refactor phase reports (tracked history, includes the VM acceptance process in P0 §9) |
+| [`docs/archive/refactor-execution-plan.md`](docs/archive/refactor-execution-plan.md) | Refactor plan (tracked historical archive; may describe layouts that predate the archive move) |
 | [`CLAUDE.md`](CLAUDE.md) | Pointer to this file |
 
 ## Worker Quick Reference

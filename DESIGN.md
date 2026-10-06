@@ -1,0 +1,132 @@
+# GameOptimizer UI Design System
+
+This document defines the visual language and interaction rules for the GameOptimizer desktop UI. Use it when adding pages, revising existing screens, or generating UI code. The goal is to make the product easier to read and to make system-operation results clear while preserving a native WinUI 3 experience.
+
+The section structure is informed by [VoltAgent/awesome-design-md](https://github.com/voltagent/awesome-design-md). The guidance below is specific to GameOptimizer; it does not copy a web brand or another product's visual identity.
+
+## Product Character and Principles
+
+- **Native, restrained, and trustworthy.** GameOptimizer is a Windows system utility. Use familiar Fluent controls and a clear information hierarchy. Explain machine-level changes before adding decoration.
+- **A performance utility is not a game HUD.** Avoid neon RGB, glowing outlines, scoreboards, and FPS figures the application has not measured. Show only data the product actually reads or measures.
+- **Make every result understandable.** Distinguish enabled, disabled, checking, unavailable, and failed states. Unknown state must never look like disabled state.
+- **Explain impact before action.** For cleanup, deletion, writes, and restore operations, describe the target, impact, and result. Promise rollback only when the implementation can guarantee it.
+- **Prefer content over decoration.** Organize information with headings, short descriptions, native cards, and clear actions. Avoid duplicate headings, decorative charts, and nested cards without meaning.
+
+## Current UI Baseline
+
+- The WinUI 3 shell uses a left `NavigationView` with six pages: Status, Auto-optimize, Game priority, Tools, Logs, and About.
+- The default client area is 1040 × 720. Pages commonly use 20 px horizontal and 16 px vertical padding; cards currently use a 6 px corner radius.
+- The app uses native Fluent controls and theme brushes. New styling must preserve light, dark, and high-contrast behavior and must not force a fixed theme.
+- Layout and hierarchy may improve, but keep the current information architecture unless a request explicitly changes navigation.
+
+## Color Roles
+
+Use color by semantic role, not by page or individual control. Prefer WinUI theme resources so colors respond to the system theme, user accent color, and high-contrast mode.
+
+| Role | Use | WinUI resource direction |
+| --- | --- | --- |
+| Page background | Main page canvas | System page-background theme brush |
+| Card surface | Status rows, settings groups, result areas | `CardBackgroundFillColorDefaultBrush` |
+| Border | Card outlines and input boundaries | `CardStrokeColorDefaultBrush` |
+| Primary text | Headings, action names, key values | Default primary text theme brush |
+| Secondary text | Descriptions, paths, supporting detail | Secondary text theme brush; do not rely on very low opacity for hierarchy |
+| Accent | Primary action, current selection, emphasis | `AccentButtonStyle`, `AccentTextFillColorPrimaryBrush` |
+| Success / caution / error | Operation results and exceptional states | Corresponding system Success / Caution / Critical theme brushes, paired with text |
+
+Do not hard-code red, green, or orange values for the light theme. Never communicate a state through color alone. Keep logs, code, and process identifiers neutral rather than tinting entire screens with the accent color.
+
+## Typography and Text Hierarchy
+
+- Use the Windows default UI typeface (Segoe UI / system theme font). Do not download or embed a brand font.
+- Page title: 20 px, Semibold. Section heading: 16 px, Semibold. Card heading: 14 px, Semibold.
+- Body text: 13–14 px. Supporting descriptions and status detail: 12–13 px. Do not shrink key action descriptions to fit a layout.
+- Use Cascadia Mono or Consolas for logs and technical text that benefits from a monospaced face. Do not use monospace for ordinary forms or descriptions.
+- Use complete verb phrases in action labels, such as “Restore original priority.” Avoid labels such as “Apply” or “Optimize” without an object.
+- Respect system text scaling. Except for glyphs and compact status markers, do not use text below 12 px.
+
+## Spacing, Layout, and Hierarchy
+
+- Base spacing scale: 4, 8, 12, 16, 20, 24, 32, and 40 px. Use 8–12 px between related controls and 16–24 px between groups.
+- Use about 20 px horizontal and 16 px vertical page padding. Constrain reading-oriented settings pages; let tables and logs use the available width.
+- Use a single border and 12–16 px padding for a card. Keep card styling consistent within a page. A card should express one clear group; do not wrap every field in its own card.
+- Put primary actions beside the content they affect. Place page-level refresh near the page title; separate broad or destructive actions from routine actions.
+- Prefer natural content flow and scrolling. Avoid fixed heights that clip text. Long process names and paths may be elided, but users must have a way to inspect the full value.
+- Use tables only when users need to compare repeated data across rows. At narrower widths, collapse secondary columns or switch to vertical rows; never crop switches, edit, or delete actions to fit.
+
+## Depth and Shape
+
+- Preserve native WinUI focus, pressed, hover, and disabled states. Do not create a separate hand-built shadow system for each state.
+- Use surface and a subtle border to separate ordinary cards. Let system controls provide depth for menus, dialogs, and other overlays.
+- Keep the current 6 px card radius; compact status labels may use 4 px. Use native shapes for buttons, inputs, and navigation items.
+- Do not use large gradients, glow effects, or decorative separators as a substitute for information hierarchy.
+
+## Components and Interaction States
+
+### Navigation and Page Headers
+
+- Use the Fluent `NavigationView` and semantically clear icons. An icon must not replace a page label.
+- Keep page title, refresh action, and current-task status in consistent positions and hierarchy across pages. The title must not compete with the primary action.
+
+### Settings Cards and Toggles
+
+- Place the setting name, short description, and actual system state next to each toggle. Explain why a toggle is unavailable.
+- While the system state is being read, show progress and disable the toggle. Do not show a default value as if it were the actual system state.
+- Show success, skipped, and failed outcomes in text. A failure should include a practical next step; keep detailed exceptions in the log.
+
+### Actions, Progress, and Undo
+
+- Give each page one visually primary action. Use clear labels for broad actions such as “Write all” or “Restore all,” distinct from per-item controls.
+- For longer operations, show inline progress and prevent duplicate submissions. Offer Cancel only when the operation supports cancellation.
+- Show one-click results step by step as succeeded, skipped, or failed. Offer undo only for steps that actually changed state in that operation.
+- Before irreversible actions such as deletion or cache cleanup, explain the actual target and consequence. Afterward, describe what was processed instead of showing a generic “Done.”
+
+### Forms and Lists
+
+- Keep field labels visible; do not use placeholder text as a label. Put validation errors next to the relevant field and explain how to fix them.
+- Give game-list columns clear headings or equivalent labels for display name, process name, priority, state, and row actions. At narrow widths, use stacked row cards rather than hiding toggles or actions.
+- Keep technical values such as process names, GUIDs, and file paths easy to identify and copy. If a value is elided, provide a way to inspect the full value.
+
+### Feedback, Empty States, and Logs
+
+- Use the right `InfoBar` or status severity, a short title, a specific result, and any needed follow-up action. Do not render errors as ordinary unmarked text.
+- Empty states such as no configured games, no detected install path, or no logs should explain why and offer a useful action instead of leaving a large blank area.
+- Use a monospaced face in the log area and clearly show the log source and file path. Scroll long logs independently so they do not force the whole page to scroll.
+
+## Window Adaptation and Accessibility
+
+- Use the adaptive behavior of WinUI navigation. Keep page actions available when the window narrows; avoid fixed columns and overly wide inputs that force one window size.
+- Treat the current 1040 × 720 window as the normal desktop baseline and check narrow windows, resizing, and high DPI. When content becomes tight, collapse secondary columns, wrap the action row, then switch table rows to a vertical layout.
+- Support light, dark, high-contrast, and at least 200% text scaling. Prefer theme brushes and do not embed text in images.
+- Make every action keyboard-accessible with a logical focus order. Give switches, icon-only buttons, and status controls names a screen reader can understand.
+- Do not use color as the only cue. Keep disabled states readable.
+
+## Do / Don't
+
+**Do**
+
+- Reuse WinUI 3 controls and theme resources to retain native appearance and accessibility behavior.
+- Show actual state, operation target, scope, and available restore behavior.
+- Give asynchronous system operations clear loading, success, skipped, failure, and cancellation states.
+- Adapt layouts to window width and inspect pages at enlarged text sizes.
+- Reuse existing ViewModel commands and Core use cases; keep UI code out of the Windows system adapters.
+
+**Don't**
+
+- Promise a frame-rate improvement or “absolute safety” from system optimizations.
+- Show FPS, temperature, latency, or optimization gains the code does not collect.
+- Use a neon gaming theme, full-screen dashboard, decorative charts without meaning, or excessive animation.
+- Bypass ViewModels and Core use cases to access the registry, WMI, processes, or power plans from XAML code-behind.
+- Display “unknown / check failed” as “off / healthy,” or use color alone to distinguish success and failure.
+- Solve narrow-window overflow by shrinking text, clipping explanations, or hiding primary actions.
+
+## UI Change Checklist
+
+1. The page uses actual system state and operation results; no UI default is presented as system state.
+2. Loading, empty, success, skipped, failure, and disabled states are all represented; important failures include a next step.
+3. Check the default and narrow windows, light and dark themes, high contrast, and enlarged text.
+4. Check keyboard focus, screen-reader names, text contrast, and scaling.
+5. New styles use theme resources and preserve architecture boundaries; no unimplemented data or performance claim was introduced.
+
+## Prompt for Design and Coding Agents
+
+Design GameOptimizer screens according to this document and continue the native Windows 11 Fluent desktop experience. Keep the UI clear, restrained, and accessible. Prefer system theme resources and native WinUI controls. Emphasize actual state, explain the impact of privileged system operations, and cover loading, unknown, success, skipped, failure, and empty states. Do not invent performance data or bypass ViewModels and Core use cases to access Windows APIs.

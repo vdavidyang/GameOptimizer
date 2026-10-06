@@ -1,0 +1,89 @@
+# 故障排查
+
+先查看界面操作结果，再检查对应日志。系统操作由 Core 用例和 Windows 适配器执行；日志通常包含操作名称和底层失败原因。
+
+## 日志位置
+
+```text
+%ProgramData%\GameOptimizer\logs\gui.log
+%ProgramData%\GameOptimizer\logs\worker.log
+```
+
+“日志”页面可在 GUI / Worker 日志间切换、刷新并打开日志目录。`gui.log` 记录 UI 操作和启动迁移；`worker.log` 记录 WMI 回调、安装期迁移、自检和卸载清理。
+
+将日志片段发到公开 Issue 前，请检查是否含用户名、安装路径、进程 ID 或其他机器信息。
+
+## 常见症状
+
+| 症状 | 检查项 | 下一步 |
+| --- | --- | --- |
+| App 或操作提示拒绝访问 | 确认 App 通过管理员 UAC 启动；查看 `gui.log` | 处理账户 / UAC 问题后刷新状态并重试 |
+| 开关一直处于“检测中”或禁用 | 系统状态可能尚未读取成功，或本页有操作正在运行 | 点击刷新；查看 `gui.log` 中对应状态错误；未知状态不能理解为关闭 |
+| WMI 看似已启用但没有触发 | 检查三个对象、Filter 查询和 Consumer 命令；确保在启用后再启动目标进程 | 查看 `worker.log`；已运行的进程不会再产生新建进程事件。适用时使用页面的即时优化入口 |
+| Worker 回调没有界面 | Worker 按设计无界面并在 Session 0 运行 | 查看 `worker.log`；检查 Consumer 指向安装目录的 Worker 绝对路径和预期工作目录 |
+| 反作弊优先级或亲和性未改变 | 确认配置进程名、进程是否在启用后启动、逻辑处理器数量是否受支持 | 查看 `worker.log` 里的逐进程跳过 / 失败原因；末核绑定在超过 64 个逻辑处理器时拒绝执行 |
+| 游戏亲和性被跳过 | 游戏可能未运行，或它当前只允许核心 0 | 查看跳过原因；只绑定核心 0 时会有意保持不变 |
+| IFEO 优先级未影响已打开游戏 | IFEO 优先级在进程启动时读取 | 关闭并重新启动游戏，再检查状态 |
+| 游戏电源计划激活或移除失败 | 检查返回的 `powercfg` 错误和当前活动方案 | 运行下方只读命令；无法确认当前活动方案时会取消删除 |
+| 没有探测到 Cross 缓存路径 | 检查英雄联盟安装路径及预期 `Cross` 目录是否存在 | 手动填写游戏安装目录后重试；不要用更宽泛的游戏目录代替目标目录 |
+| Cross 清理提示游戏正在运行 | 清理器在保护被游戏进程占用的文件 | 先关闭游戏再试。只有 UI 提供“忽略占用并重试”时才使用，并确认已了解风险 |
+| 游戏列表变回默认 | 查看设置文件是否缺失、无效或没有可用条目 | 还原或编辑前先复制 `games.json` 和 `*.Invalid-*.bak`；在 `gui.log` 查看回退原因 |
+| 升级提示 WMI 迁移失败 | 安装器在删除旧入口文件前迁移失败 | 保留旧脚本，查看 `worker.log`；找明原因后再重试 / 修复升级，不要手动删除旧回调脚本 |
+| 卸载提示清理不完整 | 某项 WMI、IFEO 或电源计划清理失败 | 先保留 `worker.log`，使用下方只读检查命令收集状态，再决定如何处理残留 |
+| 安全软件拦截安装包 | 当前用户文档说明发行版尚未 Authenticode 签名 | 确认安装包来自可信项目发布页并核对源码；不要只为消除未知告警就添加宽泛杀软排除 |
+
+### 超过 64 个逻辑处理器
+
+反作弊“绑定末核”路径明确拒绝超过 64 个逻辑处理器，因为单个掩码无法指定其他处理器组中的末核。游戏亲和性路径当前会对 `Int64` 掩码清 bit 0，未执行同样的处理器数量检查；而 `AGENTS.md` 的冻结规则更严格。此差异仍在工程评审中，定案前不要依赖“所有亲和性路径都支持”或“都拒绝”的概括说法。
+
+## 只读诊断
+
+### 检查永久 WMI 对象
+
+在 PowerShell 中运行以下命令，只读取 `root\subscription`：
+
+```powershell
+$ns = 'root\subscription'
+Get-CimInstance -Namespace $ns -ClassName __EventFilter |
+    Where-Object Name -in 'SGuardProcessCreated', 'GameProcessCreated'
+Get-CimInstance -Namespace $ns -ClassName CommandLineEventConsumer |
+    Where-Object Name -in 'SGuardOptimizerConsumer', 'GameAffinityOptimizerConsumer'
+Get-CimInstance -Namespace $ns -ClassName __FilterToConsumerBinding
+```
+
+确认 Filter、Consumer 和 Binding 都存在；检查 `Query` 指向预期进程，Consumer 命令指向 Worker 绝对路径和固定命令。不要按子串或通配符删除对象；附近可能有其他工具拥有的订阅。
+
+### 检查电源计划
+
+```powershell
+powercfg /list
+powercfg /getactivescheme
+```
+
+命令只读取方案列表和当前活动 GUID。除了显示名称，也要按 GUID 辨认产品方案。原方案状态未知时，不要手动删除当前活动方案。
+
+### 检查 IFEO 值
+
+读取一个配置进程的目标值（把示例替换成实际可执行文件名）：
+
+```powershell
+$process = 'ExampleGame.exe'
+$path = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$process\PerfOptions"
+Get-ItemProperty -LiteralPath $path -ErrorAction SilentlyContinue |
+    Select-Object CpuPriorityClass, IoPriority
+```
+
+备份记录位于 `HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup`。应通过 GameOptimizer 的所有权恢复逻辑还原；不要删除整个进程 IFEO 键，因为其他工具可能在同一键写了数据。
+
+## 恢复提示
+
+- **设置文件**：编辑前复制一份。`JsonGameSettingsStore` 先写同目录临时文件再替换；旧格式和损坏 JSON 分别有 `.Legacy` / `.Invalid` 备份。除非确定要覆盖权威配置，不要用每用户旧文件直接替换机器级文件。
+- **WMI**：收集错误后通过 App / 安装器重试。管理器验证 Filter、Consumer、Binding 全套并使用精确标识；通配符删除可能损坏其他订阅。
+- **IFEO**：使用 GameOptimizer 的还原或卸载清理。没有本工具备份的进程不属于本工具；不要递归删除其 IFEO 键。
+- **电源计划**：通过 App 关闭产品方案。当前方案无法读取时会拒绝删除；恢复系统查询权限后再重试。
+- **升级回退**：安装期迁移失败时，安装器设计上会保留旧回调脚本 / 订阅。先保留文件和日志，确认原因后再操作。
+- **卸载**：若可能重装或需要诊断，请保留 ProgramData。若系统清理失败，删除剩余程序文件前先保存 Worker 日志。
+
+## 提交问题时提供的信息
+
+提供 App 和 Worker 版本、Windows build、处理器数量、受影响页面 / 操作、简短复现步骤和经过检查的日志片段。系统行为问题需注明是否在隔离 VM 复现，以及使用了哪一条验收场景。上传完整日志或设置文件前，先检查个人路径和机器信息。
