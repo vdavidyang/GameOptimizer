@@ -1,7 +1,6 @@
 # check-repo-hygiene.ps1
 # Fails when files that must never be committed are tracked by git
-# (TOOL-02: build outputs, Visio diagrams, EA repository binaries, temp logs).
-#
+# (build outputs, temporary logs, test results, publish/staging directories).
 # The rule set mirrors .gitignore: anything ignored there should stay out of
 # the index, and this script turns that policy into a CI gate. It scans
 # `git ls-files` (the tracked set) — untracked working-tree files are never
@@ -29,22 +28,11 @@ $repoRoot = Resolve-Path (Join-Path $scriptDir '..')
 
 # --- rule set ---------------------------------------------------------------
 # Each rule: name (reported on violation) + regex matched against the
-# slash-separated repo-relative path + optional allow-regex (e.g. the
-# .gitignore exception `!tests/**/*.vsdx`).
+# slash-separated repo-relative path.
 $rules = @(
     @{
         Name    = 'build output directory (bin/ or obj/)'
         Pattern = '(^|/)(bin|obj)/'
-    },
-    @{
-        Name    = 'Visio diagram binary (*.vsdx)'
-        Pattern = '\.vsdx$'
-        # .gitignore line "!tests/**/*.vsdx": test fixtures may be versioned.
-        Allow   = '^tests/'
-    },
-    @{
-        Name    = 'EA repository binary (*.feap/*.qea/*.eap/*.eapx)'
-        Pattern = '\.(feap|qea|eap|eapx)$'
     },
     @{
         Name    = 'temporary log or test result output'
@@ -62,7 +50,6 @@ function Test-TrackedFiles([string[]]$Paths) {
         $normalized = $path -replace '\\', '/'
         foreach ($rule in $rules) {
             if ($normalized -match $rule.Pattern) {
-                if ($rule.Allow -and $normalized -match $rule.Allow) { continue }
                 $violations += [pscustomobject]@{ File = $normalized; Rule = $rule.Name }
             }
         }
@@ -73,28 +60,20 @@ function Test-TrackedFiles([string[]]$Paths) {
 if ($SelfTest) {
     Write-Host '==> hygiene rule self-test (synthetic samples, repository untouched)' -ForegroundColor Cyan
     $mustFlag = @(
-        'apps/diagram-cli/bin/Debug/net10.0-windows/diagram-cli.exe',
-        'packages/diagram-ir/obj/project.assets.json',
-        'scratch/visio/out/erd.vsdx',
-        'scratch/examples/blank_repo.feap',
-        'scratch/ea/probe.qea',
-        'scratch/ea/repo.eap',
-        'scratch/ea/repo.eapx',
-        'scratch/ea/probe-out.log',
-        'tests/diagram-core/TestResults/results.trx',
-        'tests/visio/coverage.coverage',
-        'tests/visio/coverage.xml',
-        'coverage-2026-09.xml',
-        'dist/diagram-cli-win-x64.zip',
+        'src/GameOptimizer.App/bin/x64/Release/GameOptimizer.App.exe',
+        'src/GameOptimizer.Core/obj/project.assets.json',
+        'scripts/optimizer.log',
+        'tests/GameOptimizer.Core.Tests/TestResults/results.trx',
+        'tests/GameOptimizer.Windows.Tests/coverage.coverage',
+        'coverage-2026-10.xml',
+        'dist/GameOptimizer-1.0.0-Setup.exe',
         'temp/out.txt'
     )
     $mustAllow = @(
-        'apps/diagram-cli/Diagram.Cli.csproj',
+        'src/GameOptimizer.App/GameOptimizer.App.csproj',
         'scripts/check-repo-hygiene.ps1',
-        'docs/ir-spec.md',
-        'tests/visio/Visio.Core.Tests/Golden/fixture.vsdx',
-        'examples/flowchart.json',
-        'backends/ea-element-mapping.json',
+        'AGENTS.md',
+        'docs/refactor-p6-report.md',
         'CHANGELOG.md'
     )
     $failed = $false
@@ -131,5 +110,5 @@ if ($violations.Count -gt 0) {
     $violations | Sort-Object File | ForEach-Object { Write-Host ("  {0}  [{1}]" -f $_.File, $_.Rule) -ForegroundColor Red }
     exit 1
 }
-Write-Host '    repo hygiene OK: no build outputs, VSDX, EA repositories or temp logs are tracked' -ForegroundColor Green
+Write-Host '    repo hygiene OK: no build outputs or temp logs are tracked' -ForegroundColor Green
 exit 0
