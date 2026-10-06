@@ -2,7 +2,7 @@ namespace GameOptimizer.Core.Shortcuts;
 
 /// <summary>
 /// 桌面快捷方式用例（P3-6）：为当前应用程序（GameOptimizer.App）创建桌面快捷方式。
-/// 名称与描述沿用既有产品文案（与 PS 版一致）；新栈的 App 带 requireAdministrator 清单，
+/// 名称与描述沿用产品既有文案；App 带 requireAdministrator 清单，
 /// 双击自动 UAC 提权，故无需再置位 RunAsUser。
 /// </summary>
 public sealed class DesktopShortcutService

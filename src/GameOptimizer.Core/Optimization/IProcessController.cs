@@ -20,7 +20,7 @@ public interface IProcessController
     /// <summary>读取进程当前亲和性掩码（主处理器组；超过 64 逻辑处理器的机器仅覆盖当前组）。</summary>
     long GetAffinityMask(int processId);
 
-    /// <summary>设置进程亲和性掩码（主处理器组语义，与 PS 版 Process.ProcessorAffinity 一致）。</summary>
+    /// <summary>设置进程亲和性掩码（主处理器组语义，与 .NET Process.ProcessorAffinity 语义一致）。</summary>
     void SetAffinityMask(int processId, long mask);
 }
 

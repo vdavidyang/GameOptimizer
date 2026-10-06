@@ -357,7 +357,7 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
     }
 
     /// <summary>
-    /// 旧格式 AntiCheat 条目：仅要求 Process 与合法 Priority（PS 版 Get-ValidAntiCheatEntries 语义）；
+    /// 旧格式 AntiCheat 条目：仅要求 Process 与合法 Priority（旧版实现 Get-ValidAntiCheatEntries 语义）；
     /// Name 缺失时以 Process 兜底，避免迁移丢项。
     /// </summary>
     private static AntiCheatDefinition? MapLegacyAntiCheat(JsonElement item)

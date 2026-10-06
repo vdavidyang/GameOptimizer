@@ -5,7 +5,7 @@ namespace GameOptimizer.Windows.IO;
 
 /// <summary>
 /// "原活动电源方案"记录（HKLM\SOFTWARE\GameOptimizer\PowerPlan\PreviousActiveSchemeGuid），
-/// 与 PS 版 P1 语义一致：激活游戏方案前记录当前方案；删除后清除。
+/// 与 旧版实现 P1 语义一致：激活游戏方案前记录当前方案；删除后清除。
 /// </summary>
 public sealed class PowerPlanStateStore : IPowerPlanStateStore
 {

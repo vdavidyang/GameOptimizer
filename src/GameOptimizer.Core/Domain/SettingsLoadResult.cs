@@ -21,7 +21,7 @@ public sealed class SettingsLoadResult
     public required OptimizerSettings Settings { get; init; }
     public SettingsSource Source { get; init; } = SettingsSource.File;
 
-    /// <summary>逐项校验被跳过的条目警告（条目级失败不阻断其余项，对齐 PS 版语义）。</summary>
+    /// <summary>逐项校验被跳过的条目警告（条目级失败不阻断其余项，沿用旧版实现语义）。</summary>
     public IReadOnlyList<string> Warnings { get; init; } = [];
 
     public string? FallbackReason { get; init; }

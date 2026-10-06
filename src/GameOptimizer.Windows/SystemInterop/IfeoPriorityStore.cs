@@ -21,7 +21,7 @@ internal sealed record PerfOptionsSnapshot
 
 /// <summary>
 /// IFEO 优先级存储（HKLM\...\Image File Execution Options\&lt;进程&gt;\PerfOptions）。
-/// 所有权边界（P1 定稿语义，与 PS 版 core/Business.ps1 一致）：
+/// 所有权边界（P1 定稿语义）：
 /// - Set 前把原始值/类型/存在性记入 HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup（已有备份保留最初记录）；
 /// - Remove 仅恢复/移除本工具写入的 CpuPriorityClass、IoPriority 两个值，按备份精确还原注册表类型；
 /// - 仅当键由本工具创建（原始不存在）且现已为空时删除键；绝不递归删除整个进程键，
@@ -259,7 +259,7 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
         return new PerfOptionsSnapshot
         {
             ProcessKeyExists = ReadFlag(backupKey, "ProcessKeyExists"),
-            // 兼容旧 PowerShell 版备份：旧版把该标志写作 "PerfOptionsExists"（升级场景保留原记录语义）。
+            // 兼容旧 旧版实现备份：旧版把该标志写作 "PerfOptionsExists"（升级场景保留原记录语义）。
             PerfOptionsKeyExists = ReadFlag(backupKey, "PerfOptionsKeyExists") || ReadFlag(backupKey, "PerfOptionsExists"),
             Cpu = ReadPersistedValue(backupKey, "Cpu"),
             Io = ReadPersistedValue(backupKey, "Io"),
@@ -346,7 +346,7 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
         }
     }
 
-    /// <summary>注册表键名清洗（仅用于备份键命名；与 PS 版 Get-SafeRegistryKeyName 一致）。</summary>
+    /// <summary>注册表键名清洗（仅用于备份键命名；沿用旧版实现的清洗规则）。</summary>
     private static string GetSafeKeyName(string name) =>
         Regex.Replace(name, @"[\\/:*?""<>|]", "_");
 }

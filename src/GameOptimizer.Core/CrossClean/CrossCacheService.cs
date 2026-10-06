@@ -8,7 +8,7 @@ namespace GameOptimizer.Core.CrossClean;
 /// </summary>
 public sealed class CrossCacheService : ICrossCacheCleaner
 {
-    /// <summary>检测游戏/客户端是否运行时关注的进程（与 PS 版一致；文件占用会导致删除失败）。</summary>
+    /// <summary>检测游戏/客户端是否运行时关注的进程（沿用旧版实现；文件占用会导致删除失败）。</summary>
     public static readonly string[] LeagueProcessNames =
     [
         "LeagueClient",

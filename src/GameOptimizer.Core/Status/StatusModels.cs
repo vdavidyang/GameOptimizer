@@ -2,7 +2,7 @@ namespace GameOptimizer.Core.Status;
 
 /// <summary>
 /// 一套 WMI 永久事件订阅的完整组合状态：filter、consumer、binding 三要素缺一不可
-/// （对齐 PowerShell 版 Test-WmiSubscriptionExists 的 P1 语义）。
+/// （对齐 旧版实现 Test-WmiSubscriptionExists 的 P1 语义）。
 /// </summary>
 public sealed class WmiSubscriptionState
 {
@@ -53,7 +53,7 @@ public sealed class PowerPlanStatus
     public static PowerPlanStatus Failed(string error) => new() { QuerySucceeded = false, Error = error };
 }
 
-/// <summary>单个游戏进程的 IFEO 优先级状态（语义对齐 PS 版 Get-GamePriorityState：任一值存在即视为已写入）。</summary>
+/// <summary>单个游戏进程的 IFEO 优先级状态（语义沿用旧版实现的优先级状态判定：任一值存在即视为已写入）。</summary>
 public sealed class GamePriorityStatus
 {
     public required string Process { get; init; }

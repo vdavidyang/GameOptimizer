@@ -3,7 +3,7 @@ using GameOptimizer.Core.Domain;
 namespace GameOptimizer.Core.Settings;
 
 /// <summary>
-/// 配置项校验规则（全入口共享的唯一实现，对齐 PowerShell 版 Import-GameList 的语义）：
+/// 配置项校验规则（全入口共享的唯一实现，对齐旧版实现的逐项校验语义）：
 /// Name/Process 不得为空白；Cpu ∈ 1..6（IFEO 语义）；Io ∈ 0..3；反作弊 Priority 必须是合法枚举。
 /// </summary>
 public static class GameSettingsValidator

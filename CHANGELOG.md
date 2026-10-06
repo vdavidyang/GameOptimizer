@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- Refactor P6: the legacy implementation is gone — `src/scripts`
+  (PowerShell core module, `core/` fragments, entry script, in-tree
+  `games.json`), the script entry point `src/启动优化工具.bat`, the WPF
+  shell `src/GuiHost`, the old `scripts/GameOptimizer.nsi`,
+  `scripts/build.ps1`/`build.bat`/`run-tests.ps1`/`run-tests.bat` and the
+  Pester suite `tests/GameOptimizer.Tests.ps1`. Normal user workflows no
+  longer depend on PowerShell in any way: the interactive CLI/TUI and the
+  WPF GUI are superseded by `GameOptimizer.App`, and WMI callbacks already
+  target `GameOptimizer.Worker.exe`. (P6)
+- Refactor P6: the CLI-era CI published Full/GUI/Scripts zips and ran
+  PSScriptAnalyzer/Pester over sources that no longer exist; the release
+  workflow now builds, tests, publishes and packages the .NET solution and
+  ships the single `Setup.exe`. The outdated `docs/使用指南.pdf` (a guide
+  for the removed batch scripts) is replaced by the rewritten markdown
+  guide. (P6)
+
+### Added
+
+- Refactor P6: legacy user-settings import on upgrade — `LegacyUserSettingsImporter`
+  (Core) merges the old per-user and install-directory `games.json` copies
+  into the machine-level store by process name (newest file wins, every
+  conflict recorded), writes atomically and renames each consumed original
+  to `games.json.migrated-<owner>-<timestamp>.bak` without deleting it;
+  it is a no-op once the machine-level file exists, and a failure leaves
+  every original untouched. `LegacyUserSettingsLocator` (Windows) discovers
+  the candidates (`%LocalAppData%\GameOptimizer` per profile plus the
+  current user and the old install directory) and skips inaccessible
+  profiles. (P6)
+- Refactor P6: `AntiCheatSubscriptionRefresher` (Core) mirrors the
+  game-affinity refresher, so App startup can converge an upgraded install
+  to subscriptions whose WQL matches the imported settings (import →
+  subscription migration → refresh). (P6)
+- Refactor P6: the installer removes the legacy entry files only after
+  `migrate-wmi` succeeds — on failure the old script and subscriptions stay
+  in place so the previous version can still be restored — and keeps the
+  old install-directory `games.json` for the importer; uninstall also
+  removes the legacy shortcuts and the per-user `GameOptimizerDataDir`
+  environment variable. (P6)
+
+### Changed
+
+- Refactor P6: the app icon moved from the deleted WPF project into
+  `src/GameOptimizer.App/Assets/AppIcon.ico`; the App project owns it as
+  `<ApplicationIcon>` and publishes it to the application root, `MainWindow`
+  sets the window icon via `AppWindow.SetIcon` from that absolute path, and
+  the NSIS `MUI_ICON`/`MUI_UNICON` follow. (P6)
+- Refactor P6: `Directory.Build.props` dropped the `GameOptimizer.GuiHost`
+  exclusion (every project in the repository is now a `GameOptimizer.*` one);
+  README, `docs/使用指南.md`, `AGENTS.md` and `CONTRIBUTING.md` now describe
+  the WinUI 3 / C# architecture, the machine-level data directory, the
+  upgrade path and the uninstall behavior. (P6)
+
 ### Added
 
 - Refactor P5: full WinUI page set behind a navigation shell — the main

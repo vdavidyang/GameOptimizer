@@ -8,7 +8,7 @@ public sealed record ProcessOptimizationResult(string Target, int ProcessId, Ope
 
 /// <summary>
 /// 即时进程优化结果：环境不支持时 <see cref="EnvironmentSupported"/>=false 且不触碰任何进程；
-/// 否则逐进程给出结局。<see cref="AppliedCount"/> 对齐 PS 版语义（是否至少成功优化一个进程）。
+/// 否则逐进程给出结局。<see cref="AppliedCount"/> 沿用旧版实现语义（是否至少成功优化一个进程）。
 /// </summary>
 public sealed record RuntimeOptimizationResult(
     bool EnvironmentSupported,
@@ -21,14 +21,14 @@ public sealed record RuntimeOptimizationResult(
 }
 
 /// <summary>
-/// 反作弊进程即时优化用例（P3-2，对齐 PS 版 Optimize-RunningProcess 的系统行为）：
+/// 反作弊进程即时优化用例（P3-2，对齐 旧版实现 Optimize-RunningProcess 的系统行为）：
 /// 逐个目标进程设置配置的优先级类，并绑定到最后一个 CPU 核心。
 /// 超过 64 逻辑核心（需处理器组）时单个 Int64 掩码无法跨组表达，保守拒绝并报告（不改变既有策略）。
 /// 进程退出 / 权限拒绝按进程捕获并如实报告；未运行的进程记为跳过。
 /// </summary>
 public sealed class RuntimeOptimizationService
 {
-    /// <summary>单组掩码上限：超过 64 逻辑处理器需要处理器组支持，超出即保守拒绝（对齐 PS 版行为）。</summary>
+    /// <summary>单组掩码上限：超过 64 逻辑处理器需要处理器组支持，超出即保守拒绝（对齐 旧版实现行为）。</summary>
     public const int MaxSupportedLogicalProcessors = 64;
 
     private readonly IProcessController _processes;

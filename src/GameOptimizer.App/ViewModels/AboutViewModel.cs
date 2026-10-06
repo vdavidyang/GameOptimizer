@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 
 namespace GameOptimizer.App.ViewModels;
 
-/// <summary>关于页 ViewModel（P5）：版本、许可证与项目链接；文案与 PS 版 Show-About 一致。</summary>
+/// <summary>关于页 ViewModel（P5）：版本、许可证与项目链接；文案沿用产品既有说明。</summary>
 public partial class AboutViewModel : ObservableObject
 {
     public string ProjectUrl { get; } = "https://github.com/vdavidyang/GameOptimizer";

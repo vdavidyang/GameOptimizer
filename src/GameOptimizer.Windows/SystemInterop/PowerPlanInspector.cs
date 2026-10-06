@@ -70,7 +70,7 @@ public static class PowerPlanOutputParser
                 continue;
             }
 
-            // 名称比较去除 (活动)/(Active) 标记前后空白后包含匹配，与 PS 版 -match 行为等价。
+            // 名称比较去除 (活动)/(Active) 标记前后空白后包含匹配，与旧版实现的行为等价。
             var withoutGuid = trimmed.Remove(match.Index, match.Length);
             var nameIndex = withoutGuid.IndexOf(planName, StringComparison.Ordinal);
             if (nameIndex < 0)
