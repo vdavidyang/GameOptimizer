@@ -13,7 +13,7 @@ out/
 artifacts/
 dist/
 
-# NSIS installer output — written to the repo root by build.ps1 / CI
+# NSIS installer output — written to the repo root by build-winui.ps1 / CI
 GameOptimizer-*-Setup.exe
 
 *.user
@@ -27,12 +27,6 @@ GameOptimizer-*-Setup.exe
 # temp/ holds transient experiment output.
 scratch/
 temp/
-
-# ---------------------------------------------------------------------------
-# Internal docs (intentionally untracked)
-# ---------------------------------------------------------------------------
-# Refactor execution plan; delete the file once the refactor completes.
-docs/refactor-execution-plan.md
 
 # ---------------------------------------------------------------------------
 # Test results / coverage

@@ -1,0 +1,123 @@
+# 架构总览
+
+## 项目定位
+
+GameOptimizer 为配置的游戏和反作弊进程调整 Windows 调度及电源计划设置。UI 通过 Core 用例工作；Windows 项目拥有系统 API；无界面 Worker 执行永久 WMI 回调和维护命令。
+
+依赖方向为：**App / Worker → Core + Windows；Windows → Core；Core 不依赖 Windows、UI、WMI、注册表或 PowerShell。** 若本文与实现不符，以源码为准并记录差异。
+
+## 系统上下文
+
+```mermaid
+flowchart LR
+  subgraph Interactive[交互式进程]
+    Pages[WinUI 页面] --> VMs[ViewModels]
+    VMs --> UseCases[Core 用例]
+  end
+  subgraph Background[后台回调]
+    WMI[WMI 进程创建事件] --> Consumer[CommandLineEventConsumer]
+    Consumer --> Worker[GameOptimizer.Worker.exe]
+    Worker --> UseCases
+  end
+  UseCases --> Ports[Core 接口]
+  Ports -. Windows 实现 .-> Adapters[GameOptimizer.Windows]
+  Adapters --> OS[注册表 / WMI / 进程 / powercfg / 文件系统]
+  Config[(%ProgramData%\GameOptimizer)] --> UseCases
+```
+
+App 和 Worker 在组合根中将 Core 服务与 Windows 适配器接线；Core 不查找或实例化 Windows 服务。
+
+## 项目与职责
+
+| 项目 | 目标框架 | 职责 |
+| --- | --- | --- |
+| `GameOptimizer.Core` | `net10.0` | 领域模型、校验、JSON 配置、用例、状态 DTO、操作结果与接口 |
+| `GameOptimizer.Windows` | `net10.0-windows10.0.19041.0` | WMI、IFEO 注册表、进程、处理器信息、电源计划、ProgramData ACL、路径探测和快捷方式适配器 |
+| `GameOptimizer.App` | `net10.0-windows10.0.19041.0`，`win-x64` | 非 MSIX、自包含 WinUI 3 应用；组合根、NavigationView 外壳、页面和 ViewModel |
+| `GameOptimizer.Worker` | `net10.0-windows10.0.19041.0`，`win-x64` | WMI 回调、旧版迁移、卸载清理、自检和版本输出的无界面 WinExe |
+| `GameOptimizer.Core.Tests` | `net10.0` | 不依赖系统状态的 Core 单元测试 |
+| `GameOptimizer.Windows.Tests` | `net10.0-windows10.0.19041.0` | 适配器解析 / 文件系统测试，以及可选的只读系统集成检查 |
+
+App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用 Core。这些项目引用位于 `GameOptimizer.slnx` 和各自的 `.csproj` 中。
+
+## App 组合根与导航
+
+`src/GameOptimizer.App/App.xaml.cs` 是组合根。其 `BuildServices` 注册 Core 用例、Windows 实现、日志、页面 ViewModel、页面和 `MainWindow`。六个导航页面为：
+
+| 页面 | 主要职责 |
+| --- | --- |
+| 状态总览 | 只读显示配置和当前系统状态 |
+| 自动优化 | 反作弊 / 游戏 WMI 订阅、电源计划、即时操作、一键启用与撤销 |
+| 游戏优先级 | 按进程配置 IFEO CPU / I/O 优先级，并显示写入状态 |
+| 其他工具 | 清理英雄联盟 Cross 缓存、创建桌面快捷方式 |
+| 日志 | 查看 `gui.log` 或 `worker.log`，打开日志目录 |
+| 关于 | 版本、项目、许可证和产品信息 |
+
+页面和 ViewModel 不包含注册表、WMI、`powercfg` 或进程控制代码。XAML 事件处理器只把控件事件交给 ViewModel；系统行为由用例和适配器接口负责。
+
+各页面对异步系统操作使用忙碌门控，并在 UI 线程外运行。操作期间 `UiBusyTracker` 阻止关闭窗口中断系统写入，操作结束后允许关闭。
+
+## 主要运行流程
+
+### 交互式启动
+
+1. `App.OnLaunched` 创建 DI 容器并供应 ProgramData 路径。
+2. 在显示窗口前尝试一次性导入旧用户配置。
+3. 解析并激活 `MainWindow`。
+4. 后台执行旧 WMI 迁移；若本次导入过配置，则按最终配置刷新已启用的订阅。
+
+升级时 NSIS 还会在删除旧入口文件前调用 `Worker.exe migrate-wmi`。安装期迁移与 App 首次启动顺序都属于当前实现的一部分；其与冻结迁移契约的关系见[工程评审计划](engineering-review-execution-plan-2026-10-06.md)和[数据与迁移](data-and-migrations.md)。
+
+### 永久进程优化
+
+```mermaid
+sequenceDiagram
+  participant OS as Windows 进程创建
+  participant WMI as root\subscription
+  participant Worker as Worker（Session 0）
+  participant Core as Core 用例
+  participant Adapter as Windows 适配器
+  OS->>WMI: Win32_Process 创建事件
+  WMI->>Worker: Worker 绝对路径 + 固定命令
+  Worker->>Core: 读取 ProgramData 配置并执行用例
+  Core->>Adapter: 进程控制接口
+  Adapter->>OS: 设置优先级或亲和性
+  Worker->>Worker: 结果写入 worker.log
+```
+
+回调不要求 GUI 常驻，也不依赖交互式用户会话。Worker 不是面向用户的快捷方式或启动项。命令契约与对象所有权见[Windows 系统集成](system-integration.md)。
+
+## Core 用例与设计模式
+
+- **端口与适配器**：Core 定义 `IProcessController`、`IWmiSubscriptionManager`、`IPowerPlanAdapter`、`IGameDataLocations` 等接口；Windows 项目提供实现。
+- **用例服务**：配置 CRUD、IFEO 优先级、运行时优化、订阅管理 / 刷新、状态查询、电源计划、缓存清理、快捷方式和卸载清理各自封装为服务。
+- **带补偿的编排**：`OneClickOptimizationService` 顺序执行步骤，区分成功 / 跳过 / 失败，在步骤间响应取消，并只撤销本次实际改变过状态的步骤。
+- **按所有权还原**：IFEO 首次写入前保存快照；WMI 按本工具标识与对象引用精确删除。
+- **幂等协调**：订阅和电源计划先检查或复用已知对象，避免无控制地重复创建。
+- **结构化状态与故障隔离**：Inspector 将状态输入 `OptimizerStatusService`；单个检查器失败不应抹掉其他区块的结果。
+
+## 数据与系统边界
+
+- 机器配置与日志位于 `%ProgramData%\GameOptimizer`；`ProgramDataLocations` 为 App 和 Worker 提供一致路径。
+- App 与 Worker 共享同一配置；Worker 不依赖交互用户配置文件。
+- 系统写入范围为 IFEO `PerfOptions`、WMI 永久订阅、进程调度 / 亲和性和电源计划。
+- 产品不读写游戏内存。Cross 缓存清理是用户主动发起、受目标路径校验保护的文件操作；不得扩大为游戏安装目录或配置目录清理。
+- 卸载用例清理本工具订阅、还原本工具拥有的 IFEO 值、删除本工具电源计划；配置和日志由安装器按用户选择保留或删除。
+
+## 入口与关键配置
+
+| 路径 | 职责 |
+| --- | --- |
+| `src/GameOptimizer.App/App.xaml.cs` | App 启动、依赖注册、旧配置导入与后台迁移 |
+| `src/GameOptimizer.App/MainWindow.xaml` / `.xaml.cs` | 导航外壳和页面选择 |
+| `src/GameOptimizer.Worker/Program.cs` | Worker 固定命令入口和退出码契约 |
+| `src/GameOptimizer.Core/Domain/KnownIdentifiers.cs` | 稳定 WMI / 电源计划标识；升级兼容名称不得随意改动 |
+| `src/Installer/GameOptimizer.nsi` | 安装、升级、ACL、快捷方式和卸载流程 |
+| `scripts/build-winui.ps1` | Release 构建、测试、发布和可选 NSIS 打包 |
+| `.github/workflows/build-release.yml` | CI 构建与 tag Release 打包 |
+| `global.json` | .NET SDK 基线（10.0.400 及配置的 roll-forward） |
+| `Directory.Build.props` | 统一语言版本、Nullable、确定性构建和 x64 设置 |
+
+## 修改指引
+
+改动功能前，定位对应的 Core 用例、接口、Windows 适配器、App / Worker 调用方及测试。不要把系统访问放进 ViewModel 或 XAML code-behind。涉及 WMI、IFEO、电源计划、迁移或卸载时，先阅读[Windows 系统集成](system-integration.md)，并按[测试与 VM 验收](testing-and-vm-acceptance.md)执行。用户可见行为写入 README 或[使用指南](使用指南.md)；技术文档加入[文档索引](README.md)。

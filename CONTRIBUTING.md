@@ -51,11 +51,19 @@ pwsh scripts/check-repo-hygiene.ps1              # 仓库卫生门禁
 
 ## 文档地图
 
+- `docs/README.md`：技术文档导航、阅读顺序与历史报告索引
 - `README.md`：面向用户的产品说明与构建指引
 - `docs/使用指南.md`：面向用户的使用教程
+- `docs/architecture.md`：项目分层、入口和主要运行流程
+- `docs/system-integration.md`：权限、WMI、IFEO、电源计划、安装与卸载的系统边界
+- `docs/data-and-migrations.md`：配置格式、数据位置、旧版导入与备份语义
+- `docs/testing-and-vm-acceptance.md`：测试层级和隔离 VM 验收矩阵
+- `docs/troubleshooting.md`：日志位置、只读诊断和问题处理
+- `DESIGN.md`：WinUI 界面设计规范（英文）
+- `docs/engineering-review-execution-plan-2026-10-06.md`：当前工程评审与后续任务（进行中，收口后归档至 `docs/archive/`）
 - `AGENTS.md`：面向 AI / 新维护者的架构地图与踩坑约束（改动破坏性系统行为时必须更新）
-- `docs/refactor-p0-baseline.md` ~ `docs/refactor-p6-report.md`：重构各阶段报告（历史记录）
-- `docs/refactor-execution-plan.md`：重构执行计划（**被 gitignore 的本地工作文档，新克隆中不存在**；如需记录验证清单更新，写入阶段报告或 CHANGELOG）
+- `docs/archive/refactor-p0-baseline.md` ~ `docs/archive/refactor-p6-report.md`：重构各阶段报告（历史记录）
+- `docs/archive/refactor-execution-plan.md`：重构执行计划（历史存档，与 P0–P6 报告一同保留；文内路径为归档前布局）
 - `CHANGELOG.md`：Keep a Changelog 格式，新条目写入 `[Unreleased]`
 
 ## 分支规范

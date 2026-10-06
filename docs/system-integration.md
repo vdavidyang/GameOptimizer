@@ -1,0 +1,113 @@
+# Windows 系统集成
+
+本文说明 GameOptimizer 拥有的 Windows 系统状态、Worker 的调用方式，以及卸载时会恢复或删除哪些内容。修改这些行为前，也要执行[测试与 VM 验收](testing-and-vm-acceptance.md)中的隔离虚拟机清单。
+
+## 权限与进程模型
+
+- 安装器要求管理员权限，以便安装到 Program Files、写入机器级注册表、设置 ProgramData ACL 并注册 WMI 订阅。
+- App 清单要求管理员权限。UI 通过 Core 用例操作；Windows 适配器负责系统访问。
+- 永久 WMI 命令行消费者在非交互式系统上下文（Session 0）启动 `GameOptimizer.Worker.exe`。WMI 回调不依赖 GUI 常驻。
+- Worker 是内部 WinExe；不要为它增加普通用户快捷方式、启动项、交互输入或控制台 UI。
+- Worker 日志位于 `%ProgramData%\GameOptimizer\logs\worker.log`，GUI 日志位于同目录的 `gui.log`。
+
+当前发行说明称安装包尚未做 Authenticode 签名。由于产品要求提权并注册永久回调，建议评估代码签名与可验证的发布哈希，详见[工程评审计划](engineering-review-execution-plan-2026-10-06.md)。
+
+## WMI 永久事件订阅
+
+订阅位于 `root\subscription`，由 `__EventFilter`、`CommandLineEventConsumer` 和 `__FilterToConsumerBinding` 三部分组成。
+
+| 用途 | Filter 名称 | Consumer 名称 | Worker 命令 |
+| --- | --- | --- | --- |
+| 反作弊进程优化 | `SGuardProcessCreated` | `SGuardOptimizerConsumer` | `optimize-anticheat` |
+| 游戏进程亲和性 | `GameProcessCreated` | `GameAffinityOptimizerConsumer` | `optimize-game-affinity` |
+
+Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造监听 `Win32_Process` 创建事件的 WQL，轮询间隔为 5 秒。Consumer 命令包含带引号的 Worker 绝对路径和明确的工作目录，不依赖 PATH 或用户环境变量。
+
+### 所有权与失败规则
+
+- 只有 filter、consumer、binding 全部存在且检查结果完整时，订阅才算完整。
+- 创建时只清理本工具的精确命名对象；然后建立三部分、验证结果，并尽可能回滚部分创建。
+- 删除顺序是先 binding，再 filter 和 consumer。Binding 依据被引用对象的 `__RELPATH` 精确匹配；禁止按子串广泛清理。
+- 部分创建或删除必须报告失败。“filter 存在”不能用来证明订阅已启用。
+- 旧版迁移按 Consumer 命令中引用的 `SetAntiCheatOptimizer.ps1` 识别旧订阅。该文件名和当前稳定标识属于升级兼容契约，未经迁移不得改名。
+
+### 回调行为
+
+- **反作弊进程**：`RuntimeOptimizationService` 读取反作弊配置，为正在运行的进程设置对应优先级，并使用掩码绑定到最后一个逻辑处理器。未运行进程会跳过，逐进程错误会报告。超过 64 个逻辑处理器时，该掩码不能跨处理器组指定末核，因此返回不支持且不改动进程。
+- **游戏亲和性**：`GameAffinityService` 读取每个已配置游戏的当前亲和性掩码并清除 bit 0，其余位保持不变。进程若只允许核心 0，会被跳过，因为清除此位会导致无可用处理器。
+- **处理器组策略待对齐**：`AGENTS.md` 的冻结规则要求所有亲和性优化在逻辑处理器数超过 64 时拒绝；当前反作弊路径有该检查，游戏亲和性路径没有，且实现注释认为只清 bit 0 可以兼容。解决差异前，不要笼统宣称所有亲和性操作都支持或都拒绝多于 64 个逻辑处理器。该问题已列入工程评审计划。
+- IFEO 优先级在进程启动时生效；修改 IFEO 不会追溯改变已经运行的进程。WMI 回调是另一个面向新进程创建事件的即时路径。
+
+## IFEO 优先级所有权
+
+Windows 适配器只写入以下值：
+
+```text
+HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<process>\PerfOptions
+  CpuPriorityClass
+  IoPriority
+```
+
+首次写入前，适配器把两个值的原有存在状态、内容、注册表类型，以及相关键的存在状态，保存到 `HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup`。已有快照不会被之后再次写入的值覆盖。
+
+还原时只触及本工具拥有的两个值，并精确恢复原类型。不得递归删除进程键；其他工具写入的 `Debugger`、`GlobalFlag` 等内容必须保留。本工具创建的键只有在为空时才删除。没有本工具备份时返回 `NotOwned`，不执行写入。
+
+## 电源计划所有权
+
+- 产品方案的稳定名称为 `游戏专用高性能`，GUID 为 `af527407-532b-4391-90c8-5e943dd66c90`。
+- 新方案从 Windows 内置“高性能”模板 GUID 复制而来；重复启用时复用并更新已有方案。
+- 激活本工具方案前，`PowerPlanStateStore` 保存原活动方案 GUID。若删除时无法读取当前活动方案，操作会取消，避免在不知道还原目标时删除当前方案。
+- 若原方案记录缺失、已不存在或切换失败，移除流程会回退到内置“平衡”方案；恢复 / 切换成功后才删除本工具方案。
+- 每条 `powercfg` 调用都检查退出码并报告失败；方案解析使用 GUID，不依赖本地化显示名称。
+
+## 数据目录与 ACL
+
+`ProgramDataLocations` 为 App 和 Worker 提供一致路径：
+
+```text
+%ProgramData%\GameOptimizer\games.json
+%ProgramData%\GameOptimizer\logs\gui.log
+%ProgramData%\GameOptimizer\logs\worker.log
+```
+
+NSIS 使用 SID 设置 ACL：SYSTEM 和 Administrators 完全控制，Users 只读 / 执行，关闭继承。若目录不存在，`DataDirectoryProvisioner` 会建立相同基线；若目录已存在，它不会重写 ACL。因此正常安装的 ACL 加固路径是安装器。数据格式与导入规则见[数据与迁移](data-and-migrations.md)。
+
+## Worker 命令契约
+
+Worker 每次只接收一个固定命令：
+
+| 命令 | 调用方 / 效果 |
+| --- | --- |
+| `optimize-anticheat` | WMI 回调；设置反作弊进程优先级并绑定末核 |
+| `optimize-game-affinity` | WMI 回调；从进程当前亲和性掩码清除核心 0 |
+| `migrate-wmi` | NSIS 升级路径；把旧脚本订阅迁移为 Worker 回调 |
+| `uninstall` | NSIS 卸载路径；移除本工具 WMI 订阅、还原 IFEO 值、删除本工具电源计划 |
+| `selfcheck` | 检查版本、数据目录和 ACL |
+| `--version` | 输出 Worker 版本 |
+
+退出码：`0` 成功、`1` 执行失败、`2` 用法错误。回调命令与工作目录显式设置；不得改为通过 PATH 查找 Worker。
+
+## 升级与卸载的系统影响
+
+升级时 NSIS 调用 `Worker.exe migrate-wmi`。只有退出码为 0 才删除旧版脚本 / WPF 入口；失败时旧脚本和订阅保留，以便旧版回退。旧安装目录中的 `games.json` 保留为后续导入来源。
+
+首次启动 App 时，程序在窗口显示前导入旧用户设置，随后后台执行一次旧 WMI 迁移；若本次导入过配置，再按最终配置刷新已启用订阅。因此 WMI 迁移不只发生在安装阶段：安装器先执行迁移门控，App 首次启动还会进行导入和刷新。该两阶段流程与冻结的导入 → 迁移 → 刷新顺序之间的关系需要正式验收，详见[数据与迁移](data-and-migrations.md)和工程评审计划。
+
+删除安装文件前，NSIS 调用 `Worker.exe uninstall`。Worker 先移除本工具两条订阅、还原本工具拥有的 IFEO 值并删除本工具电源计划；安装器再删除程序并询问是否删除 ProgramData 配置与日志。用户选择保留时数据保留。
+
+## Cross 缓存清理
+
+产品“不会修改游戏文件”的边界有一项明确例外：用户主动使用 Cross 缓存清理时，会删除经过校验的英雄联盟 `Cross` 缓存目录内容。`CrossCacheService` 校验目标并检查游戏进程是否运行。该文件操作与调度、WMI、IFEO 和电源计划分开。必须明确显示目标、确认影响和处理结果；不得扩展到游戏安装目录或配置目录。
+
+## 手动只读检查
+
+以下命令只读取订阅命名空间，不会修改系统：
+
+```powershell
+$ns = 'root\subscription'
+Get-CimInstance -Namespace $ns -ClassName __EventFilter
+Get-CimInstance -Namespace $ns -ClassName CommandLineEventConsumer
+Get-CimInstance -Namespace $ns -ClassName __FilterToConsumerBinding
+```
+
+不要用通配符或子串删除 WMI 对象。按本工具所有权标识排查，并参阅[故障排查](troubleshooting.md)。
