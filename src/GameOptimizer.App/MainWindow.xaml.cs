@@ -40,12 +40,37 @@ public sealed partial class MainWindow : Window
 
         Title = "GameOptimizer";
         AppWindow.ResizeClient(new global::Windows.Graphics.SizeInt32(1040, 720));
+        ApplyWindowIcon(logger);
 
         Nav.SelectedItem = Nav.MenuItems[0];
         ContentFrame.Content = statusPage;
 
         AppWindow.Closing += OnAppWindowClosing;
         _tracker.Changed += OnTrackerChanged;
+    }
+
+    /// <summary>
+    /// 窗口图标按绝对路径加载（资产随应用目录发布）。图标缺失或格式异常只记录，
+    /// 不影响窗口显示 —— 与 P2 报告的图标加载纪律一致（不用 pack URI）。
+    /// </summary>
+    private void ApplyWindowIcon(ILogger logger)
+    {
+        try
+        {
+            var iconPath = Path.Combine(AppContext.BaseDirectory, "AppIcon.ico");
+            if (File.Exists(iconPath))
+            {
+                AppWindow.SetIcon(iconPath);
+            }
+            else
+            {
+                logger.LogWarning("窗口图标不存在，使用默认图标：{IconPath}", iconPath);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "加载窗口图标失败，使用默认图标");
+        }
     }
 
     private void OnNavSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)

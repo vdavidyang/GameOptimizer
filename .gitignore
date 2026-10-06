@@ -61,7 +61,7 @@ coverage*.xml
 !docs/images/**
 !**/docs/images/**
 # App icon — required by csproj <ApplicationIcon> and NSIS MUI_ICON/MUI_UNICON
-!src/GuiHost/Assets/AppIcon.ico
+!src/GameOptimizer.App/Assets/AppIcon.ico
 
 # ---------------------------------------------------------------------------
 # IDE / editor
