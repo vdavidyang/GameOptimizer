@@ -223,6 +223,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Converged the unbacked performance and safety wording in user-facing copy
+  (engineering review DOC-01): README and the user guide no longer promise
+  unconditional safety ("绝对安全") or a measured "10–20 FPS" gain — the ban /
+  FPS FAQ answers now state that the tool only adjusts system scheduling
+  rules (IFEO / WMI subscriptions / power plan) without touching game memory
+  or files, that the author's long-term personal use found no issues but that
+  is not a guarantee (anti-cheat policies may change, evaluate on your own),
+  and that there is no universal FPS number: results depend on hardware, game
+  and background load, so judge by toggling the optimizations on and off on
+  your own machine. The intro, feature list, optimization-principle notes and
+  preconditions now describe the scheduling mechanism, its limits and the
+  revert boundary instead of promising outcomes, and the About page separates
+  the product description from an actual disclaimer (new
+  `AboutViewModel.Disclaimer` consistent with the docs); the NSIS welcome
+  text already described mechanics only. (2026-10-07)
+
 - Converged the app's shared visual rules and made the fixed-width layouts
   adaptive (engineering review UI-01): a new project-level style dictionary
   `src/GameOptimizer.App/Styles/AppStyles.xaml` (merged in `App.xaml`) is the

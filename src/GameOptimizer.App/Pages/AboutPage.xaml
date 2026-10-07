@@ -19,8 +19,11 @@
 
             <TextBlock Text="{x:Bind ViewModel.SupportNote}" FontSize="13" TextWrapping="Wrap" />
 
-            <TextBlock Text="免责声明" Style="{StaticResource AppCardTitleStyle}" Margin="0,8,0,0" />
+            <TextBlock Text="产品说明" Style="{StaticResource AppCardTitleStyle}" Margin="0,8,0,0" />
             <TextBlock Text="{x:Bind ViewModel.Description}" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+
+            <TextBlock Text="免责声明" Style="{StaticResource AppCardTitleStyle}" Margin="0,8,0,0" />
+            <TextBlock Text="{x:Bind ViewModel.Disclaimer}" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
 
             <TextBlock Text="GitHub 主页（欢迎 Star / Issue / PR）：" FontSize="13" Margin="0,8,0,0" />
             <TextBlock Text="{x:Bind ViewModel.ProjectUrl}" Style="{StaticResource AppSecondaryTextStyle}" />
