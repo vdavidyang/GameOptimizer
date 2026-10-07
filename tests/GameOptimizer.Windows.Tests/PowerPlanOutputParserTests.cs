@@ -101,4 +101,57 @@ public sealed class PowerPlanOutputParserTests
         Assert.Equal("Game Plan", schemes[1].Name);
         Assert.False(schemes[1].IsActive);
     }
+
+    /// <summary>
+    /// VM-01 本机验收（2026-10-07，Windows 10 22H2 zh-CN）捕获的真实 /list 输出格式：
+    /// 名称被 ASCII 括号包裹、活动方案在括号后带尾部星号。此前解析把 "(名称) *" 整体当作
+    /// 名称，导致 FindByName 严格相等永远失配 —— 重复启用不会复用（duplicatescheme 同
+    /// GUID 失败）、删除误报"无需删除"（电源方案残留）。回归锁定：名称必须剥到纯文本。
+    /// </summary>
+    [Fact]
+    public void ParseSchemes_Win10ZhCnParenthesizedNames_StripsParensAndActiveAsterisk()
+    {
+        const string output = """
+            以下电源计划在系统上可用:
+
+              电源方案 GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (平衡)
+              电源方案 GUID: aa7369b5-3efd-4089-bbad-f8ff309ab0b0  (卓越性能)
+              电源方案 GUID: af527407-532b-4391-90c8-5e943dd66c90  (游戏专用高性能) *
+              电源方案 GUID: eaa02c79-7ad5-418c-848e-c1d8ac656a08  (Driver Booster Power Plan)
+            """;
+
+        var schemes = PowerPlanOutputParser.ParseSchemes(output);
+
+        Assert.Equal(4, schemes.Count);
+        Assert.Equal("平衡", schemes[0].Name);
+        Assert.False(schemes[0].IsActive);
+        Assert.Equal("游戏专用高性能", schemes[2].Name);
+        Assert.Equal("af527407-532b-4391-90c8-5e943dd66c90", schemes[2].Guid);
+        Assert.True(schemes[2].IsActive);
+        Assert.Equal("Driver Booster Power Plan", schemes[3].Name);
+        Assert.False(schemes[3].IsActive);
+
+        // PowerPlanService 的重复启用/删除按名称精确匹配查找方案 —— 必须命中剥壳后的名称。
+        var plan = schemes.FirstOrDefault(s => s.Name == PlanName);
+        Assert.NotNull(plan);
+    }
+
+    [Fact]
+    public void ParseSchemes_Win11ZhCnAsteriskInsideParens_StripsToBareName()
+    {
+        const string output = """
+            以下电源计划在系统上可用:
+
+              电源方案 GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  ( * 平衡 * )
+              电源方案 GUID: af527407-532b-4391-90c8-5e943dd66c90  (游戏专用高性能)
+            """;
+
+        var schemes = PowerPlanOutputParser.ParseSchemes(output);
+
+        Assert.Equal(2, schemes.Count);
+        Assert.True(schemes[0].IsActive);
+        Assert.Equal("平衡", schemes[0].Name);
+        Assert.False(schemes[1].IsActive);
+        Assert.Equal("游戏专用高性能", schemes[1].Name);
+    }
 }

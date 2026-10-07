@@ -12,6 +12,20 @@ public sealed class WmiSubscriptionInspector : IWmiSubscriptionInspector
 {
     public WmiSubscriptionState Inspect(string filterName, string consumerName)
     {
+        try
+        {
+            return InspectCore(filterName, consumerName);
+        }
+        catch (Exception ex)
+        {
+            // WMI 服务不可用 / 访问被拒等场景必须折算为"查询失败"结果而不是异常逃逸：
+            // 迁移用例按 QuerySucceeded=false 走"如实失败、旧订阅原样保留"分支并写入日志。
+            return WmiSubscriptionState.Failed(filterName, consumerName, ex.Message);
+        }
+    }
+
+    private static WmiSubscriptionState InspectCore(string filterName, string consumerName)
+    {
         var scope = new ManagementScope(WmiNamespaces.Subscription);
 
         var filter = GetSingleInstance(scope, WmiClasses.EventFilter, filterName);

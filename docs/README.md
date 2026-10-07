@@ -20,6 +20,7 @@
 | [Windows 系统集成](system-integration.md) | 权限、IFEO 所有权、WMI 订阅、亲和性、电源计划、安装与卸载 |
 | [数据与迁移](data-and-migrations.md) | `games.json`、ProgramData 路径与 ACL、旧配置导入、迁移顺序和备份 |
 | [测试与 VM 验收](testing-and-vm-acceptance.md) | 确定性测试、环境门控集成检查、安装与系统行为验收清单 |
+| [VM-01 全链路验收记录（2026-10-07）](vm-acceptance-2026-10-07.md) | 开发机全链路验收矩阵结果、验收期间修复的缺陷、发现与未验收项 |
 | [故障排查](troubleshooting.md) | 症状、日志位置、只读诊断和后续处理 |
 | [工程评审执行计划（2026-10-06，进行中）](engineering-review-execution-plan-2026-10-06.md) | 评估结论、优先级、后续任务、候选功能和验收条件 |
 

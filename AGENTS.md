@@ -51,7 +51,7 @@ These are hard boundaries that must never be violated:
 # (This is a review-enforced policy — TreatWarningsAsErrors is deliberately NOT set.)
 dotnet build GameOptimizer.slnx -c Release --nologo
 
-# All deterministic tests (Core 142 + App 46 + Windows 62 at the time of writing, all green).
+# All deterministic tests (Core 142 + App 46 + Windows 64 at the time of writing, all green).
 # Real-system integration tests auto-skip unless GAMEOPTIMIZER_ITEST=1.
 dotnet test GameOptimizer.slnx -c Release --nologo
 
