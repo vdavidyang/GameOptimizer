@@ -450,6 +450,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Concurrent access to the shared WMI subscription manager singleton is now
+  serialized (engineering review CONC-01): `WmiSubscriptionManager` guards its
+  `Inspect` / `Create` / `Remove` methods with a `SemaphoreSlim(1,1)` gate
+  inside the Windows adapter, so the app-startup background migration /
+  refresher can no longer race UI subscription toggles on the non-thread-safe
+  `System.Management` objects or interleave the three-part create/rollback
+  sequence. The raw WMI operation bodies moved verbatim into an internal
+  `WmiSubscriptionOperations` seam (ownership semantics, exact `__RELPATH`
+  matching and the public interface unchanged); five deterministic concurrency
+  tests lock the mutual-exclusion semantics via that seam (Windows.Tests
+  baseline 64 → 69). Isolated-VM acceptance deferred to the next WMI-touching
+  task — no system-behavior change. (2026-10-07)
+
 - Documentation: repaired 23 broken relative links in the 2026-10-06
   review-task archive and the open-risks registry — the targets live in
   `docs/` or the repo root, one or two `../` levels deeper than written,

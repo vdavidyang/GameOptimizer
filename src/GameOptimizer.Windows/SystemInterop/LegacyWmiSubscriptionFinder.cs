@@ -52,8 +52,8 @@ public sealed class LegacyWmiSubscriptionFinder : ILegacyWmiSubscriptionFinder, 
             }
 
             var consumerRelPath = consumer.GetPropertyValue("__RELPATH") as string;
-            WmiSubscriptionManager.DeleteReferencingBindings(scope, null, consumerRelPath);
-            WmiSubscriptionManager.TryDelete(consumer);
+            WmiSubscriptionOperations.DeleteReferencingBindings(scope, null, consumerRelPath);
+            WmiSubscriptionOperations.TryDelete(consumer);
 
             // 与该消费者绑定的筛选器：已无任何绑定引用才删除（保守保留共享筛选器）。
             foreach (var filter in subscription.Filters)
@@ -123,7 +123,7 @@ public sealed class LegacyWmiSubscriptionFinder : ILegacyWmiSubscriptionFinder, 
             return; // 仍被其他订阅引用（可能是共享筛选器），保守保留。
         }
 
-        WmiSubscriptionManager.TryDelete(filter);
+        WmiSubscriptionOperations.TryDelete(filter);
     }
 
     private static bool HasBindingReferencing(ManagementScope scope, string? filterRelPath)
