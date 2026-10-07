@@ -1,30 +1,26 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using GameOptimizer.Core.CrossClean;
-using GameOptimizer.Core.Shortcuts;
 using Microsoft.Extensions.Logging;
 
 namespace GameOptimizer.App.ViewModels;
 
 /// <summary>
 /// 其他工具页 ViewModel（P5）：Cross 清理（自动探测 / 手动路径 / 进程占用阻断后经用户明确
-/// 确认再忽略重试）与桌面快捷方式创建。失败项与占用进程如实展示，不谎报成功。
+/// 确认再忽略重试）。失败项与占用进程如实展示，不谎报成功。
 /// </summary>
 public partial class ToolsViewModel : ObservableObject
 {
     private readonly CrossCacheService _crossCleaner;
-    private readonly DesktopShortcutService _shortcuts;
     private readonly UiBusyTracker _tracker;
     private readonly ILogger<ToolsViewModel> _logger;
 
     public ToolsViewModel(
         CrossCacheService crossCleaner,
-        DesktopShortcutService shortcuts,
         UiBusyTracker tracker,
         ILogger<ToolsViewModel> logger)
     {
         _crossCleaner = crossCleaner;
-        _shortcuts = shortcuts;
         _tracker = tracker;
         _logger = logger;
     }
@@ -67,20 +63,6 @@ public partial class ToolsViewModel : ObservableObject
             var request = new CrossCleanRequest { ManualInstallPath = manual, IgnoreRunningProcesses = true };
             var result = await Task.Run(() => _crossCleaner.Clean(request));
             ApplyCrossResult(result);
-        });
-    }
-
-    /// <summary>创建桌面快捷方式。</summary>
-    [RelayCommand(CanExecute = nameof(CanRun))]
-    private async Task CreateShortcutAsync()
-    {
-        await RunExclusiveAsync("创建桌面快捷方式", async () =>
-        {
-            var result = await Task.Run(() => _shortcuts.CreateAppDesktopShortcut());
-            LastMessage = result.Succeeded
-                ? $"桌面快捷方式已创建：{result.ShortcutPath}"
-                : $"创建桌面快捷方式失败：{result.Error}";
-            _logger.LogInformation("创建桌面快捷方式：{Message}", LastMessage);
         });
     }
 
@@ -128,7 +110,6 @@ public partial class ToolsViewModel : ObservableObject
         IsBusy = true;
         CleanCrossCommand.NotifyCanExecuteChanged();
         CleanCrossIgnoreRunningCommand.NotifyCanExecuteChanged();
-        CreateShortcutCommand.NotifyCanExecuteChanged();
         using (_tracker.Begin())
         {
             try
@@ -146,7 +127,6 @@ public partial class ToolsViewModel : ObservableObject
                 IsBusy = false;
                 CleanCrossCommand.NotifyCanExecuteChanged();
                 CleanCrossIgnoreRunningCommand.NotifyCanExecuteChanged();
-                CreateShortcutCommand.NotifyCanExecuteChanged();
             }
         }
     }

@@ -406,6 +406,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The in-app "create desktop shortcut" tool migrated from the legacy
+  PowerShell implementation: the NSIS installer already creates the
+  desktop shortcut, so the Core use case (`DesktopShortcutService`), the
+  `IShortcutService` port, the `WindowsShortcutService` adapter
+  (WScript.Shell COM), the tools-page card, the `ToolsViewModel` command
+  and the DI registrations were removed, and the affected docs were
+  synced. Installer-created desktop / start-menu shortcuts and the
+  legacy-shortcut cleanup during uninstall are unaffected. (2026-10-07)
 - Refactor P6: the legacy implementation is gone — `src/scripts`
   (PowerShell core module, `core/` fragments, entry script, in-tree
   `games.json`), the script entry point `src/启动优化工具.bat`, the WPF

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    GameOptimizer.Windows — 注册表、WMI、进程、电源计划、文件与快捷方式适配器。
+    GameOptimizer.Windows — 注册表、WMI、进程、电源计划与文件适配器。
     实现 GameOptimizer.Core 定义的接口（依赖方向：Windows 实现 Core，见计划 §2）。
   -->
   <PropertyGroup>

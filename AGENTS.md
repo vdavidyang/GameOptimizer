@@ -4,7 +4,7 @@ This file provides guidance to Agents when working with code in this mono reposi
 
 ## Project Overview
 
-**GameOptimizer** is a Windows gaming-performance tool that reduces game stutter and improves LOW frames by adjusting the **CPU priority, I/O priority and CPU affinity of game / anti-cheat processes**, creating a **dedicated game power plan**, and providing **League of Legends Cross cache cleanup** and **desktop shortcut** helpers.
+**GameOptimizer** is a Windows gaming-performance tool that reduces game stutter and improves LOW frames by adjusting the **CPU priority, I/O priority and CPU affinity of game / anti-cheat processes**, creating a **dedicated game power plan**, and providing a **League of Legends Cross cache cleanup** helper.
 
 Unattended auto-optimization is the core mechanism: **WMI permanent event subscriptions** (`root\subscription`) fire on process creation and invoke a headless Worker in the system context, so optimizations apply the moment an anti-cheat or game process starts — no app needs to be running.
 
@@ -112,7 +112,6 @@ GameOptimizer/
 │   │   ├── Operations/            # OneClickOptimizationService + shared operation-result vocabulary
 │   │   ├── PowerPlan/             # Power plan use case
 │   │   ├── CrossClean/            # Cross cache use case (path probing is a Windows adapter)
-│   │   ├── Shortcuts/             # Desktop shortcut use case
 │   │   ├── Status/                # OptimizerStatusService + structured DTOs
 │   │   ├── Maintenance/           # Uninstall cleanup use case
 │   │   ├── IO/                    # IGameDataLocations
@@ -123,8 +122,7 @@ GameOptimizer/
 │   │   │                          #   PowerPlanAdapter + PowerCfgRunner + PowerPlanInspector
 │   │   ├── IO/                    # ProgramDataLocations, DataDirectoryProvisioner (ACL hardening),
 │   │   │                          #   LegacyUserSettingsLocator, PowerPlanStateStore
-│   │   ├── CrossClean/            # LoLPathProber (WeGame/Riot/registry/config.json), RunningProcessScanner
-│   │   └── Shortcuts/             # WindowsShortcutService (WScript.Shell COM)
+│   │   └── CrossClean/            # LoLPathProber (WeGame/Riot/registry/config.json), RunningProcessScanner
 │   ├── GameOptimizer.Worker/      # Headless Worker (WinExe, single Program.cs): WMI callbacks + maintenance commands,
 │   │                              #   exit codes 0/1/2
 │   └── Installer/GameOptimizer.nsi # NSIS installer script (the only distribution form is Setup.exe)
@@ -170,16 +168,15 @@ GameOptimizer/
 - **Optimization**: `GamePriorityService` (IFEO), `RuntimeOptimizationService` + `GameAffinityService` (running-process priority/affinity), `AntiCheatSubscriptionService` / `GameAffinitySubscriptionService` (create/enable), `AntiCheatSubscriptionRefresher` / `GameAffinitySubscriptionRefresher` (rebuild WQL from current settings), `WmiLegacySubscriptionMigrator`, `WmiQueryBuilder` (WQL quote escaping)
 - **Operations**: `OneClickOptimizationService` (applies every step in sequence, streams progress, honours cancellation between steps, reverts exactly the steps that changed system state) and the shared `Succeeded/Failed/Skipped` result vocabulary
 - **Status**: `OptimizerStatusService` orchestrating read-only inspectors into structured DTOs — any single inspector failure isolates to its own section
-- **Others**: `PowerPlanService`, `CrossCacheService` (probing separated from deletion), `DesktopShortcutService`, `UninstallCleanupService`, `FileLoggerProvider` (5 MB rolling)
+- **Others**: `PowerPlanService`, `CrossCacheService` (probing separated from deletion), `UninstallCleanupService`, `FileLoggerProvider` (5 MB rolling)
 
-**Rule**: Core defines interfaces (`IProcessPriorityStore`, `IWmiSubscriptionManager`, `IPowerPlanAdapter`, `ICrossCacheCleaner`, `IShortcutService`, …) and must never reference WinUI, WMI, the registry, or `System.Management`.
+**Rule**: Core defines interfaces (`IProcessPriorityStore`, `IWmiSubscriptionManager`, `IPowerPlanAdapter`, `ICrossCacheCleaner`, …) and must never reference WinUI, WMI, the registry, or `System.Management`.
 
 ### GameOptimizer.Windows (`src/GameOptimizer.Windows/`)
 
 - **SystemInterop/**: `IfeoPriorityStore` (snapshot before write, exact-kind restore, `NotOwned` reported as non-failure), `WmiSubscriptionManager` + `WmiSubscriptionInspector` (three-part verification, rollback on partial failure, idempotent), `LegacyWmiSubscriptionFinder` (discovery + precise removal of subscriptions referencing `SetAntiCheatOptimizer.ps1`), `WindowsProcessController`, `WindowsSystemInformation` (>64-logical-processor detection), `PowerPlanAdapter` / `PowerCfgRunner` / `PowerPlanInspector` (exit-code checked `powercfg`, locale-safe GUID parsing)
 - **IO/**: `ProgramDataLocations` (single source of data/log paths), `DataDirectoryProvisioner` (ACL hardening fallback), `LegacyUserSettingsLocator` (per-profile discovery, skips inaccessible profiles), `PowerPlanStateStore` (persists the previously active scheme)
 - **CrossClean/**: `LoLPathProber` (WeGame / Riot defaults, registry, `config.json`, uninstall entries), `RunningProcessScanner`
-- **Shortcuts/**: `WindowsShortcutService` (WScript.Shell COM via IDispatch)
 
 ### GameOptimizer.Worker (`src/GameOptimizer.Worker/`)
 

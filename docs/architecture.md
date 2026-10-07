@@ -32,7 +32,7 @@ App 和 Worker 在组合根中将 Core 服务与 Windows 适配器接线；Core 
 | 项目 | 目标框架 | 职责 |
 | --- | --- | --- |
 | `GameOptimizer.Core` | `net10.0` | 领域模型、校验、JSON 配置、用例、状态 DTO、操作结果与接口 |
-| `GameOptimizer.Windows` | `net10.0-windows10.0.19041.0` | WMI、IFEO 注册表、进程、处理器信息、电源计划、ProgramData ACL、路径探测和快捷方式适配器 |
+| `GameOptimizer.Windows` | `net10.0-windows10.0.19041.0` | WMI、IFEO 注册表、进程、处理器信息、电源计划、ProgramData ACL 和路径探测适配器 |
 | `GameOptimizer.App` | `net10.0-windows10.0.19041.0`，`win-x64` | 非 MSIX、自包含 WinUI 3 应用；组合根、NavigationView 外壳、页面和 ViewModel |
 | `GameOptimizer.Worker` | `net10.0-windows10.0.19041.0`，`win-x64` | WMI 回调、旧版迁移、卸载清理、自检和版本输出的无界面 WinExe |
 | `GameOptimizer.Core.Tests` | `net10.0` | 不依赖系统状态的 Core 单元测试 |
@@ -49,7 +49,7 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 | 状态总览 | 只读显示配置和当前系统状态 |
 | 自动优化 | 反作弊 / 游戏 WMI 订阅、电源计划、即时操作、一键启用与撤销 |
 | 游戏优先级 | 按进程配置 IFEO CPU / I/O 优先级，并显示写入状态 |
-| 其他工具 | 清理英雄联盟 Cross 缓存、创建桌面快捷方式 |
+| 其他工具 | 清理英雄联盟 Cross 缓存 |
 | 日志 | 查看 `gui.log` 或 `worker.log`，打开日志目录 |
 | 关于 | 版本、项目、许可证和产品信息 |
 
@@ -90,7 +90,7 @@ sequenceDiagram
 ## Core 用例与设计模式
 
 - **端口与适配器**：Core 定义 `IProcessController`、`IWmiSubscriptionManager`、`IPowerPlanAdapter`、`IGameDataLocations` 等接口；Windows 项目提供实现。
-- **用例服务**：配置 CRUD、IFEO 优先级、运行时优化、订阅管理 / 刷新、状态查询、电源计划、缓存清理、快捷方式和卸载清理各自封装为服务。
+- **用例服务**：配置 CRUD、IFEO 优先级、运行时优化、订阅管理 / 刷新、状态查询、电源计划、缓存清理和卸载清理各自封装为服务。
 - **带补偿的编排**：`OneClickOptimizationService` 顺序执行步骤，区分成功 / 跳过 / 失败，在步骤间响应取消，并只撤销本次实际改变过状态的步骤。
 - **按所有权还原**：IFEO 首次写入前保存快照；WMI 按本工具标识与对象引用精确删除。
 - **幂等协调**：订阅和电源计划先检查或复用已知对象，避免无控制地重复创建。
