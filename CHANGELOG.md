@@ -223,6 +223,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Centralized NuGet package versions (engineering review MAINT-01): a new
+  root-level `Directory.Packages.props` (`ManagePackageVersionsCentrally=true`)
+  is the single source for all ten package versions, and the seven project
+  files declare `PackageReference` by id only — upgrading a dependency now
+  edits one file instead of the places where each duplicated version string
+  previously lived (`Microsoft.Extensions.Logging` 10.0.11 in App / Core /
+  Worker; the Test.Sdk / xunit / runner trio in all three test projects).
+  Versions were copied verbatim and the resolved graph is unchanged: a
+  `dotnet list package --include-transitive` snapshot of all 104 top-level
+  and transitive packages taken before the change diffed identical against a
+  clean re-restore after it, including the explicit
+  `Microsoft.WindowsAppSDK.InteractiveExperiences` 2.1.9 pin that avoids
+  NU1603. The auto-optimize ViewModel orchestration stays under observation
+  per the review plan: `AutoOptimizeViewModel` (489 lines) has not changed
+  since the TEST-02 interaction tests landed, so its extraction trigger has
+  not fired. (2026-10-07)
+
 - Converged the unbacked performance and safety wording in user-facing copy
   (engineering review DOC-01): README and the user guide no longer promise
   unconditional safety ("绝对安全") or a measured "10–20 FPS" gain — the ban /
