@@ -1,0 +1,85 @@
+using GameOptimizer.App.ViewModels;
+using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.Operations;
+using GameOptimizer.Core.PowerPlan;
+using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Status;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace GameOptimizer.App.Tests.TestInfrastructure;
+
+/// <summary>
+/// 测试布景：以 <see cref="Fakes"/> 的内存假实现驱动真实 Core 用例，再装配 ViewModel ——
+/// 服务的组装方式对齐 App.xaml.cs 组合根的 DI 注册（同一批用例服务 + UiBusyTracker）。
+/// 全部状态在内存中，不触碰真实 WMI / 注册表 / powercfg / 文件系统。
+/// </summary>
+internal sealed class AppTestHarness
+{
+    public const string WorkerExePath = @"C:\Program Files\GameOptimizer\Worker\GameOptimizer.Worker.exe";
+
+    public FakeSettingsStore SettingsStore { get; } = new();
+    public FakeWmiSubscriptionManager WmiManager { get; } = new();
+    public FakeProcessPriorityStore PriorityStore { get; } = new();
+    public FakePowerPlanAdapter PowerPlanAdapter { get; } = new();
+    public FakePowerPlanStateStore PowerPlanStateStore { get; } = new();
+    public FakePowerPlanInspector PowerPlanInspector { get; }
+    public FakeProcessController Processes { get; } = new();
+    public FakeSystemInformation SystemInformation { get; } = new();
+
+    public GameSettingsService SettingsService { get; }
+    public GamePriorityService Priorities { get; }
+    public AntiCheatSubscriptionService AntiCheatSubscriptions { get; }
+    public GameAffinitySubscriptionService GameAffinitySubscriptions { get; }
+    public PowerPlanService PowerPlans { get; }
+    public RuntimeOptimizationService RuntimeOptimization { get; }
+    public GameAffinityService GameAffinity { get; }
+    public OneClickOptimizationService OneClick { get; }
+    public GameAffinitySubscriptionRefresher AffinityRefresher { get; }
+    public OptimizerStatusService StatusService { get; }
+    public WorkerInstallation Worker { get; }
+    public UiBusyTracker Tracker { get; } = new();
+
+    public AppTestHarness(OptimizerSettings? initialSettings = null)
+    {
+        SettingsStore.Current = initialSettings ?? TwoGamesAndOneAntiCheat();
+
+        // 真实机器总有内置"平衡"方案（删除游戏计划时记录缺失的回退目标）。
+        PowerPlanAdapter.Schemes.Add(new FakePowerPlanAdapter.Scheme(KnownIdentifiers.BalancedPowerPlanGuid, "平衡"));
+
+        PowerPlanInspector = new FakePowerPlanInspector(PowerPlanAdapter);
+        SettingsService = new GameSettingsService(SettingsStore);
+        Priorities = new GamePriorityService(PriorityStore);
+        AntiCheatSubscriptions = new AntiCheatSubscriptionService(WmiManager);
+        GameAffinitySubscriptions = new GameAffinitySubscriptionService(WmiManager);
+        PowerPlans = new PowerPlanService(PowerPlanAdapter, PowerPlanStateStore);
+        RuntimeOptimization = new RuntimeOptimizationService(Processes, SystemInformation);
+        GameAffinity = new GameAffinityService(Processes);
+        OneClick = new OneClickOptimizationService(AntiCheatSubscriptions, GameAffinitySubscriptions, Priorities, PowerPlans, RuntimeOptimization);
+        AffinityRefresher = new GameAffinitySubscriptionRefresher(WmiManager);
+        StatusService = new OptimizerStatusService(WmiManager, PowerPlanInspector, PriorityStore, SettingsStore);
+        Worker = new WorkerInstallation(WorkerExePath);
+    }
+
+    public StatusViewModel CreateStatusViewModel() =>
+        new(StatusService, NullLogger<StatusViewModel>.Instance);
+
+    public AutoOptimizeViewModel CreateAutoOptimizeViewModel() =>
+        new(StatusService, SettingsService, AntiCheatSubscriptions, GameAffinitySubscriptions, PowerPlans,
+            RuntimeOptimization, GameAffinity, OneClick, Worker, Tracker, NullLogger<AutoOptimizeViewModel>.Instance);
+
+    public GamePriorityViewModel CreateGamePriorityViewModel() =>
+        new(StatusService, SettingsService, Priorities, AffinityRefresher, Worker, Tracker,
+            NullLogger<GamePriorityViewModel>.Instance);
+
+    /// <summary>默认布景数据：两个游戏 + 一个反作弊进程。</summary>
+    public static OptimizerSettings TwoGamesAndOneAntiCheat() => new()
+    {
+        Games =
+        [
+            new() { Name = "游戏一", Process = "game1.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+            new() { Name = "游戏二", Process = "game2.exe", Cpu = CpuPriority.AboveNormal, Io = IoPriority.Normal },
+        ],
+        AntiCheat = [new() { Name = "反作弊", Process = "sguard.exe", Priority = AntiCheatPriority.Idle }],
+    };
+}

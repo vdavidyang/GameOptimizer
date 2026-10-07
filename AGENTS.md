@@ -51,12 +51,13 @@ These are hard boundaries that must never be violated:
 # (This is a review-enforced policy — TreatWarningsAsErrors is deliberately NOT set.)
 dotnet build GameOptimizer.slnx -c Release --nologo
 
-# All deterministic tests (Core 135 + Windows 22 at the time of writing, all green).
+# All deterministic tests (Core 142 + App 46 + Windows 62 at the time of writing, all green).
 # Real-system integration tests auto-skip unless GAMEOPTIMIZER_ITEST=1.
 dotnet test GameOptimizer.slnx -c Release --nologo
 
 # Iterate with a focused project instead of the full suite
 dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo
+dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo
 dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
 
 # Full pipeline: build + test + publish (self-contained win-x64) + NSIS installer
@@ -73,6 +74,7 @@ makensis.exe /DVERSION=x.y.z /DROOT=<repo-root> src\Installer\GameOptimizer.nsi
 ### Test Philosophy
 
 - **Default suite is deterministic and system-free**: `GameOptimizer.Core.Tests` is pure .NET and runs on any machine; it is the backbone of the commit gate.
+- **ViewModel interaction regression lives in `GameOptimizer.App.Tests`**: it references the WinUI App project but instantiates no XAML — ViewModels are wired to real Core use cases backed by in-memory fakes of every system-port interface (assembly mirrors `App.xaml.cs` DI), locking status backfill, busy gating, subscription toggles, one-click/revert and game edit validation. The csproj sets `CopyLocalLockFileAssemblies=true` because `UseWinUI=true` keeps the test project a Library, where package runtime assets are not copied by default (testhost would crash on startup).
 - **Integration tests are environment-gated**: `GameOptimizer.Windows.Tests` runs its parsing/filesystem tests everywhere, but tests touching real WMI / registry / `powercfg` only execute when `GAMEOPTIMIZER_ITEST=1` is set — those belong on an isolated VM (they inspect system state read-only).
 - **Publish layout is self-contained multi-file**: `PublishSingleFile` is not used (it breaks WinUI window subclassing with `DllNotFoundException`); the installer packages the publish directories as-is.
 
@@ -127,6 +129,7 @@ GameOptimizer/
 │   └── Installer/GameOptimizer.nsi # NSIS installer script (the only distribution form is Setup.exe)
 ├── tests/
 │   ├── GameOptimizer.Core.Tests/      # Pure .NET unit tests (dotnet test anywhere)
+│   ├── GameOptimizer.App.Tests/       # ViewModel interaction regression (fakes + real Core use cases, no XAML)
 │   └── GameOptimizer.Windows.Tests/   # Parsing unit tests + GAMEOPTIMIZER_ITEST=1-gated real-system tests
 ├── scripts/
 │   ├── build-winui.ps1                # build + test + publish + NSIS full pipeline

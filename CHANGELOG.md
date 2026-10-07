@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- App/UI core-interaction regression coverage in a new
+  `tests/GameOptimizer.App.Tests` project (engineering review TEST-02):
+  46 xUnit cases wire the three page ViewModels (status overview,
+  auto-optimize, game priority) plus `UiBusyTracker` to the real Core use
+  cases backed by in-memory fakes of every system-port interface, mirroring
+  the `App.xaml.cs` composition root — no XAML is instantiated and no real
+  WMI / registry / powercfg state is touched. Locked behaviors include the
+  status cards' Pending / Normal / Caution / Error wording and per-section
+  failure isolation, settings-source and fallback summaries, the auto-optimize
+  toggles' three states (unknown → backfilled → busy-rejected) with exact
+  Worker callback command lines, immediate optimization wording (including
+  the >64-logical-processor unsupported path), one-click step progress /
+  cancellation / revert semantics, per-game IFEO toggle and
+  Removed / NotOwned / Error outcomes, game add / update / remove validation
+  (duplicate process, empty values, missing target), and the
+  save-then-reconcile affinity-subscription rebuild. The only test seam is
+  `CopyLocalLockFileAssemblies=true` in the test csproj (`UseWinUI=true`
+  keeps the test project a Library where the .NET SDK does not copy package
+  runtime assets, which crashed testhost at startup); no product code
+  changed. Solution, CI workflow, `build-winui.ps1` and docs now run the
+  project as part of the deterministic gate. (2026-10-07)
+
 - Deterministic behavior tests for the LoL install-path prober
   (engineering review TEST-01): the pure parsing / candidate-ordering logic
   was extracted from `LoLPathProber.CollectCandidates` into internal static
