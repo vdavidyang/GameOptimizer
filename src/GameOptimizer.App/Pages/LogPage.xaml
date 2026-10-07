@@ -12,7 +12,7 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="12">
-            <TextBlock Text="日志" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <TextBlock Text="日志" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center" />
             <ComboBox SelectedIndex="{x:Bind ViewModel.SelectedLogIndex, Mode=TwoWay}" MinWidth="160" VerticalAlignment="Center">
                 <ComboBoxItem Content="GUI 日志（gui.log）" />
                 <ComboBoxItem Content="Worker 日志（worker.log）" />
@@ -22,12 +22,10 @@
             <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center" />
         </StackPanel>
 
-        <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.LogPathText, Mode=OneWay}" FontSize="12" Opacity="0.65"
+        <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.LogPathText, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
                    TextTrimming="CharacterEllipsis" />
 
-        <Border Grid.Row="2" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1" CornerRadius="6" Padding="12">
+        <Border Grid.Row="2" Style="{StaticResource AppCardSurfaceStyle}" Padding="12">
             <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
                           VerticalScrollMode="Enabled" VerticalScrollBarVisibility="Auto">
                 <TextBlock Text="{x:Bind ViewModel.LogContent, Mode=OneWay}"

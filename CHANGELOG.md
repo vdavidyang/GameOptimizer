@@ -223,6 +223,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Converged the app's shared visual rules and made the fixed-width layouts
+  adaptive (engineering review UI-01): a new project-level style dictionary
+  `src/GameOptimizer.App/Styles/AppStyles.xaml` (merged in `App.xaml`) is the
+  single source for the card surface (theme card background / stroke / 6 px
+  radius), page and card titles, and secondary text (theme
+  `TextFillColorSecondaryBrush` instead of per-label 0.6–0.75 opacity, so text
+  hierarchy survives high contrast); the nine cards, six page titles and all
+  secondary labels across the pages reference these styles instead of
+  re-declaring inline `ThemeResource` attributes. The game priority and
+  status game tables replace fixed pixel columns with weighted star columns
+  that shrink and ellipsize gracefully while switches and per-row
+  edit / delete actions stay `Auto`, so they are never clipped at any window
+  width or text scale; the tools page path input stretches with the window
+  instead of its 380 px minimum; header and button-row captions moved into
+  star columns that wrap; the one-click step name column is `Auto` (its
+  120 px fixed width clipped at 200 % text scale). `MainWindow` drops the
+  pinned `PaneDisplayMode="Left"` so the navigation pane adapts to window
+  width again (expanded above the default 1008 px threshold — the 1040 × 720
+  baseline is unchanged — compact icon pane below), freeing content width on
+  narrow windows. Interactive visual acceptance (default / narrow /
+  high-contrast / 200 % text scale) remains a manual check on a real UI
+  session; no clipping is possible by construction because only the toggle /
+  actions columns are `Auto` and every text column can shrink to zero.
+  (2026-10-07)
+
 - `UiBusyTracker.Changed` now fires only when the in-flight count
   transitions 0 → 1 or 1 → 0, as its documentation always stated; it
   previously fired on every Begin/Dispose, producing redundant

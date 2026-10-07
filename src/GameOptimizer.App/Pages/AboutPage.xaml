@@ -7,7 +7,7 @@
     <ScrollViewer Padding="20,16,20,16">
         <StackPanel Spacing="12" MaxWidth="720" HorizontalAlignment="Left">
             <StackPanel Orientation="Horizontal" Spacing="12">
-                <TextBlock Text="关于" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <TextBlock Text="关于" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center" />
                 <Button Command="{x:Bind ViewModel.OpenProjectSiteCommand}" Content="打开 GitHub 主页"
                         VerticalAlignment="Center" />
             </StackPanel>
@@ -19,11 +19,11 @@
 
             <TextBlock Text="{x:Bind ViewModel.SupportNote}" FontSize="13" TextWrapping="Wrap" />
 
-            <TextBlock Text="免责声明" FontSize="14" FontWeight="SemiBold" Margin="0,8,0,0" />
-            <TextBlock Text="{x:Bind ViewModel.Description}" FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
+            <TextBlock Text="免责声明" Style="{StaticResource AppCardTitleStyle}" Margin="0,8,0,0" />
+            <TextBlock Text="{x:Bind ViewModel.Description}" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
 
             <TextBlock Text="GitHub 主页（欢迎 Star / Issue / PR）：" FontSize="13" Margin="0,8,0,0" />
-            <TextBlock Text="{x:Bind ViewModel.ProjectUrl}" FontSize="12" Opacity="0.7" />
+            <TextBlock Text="{x:Bind ViewModel.ProjectUrl}" Style="{StaticResource AppSecondaryTextStyle}" />
         </StackPanel>
     </ScrollViewer>
 </Page>
