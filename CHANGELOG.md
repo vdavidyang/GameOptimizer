@@ -223,6 +223,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `UiBusyTracker.Changed` now fires only when the in-flight count
+  transitions 0 → 1 or 1 → 0, as its documentation always stated; it
+  previously fired on every Begin/Dispose, producing redundant
+  notifications for nested operation scopes. The only subscriber
+  (`MainWindow.OnTrackerChanged`) re-reads `IsBusy` on each event, so the
+  window close-guard behavior is unchanged. (2026-10-07)
+
 - Settled the upgrade migration contract (engineering review MIG-01): the
   installer-phase `migrate-wmi` is defined as a **safety gate, not the
   authoritative migration** — it keeps the Worker callback chain alive across
