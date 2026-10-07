@@ -33,6 +33,10 @@ public partial class AboutViewModel : ObservableObject
         "本工具仅调整系统调度规则（注册表 IFEO / WMI 永久订阅 / 电源计划 / 进程优先级与亲和性），"
         + "不修改任何游戏内存或文件。WMI 回调由无界面的 GameOptimizer.Worker 在系统上下文中完成。";
 
+    public string Disclaimer =>
+        "本工具仅供学习和技术研究使用；优化效果取决于硬件配置与游戏环境，作者不对使用本工具导致的任何后果负责。"
+        + "使用即表示您已了解并接受相关风险。";
+
     public string SupportNote =>
         "如果这个工具帮你减少了游戏卡顿，欢迎在 GitHub 主页右上角 Star 或 Sponsor 支持作者持续维护，感谢！";
 
