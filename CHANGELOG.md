@@ -485,6 +485,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The CI zero-warning gate can now actually fail the pipeline (engineering
+  review CI-01): `dotnet build` exits `0` however many warnings it prints, so
+  the build step's "zero warnings" claim was enforced by reviewers alone. The
+  step now passes `-warnaserror` and guards the result with
+  `if ($LASTEXITCODE -ne 0) { exit 1 }`; the guard is not decoration — a
+  dot-sourced pwsh step script does not turn a native command's exit code into
+  the step's exit code, so the flag on its own would still have left the step
+  green. Local builds and `scripts/build-winui.ps1` stay permissive
+  (`TreatWarningsAsErrors` remains deliberately unset in
+  `Directory.Build.props`) and no warning-suppression list was introduced: a
+  branch with warnings goes red instead of being excused. Measured on this
+  tree — a from-scratch Release rebuild (empty `bin/` and `obj/`, full restore)
+  reports 0 warnings so there was no backlog to clear first, and a deliberately
+  injected unused-field warning makes the simulated step exit `1` reporting
+  `error CS0169`, where the previous command exited `0` on the same tree.
+  (2026-10-08)
+
 - The two Worker WMI callback commands now share one exit-code mapping
   (engineering review WORKER-01): `optimize-game-affinity` returned `0`
   unconditionally, so a structural refusal — a result that reports nothing was

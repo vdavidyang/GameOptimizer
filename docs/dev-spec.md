@@ -29,6 +29,7 @@
 | `GameOptimizer.Worker.Tests` | 28 | Worker 命令路由与退出码矩阵：假 `IWorkerUseCases` 注入真实 `CommandRouter`，不触碰系统状态 |
 
 - 基线记录（2026-10-08，WORKER-01 后）：`dotnet test GameOptimizer.slnx -c Release` 全绿（142 + 46 + 131 + 28，零失败零跳过）；`dotnet build` Release 零警告零错误。
+- 基线记录（2026-10-08，CI-01 后）：计数不变；干净树（清空 `bin/` `obj/` 后全量还原 + 编译）以 `-warnaserror` 构建仍是 0 警告 0 错误，即零警告机控上线时无存量警告需要先清零。
 - 只读集成检查与隔离 VM 验收政策、环境门控说明见 [testing-and-vm-acceptance.md](testing-and-vm-acceptance.md)。
 
 ## 文档事实来源
@@ -61,3 +62,4 @@
 | 安装期 WMI 迁移 = 安全门（MIG-01，2026-10-07） | 安装期 `migrate-wmi` 只保回调链路不断并门控旧入口文件删除（查询允许暂时基于内置默认）；"导入 → 迁移 → 核对"在每次 App 启动执行，漂移才幂等重建，保证最终 WQL == 最终配置 | [MIG-01 任务档案](development/review-tasks/2026-10-06/MIG-01.md)、[AGENTS.md 约束 4](../AGENTS.md) |
 | Worker 回调退出码对称（WORKER-01，2026-10-08） | 两条 WMI 回调命令共用同一折算：环境结构性拒绝（未触碰任何进程）→ `1` 并记录原因，单进程失败逐条记录但流程完成 → `0`（回调与进程启动的天然竞态常态）；消费方 `CommandLineEventConsumer` 不读退出码，`migrate-wmi` / `uninstall` 的安装器门语义不变 | [本轮执行计划 §4.1](engineering-review-execution-plan-2026-10-07.md)、[系统集成 · Worker 命令契约](system-integration.md#worker-命令契约)、[AGENTS.md Worker 速查](../AGENTS.md) |
 | VM-01 验收执行方式（2026-10-07） | 以用户明确授权的开发机全链路验收替代一次性隔离 VM（10 通过 / 2 部分 / 1 未执行）；正式发行前建议在可还原快照的干净 VM 复跑 | [VM-01 任务档案](development/review-tasks/2026-10-06/VM-01.md)、[验收记录](vm-acceptance-2026-10-07.md)、[开放风险登记表](development/open-risks.md) |
+| 零警告门禁机控位置（CI-01，2026-10-08） | 政策本身不变（`Directory.Build.props` 继续不设 `TreatWarningsAsErrors`，本地构建宽松、警告只报告）；机控点只放在 CI 构建步骤的 `-warnaserror` + `$LASTEXITCODE` 守卫，且**不引入警告抑制白名单**——将来带警告的分支必须在流水线变红，而不是在流水线里被豁免 | [本轮执行计划 §4.2](engineering-review-execution-plan-2026-10-07.md)、[CONTRIBUTING · 获取、构建与测试](../CONTRIBUTING.md)、[测试与验收 · 仓库门禁](testing-and-vm-acceptance.md) |

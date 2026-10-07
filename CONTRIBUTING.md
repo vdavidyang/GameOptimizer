@@ -27,11 +27,15 @@
 git clone https://github.com/vdavidyang/GameOptimizer.git
 cd GameOptimizer
 
-dotnet build GameOptimizer.slnx -c Release        # 必须零警告零错误
+dotnet build GameOptimizer.slnx -c Release        # 必须零警告零错误（CI 用 -warnaserror 机控，见下文）
 dotnet test  GameOptimizer.slnx -c Release        # Core / Windows / App 测试
 pwsh scripts/build-winui.ps1                     # build + test + publish + NSIS 全链路
 pwsh scripts/check-repo-hygiene.ps1              # 仓库卫生门禁
 ```
+
+零警告口径：本地命令保持宽松（`Directory.Build.props` 刻意不设 `TreatWarningsAsErrors`，警告只报告不失败），
+CI 的构建步骤单独带 `-warnaserror` 把警告折算为错误并以 `$LASTEXITCODE` 守卫退出——含警告的分支在流水线上变红。
+因此本地迭代时用上一条命令读警告，提交前按下面的检查清单自行确认清零。
 
 ## 集成测试与隔离 VM
 
@@ -118,7 +122,7 @@ chore(ci): build the winui stack only
 
 提交前检查：
 
-- 一次 `dotnet build GameOptimizer.slnx -c Release` 与 `dotnet test GameOptimizer.slnx -c Release` 在待提交的代码状态上通过（零警告零错误）；代码未变化时不必为提交重复运行
+- 一次 `dotnet build GameOptimizer.slnx -c Release` 与 `dotnet test GameOptimizer.slnx -c Release` 在待提交的代码状态上通过（零警告零错误）；代码未变化时不必为提交重复运行。要在本地复现 CI 的零警告机控，构建时加 `-warnaserror`
 - 触及 WMI / 注册表 / 电源计划的改动：隔离 VM 验收结果单独记录（未做时如实说明"留待隔离 VM"及原因）
 - 没有意外的 `bin/`、`obj/`、`artifacts/`、`dist/`、`temp/` 或临时日志（`pwsh scripts/check-repo-hygiene.ps1` 校验）
 - 文档和 CHANGELOG 已同步
