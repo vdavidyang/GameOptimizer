@@ -48,6 +48,7 @@
 ## 工程评审档案
 
 - [任务档案](development/review-tasks/README.md)：每轮工程评审的任务定义与执行记录，按轮次索引
+- [工程评审执行计划（2026-10-07，当前计划）](engineering-review-execution-plan-2026-10-07.md)：2026-10-07 轮的问题与验收矩阵、执行顺序、候选功能与剩余风险（实施中）
 - [工程评审执行计划（2026-10-06，已归档）](archive/engineering-review-execution-plan-2026-10-06.md)：2026-10-06 轮的评估结论、优先级矩阵、候选功能与剩余风险（轮次骨架）
 - [开放风险登记表](development/open-risks.md)：跨任务档案的开放风险统一检索面（条件触发表 + 已接受表）
 
