@@ -53,10 +53,13 @@ try {
         & $makensis "/DVERSION=$Version" "/DROOT=$repoRoot" "src\Installer\GameOptimizer.nsi"
         if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
         $setup = "GameOptimizer-$Version-Setup.exe"
-        if (Test-Path $setup) {
-            $setupSize = [math]::Round((Get-Item $setup).Length / 1MB)
-            Write-Host "    $setup ($setupSize MB)" -ForegroundColor Green
-        }
+        if (-not (Test-Path $setup)) { throw "installer not produced: $setup" }
+        $distDir = Join-Path $repoRoot "dist"
+        if (-not (Test-Path $distDir)) { New-Item -ItemType Directory -Path $distDir | Out-Null }
+        $distSetup = Join-Path $distDir $setup
+        Move-Item -Path $setup -Destination $distSetup -Force
+        $setupSize = [math]::Round((Get-Item $distSetup).Length / 1MB)
+        Write-Host "    $distSetup ($setupSize MB)" -ForegroundColor Green
     }
     Write-Host "ALL STEPS PASSED" -ForegroundColor Green
     exit 0
