@@ -16,6 +16,8 @@ The section structure is informed by [VoltAgent/awesome-design-md](https://githu
 
 - The WinUI 3 shell uses a left `NavigationView` with six pages: Status, Auto-optimize, Game priority, Tools, Logs, and About.
 - The default client area is 1040 × 720. Pages commonly use 20 px horizontal and 16 px vertical padding; cards currently use a 6 px corner radius.
+- A project-level style dictionary (`src/GameOptimizer.App/Styles/AppStyles.xaml`, merged in `App.xaml`) defines the shared card surface, page / card title, and secondary-text styles; pages reference these styles instead of re-declaring card theme attributes or opacity-based secondary text inline.
+- List and table text columns are weighted star columns that shrink and ellipsize, while switches and row actions are `Auto` so they never clip at any window width or text scale; the navigation pane keeps the adaptive default `PaneDisplayMode` (expanded above its threshold, compact icon pane below).
 - The app uses native Fluent controls and theme brushes. New styling must preserve light, dark, and high-contrast behavior and must not force a fixed theme.
 - Layout and hierarchy may improve, but keep the current information architecture unless a request explicitly changes navigation.
 

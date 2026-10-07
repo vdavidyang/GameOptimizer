@@ -5,32 +5,38 @@
     xmlns:vm="using:GameOptimizer.App.ViewModels">
 
     <!-- 自动优化页（P5）：开关展示从系统读取的真实状态；加载中显示"检测中…"且禁用，
-         回填不触发修改；一键全开逐步展示进度并区分成功/跳过/失败，提供撤销恢复入口。 -->
+         回填不触发修改；一键全开逐步展示进度并区分成功/跳过/失败，提供撤销恢复入口。
+         UI-01 布局规则：头部与按钮行的说明文本位于星号列，随窗口收缩换行，
+         按钮与开关保持 Auto 不被裁切；卡片 / 标题 / 次要文本使用 Styles/AppStyles.xaml 共享样式。 -->
     <ScrollViewer Padding="20,16,20,16">
         <StackPanel Spacing="12" MaxWidth="900" HorizontalAlignment="Stretch">
 
-            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                <TextBlock Text="自动优化" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
-                <Button Command="{x:Bind ViewModel.RefreshStatesCommand}" Content="刷新状态" VerticalAlignment="Center" />
-                <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center" />
-                <TextBlock Text="{x:Bind ViewModel.LastMessage, Mode=OneWay}" FontSize="12" Opacity="0.75"
-                           VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="520" />
-            </StackPanel>
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="自动优化" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Command="{x:Bind ViewModel.RefreshStatesCommand}" Content="刷新状态" VerticalAlignment="Center" />
+                <ProgressRing Grid.Column="2" IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="3" Text="{x:Bind ViewModel.LastMessage, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
+                           VerticalAlignment="Center" TextWrapping="Wrap" />
+            </Grid>
 
-            <TextBlock Text="开关显示系统当前真实状态；状态未知（检测中）时开关不可用。" FontSize="12" Opacity="0.6" TextWrapping="Wrap" />
+            <TextBlock Text="开关显示系统当前真实状态；状态未知（检测中）时开关不可用。" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
 
             <!-- 反作弊自动优化订阅 -->
-            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1" CornerRadius="6" Padding="16,12">
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="反作弊进程自动优化（WMI 订阅）" FontSize="14" FontWeight="SemiBold" />
-                        <TextBlock Text="{x:Bind ViewModel.AntiCheatDetail, Mode=OneWay}" FontSize="12" Opacity="0.65"
+                        <TextBlock Text="反作弊进程自动优化（WMI 订阅）" Style="{StaticResource AppCardTitleStyle}" />
+                        <TextBlock Text="{x:Bind ViewModel.AntiCheatDetail, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
                                    IsTextScaleFactorEnabled="False" TextWrapping="Wrap" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.AntiCheatOn, Mode=OneWay}"
@@ -41,17 +47,15 @@
             </Border>
 
             <!-- 游戏相关性订阅 -->
-            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1" CornerRadius="6" Padding="16,12">
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="游戏进程 CPU 相关性自动优化（WMI 订阅）" FontSize="14" FontWeight="SemiBold" />
-                        <TextBlock Text="{x:Bind ViewModel.GameAffinityDetail, Mode=OneWay}" FontSize="12" Opacity="0.65"
+                        <TextBlock Text="游戏进程 CPU 相关性自动优化（WMI 订阅）" Style="{StaticResource AppCardTitleStyle}" />
+                        <TextBlock Text="{x:Bind ViewModel.GameAffinityDetail, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
                                    TextWrapping="Wrap" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.GameAffinityOn, Mode=OneWay}"
@@ -62,17 +66,15 @@
             </Border>
 
             <!-- 电源计划 -->
-            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1" CornerRadius="6" Padding="16,12">
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="游戏专用电源计划（游戏专用高性能）" FontSize="14" FontWeight="SemiBold" />
-                        <TextBlock Text="{x:Bind ViewModel.PowerPlanDetail, Mode=OneWay}" FontSize="12" Opacity="0.65"
+                        <TextBlock Text="游戏专用电源计划（游戏专用高性能）" Style="{StaticResource AppCardTitleStyle}" />
+                        <TextBlock Text="{x:Bind ViewModel.PowerPlanDetail, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
                                    TextWrapping="Wrap" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.PowerPlanOn, Mode=OneWay}"
@@ -83,29 +85,39 @@
             </Border>
 
             <!-- 立即优化 -->
-            <StackPanel Orientation="Horizontal" Spacing="12">
-                <Button Command="{x:Bind ViewModel.OptimizeAntiCheatNowCommand}" Content="立即优化反作弊进程" />
-                <Button Command="{x:Bind ViewModel.OptimizeGameAffinityNowCommand}" Content="立即优化游戏亲和性" />
-                <TextBlock Text="对当前正在运行的目标进程立即应用优化；未运行时提示跳过。" FontSize="12" Opacity="0.6"
-                           VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="380" />
-            </StackPanel>
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Button Grid.Column="0" Command="{x:Bind ViewModel.OptimizeAntiCheatNowCommand}" Content="立即优化反作弊进程" />
+                <Button Grid.Column="1" Command="{x:Bind ViewModel.OptimizeGameAffinityNowCommand}" Content="立即优化游戏亲和性" />
+                <TextBlock Grid.Column="2" Text="对当前正在运行的目标进程立即应用优化；未运行时提示跳过。"
+                           Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
+            </Grid>
 
             <!-- 一键全开 -->
-            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1" CornerRadius="6" Padding="16,12">
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <StackPanel Spacing="10">
-                    <StackPanel Orientation="Horizontal" Spacing="12">
-                        <TextBlock Text="一键全开" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-                        <Button Command="{x:Bind ViewModel.RunOneClickCommand}" Content="一键全开"
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="一键全开" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Command="{x:Bind ViewModel.RunOneClickCommand}" Content="一键全开"
                                 Style="{ThemeResource AccentButtonStyle}" />
-                        <Button Command="{x:Bind ViewModel.CancelOneClickCommand}" Content="取消"
+                        <Button Grid.Column="2" Command="{x:Bind ViewModel.CancelOneClickCommand}" Content="取消"
                                 Visibility="{x:Bind ToVisibility(ViewModel.OneClickRunning), Mode=OneWay}" />
-                        <Button Command="{x:Bind ViewModel.RevertOneClickCommand}" Content="撤销已应用步骤"
+                        <Button Grid.Column="3" Command="{x:Bind ViewModel.RevertOneClickCommand}" Content="撤销已应用步骤"
                                 Visibility="{x:Bind ToVisibility(ViewModel.HasRevertableSteps), Mode=OneWay}" />
-                        <TextBlock Text="依次应用：反作弊订阅 → 立即优化 → 游戏优先级 → 相关性订阅 → 电源计划。"
-                                   FontSize="12" Opacity="0.6" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="360" />
-                    </StackPanel>
+                        <TextBlock Grid.Column="4" Text="依次应用：反作弊订阅 → 立即优化 → 游戏优先级 → 相关性订阅 → 电源计划。"
+                                   Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </Grid>
 
                     <ItemsControl ItemsSource="{x:Bind ViewModel.OneClickSteps}">
                         <ItemsControl.ItemTemplate>
@@ -113,7 +125,7 @@
                                 <Grid ColumnSpacing="10" Padding="0,3">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="120" />
+                                        <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <FontIcon Grid.Column="0" Glyph="&#xE7C1;" FontSize="12" VerticalAlignment="Center"

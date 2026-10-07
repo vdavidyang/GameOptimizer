@@ -5,7 +5,10 @@
     xmlns:vm="using:GameOptimizer.App.ViewModels">
 
     <!-- 游戏优先级页（P5）：列表与开关展示系统真实状态；增删改经输入对话框（校验错误即时展示）；
-         保存后自动刷新相关性订阅所用配置。 -->
+         保存后自动刷新相关性订阅所用配置。
+         UI-01 布局规则：文本列为加权星号列（窄窗 / 文本缩放时按比例收缩并省略号裁剪），
+         开关与行操作保持 Auto，任何窗口宽度与文本缩放下都不被裁切；
+         卡片 / 标题 / 次要文本使用 Styles/AppStyles.xaml 共享样式。 -->
     <Grid Padding="20,16,20,16" RowSpacing="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -14,48 +17,60 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-            <TextBlock Text="游戏优先级" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
-            <Button Command="{x:Bind ViewModel.ReloadCommand}" Content="刷新" VerticalAlignment="Center" />
-            <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center" />
-            <TextBlock Text="{x:Bind ViewModel.LastMessage, Mode=OneWay}" FontSize="12" Opacity="0.75"
-                       VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="480" />
-        </StackPanel>
+        <Grid Grid.Row="0" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="游戏优先级" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Command="{x:Bind ViewModel.ReloadCommand}" Content="刷新" VerticalAlignment="Center" />
+            <ProgressRing Grid.Column="2" IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="3" Text="{x:Bind ViewModel.LastMessage, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
+                       VerticalAlignment="Center" TextWrapping="Wrap" />
+        </Grid>
 
-        <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.SettingsSummary, Mode=OneWay}" FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
+        <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.SettingsSummary, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
 
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10" Margin="0,2,0,2">
-            <Button Content="新增游戏" Style="{ThemeResource AccentButtonStyle}" Click="OnAddGameClick" />
-            <Button Command="{x:Bind ViewModel.SetAllPrioritiesCommand}" Content="全部写入" />
-            <Button Command="{x:Bind ViewModel.RemoveAllPrioritiesCommand}" Content="全部恢复" />
-            <TextBlock Text="开关 = 该进程 IFEO 优先级的真实写入状态；新增/编辑/删除自动保存 games.json。"
-                       FontSize="12" Opacity="0.6" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="420" />
-        </StackPanel>
+        <Grid Grid.Row="2" ColumnSpacing="10" Margin="0,2,0,2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
+                <Button Content="新增游戏" Style="{ThemeResource AccentButtonStyle}" Click="OnAddGameClick" />
+                <Button Command="{x:Bind ViewModel.SetAllPrioritiesCommand}" Content="全部写入" />
+                <Button Command="{x:Bind ViewModel.RemoveAllPrioritiesCommand}" Content="全部恢复" />
+            </StackPanel>
+            <TextBlock Grid.Column="1" Text="开关 = 该进程 IFEO 优先级的真实写入状态；新增/编辑/删除自动保存 games.json。"
+                       Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
+        </Grid>
 
         <ListView Grid.Row="3" ItemsSource="{x:Bind ViewModel.Games}" SelectionMode="None">
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="vm:GamePriorityItem">
-                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                            BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,0,0,6">
+                    <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="12,8" Margin="0,0,0,6">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="150" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="130" />
-                                <ColumnDefinition Width="120" />
-                                <ColumnDefinition Width="110" />
+                                <ColumnDefinition Width="1.4*" />
+                                <ColumnDefinition Width="2*" />
+                                <ColumnDefinition Width="1.1*" />
+                                <ColumnDefinition Width="0.9*" />
+                                <ColumnDefinition Width="1*" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="{x:Bind DisplayName}" FontSize="13" FontWeight="SemiBold"
                                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Grid.Column="1" Text="{x:Bind Process}" FontSize="12" Opacity="0.65"
+                            <TextBlock Grid.Column="1" Text="{x:Bind Process}" Style="{StaticResource AppSecondaryTextStyle}"
                                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Grid.Column="2" Text="{x:Bind CpuText}" FontSize="12" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="3" Text="{x:Bind IoText}" FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="{x:Bind CpuText}" FontSize="12" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="3" Text="{x:Bind IoText}" FontSize="12" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
                             <TextBlock Grid.Column="4" Text="{x:Bind StateText, Mode=OneWay}" FontSize="12"
-                                       VerticalAlignment="Center" Opacity="0.85" />
+                                       VerticalAlignment="Center" Opacity="0.85" TextTrimming="CharacterEllipsis" />
                             <ToggleSwitch Grid.Column="5" IsOn="{x:Bind PriorityOn, Mode=OneWay}"
                                           OnContent="" OffContent="" Margin="0,-8,0,-8"
                                           Toggled="OnItemToggled" />
