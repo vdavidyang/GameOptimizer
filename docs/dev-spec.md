@@ -1,0 +1,61 @@
+# GameOptimizer 开发规格（当前事实维护）
+
+> 本文只维护**会随开发演进、需要单一维护点的事实**：当前测试基线、文档事实来源归属、评审定案索引。
+> 架构与运行时行为见 [architecture.md](architecture.md) / [system-integration.md](system-integration.md)，
+> 工程约束与冻结规则见 [AGENTS.md](../AGENTS.md)，任务定义与执行记录见 [任务档案](development/review-tasks/README.md)。
+> 历史快照不在这里改写——任务档案与归档计划中的计数和结论是当时快照，不随本文回写。
+
+## 快速导航
+
+| 事实 | 位置 |
+| --- | --- |
+| 当前测试基线 | 本文 [当前测试基线](#当前测试基线) |
+| 文档事实来源归属 | 本文 [文档事实来源](#文档事实来源) |
+| 评审定案索引 | 本文 [评审定案索引](#评审定案索引) |
+| 架构、入口与运行时流程 | [architecture.md](architecture.md) |
+| WMI / IFEO / 电源计划 / 安装卸载行为 | [system-integration.md](system-integration.md) |
+| 测试层级、门禁与验收矩阵 | [testing-and-vm-acceptance.md](testing-and-vm-acceptance.md) |
+| 开发 / 提交流程 | [CONTRIBUTING.md](../CONTRIBUTING.md) |
+
+## 当前测试基线
+
+维护规则：本表是**唯一**维护"当前确定性门禁计数"的地方。每次门禁运行后随代码变更更新（注明日期）；`AGENTS.md`、README、CONTRIBUTING 等文档不再书写具体计数，任务档案中的计数是闭环当时的快照，不回写。
+
+| 测试项目 | 用例数 | 说明 |
+| --- | --- | --- |
+| `GameOptimizer.Core.Tests` | 142 | 纯 .NET 确定性单元测试，任何机器可运行 |
+| `GameOptimizer.App.Tests` | 46 | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统 |
+| `GameOptimizer.Windows.Tests` | 64 | 解析 / 受控文件系统测试默认运行；另有 `GAMEOPTIMIZER_ITEST=1` 门控的只读集成检查（不计入本基线） |
+
+- 基线记录（2026-10-07）：`dotnet test GameOptimizer.slnx -c Release` 全绿（142 + 46 + 64，零失败零跳过）；`dotnet build` Release 零警告零错误。
+- 只读集成检查与隔离 VM 验收政策、环境门控说明见 [testing-and-vm-acceptance.md](testing-and-vm-acceptance.md)。
+
+## 文档事实来源
+
+每类事实只有一个维护位置；行为变更的 PR 必须同步下表对应文档与 `CHANGELOG.md`（流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)），同口径的数字不重复维护（测试计数在本文，验收结论在验收记录）。
+
+| 事实 | 维护位置 |
+| --- | --- |
+| 架构约束、冻结规则与踩坑清单 | [AGENTS.md](../AGENTS.md) |
+| 项目分层、入口与运行时流程 | [architecture.md](architecture.md) |
+| WMI 订阅、IFEO 所有权、电源计划、安装与卸载行为 | [system-integration.md](system-integration.md) |
+| 配置格式、迁移顺序与备份语义 | [data-and-migrations.md](data-and-migrations.md) |
+| 测试层级、门禁命令与验收矩阵 | [testing-and-vm-acceptance.md](testing-and-vm-acceptance.md) |
+| 当前测试计数 | 本文 [当前测试基线](#当前测试基线) |
+| 用户功能介绍与安装说明 | [README.md](../README.md) |
+| 用户操作教程 | [使用指南](使用指南.md)（FAQ 与 README 单源，见文内指针） |
+| UI 视觉与交互规范 | [DESIGN.md](../DESIGN.md) |
+| 故障症状、日志位置与只读诊断 | [troubleshooting.md](troubleshooting.md) |
+| 任务定义与执行记录（按轮次） | [任务档案](development/review-tasks/README.md) |
+| 开放风险（条件触发与已接受） | [开放风险登记表](development/open-risks.md) |
+| 行为变更记录 | [CHANGELOG.md](../CHANGELOG.md)（`[Unreleased]`） |
+
+## 评审定案索引
+
+评审轮次中"定案并冻结"的决策在此建立索引：每条只保留一句话结论和依据链接，完整论证与执行记录在任务档案中；`AGENTS.md` 的架构约束仍是规范本体，两者冲突时先登记定案再改。
+
+| 决策 | 结论 | 依据 |
+| --- | --- | --- |
+| 处理器组亲和性（SYS-01，2026-10-07） | 反作弊"绑定末核"由逻辑处理器总数构造掩码，>64 保守拒绝；游戏亲和性只清除进程当前主组掩码的 bit 0（系统已授予掩码的严格子集），是唯一冻结例外，任意处理器数量下允许 | [SYS-01 任务档案](development/review-tasks/2026-10-06/SYS-01.md)、[AGENTS.md 约束 6](../AGENTS.md) |
+| 安装期 WMI 迁移 = 安全门（MIG-01，2026-10-07） | 安装期 `migrate-wmi` 只保回调链路不断并门控旧入口文件删除（查询允许暂时基于内置默认）；"导入 → 迁移 → 核对"在每次 App 启动执行，漂移才幂等重建，保证最终 WQL == 最终配置 | [MIG-01 任务档案](development/review-tasks/2026-10-06/MIG-01.md)、[AGENTS.md 约束 4](../AGENTS.md) |
+| VM-01 验收执行方式（2026-10-07） | 以用户明确授权的开发机全链路验收替代一次性隔离 VM（10 通过 / 2 部分 / 1 未执行）；正式发行前建议在可还原快照的干净 VM 复跑 | [VM-01 任务档案](development/review-tasks/2026-10-06/VM-01.md)、[验收记录](vm-acceptance-2026-10-07.md)、[开放风险登记表](development/open-risks.md) |

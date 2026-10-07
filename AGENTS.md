@@ -51,7 +51,7 @@ These are hard boundaries that must never be violated:
 # (This is a review-enforced policy — TreatWarningsAsErrors is deliberately NOT set.)
 dotnet build GameOptimizer.slnx -c Release --nologo
 
-# All deterministic tests (Core 142 + App 46 + Windows 64 at the time of writing, all green).
+# All deterministic tests — current counts are maintained in docs/dev-spec.md (all green).
 # Real-system integration tests auto-skip unless GAMEOPTIMIZER_ITEST=1.
 dotnet test GameOptimizer.slnx -c Release --nologo
 
@@ -290,9 +290,11 @@ These names are byte-for-byte identical to the legacy PowerShell implementation 
 | [`docs/system-integration.md`](docs/system-integration.md) | WMI, IFEO, process, power-plan, install, and uninstall behavior |
 | [`docs/data-and-migrations.md`](docs/data-and-migrations.md) | Machine settings, schema, legacy import, and backups |
 | [`docs/testing-and-vm-acceptance.md`](docs/testing-and-vm-acceptance.md) | Test layers and isolated Windows VM acceptance |
+| [`docs/dev-spec.md`](docs/dev-spec.md) | Developer fact maintenance: current test baseline, documentation source-of-truth map, settled review decisions |
 | [`docs/troubleshooting.md`](docs/troubleshooting.md) | Logs and read-only diagnostics |
 | [`DESIGN.md`](DESIGN.md) | WinUI visual and interaction guidelines (English) |
-| [`docs/engineering-review-execution-plan-2026-10-06.md`](docs/engineering-review-execution-plan-2026-10-06.md) | Active engineering review plan (2026-10-06); P1/P2 tasks pending, archived after closure |
+| [`docs/development/review-tasks/`](docs/development/review-tasks/README.md) + [`docs/archive/engineering-review-execution-plan-2026-10-06.md`](docs/archive/engineering-review-execution-plan-2026-10-06.md) | Engineering review task records by round; the 2026-10-06 round is closed — tasks live in `docs/development/review-tasks/2026-10-06/`, the plan is archived as the round skeleton |
+| [`docs/development/open-risks.md`](docs/development/open-risks.md) | Open-risk registry: condition-triggered items and accepted risks, one entry per open thread with its task-record link |
 | [`docs/archive/refactor-p0-baseline.md`](docs/archive/refactor-p0-baseline.md) … [`refactor-p6-report.md`](docs/archive/refactor-p6-report.md) | Refactor phase reports (tracked history, includes the VM acceptance process in P0 §9) |
 | [`docs/archive/refactor-execution-plan.md`](docs/archive/refactor-execution-plan.md) | Refactor plan (tracked historical archive; may describe layouts that predate the archive move) |
 | [`CLAUDE.md`](CLAUDE.md) | Pointer to this file |
@@ -312,11 +314,6 @@ Exit codes: `0` = success, `1` = execution failure, `2` = usage error (unknown c
 
 The WMI `CommandLineEventConsumer` references the Worker by **absolute quoted path with an explicit `WorkingDirectory`** (`$INSTDIR\Worker\`), so callbacks never depend on `PATH` or the user environment.
 
-To inspect WMI subscriptions manually (any PowerShell):
-
-```powershell
-$ns = 'root\subscription'
-Get-CimInstance -Namespace $ns -ClassName __EventFilter
-Get-CimInstance -Namespace $ns -ClassName CommandLineEventConsumer
-Get-CimInstance -Namespace $ns -ClassName __FilterToConsumerBinding
-```
+To inspect WMI subscriptions manually (any PowerShell), use the read-only commands in
+[`docs/system-integration.md`](docs/system-integration.md) (section 手动只读检查);
+[`docs/troubleshooting.md`](docs/troubleshooting.md) carries a filtered variant scoped to this tool's objects.

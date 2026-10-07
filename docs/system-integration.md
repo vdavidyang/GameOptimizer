@@ -10,7 +10,7 @@
 - Worker 是内部 WinExe；不要为它增加普通用户快捷方式、启动项、交互输入或控制台 UI。
 - Worker 日志位于 `%ProgramData%\GameOptimizer\logs\worker.log`，GUI 日志位于同目录的 `gui.log`。
 
-当前发行说明称安装包尚未做 Authenticode 签名。由于产品要求提权并注册永久回调，建议评估代码签名与可验证的发布哈希，详见[工程评审计划](engineering-review-execution-plan-2026-10-06.md)。
+当前发行说明称安装包尚未做 Authenticode 签名。由于产品要求提权并注册永久回调，建议评估代码签名与可验证的发布哈希，详见 [SEC-01 任务档案](development/review-tasks/2026-10-06/SEC-01.md)。
 
 ## WMI 永久事件订阅
 

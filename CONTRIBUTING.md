@@ -28,7 +28,7 @@ git clone https://github.com/vdavidyang/GameOptimizer.git
 cd GameOptimizer
 
 dotnet build GameOptimizer.slnx -c Release        # 必须零警告零错误
-dotnet test  GameOptimizer.slnx -c Release        # Core + Windows 测试
+dotnet test  GameOptimizer.slnx -c Release        # Core / Windows / App 测试
 pwsh scripts/build-winui.ps1                     # build + test + publish + NSIS 全链路
 pwsh scripts/check-repo-hygiene.ps1              # 仓库卫生门禁
 ```
@@ -36,6 +36,7 @@ pwsh scripts/check-repo-hygiene.ps1              # 仓库卫生门禁
 ## 集成测试与隔离 VM
 
 - `tests/GameOptimizer.Core.Tests` 为纯 .NET 单元测试，任何机器可运行，是提交门禁的主体。
+- `tests/GameOptimizer.App.Tests` 为 ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，确定性锁定状态回填、忙碌门控与编辑校验，不实例化 XAML、不触碰 WMI / 注册表 / powercfg。
 - `tests/GameOptimizer.Windows.Tests` 中只读的解析 / 文件系统测试默认运行；触碰真实 WMI / 注册表 / `powercfg` 的集成测试仅在设置 `GAMEOPTIMIZER_ITEST=1` 时执行，须在隔离 VM 上进行。
 - 涉及 WMI / 注册表 / 电源计划的改动：记录隔离 VM 验收结果；未做的在提交说明中如实写明"留待隔离 VM"及原因。
 
@@ -59,9 +60,12 @@ pwsh scripts/check-repo-hygiene.ps1              # 仓库卫生门禁
 - `docs/system-integration.md`：权限、WMI、IFEO、电源计划、安装与卸载的系统边界
 - `docs/data-and-migrations.md`：配置格式、数据位置、旧版导入与备份语义
 - `docs/testing-and-vm-acceptance.md`：测试层级和隔离 VM 验收矩阵
+- `docs/dev-spec.md`：当前测试基线、文档事实来源归属与评审定案索引（会演进的事实单点维护处）
+- `docs/development/open-risks.md`：开放风险登记表（条件触发与已接受条目）
 - `docs/troubleshooting.md`：日志位置、只读诊断和问题处理
 - `DESIGN.md`：WinUI 界面设计规范（英文）
-- `docs/engineering-review-execution-plan-2026-10-06.md`：当前工程评审与后续任务（进行中，收口后归档至 `docs/archive/`）
+- `docs/development/review-tasks/`：工程评审任务档案（任务定义与执行记录，按轮次索引；轮次路由见 `docs/development/review-tasks/README.md`）
+- `docs/archive/engineering-review-execution-plan-2026-10-06.md`：2026-10-06 轮评审计划（已收口归档，仅保留轮次骨架）
 - `AGENTS.md`：面向 AI / 新维护者的架构地图与踩坑约束（改动破坏性系统行为时必须更新）
 - `docs/archive/refactor-p0-baseline.md` ~ `docs/archive/refactor-p6-report.md`：重构各阶段报告（历史记录）
 - `docs/archive/refactor-execution-plan.md`：重构执行计划（历史存档，与 P0–P6 报告一同保留；文内路径为归档前布局）

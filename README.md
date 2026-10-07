@@ -159,7 +159,7 @@ Get-MpPreference | Select-Object -ExpandProperty ExclusionPath
 
 ```powershell
 dotnet build GameOptimizer.slnx -c Release     # 必须零警告零错误
-dotnet test  GameOptimizer.slnx -c Release     # Core 单测 + Windows 测试（集成组默认跳过）
+dotnet test  GameOptimizer.slnx -c Release     # Core / Windows / App 测试（集成组默认跳过）
 
 # 一键全链路：build + test + publish（自包含 win-x64）+ NSIS 安装包
 pwsh scripts/build-winui.ps1
@@ -172,6 +172,7 @@ pwsh scripts/build-winui.ps1
 | `src/Installer/GameOptimizer.nsi` | NSIS 安装脚本：安装到 `Program Files`、加固 `%ProgramData%` ACL、升级迁移与卸载清理 |
 | `scripts/check-repo-hygiene.ps1` | 仓库卫生门禁（禁止提交构建产物 / 临时日志） |
 | `tests/GameOptimizer.Core.Tests` | 纯 .NET 单元测试（任何机器可跑） |
+| `tests/GameOptimizer.App.Tests` | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统 |
 | `tests/GameOptimizer.Windows.Tests` | 解析类单测默认运行；触碰真实 WMI/注册表/powercfg 的集成测试用 `GAMEOPTIMIZER_ITEST=1` 门控（隔离环境执行） |
 
 > 发布为**自包含多文件**（`PublishSingleFile` 不可用：会导致窗口子类化时 `DllNotFoundException` 杀进程）；`Setup.exe` 是唯一分发形式（免签名）。
