@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Deterministic unit coverage for `IfeoPriorityStore`, the highest-risk
+  system module (engineering review TEST-03): the registry access surface
+  moved behind an internal `IIfeoRegistryRoot` / `IRegistryKeyHandle` seam
+  (the real `IfeoRegistryAccess` adapter delegates verbatim to
+  Microsoft.Win32) and the decision points were extracted as internal
+  static pure functions — snapshot keep-first-record, persisted
+  value/kind mapping, empty-shell detection, backed-up-name resolution
+  and the two-values-only key cleanup scope — with all logic moved
+  verbatim and the `PerfOptionsBackup` format unchanged. 62 new
+  deterministic cases (Windows.Tests baseline 69 → 131) drive the full
+  write → snapshot → restore → backup-cleanup chain on an in-memory
+  registry: frozen backup format (5-value and full 9-value shapes),
+  no-backup-no-touch (`NotOwned`), foreign values like `Debugger`
+  preserved, exact-kind restore, empty-shell scope, idempotent
+  re-removal, external-deletion robustness and backup enumeration; the
+  pure-function matrix also pins that the two-argument `Enum.TryParse`
+  is case-sensitive while `Unknown` is a defined `RegistryValueKind`
+  member. No system-behavior change; real-registry behavior stays
+  covered by the `GAMEOPTIMIZER_ITEST=1` gated read-only checks and the
+  2026-10-07 VM-01 acceptance record. (2026-10-07)
+
 - Engineering review execution plan for the 2026-10-07 round
   (`docs/engineering-review-execution-plan-2026-10-07.md`, indexed as the
   current plan in `docs/README.md`; the 2026-10-06 plan stays archived):

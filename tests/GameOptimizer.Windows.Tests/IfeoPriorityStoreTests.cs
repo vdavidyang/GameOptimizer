@@ -1,0 +1,663 @@
+using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Optimization;
+using GameOptimizer.Windows.SystemInterop;
+using Microsoft.Win32;
+using Xunit;
+
+namespace GameOptimizer.Windows.Tests;
+
+/// <summary>
+/// IfeoPriorityStore 的确定性行为测试（评审 TEST-03）：经 <see cref="IIfeoRegistryRoot"/> 接缝注入
+/// 内存注册表，在不触碰真实注册表的前提下锁定"写入 → 快照 → 还原 → 备份清理"全链路 ——
+/// 冻结的备份格式（9 值）、快照保留最初记录、无备份不动（NotOwned）、只删本工具两值
+/// （Debugger 等他人值保留）、原类型精确还原、空壳键清理范围与幂等；另锁定提取的
+/// internal static 纯函数。真实系统行为仍由 GAMEOPTIMIZER_ITEST=1 门控的只读集成用例
+/// （SystemIntegrationTests）与隔离 VM 验收覆盖。
+/// </summary>
+public sealed class IfeoPriorityStoreTests
+{
+    private const string IfeoRoot = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options";
+    private const string BackupRoot = @"SOFTWARE\GameOptimizer\PerfOptionsBackup";
+
+    private readonly InMemoryRegistryRoot _registry = new();
+    private readonly IfeoPriorityStore _store;
+
+    public IfeoPriorityStoreTests() => _store = new IfeoPriorityStore(_registry);
+
+    private static string ProcessPath(string process) => $@"{IfeoRoot}\{process}";
+
+    private static string PerfPath(string process) => $@"{IfeoRoot}\{process}\PerfOptions";
+
+    private IRegistryKeyHandle? Open(string path) => _registry.OpenSubKey(path, writable: false);
+
+    // ---- 全链路：写入 → 快照 ----
+
+    /// <summary>空系统写入：创建进程键与 PerfOptions，写入两个 DWord 值，并按冻结格式记录 9 值备份。</summary>
+    [Fact]
+    public void SetPriority_OnFreshProcess_WritesValuesAndSnapshotInFrozenFormat()
+    {
+        var result = _store.SetPriority("game.exe", CpuPriority.High, IoPriority.Normal);
+
+        Assert.True(result.Succeeded, result.Error);
+        using (var perf = Open(PerfPath("game.exe")))
+        {
+            Assert.NotNull(perf);
+            Assert.Equal((int)CpuPriority.High, (int)perf!.GetValue("CpuPriorityClass")!);
+            Assert.Equal(RegistryValueKind.DWord, perf.GetValueKind("CpuPriorityClass"));
+            Assert.Equal((int)IoPriority.Normal, (int)perf.GetValue("IoPriority")!);
+            Assert.Equal(RegistryValueKind.DWord, perf.GetValueKind("IoPriority"));
+            Assert.Equal(2, perf.ValueCount); // 只写本工具的两个值
+        }
+
+        using (var backup = Open($@"{BackupRoot}\game.exe"))
+        {
+            Assert.NotNull(backup);
+            // 冻结备份格式：ProcessName + 两键存在性 + 每目标值的 Exists（原始值不存在时不写 Value/Kind）。
+            Assert.Equal(5, backup!.ValueCount);
+            Assert.Equal("game.exe", backup.GetValue("ProcessName"));
+            Assert.Equal(0, (int)backup.GetValue("ProcessKeyExists")!);
+            Assert.Equal(0, (int)backup.GetValue("PerfOptionsKeyExists")!);
+            Assert.Equal(0, (int)backup.GetValue("CpuExists")!);
+            Assert.Null(backup.GetValue("CpuValue"));
+            Assert.Null(backup.GetValue("CpuKind"));
+            Assert.Equal(0, (int)backup.GetValue("IoExists")!);
+            Assert.Null(backup.GetValue("IoValue"));
+            Assert.Null(backup.GetValue("IoKind"));
+        }
+
+        Assert.True(_store.GetPriorityState("game.exe").On);
+    }
+
+    /// <summary>两次写入：备份保留最初记录（第二次写入不得把第一次写入的值当成原始值）。</summary>
+    [Fact]
+    public void SetPriority_Twice_KeepsFirstSnapshotRecord()
+    {
+        Assert.True(_store.SetPriority("game.exe", CpuPriority.Normal, IoPriority.Normal).Succeeded);
+        Assert.True(_store.SetPriority("game.exe", CpuPriority.High, IoPriority.Low).Succeeded);
+
+        using (var perf = Open(PerfPath("game.exe")))
+        {
+            Assert.Equal((int)CpuPriority.High, (int)perf!.GetValue("CpuPriorityClass")!); // 值随最后一次写入
+        }
+
+        using (var backup = Open($@"{BackupRoot}\game.exe"))
+        {
+            Assert.NotNull(backup);
+            Assert.Equal(0, (int)backup!.GetValue("CpuExists")!); // 最初记录：两值原本不存在
+            Assert.Equal(0, (int)backup.GetValue("IoExists")!);
+            Assert.Null(backup.GetValue("CpuValue"));
+            Assert.Null(backup.GetValue("IoValue"));
+            Assert.Equal(0, (int)backup.GetValue("PerfOptionsKeyExists")!);
+        }
+    }
+
+    [Fact]
+    public void SetPriority_BlankName_FailsWithoutTouchingRegistry()
+    {
+        Assert.False(_store.SetPriority("", CpuPriority.High, IoPriority.Normal).Succeeded);
+        Assert.False(_store.SetPriority("   ", CpuPriority.High, IoPriority.Normal).Succeeded);
+        Assert.Null(Open(IfeoRoot));
+        Assert.Null(Open(BackupRoot));
+    }
+
+    /// <summary>路径样式 / 非法字符进程名在写入前被拒绝：不建键、不写值、不记备份。</summary>
+    [Fact]
+    public void SetPriority_IllegalName_FailsWithoutWritingOrBackingUp()
+    {
+        var result = _store.SetPriority(@"..\evil\proc.exe", CpuPriority.High, IoPriority.Normal);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("拒绝写入", result.Error);
+        Assert.Null(Open(IfeoRoot));
+        Assert.Null(Open(BackupRoot));
+    }
+
+    // ---- GetPriorityState ----
+
+    [Fact]
+    public void GetPriorityState_BlankName_ReturnsOffWithoutTouchingRegistry()
+    {
+        Assert.False(_store.GetPriorityState("").On);
+        Assert.False(_store.GetPriorityState("   ").On);
+        Assert.Null(Open(IfeoRoot));
+    }
+
+    [Fact]
+    public void GetPriorityState_IllegalName_ReportsQueryFailure()
+    {
+        var state = _store.GetPriorityState(@"a\b.exe");
+
+        Assert.False(state.QuerySucceeded);
+        Assert.NotNull(state.Error);
+        Assert.False(state.On);
+    }
+
+    [Fact]
+    public void GetPriorityState_MissingProcess_ReturnsOff()
+    {
+        var state = _store.GetPriorityState("absent.exe");
+
+        Assert.True(state.QuerySucceeded, state.Error);
+        Assert.False(state.On);
+    }
+
+    /// <summary>任一目标值存在即视为已写入；两值皆无（含空 PerfOptions 键）视为未写入。</summary>
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    public void GetPriorityState_EitherOwnedValuePresent_IsOn(bool cpuPresent, bool ioPresent, bool expectedOn)
+    {
+        using (var perf = _registry.CreateSubKey(PerfPath("game.exe"), writable: true))
+        {
+            if (cpuPresent)
+            {
+                perf.SetValue("CpuPriorityClass", 2, RegistryValueKind.DWord);
+            }
+
+            if (ioPresent)
+            {
+                perf.SetValue("IoPriority", 2, RegistryValueKind.DWord);
+            }
+        }
+
+        Assert.Equal(expectedOn, _store.GetPriorityState("game.exe").On);
+    }
+
+    // ---- 全链路：还原 → 备份清理 ----
+
+    /// <summary>本工具创建的空壳键全部清空壳删除，备份键删除，注册表回到写入前状态。</summary>
+    [Fact]
+    public void RemovePriority_FreshProcessChain_RestoresAndCleansBackupAndEmptyShells()
+    {
+        Assert.True(_store.SetPriority("game.exe", CpuPriority.High, IoPriority.Normal).Succeeded);
+
+        var removal = _store.RemovePriority("game.exe");
+
+        Assert.Equal(PriorityRemovalStatus.Removed, removal.Status);
+        Assert.Null(Open(PerfPath("game.exe")));
+        Assert.Null(Open(ProcessPath("game.exe")));
+        Assert.Null(Open($@"{BackupRoot}\game.exe"));
+        Assert.False(_store.GetPriorityState("game.exe").On);
+    }
+
+    /// <summary>无备份不动：无本工具记录时返回 NotOwned，他人键/值原样保留，不创建任何 GameOptimizer 键。</summary>
+    [Fact]
+    public void RemovePriority_WithoutOwnedBackup_ReturnsNotOwnedAndTouchesNothing()
+    {
+        SeedForeignContent("game.exe");
+
+        var removal = _store.RemovePriority("game.exe");
+
+        Assert.Equal(PriorityRemovalStatus.NotOwned, removal.Status);
+        using (var process = Open(ProcessPath("game.exe")))
+        {
+            Assert.NotNull(process);
+            Assert.Equal(1, process!.ValueCount);
+            Assert.Equal(0x100, (int)process.GetValue("GlobalFlag")!);
+        }
+
+        using (var perf = Open(PerfPath("game.exe")))
+        {
+            Assert.NotNull(perf);
+            Assert.Equal(1, perf!.ValueCount);
+            Assert.Equal("windbg.exe", perf.GetValue("Debugger"));
+        }
+
+        Assert.Null(Open(BackupRoot));
+    }
+
+    /// <summary>原类型精确还原：混合 DWord / String 原值与 Debugger 他人值，移除后逐字还原、键壳保留、备份清理。</summary>
+    [Fact]
+    public void RemovePriority_RestoresOriginalValuesAndKindsExactly()
+    {
+        using (var processKey = _registry.CreateSubKey(ProcessPath("game.exe"), writable: true))
+        {
+            processKey.SetValue("GlobalFlag", 0x100, RegistryValueKind.DWord);
+            using var perf = processKey.CreateSubKey("PerfOptions", writable: true);
+            perf.SetValue("CpuPriorityClass", 2, RegistryValueKind.DWord);
+            perf.SetValue("IoPriority", "1", RegistryValueKind.String);
+            perf.SetValue("Debugger", "windbg.exe", RegistryValueKind.String);
+        }
+
+        Assert.True(_store.SetPriority("game.exe", CpuPriority.Realtime, IoPriority.VeryLow).Succeeded);
+
+        using (var backup = Open($@"{BackupRoot}\game.exe"))
+        {
+            Assert.NotNull(backup);
+            Assert.Equal(9, backup!.ValueCount); // 两原始值都有记录：基础 3 值 + 每值 Exists/Value/Kind
+            Assert.Equal(1, (int)backup.GetValue("ProcessKeyExists")!);
+            Assert.Equal(1, (int)backup.GetValue("PerfOptionsKeyExists")!);
+            Assert.Equal("DWord", backup.GetValue("CpuKind"));
+            Assert.Equal(2, (int)backup.GetValue("CpuValue")!);
+            Assert.Equal("String", backup.GetValue("IoKind"));
+            Assert.Equal("1", backup.GetValue("IoValue"));
+        }
+
+        var removal = _store.RemovePriority("game.exe");
+
+        Assert.Equal(PriorityRemovalStatus.Removed, removal.Status);
+        using (var perf = Open(PerfPath("game.exe")))
+        {
+            Assert.NotNull(perf); // 键原本存在 → 保留
+            Assert.Equal(3, perf!.ValueCount); // Debugger 等他人值原样保留
+            Assert.Equal(2, (int)perf.GetValue("CpuPriorityClass")!);
+            Assert.Equal(RegistryValueKind.DWord, perf.GetValueKind("CpuPriorityClass"));
+            Assert.Equal("1", perf.GetValue("IoPriority"));
+            Assert.Equal(RegistryValueKind.String, perf.GetValueKind("IoPriority")); // 原类型精确还原
+            Assert.Equal("windbg.exe", perf.GetValue("Debugger"));
+        }
+
+        using (var process = Open(ProcessPath("game.exe")))
+        {
+            Assert.NotNull(process);
+            Assert.Equal(0x100, (int)process!.GetValue("GlobalFlag")!);
+        }
+
+        Assert.Null(Open($@"{BackupRoot}\game.exe"));
+    }
+
+    /// <summary>原本存在的空 PerfOptions 键：移除后键壳保留（仅本工具创建的键才允许清空壳删除）。</summary>
+    [Fact]
+    public void RemovePriority_OriginalEmptyPerfKey_ShellRemains()
+    {
+        using (var processKey = _registry.CreateSubKey(ProcessPath("game.exe"), writable: true))
+        {
+            processKey.CreateSubKey("PerfOptions", writable: true).Dispose();
+        }
+
+        Assert.True(_store.SetPriority("game.exe", CpuPriority.Normal, IoPriority.Normal).Succeeded);
+        Assert.Equal(PriorityRemovalStatus.Removed, _store.RemovePriority("game.exe").Status);
+
+        using var perf = Open(PerfPath("game.exe"));
+        Assert.NotNull(perf);
+        Assert.Equal(0, perf!.ValueCount); // 值已还原为"不存在"，键壳保留
+    }
+
+    /// <summary>进程键原本存在、PerfOptions 由本工具创建：移除后 PerfOptions 空壳删除，进程键与内容保留。</summary>
+    [Fact]
+    public void RemovePriority_ProcessKeyPreExisted_OwnCreatedPerfKeyCleaned()
+    {
+        using (var processKey = _registry.CreateSubKey(ProcessPath("game.exe"), writable: true))
+        {
+            processKey.SetValue("GlobalFlag", 0x100, RegistryValueKind.DWord);
+        }
+
+        Assert.True(_store.SetPriority("game.exe", CpuPriority.Normal, IoPriority.Normal).Succeeded);
+        Assert.Equal(PriorityRemovalStatus.Removed, _store.RemovePriority("game.exe").Status);
+
+        Assert.Null(Open(PerfPath("game.exe")));
+        using var process = Open(ProcessPath("game.exe"));
+        Assert.NotNull(process);
+        Assert.Equal(0x100, (int)process!.GetValue("GlobalFlag")!);
+    }
+
+    /// <summary>幂等：第二次移除无备份记录，返回 NotOwned 且不再改动。</summary>
+    [Fact]
+    public void RemovePriority_Twice_SecondReturnNotOwned()
+    {
+        Assert.True(_store.SetPriority("game.exe", CpuPriority.Normal, IoPriority.Normal).Succeeded);
+
+        Assert.Equal(PriorityRemovalStatus.Removed, _store.RemovePriority("game.exe").Status);
+        Assert.Equal(PriorityRemovalStatus.NotOwned, _store.RemovePriority("game.exe").Status);
+    }
+
+    /// <summary>备份存在但现场已被外部删除：还原步骤跳过，不抛异常，备份仍被清理。</summary>
+    [Fact]
+    public void RemovePriority_SystemStateManuallyRemoved_StillRemovesBackup()
+    {
+        Assert.True(_store.SetPriority("game.exe", CpuPriority.Normal, IoPriority.Normal).Succeeded);
+        _registry.RemoveTreeForTest(ProcessPath("game.exe"));
+
+        var removal = _store.RemovePriority("game.exe");
+
+        Assert.Equal(PriorityRemovalStatus.Removed, removal.Status);
+        Assert.Null(Open($@"{BackupRoot}\game.exe"));
+    }
+
+    [Fact]
+    public void RemovePriority_BlankOrIllegalName_FailsWithoutTouching()
+    {
+        Assert.Equal("进程名不得为空", _store.RemovePriority("").Error);
+        var illegal = _store.RemovePriority(@"a\b.exe");
+        Assert.Equal(PriorityRemovalStatus.Error, illegal.Status);
+        Assert.Contains("拒绝操作", illegal.Error);
+        Assert.Null(Open(IfeoRoot));
+    }
+
+    // ---- GetBackedUpProcessNames（P4 卸载全量恢复的枚举面）----
+
+    [Fact]
+    public void GetBackedUpProcessNames_NoBackupRoot_ReturnsEmpty()
+    {
+        Assert.Empty(_store.GetBackedUpProcessNames());
+    }
+
+    /// <summary>优先读记录的原始进程名（含清洗后键名无法还原的现场）；旧版备份无记录值时回退键名。</summary>
+    [Fact]
+    public void GetBackedUpProcessNames_ReadsRecordedNamesWithKeyFallback()
+    {
+        Assert.True(_store.SetPriority("game.exe", CpuPriority.Normal, IoPriority.Normal).Succeeded);
+        using (var legacy = _registry.CreateSubKey($@"{BackupRoot}\legacytool", writable: true))
+        {
+            // 旧版（PowerShell）备份：无 ProcessName 记录值。
+            legacy.SetValue("CpuExists", 1, RegistryValueKind.DWord);
+        }
+
+        using (var sanitized = _registry.CreateSubKey($@"{BackupRoot}\game_mode", writable: true))
+        {
+            // 键名经非法字符清洗、记录值保留原始进程名的现场。
+            sanitized.SetValue("ProcessName", "game|mode.exe", RegistryValueKind.String);
+        }
+
+        var names = _store.GetBackedUpProcessNames();
+
+        Assert.Equal(3, names.Count);
+        Assert.Equal(
+            new[] { "game.exe", "legacytool", "game|mode.exe" }.OrderBy(n => n, StringComparer.Ordinal),
+            names.OrderBy(n => n, StringComparer.Ordinal));
+    }
+
+    /// <summary>单个备份键读取失败不阻断其余条目的枚举（替身模拟 OpenSubKey 抛出）。</summary>
+    [Fact]
+    public void GetBackedUpProcessNames_BrokenEntry_IsSkipped()
+    {
+        Assert.True(_store.SetPriority("ok1.exe", CpuPriority.Normal, IoPriority.Normal).Succeeded);
+        Assert.True(_store.SetPriority("ok2.exe", CpuPriority.Normal, IoPriority.Normal).Succeeded);
+        _registry.BreakKeyForTest($@"{BackupRoot}\ok1.exe");
+
+        Assert.Equal(["ok2.exe"], _store.GetBackedUpProcessNames());
+    }
+
+    // ---- internal static 纯函数（TEST-03 提取的接缝）----
+
+    [Theory]
+    [InlineData("game.exe", false)]
+    [InlineData("vgtray", false)]
+    [InlineData(@"a\b", true)]
+    [InlineData("a/b", true)]
+    [InlineData("a:b", true)]
+    [InlineData("a*b", true)]
+    [InlineData("a?b", true)]
+    [InlineData("a\"b", true)]
+    [InlineData("a<b", true)]
+    [InlineData("a>b", true)]
+    [InlineData("a|b", true)]
+    public void ContainsIllegalKeyNameChars_MatchesRegistryIllegalChars(string name, bool expected)
+    {
+        Assert.Equal(expected, IfeoPriorityStore.ContainsIllegalKeyNameChars(name));
+    }
+
+    [Theory]
+    [InlineData("game.exe", "game.exe")]
+    [InlineData("正常名字", "正常名字")]
+    [InlineData(@"a|b:c*d?e""f<g>h\i/j", "a_b_c_d_e_f_g_h_i_j")]
+    public void GetSafeKeyName_ReplacesIllegalCharsWithUnderscore(string name, string expected)
+    {
+        Assert.Equal(expected, IfeoPriorityStore.GetSafeKeyName(name));
+    }
+
+    /// <summary>快照对比：已有备份保留最初记录，无备份才允许记录。</summary>
+    [Fact]
+    public void ShouldSaveSnapshot_OnlyWithoutExistingBackup()
+    {
+        Assert.False(IfeoPriorityStore.ShouldSaveSnapshot(backupKeyExists: true));
+        Assert.True(IfeoPriorityStore.ShouldSaveSnapshot(backupKeyExists: false));
+    }
+
+    [Theory]
+    [InlineData("DWord", RegistryValueKind.DWord)]
+    [InlineData("String", RegistryValueKind.String)]
+    [InlineData("ExpandString", RegistryValueKind.ExpandString)]
+    [InlineData("MultiString", RegistryValueKind.MultiString)]
+    [InlineData("Binary", RegistryValueKind.Binary)]
+    [InlineData("QWord", RegistryValueKind.QWord)]
+    [InlineData("Unknown", RegistryValueKind.Unknown)] // 已定义成员，正常解析
+    [InlineData("dword", RegistryValueKind.String)]    // Enum.TryParse 两参重载区分大小写
+    [InlineData("Bogus", RegistryValueKind.String)]
+    [InlineData("", RegistryValueKind.String)]
+    [InlineData(null, RegistryValueKind.String)]
+    public void ParseValueKind_FallsBackToStringOnUnrecognized(string? kindText, RegistryValueKind expected)
+    {
+        Assert.Equal(expected, IfeoPriorityStore.ParseValueKind(kindText));
+    }
+
+    [Fact]
+    public void MapPersistedValue_NotRecordedOrMissingValue_MapsToAbsent()
+    {
+        Assert.Null(IfeoPriorityStore.MapPersistedValue(exists: false, 5, "DWord"));
+        Assert.Null(IfeoPriorityStore.MapPersistedValue(exists: true, null, "DWord"));
+    }
+
+    [Fact]
+    public void MapPersistedValue_RecordedValue_MapsRawValueAndKind()
+    {
+        var dword = IfeoPriorityStore.MapPersistedValue(exists: true, 2, "DWord");
+        Assert.Equal(2, dword!.Value);
+        Assert.Equal(RegistryValueKind.DWord, dword.Kind);
+
+        var unknownKind = IfeoPriorityStore.MapPersistedValue(exists: true, "text", "Bogus");
+        Assert.Equal("text", unknownKind!.Value);
+        Assert.Equal(RegistryValueKind.String, unknownKind.Kind);
+    }
+
+    [Theory]
+    [InlineData(0, 0, true)]
+    [InlineData(1, 0, false)]
+    [InlineData(0, 1, false)]
+    [InlineData(2, 3, false)]
+    public void IsEmptyShell_RequiresNoSubKeysAndNoValues(int subKeyCount, int valueCount, bool expected)
+    {
+        Assert.Equal(expected, IfeoPriorityStore.IsEmptyShell(subKeyCount, valueCount));
+    }
+
+    [Theory]
+    [InlineData("key", "original", "original")]
+    [InlineData("key", null, "key")]
+    [InlineData("key", "", "key")]
+    [InlineData("key", "   ", "key")]
+    public void ResolveBackedUpProcessName_FallsBackToKeyNameOnMissingRecord(
+        string backupKeyName, string? recorded, string expected)
+    {
+        Assert.Equal(expected, IfeoPriorityStore.ResolveBackedUpProcessName(backupKeyName, recorded));
+    }
+
+    /// <summary>仅删两值的键范围判定：只清"本工具创建（原始不存在）"的键；保留既有实现的 PerfOptions 重复尝试序列（幂等）。</summary>
+    [Theory]
+    [InlineData(true, true, "")]           // 两键均原本存在：无清理范围
+    [InlineData(false, true, "F")]         // PerfOptions 由本工具创建
+    [InlineData(true, false, "F,P")]       // 进程键由本工具创建（PerfOptions 补一次幂等尝试）
+    [InlineData(false, false, "F,F,P")]    // 两键均由本工具创建（保留既有重复尝试序列）
+    public void GetEmptyShellCleanupPaths_CoversOnlyKeysCreatedByThisTool(
+        bool perfOptionsKeyExisted, bool processKeyExisted, string expectedPathShape)
+    {
+        var backup = new PerfOptionsSnapshot
+        {
+            ProcessKeyExists = processKeyExisted,
+            PerfOptionsKeyExists = perfOptionsKeyExisted,
+        };
+
+        var paths = IfeoPriorityStore.GetEmptyShellCleanupPaths(backup, processPath: "P", perfPath: "F");
+
+        Assert.Equal(expectedPathShape, string.Join(',', paths.Select(p => p == "F" ? "F" : "P")));
+    }
+
+    // ---- 现场构造 ----
+
+    private void SeedForeignContent(string process)
+    {
+        using var processKey = _registry.CreateSubKey(ProcessPath(process), writable: true);
+        processKey.SetValue("GlobalFlag", 0x100, RegistryValueKind.DWord);
+        using var perf = processKey.CreateSubKey("PerfOptions", writable: true);
+        perf.SetValue("Debugger", "windbg.exe", RegistryValueKind.String);
+    }
+}
+
+/// <summary>
+/// 内存注册表树（TEST-03 测试替身）：镜像 <see cref="IIfeoRegistryRoot"/> / <see cref="IRegistryKeyHandle"/>
+/// 的使用面语义 —— 键名大小写不敏感、缺失值 GetValue 返回 null / GetValueKind 抛出、
+/// DeleteValue / DeleteSubKey 的 throwOnMissing 语义、含子键的 DeleteSubKey 拒绝。
+/// </summary>
+internal sealed class InMemoryRegistryRoot : IIfeoRegistryRoot
+{
+    private readonly Node _root = new();
+
+    public IRegistryKeyHandle? OpenSubKey(string path, bool writable)
+    {
+        var node = Navigate(path);
+        return node is null ? null : OpenHandle(node);
+    }
+
+    public IRegistryKeyHandle CreateSubKey(string path, bool writable) => new Handle(NavigateOrCreate(path));
+
+    public void DeleteSubKey(string path, bool throwOnMissingSubKey)
+    {
+        var (parent, name) = SplitParent(path);
+        if (parent is null || !parent.Children.TryGetValue(name, out var node))
+        {
+            if (throwOnMissingSubKey)
+            {
+                throw new ArgumentException($"注册表键不存在：{path}");
+            }
+
+            return;
+        }
+
+        if (node.Children.Count > 0)
+        {
+            // 镜像 RegistryKey.DeleteSubKey：目标含子键时抛出（与 throwOnMissingSubKey 无关）。
+            throw new InvalidOperationException($"键含子键，拒绝删除：{path}");
+        }
+
+        parent.Children.Remove(name);
+    }
+
+    /// <summary>测试辅助：直接移除整棵子树（模拟"键被外部删除"的现场）。</summary>
+    public void RemoveTreeForTest(string path)
+    {
+        var (parent, name) = SplitParent(path);
+        parent?.Children.Remove(name);
+    }
+
+    /// <summary>测试辅助：标记键为"读取失败"（模拟 GetBackedUpProcessNames 的单键损坏现场）。</summary>
+    public void BreakKeyForTest(string path)
+    {
+        var node = Navigate(path) ?? throw new ArgumentException($"测试辅助：键不存在 {path}");
+        node.Broken = true;
+    }
+
+    internal static IRegistryKeyHandle OpenHandle(Node node)
+    {
+        if (node.Broken)
+        {
+            throw new InvalidOperationException("模拟键读取失败");
+        }
+
+        return new Handle(node);
+    }
+
+    private Node? Navigate(string path)
+    {
+        var current = _root;
+        foreach (var segment in SplitSegments(path))
+        {
+            if (current is null || !current.Children.TryGetValue(segment, out var next))
+            {
+                return null;
+            }
+
+            current = next;
+        }
+
+        return current;
+    }
+
+    private Node NavigateOrCreate(string path)
+    {
+        var current = _root;
+        foreach (var segment in SplitSegments(path))
+        {
+            if (!current.Children.TryGetValue(segment, out var next))
+            {
+                next = new Node();
+                current.Children[segment] = next;
+            }
+
+            current = next;
+        }
+
+        return current;
+    }
+
+    private (Node? Parent, string Name) SplitParent(string path)
+    {
+        var segments = SplitSegments(path);
+        var parent = segments.Length == 1 ? _root : Navigate(string.Join('\\', segments[..^1]));
+        return (parent, segments[^1]);
+    }
+
+    private static string[] SplitSegments(string path) =>
+        path.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+
+    internal sealed class Node
+    {
+        public bool Broken { get; set; }
+
+        public Dictionary<string, Node> Children { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public Dictionary<string, ValueEntry> Values { get; } = new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    internal sealed record ValueEntry(object Value, RegistryValueKind Kind);
+
+    private sealed class Handle(Node node) : IRegistryKeyHandle
+    {
+        public object? GetValue(string name) =>
+            node.Values.TryGetValue(name, out var entry) ? entry.Value : null;
+
+        public RegistryValueKind GetValueKind(string name) =>
+            node.Values.TryGetValue(name, out var entry)
+                ? entry.Kind
+                : throw new InvalidOperationException($"值不存在：{name}");
+
+        public void SetValue(string name, object value, RegistryValueKind kind) =>
+            node.Values[name] = new ValueEntry(value, kind);
+
+        public void DeleteValue(string name, bool throwOnMissingValue)
+        {
+            if (!node.Values.Remove(name) && throwOnMissingValue)
+            {
+                throw new ArgumentException($"值不存在：{name}");
+            }
+        }
+
+        public int SubKeyCount => node.Children.Count;
+
+        public int ValueCount => node.Values.Count;
+
+        public IReadOnlyList<string> GetSubKeyNames() => node.Children.Keys.ToArray();
+
+        public IRegistryKeyHandle? OpenSubKey(string name, bool writable) =>
+            node.Children.TryGetValue(name, out var child) ? InMemoryRegistryRoot.OpenHandle(child) : null;
+
+        public IRegistryKeyHandle CreateSubKey(string name, bool writable)
+        {
+            if (!node.Children.TryGetValue(name, out var child))
+            {
+                child = new Node();
+                node.Children[name] = child;
+            }
+
+            return InMemoryRegistryRoot.OpenHandle(child);
+        }
+
+        public void Close()
+        {
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+}

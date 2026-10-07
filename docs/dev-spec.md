@@ -25,9 +25,9 @@
 | --- | --- | --- |
 | `GameOptimizer.Core.Tests` | 142 | 纯 .NET 确定性单元测试，任何机器可运行 |
 | `GameOptimizer.App.Tests` | 46 | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统 |
-| `GameOptimizer.Windows.Tests` | 69 | 解析 / 受控文件系统测试默认运行；另有 `GAMEOPTIMIZER_ITEST=1` 门控的只读集成检查（不计入本基线） |
+| `GameOptimizer.Windows.Tests` | 131 | 解析 / 受控文件系统测试默认运行；另有 `GAMEOPTIMIZER_ITEST=1` 门控的只读集成检查（不计入本基线） |
 
-- 基线记录（2026-10-07，CONC-01 后）：`dotnet test GameOptimizer.slnx -c Release` 全绿（142 + 46 + 69，零失败零跳过）；`dotnet build` Release 零警告零错误。
+- 基线记录（2026-10-07，TEST-03 后）：`dotnet test GameOptimizer.slnx -c Release` 全绿（142 + 46 + 131，零失败零跳过）；`dotnet build` Release 零警告零错误。
 - 只读集成检查与隔离 VM 验收政策、环境门控说明见 [testing-and-vm-acceptance.md](testing-and-vm-acceptance.md)。
 
 ## 文档事实来源
