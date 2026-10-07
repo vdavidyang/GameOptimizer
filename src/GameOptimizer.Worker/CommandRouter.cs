@@ -143,7 +143,7 @@ internal sealed class CommandRouter
             result.EnvironmentSupported,
             result.AppliedCount,
             result.Items.Count(i => i.Status == OperationStatus.Skipped),
-            result.Items.Count(i => i.Status == OperationStatus.Failed));
+            result.Items.Count(i => i.Status.IsFailure()));
 
         if (!result.EnvironmentSupported)
         {
@@ -152,7 +152,7 @@ internal sealed class CommandRouter
             return WorkerExitCodes.Failure;
         }
 
-        // 单个进程的退出 / 权限失败已逐条记录，回调流程本身完成 → 按成功退出。
+        // 单个进程的退出 / 权限失败与进程枚举失败都已逐条留痕，回调流程本身完成 → 按成功退出。
         return WorkerExitCodes.Success;
     }
 
@@ -233,7 +233,8 @@ internal sealed class CommandRouter
     {
         foreach (var item in items)
         {
-            if (item.Status == OperationStatus.Failed)
+            // 枚举失败按失败留痕：它的"未找到"文案是错的，只有异常原因可信（ERR-01）。
+            if (item.Status.IsFailure())
             {
                 logger.LogWarning("{Operation}失败：{Target}（PID {ProcessId}）：{Message}",
                     operation, item.Target, item.ProcessId, item.Message);

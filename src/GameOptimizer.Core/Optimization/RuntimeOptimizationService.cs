@@ -26,7 +26,8 @@ public sealed record RuntimeOptimizationResult(
 /// 超过 64 逻辑核心（需处理器组）时保守拒绝并报告：末核掩码由逻辑处理器总数构造
 /// （1L &lt;&lt; (核心数-1)），单个 Int64 无法跨处理器组表达。游戏亲和性只清除现有掩码的
 /// bit 0、不构造掩码，是已定案的例外（见 <see cref="GameAffinityService"/>）。
-/// 进程退出 / 权限拒绝按进程捕获并如实报告；未运行的进程记为跳过。
+/// 进程退出 / 权限拒绝按进程捕获并如实报告；未运行的进程记为跳过；
+/// 进程枚举失败记为 <see cref="Operations.OperationStatus.EnumerationFailed"/>（不是"未找到"，ERR-01）。
 /// </summary>
 public sealed class RuntimeOptimizationService
 {
@@ -59,7 +60,19 @@ public sealed class RuntimeOptimizationService
         foreach (var target in targets)
         {
             var processName = StripExeSuffix(target.Process);
-            var running = SafeFindByName(processName);
+            IReadOnlyList<RunningProcess> running;
+            try
+            {
+                running = _processes.FindByName(processName);
+            }
+            catch (Exception ex)
+            {
+                // 访问失败不能折算成"进程不存在"（ERR-01）。
+                items.Add(new ProcessOptimizationResult(
+                    target.Name, 0, Operations.OperationStatus.EnumerationFailed, $"进程枚举失败：{ex.Message}"));
+                continue;
+            }
+
             if (running.Count == 0)
             {
                 items.Add(new ProcessOptimizationResult(target.Name, 0, Operations.OperationStatus.Skipped, $"未找到进程 {processName}"));
@@ -100,16 +113,4 @@ public sealed class RuntimeOptimizationService
         processName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
             ? processName[..^4]
             : processName;
-
-    private IReadOnlyList<RunningProcess> SafeFindByName(string processName)
-    {
-        try
-        {
-            return _processes.FindByName(processName);
-        }
-        catch (Exception)
-        {
-            return [];
-        }
-    }
 }

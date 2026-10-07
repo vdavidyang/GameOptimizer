@@ -45,8 +45,8 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
     public static RuntimeOptimizationResult StructurallyRefused(string reason = "当前逻辑核心数为 128（超过 64 核心需要处理器组支持，暂未支持）。") =>
         new(EnvironmentSupported: false, UnsupportedReason: reason, []);
 
-    public static ProcessOptimizationResult Item(string target, OperationStatus status) =>
-        new(target, 1234, status, "test item");
+    public static ProcessOptimizationResult Item(string target, OperationStatus status, string message = "test item") =>
+        new(target, 1234, status, message);
 
     public static WmiMigrationResult MigrationSucceeded() =>
         new(true, null, [new WmiMigrationItemResult("反作弊自动优化", WmiMigrationOutcome.Migrated)], [], 0);

@@ -185,6 +185,31 @@ public sealed class CommandRouterTests
         Assert.False(logger.Has(LogLevel.Error, label));
     }
 
+    [Theory]
+    [InlineData(AntiCheatCommand)]
+    [InlineData(GameAffinityCommand)]
+    public void CallbackCommand_EnumerationFailure_IsRecordedAsFailureNotSkipped(string command)
+    {
+        // ERR-01：进程枚举失败按失败留痕（"未找到"文案不可信），但仍是逐条记录、流程完成 → 退出码 0。
+        var completed = FakeWorkerUseCases.OptimizationCompleted(
+            FakeWorkerUseCases.Item("测试反作弊", OperationStatus.EnumerationFailed, "进程枚举失败：拒绝访问。"));
+        var useCases = command == AntiCheatCommand
+            ? new FakeWorkerUseCases { AntiCheatResult = completed }
+            : new FakeWorkerUseCases { GameAffinityResult = completed };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, command));
+
+        var label = command == AntiCheatCommand ? "反作弊优化" : "游戏相关性";
+        Assert.True(
+            logger.Has(LogLevel.Warning, $"{label}失败：测试反作弊（PID 1234）：进程枚举失败：拒绝访问。"),
+            string.Join(" | ", logger.Entries));
+        // 汇总里它不进"跳过"：跳过只剩"确认未运行"的项。
+        Assert.True(
+            logger.Has(LogLevel.Information, $"{label}完成：环境支持=True，成功 0，跳过 0，失败 1"),
+            string.Join(" | ", logger.Entries));
+    }
+
     [Fact]
     public void CallbackCommand_SettingsFallbackToDefaults_StillRunsOptimization()
     {

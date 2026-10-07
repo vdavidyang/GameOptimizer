@@ -122,9 +122,23 @@ public sealed class OneClickOptimizationService
                 return OperationItemResult.Failure(OneClickStepIds.AntiCheatImmediate, result.UnsupportedReason ?? "环境不支持");
             }
 
-            return result.AppliedCount > 0
-                ? OperationItemResult.Success(OneClickStepIds.AntiCheatImmediate, $"已优化 {result.AppliedCount} 个进程")
-                : OperationItemResult.Skipped(OneClickStepIds.AntiCheatImmediate, "当前无运行中的反作弊进程");
+            if (result.AppliedCount > 0)
+            {
+                return OperationItemResult.Success(OneClickStepIds.AntiCheatImmediate, $"已优化 {result.AppliedCount} 个进程");
+            }
+
+            var enumerationErrors = result.Items
+                .Where(i => i.Status == OperationStatus.EnumerationFailed)
+                .Select(i => i.Message)
+                .ToList();
+            if (enumerationErrors.Count > 0)
+            {
+                // 枚举失败时"无运行中的反作弊进程"无从判定，不能折算为跳过（ERR-01）。
+                return OperationItemResult.Failure(OneClickStepIds.AntiCheatImmediate,
+                    $"进程枚举失败 {enumerationErrors.Count} 项，无法判定是否在运行：{string.Join("；", enumerationErrors)}");
+            }
+
+            return OperationItemResult.Skipped(OneClickStepIds.AntiCheatImmediate, "当前无运行中的反作弊进程");
         }));
         progress?.Report(steps[^1]);
 

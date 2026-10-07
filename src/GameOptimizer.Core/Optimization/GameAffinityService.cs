@@ -11,7 +11,8 @@ namespace GameOptimizer.Core.Optimization;
 /// 读取失败（Win10 线程跨组 / Win11 显式钉核出主组时 Win32 API 失败）与写入失败逐进程如实报告。
 /// 按核心数构造掩码的反作弊末核绑定不在本例外内，超 64 逻辑处理器仍保守拒绝，
 /// 见 <see cref="RuntimeOptimizationService"/>。
-/// 当前仅绑定首核的进程跳过（移除后将无可用核心）；进程退出 / 权限拒绝逐进程报告。
+/// 当前仅绑定首核的进程跳过（移除后将无可用核心）；进程退出 / 权限拒绝逐进程报告；
+/// 进程枚举失败记为 <see cref="Operations.OperationStatus.EnumerationFailed"/>（不是"未找到"，ERR-01）。
 /// </summary>
 public sealed class GameAffinityService
 {
@@ -33,7 +34,9 @@ public sealed class GameAffinityService
             }
             catch (Exception ex)
             {
-                items.Add(new ProcessOptimizationResult(game.Name, 0, Operations.OperationStatus.Failed, ex.Message));
+                // 访问失败不能折算成"进程不存在"（ERR-01，与反作弊分支同一状态语义）。
+                items.Add(new ProcessOptimizationResult(
+                    game.Name, 0, Operations.OperationStatus.EnumerationFailed, $"进程枚举失败：{ex.Message}"));
                 continue;
             }
 
