@@ -31,9 +31,13 @@ jobs:
         shell: pwsh
         run: ./scripts/check-doc-links.ps1
 
+      # -warnaserror 是"零警告"政策的机控点：dotnet build 的警告不产生非零退出码，
+      # 只靠评审拦不住。本地与 scripts/build-winui.ps1 仍不加该开关，保持迭代期宽松。
       - name: 构建（Release，零警告零错误）
         shell: pwsh
-        run: dotnet build GameOptimizer.slnx -c Release --nologo
+        run: |
+          dotnet build GameOptimizer.slnx -c Release --nologo -warnaserror
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: 测试（Core + App + Windows + Worker；集成组默认跳过）
         shell: pwsh

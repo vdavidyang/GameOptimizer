@@ -48,7 +48,9 @@ These are hard boundaries that must never be violated:
 
 ```powershell
 # THE gate: Release build must complete with zero warnings AND zero errors.
-# (This is a review-enforced policy — TreatWarningsAsErrors is deliberately NOT set.)
+# CI machine-enforces this with `-warnaserror` on its own build step (CI-only —
+# TreatWarningsAsErrors is deliberately NOT set in Directory.Build.props, so the
+# local command above stays permissive and warnings are simply reported).
 dotnet build GameOptimizer.slnx -c Release --nologo
 
 # All deterministic tests — current counts are maintained in docs/dev-spec.md (all green).
@@ -103,7 +105,7 @@ GameOptimizer/
 ├── Directory.Build.props          # Shared GameOptimizer.* settings (x64-only, Nullable)
 ├── Directory.Packages.props       # Central NuGet package versions (ManagePackageVersionsCentrally)
 ├── .github/workflows/
-│   └── build-release.yml          # CI: hygiene → doc links → build → test → publish → NSIS → Release (v* tags / manual)
+│   └── build-release.yml          # CI: hygiene → doc links → build (-warnaserror gate) → test → publish → NSIS → Release (v* tags / manual)
 ├── src/
 │   ├── GameOptimizer.Core/        # Domain, use cases, interfaces, unified file logger (net10.0, zero Windows deps)
 │   │   ├── Domain/                # OptimizerSettings, priority enums + display names, KnownIdentifiers

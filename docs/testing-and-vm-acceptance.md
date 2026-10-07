@@ -21,7 +21,7 @@ GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常
 依赖：Windows 10/11 x64、由 `global.json` 选择的 SDK（10.0.400 及其 roll-forward 设置）、PowerShell；打 NSIS 安装包还需要 NSIS。
 
 ```powershell
-# Release 构建：零警告、零错误
+# Release 构建：零警告、零错误（本地宽松；CI 构建步骤另加 -warnaserror 机控）
 dotnet build GameOptimizer.slnx -c Release --nologo
 
 # 确定性测试项目
@@ -46,6 +46,12 @@ pwsh scripts/check-doc-links.ps1
 ```
 
 `scripts/build-winui.ps1` 会构建、运行四个测试项目、自包含发布 App 和 Worker 的 `win-x64` 目录，并在未跳过时调用 NSIS。CI 也会执行构建、测试、发布和安装包打包。门禁规则见 [AGENTS.md](../AGENTS.md)，开发流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
+
+"零警告"自工程评审 CI-01 起由流水线机控而非评审记忆：CI 构建步骤单独带 `-warnaserror`，并以
+`if ($LASTEXITCODE -ne 0) { exit 1 }` 守卫退出（`dotnet build` 的警告本身不产生非零退出码，且 Actions
+以点源脚本执行步骤、原生命令失败不改变步骤退出码，两者缺一门禁就是空转）。本地构建与 `build-winui.ps1`
+仍不带该开关——警告照常报告、不中断迭代。该工作流只在推送 `v*` tag 或手动触发时运行，所以机控在这两处
+生效：怀疑某分支带警告时对其执行一次 `workflow_dispatch` 即可得到红/绿结论。
 
 ## 最近一次记录的基线
 
