@@ -44,10 +44,11 @@ pwsh scripts/check-repo-hygiene.ps1              # 仓库卫生门禁
 每项变更按以下顺序执行：
 
 1. 从 `main` 拉出短生命周期分支（命名见下文）
-2. 实现改动并补充 / 更新测试；系统级行为改动先在隔离 VM 验证
-3. 在最终代码状态上跑一次 `dotnet build` + `dotnet test`（Release，零警告零错误）
-4. 同步文档（`README.md`、`docs/使用指南.md`、`AGENTS.md`）与 `CHANGELOG.md`（新条目写入 `[Unreleased]`）
-5. 按 Conventional Commits 提交（提交信息使用英文），完成后合并回 `main` 并删除分支
+2. 阅读 `AGENTS.md`、相关文档和架构文档（入口见 [docs/README.md](docs/README.md)）
+3. 实现改动并补充 / 更新测试；系统级行为改动先在隔离 VM 验证
+4. 迭代期运行相关模块的聚焦测试；收尾时在最终代码状态上运行一次`scripts/build-winui.ps1`
+5. 同步文档更新 `AGENTS.md`、`README.md` 、`CHANGELOG.md`和相关分域文档
+6. 按 Conventional Commits 提交（提交信息使用英文），完成后合并回 `main` 并删除分支
 
 ## 文档地图
 
