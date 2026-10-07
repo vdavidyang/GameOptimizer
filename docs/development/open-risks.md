@@ -26,7 +26,7 @@
 | 5 | 卸载后 64 位视图注册表键壳残留（发现 ③：32 位 NSIS 卸载器只删 WOW6432Node；`HKLM\SOFTWARE\GameOptimizer` 空壳残留，内容为空、无功能影响） | 排期卸载行为改动时 | Worker `uninstall` 末尾删除自身键壳，或安装器对该键改用 `SetRegView 64`；修复后以卸载后注册表核对验收 | Worker / 安装器 | [VM-01](review-tasks/2026-10-06/VM-01.md)、[验收记录](../vm-acceptance-2026-10-07.md) |
 | 6 | 静默卸载不提示"删除用户数据"（观察 ④：无 `/SD` 的 MessageBox 静默模式直接取默认"否"；当前行为与推荐默认"保留"一致，仅交互式卸载弹窗） | 产品决定静默卸载需要提示时 | 固化 `/SD` 语义并写入文档，或改为 Worker 卸载命令内交互；写入使用说明 | 安装器 | [VM-01](review-tasks/2026-10-06/VM-01.md)、[验收记录](../vm-acceptance-2026-10-07.md) |
 | 7 | 高权限发行版的来源可信度（未做 Authenticode 签名，release workflow 无签名 / 哈希步骤） | 签名证书 / 托管签名服务可用时 | 立项 SEC-01：workflow 最小权限发布 job 签名 Setup.exe + 附 SHA-256 清单 + 权限审查；同步收敛 README / 使用指南的杀软排除项建议 | 发布流程 | [SEC-01](review-tasks/2026-10-06/SEC-01.md) |
-| 8 | UI 交互式人工检查未执行（1040 × 720 默认 / 窄窗 / 高对比度 / 200% 文本缩放；无裁切由自适应列构造保证，未做人工核验） | 存在可交互 UI 会话时（当前构建 requireAdministrator 且无交互会话） | 按 [DESIGN.md](../DESIGN.md) 清单完成人工验收，再评估真机 UI 自动化是否纳入 Windows CI/VM | App UI | [UI-01](review-tasks/2026-10-06/UI-01.md) |
+| 8 | UI 交互式人工检查未执行（1040 × 720 默认 / 窄窗 / 高对比度 / 200% 文本缩放；无裁切由自适应列构造保证，未做人工核验） | 存在可交互 UI 会话时（当前构建 requireAdministrator 且无交互会话） | 按 [DESIGN.md](../../DESIGN.md) 清单完成人工验收，再评估真机 UI 自动化是否纳入 Windows CI/VM | App UI | [UI-01](review-tasks/2026-10-06/UI-01.md) |
 | 9 | `AutoOptimizeViewModel` 编排治理（MAINT-01 ViewModel 部分，条件触发跟踪观察中） | MAINT-01 档案登记的条件 ①②③ 任一成立：无功能需求的持续增长 / 结果文案出现第二消费方 / 同类变更频繁冲突 | 按档案方向拆分辅助类型，以 App 交互用例锁定绑定与操作结果语义；届时合并 `StatusViewModel.Describe` 的近似 WMI 状态文案实现 | App ViewModel | [MAINT-01](review-tasks/2026-10-06/MAINT-01.md) |
 
 ## 已接受表

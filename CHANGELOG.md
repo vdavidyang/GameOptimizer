@@ -432,6 +432,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Documentation: repaired 23 broken relative links in the 2026-10-06
+  review-task archive and the open-risks registry — the targets live in
+  `docs/` or the repo root, one or two `../` levels deeper than written,
+  so `scripts/check-doc-links.ps1` failed on `main`; all links now resolve
+  and the gate is green. (2026-10-07)
 - Worker 1.0.0: `WmiSubscriptionInspector.Inspect` escaped raw exceptions when the WMI
   infrastructure was unavailable (service stopped, access denied), so `migrate-wmi` crashed
   without writing worker.log and the installer's migration gate lost its failure record.
