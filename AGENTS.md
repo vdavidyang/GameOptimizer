@@ -99,6 +99,7 @@ GameOptimizer/
 ├── GameOptimizer.slnx             # .NET 10 solution (XML format)
 ├── global.json                    # SDK pinned to 10.0.400
 ├── Directory.Build.props          # Shared GameOptimizer.* settings (x64-only, Nullable)
+├── Directory.Packages.props       # Central NuGet package versions (ManagePackageVersionsCentrally)
 ├── .github/workflows/
 │   └── build-release.yml          # CI: hygiene → doc links → build → test → publish → NSIS → Release (v* tags / manual)
 ├── src/
@@ -151,6 +152,7 @@ GameOptimizer/
 | `GameOptimizer.slnx` | Solution: 4 src projects + 2 test projects |
 | `global.json` | Pins SDK to 10.0.400 (`rollForward latestFeature`, no prerelease) |
 | `Directory.Build.props` | Shared settings for all `GameOptimizer.*` projects: x64-only platform, `Nullable` enable, `LangVersion latest` |
+| `Directory.Packages.props` | Central NuGet versions (MAINT-01): introduce a package by adding a `PackageVersion` here; csproj `PackageReference` entries carry ids only, and version bumps must be reviewed explicitly (no accidental upgrades) |
 | `scripts/build-winui.ps1` | Version defaults to the latest `v*` git tag, falling back to `1.0.0`; finds `makensis.exe` on PATH or `D:\NSIS\` |
 | `scripts/check-repo-hygiene.ps1` | CI gate scanning `git ls-files` for tracked build outputs / logs / publish dirs (mirrors `.gitignore`) |
 | `scripts/check-doc-links.ps1` | CI + local gate verifying that relative Markdown links in tracked docs resolve |
