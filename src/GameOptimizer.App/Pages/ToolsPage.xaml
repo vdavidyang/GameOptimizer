@@ -3,7 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <!-- 其他工具页（P5）：Cross 清理与桌面快捷方式。占用阻断时经用户明确确认才忽略重试。
+    <!-- 其他工具页（P5）：Cross 清理。占用阻断时经用户明确确认才忽略重试。
          UI-01 布局规则：手动路径输入占满星号列随窗口伸缩（无固定最小宽度），提示文本 Auto；
          卡片 / 标题 / 次要文本使用 Styles/AppStyles.xaml 共享样式。 -->
     <ScrollViewer Padding="20,16,20,16">
@@ -37,14 +37,6 @@
                         <TextBlock Grid.Column="1" Text="填写后将优先使用该路径。" Style="{StaticResource AppSecondaryTextStyle}"
                                    VerticalAlignment="Center" />
                     </Grid>
-                </StackPanel>
-            </Border>
-
-            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
-                <StackPanel Spacing="10">
-                    <TextBlock Text="桌面快捷方式" Style="{StaticResource AppCardTitleStyle}" />
-                    <TextBlock Text="在桌面创建指向本程序的快捷方式（双击自动 UAC 提权）。" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
-                    <Button Command="{x:Bind ViewModel.CreateShortcutCommand}" Content="创建桌面快捷方式" />
                 </StackPanel>
             </Border>
 

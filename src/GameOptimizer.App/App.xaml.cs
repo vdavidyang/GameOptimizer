@@ -10,11 +10,9 @@ using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
-using GameOptimizer.Core.Shortcuts;
 using GameOptimizer.Core.Status;
 using GameOptimizer.Windows.CrossClean;
 using GameOptimizer.Windows.IO;
-using GameOptimizer.Windows.Shortcuts;
 using GameOptimizer.Windows.SystemInterop;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -210,7 +208,6 @@ public partial class App : Application
         services.AddSingleton<IPowerPlanStateStore, PowerPlanStateStore>();
         services.AddSingleton<ILoLPathProber, LoLPathProber>();
         services.AddSingleton<IRunningProcessScanner, RunningProcessScanner>();
-        services.AddSingleton<IShortcutService, WindowsShortcutService>();
         services.AddSingleton<GameSettingsService>();
         services.AddSingleton<GamePriorityService>();
         services.AddSingleton<RuntimeOptimizationService>();
@@ -220,7 +217,6 @@ public partial class App : Application
         services.AddSingleton<AntiCheatSubscriptionRefresher>();
         services.AddSingleton<PowerPlanService>();
         services.AddSingleton<CrossCacheService>();
-        services.AddSingleton<DesktopShortcutService>();
         // P5：一键全开编排（步骤进度 + 撤销）与 UI 在途操作计数（延迟窗口关闭）。
         services.AddSingleton<OneClickOptimizationService>();
         services.AddSingleton<UiBusyTracker>();
