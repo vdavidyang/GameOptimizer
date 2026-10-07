@@ -1,0 +1,316 @@
+using GameOptimizer.App.Tests.TestInfrastructure;
+using GameOptimizer.App.ViewModels;
+using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.Settings;
+using Xunit;
+
+namespace GameOptimizer.App.Tests;
+
+/// <summary>
+/// 游戏优先级页交互回归（TEST-02）：列表加载与 IFEO 状态回填、单游戏开关转发与拒绝、
+/// 增删改校验（重名 / 空值 / 不存在）、批量写入与恢复文案、保存后按当前配置核对重建相关性订阅、
+/// 以及忙碌门控。
+/// </summary>
+public sealed class GamePriorityViewModelTests
+{
+    private static WorkerCallbackCommand AffinityCallback() =>
+        WorkerCallbackCommand.Create(AppTestHarness.WorkerExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity);
+
+    private static GameDefinition ThirdGame() =>
+        new() { Name = "游戏三", Process = "game3.exe", Cpu = CpuPriority.Normal, Io = IoPriority.Normal };
+
+    [Fact]
+    public async Task Reload_BuildsItemsWithIfEOStates()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        harness.PriorityStore.SetPriority("game1.exe", CpuPriority.High, IoPriority.High);
+
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, vm.Games.Count);
+        Assert.Equal("已写入 IFEO", vm.Games[0].StateText);
+        Assert.True(vm.Games[0].PriorityOn);
+        Assert.Equal("未写入", vm.Games[1].StateText);
+        Assert.False(vm.Games[1].PriorityOn);
+        Assert.Equal("配置来源：games.json（2 项）", vm.SettingsSummary);
+        Assert.False(vm.IsBusy);
+        Assert.False(vm.IsLoading);
+        Assert.True(vm.CanModify);
+    }
+
+    [Fact]
+    public async Task Reload_FallbackSource_ShowsDefaultsSummary()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        harness.SettingsStore.Source = SettingsSource.Defaults;
+        harness.SettingsStore.FallbackReason = "配置文件缺失";
+
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        Assert.Equal("配置来源：内置默认（2 项）；配置文件缺失", vm.SettingsSummary);
+    }
+
+    [Fact]
+    public async Task Reload_PriorityQueryFailure_MarksRowErrorWithoutBlocking()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        harness.PriorityStore.QueryThrowingProcesses.Add("game1.exe");
+
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        Assert.Equal("查询失败", vm.Games[0].StateText);
+        Assert.False(vm.Games[0].PriorityOn);
+        Assert.Equal("未写入", vm.Games[1].StateText);
+    }
+
+    [Fact]
+    public async Task ApplyItemToggle_Enable_WritesIfEOAndReloads()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        vm.ApplyItemToggle(vm.Games[0], true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "写入开关操作收敛");
+
+        Assert.Equal([("game1.exe", CpuPriority.High, IoPriority.High)], harness.PriorityStore.SetCalls);
+        Assert.Equal("已写入 游戏一 的 CPU/I/O 优先级", vm.LastMessage);
+        // 操作完成后按系统实况重建列表条目（旧实例被替换，以重建后的开关状态为准）。
+        Assert.True(vm.Games[0].PriorityOn);
+        Assert.Equal("已写入 IFEO", vm.Games[0].StateText);
+    }
+
+    [Fact]
+    public async Task ApplyItemToggle_Disable_ReportsRemovedNotOwnedAndError()
+    {
+        // Removed：本工具写入过，恢复原状。
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        harness.PriorityStore.SetPriority("game1.exe", CpuPriority.High, IoPriority.High);
+        await vm.ReloadCommand.ExecuteAsync(null);
+        vm.ApplyItemToggle(vm.Games[0], false);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "恢复开关操作收敛");
+        Assert.Equal("已恢复 游戏一 的原始优先级", vm.LastMessage);
+        Assert.Equal(["game1.exe"], harness.PriorityStore.RemoveCalls);
+
+        // NotOwned：开关仍显示开启但注册表已无本工具记录（外部移除的竞态窗口），如实报告未修改。
+        harness.PriorityStore.SetPriority("game1.exe", CpuPriority.High, IoPriority.High);
+        await vm.ReloadCommand.ExecuteAsync(null);
+        harness.PriorityStore.RemovePriority("game1.exe");
+        vm.ApplyItemToggle(vm.Games[0], false);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "NotOwned 开关操作收敛");
+        Assert.Equal("游戏一 未由本工具写入过优先级，未做修改", vm.LastMessage);
+
+        // Error：移除失败如实报告。
+        harness.PriorityStore.SetPriority("game1.exe", CpuPriority.High, IoPriority.High);
+        harness.PriorityStore.RemoveError = "注入的移除失败";
+        await vm.ReloadCommand.ExecuteAsync(null);
+        vm.ApplyItemToggle(vm.Games[0], false);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "失败开关操作收敛");
+        Assert.Equal("恢复失败：游戏一 —— 注入的移除失败", vm.LastMessage);
+    }
+
+    [Fact]
+    public async Task ApplyItemToggle_IgnoredWhileBusyAndOnNoChange()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        var item = vm.Games[0];
+
+        // 忙碌期间（重载被门控）：开关被拒绝。
+        harness.SettingsStore.LoadGate = new ManualResetEventSlim(false);
+        var reload = vm.ReloadCommand.ExecuteAsync(null);
+        try
+        {
+            Assert.True(vm.IsBusy);
+            vm.ApplyItemToggle(item, true);
+            Assert.Empty(harness.PriorityStore.SetCalls);
+        }
+        finally
+        {
+            harness.SettingsStore.LoadGate!.Set();
+        }
+
+        await reload;
+
+        // 无状态变化（同为开启）时不产生系统写入。
+        harness.PriorityStore.SetPriority("game1.exe", CpuPriority.High, IoPriority.High);
+        await vm.ReloadCommand.ExecuteAsync(null);
+        var written = vm.Games[0];
+        vm.ApplyItemToggle(written, true);
+        Assert.Equal([("game1.exe", CpuPriority.High, IoPriority.High)], harness.PriorityStore.SetCalls);
+    }
+
+    [Fact]
+    public async Task AddGame_Valid_SavesRebuildsAffinitySubscriptionAndReloads()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        // 预置与当前列表一致的相关性订阅：新增游戏后应按新列表核对重建。
+        harness.GameAffinitySubscriptions.Enable(harness.SettingsService.Load().Settings.Games, AffinityCallback());
+        harness.WmiManager.CreateCalls.Clear();
+
+        var error = await vm.AddGameAsync(ThirdGame());
+
+        Assert.Null(error);
+        Assert.Equal(1, harness.SettingsStore.SaveCalls);
+        var create = Assert.Single(harness.WmiManager.CreateCalls);
+        Assert.Contains("game1.exe", create.Query);
+        Assert.Contains("game3.exe", create.Query);
+        Assert.Equal(3, vm.Games.Count);
+        Assert.Equal("游戏三", vm.Games[2].DisplayName);
+    }
+
+    [Fact]
+    public async Task AddGame_DuplicateProcess_ReturnsErrorWithoutSaving()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        var error = await vm.AddGameAsync(new GameDefinition { Name = "重名", Process = "game1.exe" });
+
+        Assert.Equal("已存在相同进程名的游戏条目：game1.exe", error);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+        Assert.Equal(2, vm.Games.Count);
+    }
+
+    [Fact]
+    public async Task AddGame_InvalidEntry_ReturnsValidatorError()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        var error = await vm.AddGameAsync(new GameDefinition { Name = "", Process = "game9.exe" });
+
+        Assert.Equal("游戏条目无效：Name/Process 不得为空，Cpu 须为 1-6，Io 须为 0-3", error);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+    }
+
+    [Fact]
+    public async Task UpdateGame_RenamesProcessAndRebuildsSubscription()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        harness.GameAffinitySubscriptions.Enable(harness.SettingsService.Load().Settings.Games, AffinityCallback());
+        harness.WmiManager.CreateCalls.Clear();
+
+        var updated = new GameDefinition { Name = "游戏一改名", Process = "game1b.exe", Cpu = CpuPriority.Normal, Io = IoPriority.Normal };
+        var error = await vm.UpdateGameAsync("game1.exe", updated);
+
+        Assert.Null(error);
+        Assert.Equal(["game1b.exe", "game2.exe"], vm.Games.Select(g => g.Process));
+        Assert.Equal("游戏一改名", vm.Games[0].DisplayName);
+        var create = Assert.Single(harness.WmiManager.CreateCalls);
+        Assert.Contains("game1b.exe", create.Query);
+    }
+
+    [Fact]
+    public async Task UpdateGame_TargetNotFound_ReturnsError()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        var error = await vm.UpdateGameAsync("missing.exe", ThirdGame());
+
+        Assert.Equal("未找到进程名为 missing.exe 的游戏条目", error);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+    }
+
+    [Fact]
+    public async Task RemoveGame_RemovesAndReloads()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        var error = await vm.RemoveGameAsync("game1.exe");
+
+        Assert.Null(error);
+        Assert.Equal(["game2.exe"], vm.Games.Select(g => g.Process));
+        Assert.Equal(1, harness.SettingsStore.SaveCalls);
+    }
+
+    [Fact]
+    public async Task RemoveGame_TargetNotFound_ReturnsError()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+
+        var error = await vm.RemoveGameAsync("missing.exe");
+
+        Assert.Equal("未找到进程名为 missing.exe 的游戏条目", error);
+    }
+
+    [Fact]
+    public async Task SetAllPriorities_ReportsPerGameOutcomes()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        await vm.SetAllPrioritiesCommand.ExecuteAsync(null);
+
+        Assert.Equal("写入完成：成功 2 项", vm.LastMessage);
+        Assert.True(vm.Games.All(g => g.PriorityOn));
+
+        // 部分失败：逐项如实统计（游戏一写入失败，游戏二成功）。
+        harness.PriorityStore.FailingSetProcesses.Add("game1.exe");
+        await vm.SetAllPrioritiesCommand.ExecuteAsync(null);
+        Assert.Equal("写入完成：成功 1 项，失败 1 项（游戏一：注入的写入失败：game1.exe）", vm.LastMessage);
+        // game1 此前已写入成功，本次重写失败不改变"已写入"的注册表事实。
+        Assert.True(vm.Games[0].PriorityOn);
+        Assert.True(vm.Games[1].PriorityOn);
+    }
+
+    [Fact]
+    public async Task RemoveAllPriorities_ReportsSkippedForUnowned()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        harness.PriorityStore.SetPriority("game2.exe", CpuPriority.AboveNormal, IoPriority.Normal);
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        await vm.RemoveAllPrioritiesCommand.ExecuteAsync(null);
+
+        Assert.Equal("恢复完成：成功 1 项，跳过 1 项（未写入项无需恢复）", vm.LastMessage);
+        Assert.All(vm.Games, g => Assert.False(g.PriorityOn));
+    }
+
+    [Fact]
+    public async Task SaveWhileBusy_ReturnsExclusiveError()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        harness.SettingsStore.LoadGate = new ManualResetEventSlim(false);
+
+        var reload = vm.ReloadCommand.ExecuteAsync(null);
+        string? error;
+        try
+        {
+            Assert.True(vm.IsBusy);
+            Assert.False(vm.SetAllPrioritiesCommand.CanExecute(null));
+            Assert.False(vm.RemoveAllPrioritiesCommand.CanExecute(null));
+            error = await vm.AddGameAsync(ThirdGame());
+        }
+        finally
+        {
+            harness.SettingsStore.LoadGate!.Set();
+        }
+
+        await reload;
+        Assert.Equal("已有操作进行中，请稍后重试", error);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+        Assert.Equal(2, vm.Games.Count);
+    }
+}

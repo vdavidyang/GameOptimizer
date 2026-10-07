@@ -1,0 +1,507 @@
+using System.Diagnostics;
+using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.Operations;
+using GameOptimizer.Core.PowerPlan;
+using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Status;
+
+namespace GameOptimizer.App.Tests.TestInfrastructure;
+
+/// <summary>内存版设置存储：加载返回当前状态，保存记录最近写入（不落盘、不触碰真实文件）。</summary>
+internal sealed class FakeSettingsStore : IGameSettingsStore
+{
+    private readonly object _lock = new();
+
+    public OptimizerSettings Current { get; set; } = new();
+
+    public SettingsSource Source { get; set; } = SettingsSource.File;
+
+    public string? FallbackReason { get; set; }
+
+    public List<string> Warnings { get; } = [];
+
+    public int SaveCalls { get; private set; }
+
+    /// <summary>注入保存失败（返回值为保存结果；返回失败时内存状态不变）。</summary>
+    public Func<OptimizerSettings, SettingsSaveResult>? OnSave { get; set; }
+
+    /// <summary>非 null 时 Load 在此门上等待（确定性保持忙碌状态）；等待有上限，避免测试死锁。</summary>
+    public ManualResetEventSlim? LoadGate { get; set; }
+
+    public SettingsLoadResult Load()
+    {
+        LoadGate?.Wait(TimeSpan.FromSeconds(10));
+        lock (_lock)
+        {
+            return new SettingsLoadResult
+            {
+                Settings = Current,
+                Source = Source,
+                FallbackReason = FallbackReason,
+                Warnings = [.. Warnings],
+            };
+        }
+    }
+
+    public SettingsSaveResult Save(OptimizerSettings settings)
+    {
+        SaveCalls++;
+        if (OnSave is not null)
+        {
+            return OnSave(settings);
+        }
+
+        lock (_lock)
+        {
+            Current = settings;
+        }
+
+        return SettingsSaveResult.Ok;
+    }
+}
+
+/// <summary>
+/// 内存版 WMI 订阅管理器（同时实现只读检查器）：一套订阅就是一条内存记录，
+/// filter/consumer/binding 三要素齐全才算开启；可注入查询/创建/移除失败与确定性门。
+/// </summary>
+internal sealed class FakeWmiSubscriptionManager : IWmiSubscriptionManager, IWmiSubscriptionInspector
+{
+    private sealed record Subscription(bool FilterExists, bool ConsumerExists, bool BindingExists, string Query, string CommandLine);
+
+    private readonly object _lock = new();
+    private readonly Dictionary<(string Filter, string Consumer), Subscription> _subscriptions = [];
+
+    public string? InspectError { get; set; }
+    public string? CreateError { get; set; }
+    public string? RemoveError { get; set; }
+
+    /// <summary>非 null 时 Create 在此门上等待（确定性保持忙碌 / 挂起一键步骤供取消）。</summary>
+    public ManualResetEventSlim? CreateGate { get; set; }
+
+    /// <summary>非 null 时 Remove 在此门上等待。</summary>
+    public ManualResetEventSlim? RemoveGate { get; set; }
+
+    public List<WmiSubscriptionRequest> CreateCalls { get; } = [];
+    public List<(string FilterName, string ConsumerName)> RemoveCalls { get; } = [];
+
+    public WmiSubscriptionState Inspect(string filterName, string consumerName)
+    {
+        if (InspectError is not null)
+        {
+            return WmiSubscriptionState.Failed(filterName, consumerName, InspectError);
+        }
+
+        lock (_lock)
+        {
+            if (!_subscriptions.TryGetValue((filterName, consumerName), out var stored))
+            {
+                return new WmiSubscriptionState { FilterName = filterName, ConsumerName = consumerName };
+            }
+
+            return new WmiSubscriptionState
+            {
+                FilterName = filterName,
+                ConsumerName = consumerName,
+                FilterExists = stored.FilterExists,
+                ConsumerExists = stored.ConsumerExists,
+                BindingExists = stored.BindingExists,
+                FilterQuery = stored.Query,
+                ConsumerCommandLine = stored.CommandLine,
+            };
+        }
+    }
+
+    public WmiOperationResult Create(WmiSubscriptionRequest request)
+    {
+        CreateCalls.Add(request);
+        CreateGate?.Wait(TimeSpan.FromSeconds(10));
+        if (CreateError is not null)
+        {
+            return WmiOperationResult.Fail(CreateError);
+        }
+
+        lock (_lock)
+        {
+            _subscriptions[(request.FilterName, request.ConsumerName)] =
+                new(true, true, true, request.Query, request.ConsumerCommandLineTemplate);
+        }
+
+        return WmiOperationResult.Ok;
+    }
+
+    public WmiOperationResult Remove(string filterName, string consumerName)
+    {
+        RemoveCalls.Add((filterName, consumerName));
+        RemoveGate?.Wait(TimeSpan.FromSeconds(10));
+        if (RemoveError is not null)
+        {
+            return WmiOperationResult.Fail(RemoveError);
+        }
+
+        lock (_lock)
+        {
+            _subscriptions.Remove((filterName, consumerName));
+        }
+
+        return WmiOperationResult.Ok;
+    }
+
+    /// <summary>直接布置一条订阅记录（测试布景用：完整或残缺均可，模拟既有系统状态）。</summary>
+    public void Seed(WmiSubscriptionState state)
+    {
+        lock (_lock)
+        {
+            _subscriptions[(state.FilterName, state.ConsumerName)] =
+                new(state.FilterExists, state.ConsumerExists, state.BindingExists, state.FilterQuery ?? string.Empty, state.ConsumerCommandLine ?? string.Empty);
+        }
+    }
+}
+
+/// <summary>内存版 IFEO 优先级存储：记录写入值，移除按所有权语义返回三态（Removed / NotOwned / Error）。</summary>
+internal sealed class FakeProcessPriorityStore : IProcessPriorityStore
+{
+    private sealed record WrittenValue(CpuPriority Cpu, IoPriority Io);
+
+    private readonly object _lock = new();
+    private readonly Dictionary<string, WrittenValue> _written = new(StringComparer.OrdinalIgnoreCase);
+
+    public string? SetError { get; set; }
+    public string? RemoveError { get; set; }
+
+    /// <summary>对这些进程的优先级写入失败（批量写入的部分失败分支）。</summary>
+    public HashSet<string> FailingSetProcesses { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>对这些进程的只读查询抛异常（状态页 / 游戏页"查询失败"分支；由状态用例逐进程捕获）。</summary>
+    public HashSet<string> QueryThrowingProcesses { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public List<(string Process, CpuPriority Cpu, IoPriority Io)> SetCalls { get; } = [];
+    public List<string> RemoveCalls { get; } = [];
+
+    public OperationResult SetPriority(string processName, CpuPriority cpu, IoPriority io)
+    {
+        SetCalls.Add((processName, cpu, io));
+        if (SetError is not null || FailingSetProcesses.Contains(processName))
+        {
+            return OperationResult.Fail(SetError ?? $"注入的写入失败：{processName}");
+        }
+
+        lock (_lock)
+        {
+            _written[processName] = new WrittenValue(cpu, io);
+        }
+
+        return OperationResult.Ok;
+    }
+
+    public PriorityRemovalResult RemovePriority(string processName)
+    {
+        RemoveCalls.Add(processName);
+        if (RemoveError is not null)
+        {
+            return PriorityRemovalResult.Fail(RemoveError);
+        }
+
+        lock (_lock)
+        {
+            return _written.Remove(processName) ? PriorityRemovalResult.Removed : PriorityRemovalResult.NotOwned;
+        }
+    }
+
+    public GamePriorityStatus GetPriorityState(string processName)
+    {
+        if (QueryThrowingProcesses.Contains(processName))
+        {
+            throw new InvalidOperationException($"注入的查询失败：{processName}");
+        }
+
+        lock (_lock)
+        {
+            return new GamePriorityStatus { Process = processName, On = _written.ContainsKey(processName) };
+        }
+    }
+
+    public IReadOnlyList<string> GetBackedUpProcessNames()
+    {
+        lock (_lock)
+        {
+            return _written.Keys.ToList();
+        }
+    }
+
+    public bool IsWritten(string processName)
+    {
+        lock (_lock)
+        {
+            return _written.ContainsKey(processName);
+        }
+    }
+}
+
+/// <summary>内存版 powercfg 适配器：维护方案表与活动方案（足以驱动真实 PowerPlanService 的创建 / 删除全流程）。</summary>
+internal sealed class FakePowerPlanAdapter : IPowerPlanAdapter
+{
+    public sealed class Scheme(string guid, string name)
+    {
+        public string Guid { get; set; } = guid;
+        public string Name { get; set; } = name;
+    }
+
+    private readonly object _lock = new();
+
+    public List<Scheme> Schemes { get; } = [];
+
+    public string? ActiveGuid { get; set; }
+
+    public string? ListError { get; set; }
+    public string? GetActiveError { get; set; }
+
+    public List<string> ApplySettingsCalls { get; } = [];
+    public List<string> SetActiveCalls { get; } = [];
+    public List<string> DeleteCalls { get; } = [];
+    public List<(string TemplateGuid, string? NewSchemeGuid)> DuplicateCalls { get; } = [];
+
+    public PowerPlanListResult ListSchemes()
+    {
+        if (ListError is not null)
+        {
+            return PowerPlanListResult.Fail(ListError);
+        }
+
+        lock (_lock)
+        {
+            var schemes = Schemes
+                .Select(s => new PowerPlanScheme(s.Guid, s.Name, string.Equals(s.Guid, ActiveGuid, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+            return new PowerPlanListResult(true, schemes: schemes);
+        }
+    }
+
+    public PowerPlanGuidResult GetActiveScheme()
+    {
+        if (GetActiveError is not null)
+        {
+            return new PowerPlanGuidResult(false, 1, Error: GetActiveError);
+        }
+
+        return new PowerPlanGuidResult(true, Guid: ActiveGuid);
+    }
+
+    public PowerPlanGuidResult DuplicateScheme(string templateGuid, string? newSchemeGuid = null)
+    {
+        DuplicateCalls.Add((templateGuid, newSchemeGuid));
+        var guid = newSchemeGuid ?? Guid.NewGuid().ToString();
+        lock (_lock)
+        {
+            if (Find(guid) is not null)
+            {
+                return new PowerPlanGuidResult(false, 1, Error: $"方案 {guid} 已存在");
+            }
+
+            Schemes.Add(new Scheme(guid, templateGuid));
+        }
+
+        return new PowerPlanGuidResult(true, Guid: guid);
+    }
+
+    public PowerPlanStepResult RenameScheme(string schemeGuid, string name)
+    {
+        lock (_lock)
+        {
+            var scheme = Find(schemeGuid);
+            if (scheme is null)
+            {
+                return PowerPlanStepResult.Fail("rename", 1, $"方案 {schemeGuid} 不存在");
+            }
+
+            scheme.Name = name;
+        }
+
+        return PowerPlanStepResult.Ok;
+    }
+
+    public PowerPlanStepResult SetActiveScheme(string schemeGuid)
+    {
+        lock (_lock)
+        {
+            var scheme = Find(schemeGuid);
+            if (scheme is null)
+            {
+                return PowerPlanStepResult.Fail("setactive", 1, $"方案 {schemeGuid} 不存在");
+            }
+
+            ActiveGuid = scheme.Guid;
+            SetActiveCalls.Add(scheme.Guid);
+        }
+
+        return PowerPlanStepResult.Ok;
+    }
+
+    public PowerPlanStepResult DeleteScheme(string schemeGuid)
+    {
+        lock (_lock)
+        {
+            var scheme = Find(schemeGuid);
+            if (scheme is null)
+            {
+                return PowerPlanStepResult.Fail("delete", 1, $"方案 {schemeGuid} 不存在");
+            }
+
+            Schemes.Remove(scheme);
+            if (string.Equals(ActiveGuid, scheme.Guid, StringComparison.OrdinalIgnoreCase))
+            {
+                ActiveGuid = null;
+            }
+
+            DeleteCalls.Add(scheme.Guid);
+        }
+
+        return PowerPlanStepResult.Ok;
+    }
+
+    public PowerPlanSettingsApplyResult ApplyOptimizationSettings(string schemeGuid)
+    {
+        lock (_lock)
+        {
+            if (Find(schemeGuid) is null)
+            {
+                return new PowerPlanSettingsApplyResult(false, [$"方案 {schemeGuid} 不存在"]);
+            }
+        }
+
+        ApplySettingsCalls.Add(schemeGuid);
+        return PowerPlanSettingsApplyResult.Ok;
+    }
+
+    private Scheme? Find(string guid) =>
+        Schemes.FirstOrDefault(s => string.Equals(s.Guid, guid, StringComparison.OrdinalIgnoreCase));
+}
+
+/// <summary>读取 <see cref="FakePowerPlanAdapter"/> 方案表的状态检查器（与适配器同源，状态天然一致）。</summary>
+internal sealed class FakePowerPlanInspector(FakePowerPlanAdapter adapter) : IPowerPlanInspector
+{
+    /// <summary>注入查询失败（电源计划分节的 Error 分支）。</summary>
+    public string? InspectError { get; set; }
+
+    public PowerPlanStatus GetStatus()
+    {
+        if (InspectError is not null)
+        {
+            return PowerPlanStatus.Failed(InspectError);
+        }
+
+        var list = adapter.ListSchemes();
+        var scheme = list.Schemes.FirstOrDefault(s =>
+            string.Equals(s.Guid, KnownIdentifiers.GamePowerPlanGuid, StringComparison.OrdinalIgnoreCase));
+        return scheme is null
+            ? new PowerPlanStatus { Exists = false }
+            : new PowerPlanStatus { Exists = true, Guid = scheme.Guid, IsActive = scheme.IsActive };
+    }
+}
+
+/// <summary>内存版电源计划状态存储（记录"激活游戏计划前的原活动方案"）。</summary>
+internal sealed class FakePowerPlanStateStore : IPowerPlanStateStore
+{
+    public string? PreviousActiveSchemeGuid { get; private set; }
+    public int SaveCalls { get; private set; }
+    public int ClearCalls { get; private set; }
+
+    public string? GetPreviousActiveSchemeGuid() => PreviousActiveSchemeGuid;
+
+    public void SavePreviousActiveSchemeGuid(string guid)
+    {
+        SaveCalls++;
+        PreviousActiveSchemeGuid = guid;
+    }
+
+    public void ClearPreviousActiveSchemeGuid()
+    {
+        ClearCalls++;
+        PreviousActiveSchemeGuid = null;
+    }
+}
+
+/// <summary>内存版进程控制器：固定进程表 + 可注入失败（即时优化用例全流程可跑）。</summary>
+internal sealed class FakeProcessController : IProcessController
+{
+    public sealed class FakeProcess(int id, string name)
+    {
+        public int Id { get; } = id;
+        public string Name { get; } = name;
+        public ProcessPriorityClass Priority { get; set; } = ProcessPriorityClass.Normal;
+        public long AffinityMask { get; set; } = 0xFF;
+    }
+
+    private readonly object _lock = new();
+
+    public List<FakeProcess> Processes { get; } = [];
+
+    /// <summary>对这些进程 ID 的优先级 / 亲和性读写抛异常（逐进程失败分支）。</summary>
+    public HashSet<int> FailingProcessIds { get; } = [];
+
+    public IReadOnlyList<RunningProcess> FindByName(string processName)
+    {
+        lock (_lock)
+        {
+            return Processes
+                .Where(p => string.Equals(p.Name, processName, StringComparison.OrdinalIgnoreCase))
+                .Select(p => new RunningProcess(p.Id, p.Name))
+                .ToList();
+        }
+    }
+
+    public void SetPriority(int processId, ProcessPriorityClass priority)
+    {
+        lock (_lock)
+        {
+            var process = Require(processId);
+            if (FailingProcessIds.Contains(processId))
+            {
+                throw new InvalidOperationException("注入的进程操作失败");
+            }
+
+            process.Priority = priority;
+        }
+    }
+
+    public long GetAffinityMask(int processId)
+    {
+        lock (_lock)
+        {
+            var process = Require(processId);
+            if (FailingProcessIds.Contains(processId))
+            {
+                throw new InvalidOperationException("注入的进程操作失败");
+            }
+
+            return process.AffinityMask;
+        }
+    }
+
+    public void SetAffinityMask(int processId, long mask)
+    {
+        lock (_lock)
+        {
+            var process = Require(processId);
+            if (FailingProcessIds.Contains(processId))
+            {
+                throw new InvalidOperationException("注入的进程操作失败");
+            }
+
+            process.AffinityMask = mask;
+        }
+    }
+
+    private FakeProcess Require(int processId) =>
+        Processes.FirstOrDefault(p => p.Id == processId)
+        ?? throw new InvalidOperationException($"进程不存在：{processId}");
+}
+
+/// <summary>内存版系统信息（即时优化的处理器数检查）。</summary>
+internal sealed class FakeSystemInformation : ISystemInformation
+{
+    /// <summary>模拟的逻辑处理器总数；默认 8（受支持范围）。</summary>
+    public int LogicalProcessorCount { get; set; } = 8;
+
+    public int GetLogicalProcessorCount() => LogicalProcessorCount;
+}

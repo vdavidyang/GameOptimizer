@@ -1,0 +1,372 @@
+using GameOptimizer.App.Tests.TestInfrastructure;
+using GameOptimizer.App.ViewModels;
+using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.Operations;
+using Xunit;
+
+namespace GameOptimizer.App.Tests;
+
+/// <summary>
+/// 自动优化页交互回归（TEST-02）：开关三态（未知 / 已知回填 / 操作中禁用）、订阅开关的
+/// 转发与拒绝语义、立即优化结果文案、一键全开的步骤进度 / 取消 / 撤销。全部经由内存
+/// 假件驱动真实 Core 用例，不触碰系统状态。
+/// </summary>
+public sealed class AutoOptimizeViewModelTests
+{
+    private static WorkerCallbackCommand Callback(string command) =>
+        WorkerCallbackCommand.Create(AppTestHarness.WorkerExePath, command);
+
+    [Fact]
+    public async Task Initial_StatesUnknown_TogglesAndImmediateDisabled()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+
+        Assert.False(vm.StatesKnown);
+        Assert.False(vm.CanToggle);
+        Assert.False(vm.AntiCheatOn);
+        Assert.False(vm.GameAffinityOn);
+        Assert.False(vm.PowerPlanOn);
+        Assert.All(new[] { vm.AntiCheatDetail, vm.GameAffinityDetail, vm.PowerPlanDetail }, d => Assert.Equal("检测中…", d));
+        Assert.Empty(vm.LastMessage);
+        Assert.Empty(vm.OneClickSteps);
+        Assert.False(vm.OneClickRunning);
+        Assert.False(vm.HasRevertableSteps);
+        Assert.True(vm.RunOneClickCommand.CanExecute(null));
+        Assert.False(vm.CancelOneClickCommand.CanExecute(null));
+        Assert.False(vm.RevertOneClickCommand.CanExecute(null));
+
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+    }
+
+    [Fact]
+    public async Task RefreshStates_BackfillsTogglesAndDetailsFromSystem()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.AntiCheatSubscriptions.Enable(harness.SettingsService.Load().Settings.AntiCheat, Callback(KnownIdentifiers.WorkerCommandOptimizeAntiCheat));
+
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        Assert.True(vm.StatesKnown);
+        Assert.True(vm.CanToggle);
+        Assert.True(vm.AntiCheatOn);
+        Assert.Equal("filter / consumer / binding 三要素齐全", vm.AntiCheatDetail);
+        Assert.False(vm.GameAffinityOn);
+        Assert.Equal("三要素缺失：filter=False，consumer=False，binding=False", vm.GameAffinityDetail);
+        Assert.False(vm.PowerPlanOn);
+        Assert.Equal("未创建", vm.PowerPlanDetail);
+    }
+
+    [Fact]
+    public async Task RefreshStates_PowerPlanCreatedButInactive_ReportsNotActive()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.PowerPlans.CreateOrUpdate();
+        harness.PowerPlanAdapter.ActiveGuid = KnownIdentifiers.BalancedPowerPlanGuid;
+
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        Assert.False(vm.PowerPlanOn);
+        Assert.Equal($"已创建（未激活；GUID：{KnownIdentifiers.GamePowerPlanGuid}）", vm.PowerPlanDetail);
+    }
+
+    [Fact]
+    public async Task Toggle_IgnoredWhileStatesUnknown()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+
+        vm.ApplyAntiCheatToggle(true);
+        vm.ApplyGameAffinityToggle(true);
+        vm.ApplyPowerPlanToggle(true);
+
+        Assert.Empty(harness.WmiManager.CreateCalls);
+        Assert.Empty(harness.PowerPlanAdapter.DuplicateCalls);
+        Assert.False(vm.StatesKnown);
+        Assert.Empty(vm.LastMessage);
+
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Toggle_EnableAntiCheat_CreatesWorkerCallbackSubscriptionAndRefreshes()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        vm.ApplyAntiCheatToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "反作弊开关操作收敛");
+
+        var create = Assert.Single(harness.WmiManager.CreateCalls);
+        Assert.Equal(KnownIdentifiers.AntiCheatWmiFilterName, create.FilterName);
+        Assert.Equal(KnownIdentifiers.AntiCheatWmiConsumerName, create.ConsumerName);
+        Assert.Contains("sguard.exe", create.Query);
+        Assert.Equal($"\"{AppTestHarness.WorkerExePath}\" {KnownIdentifiers.WorkerCommandOptimizeAntiCheat}", create.ConsumerCommandLineTemplate);
+        Assert.Equal(@"C:\Program Files\GameOptimizer\Worker", create.WorkingDirectory);
+        Assert.Equal("开启反作弊自动优化订阅成功", vm.LastMessage);
+        Assert.True(vm.AntiCheatOn);
+    }
+
+    [Fact]
+    public async Task Toggle_EnableFails_ReportsFailureAndStaysOff()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+        harness.WmiManager.CreateError = "注入的创建失败";
+
+        vm.ApplyAntiCheatToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "失败的开关操作收敛");
+
+        Assert.Equal("开启反作弊自动优化订阅失败：注入的创建失败", vm.LastMessage);
+        Assert.False(vm.AntiCheatOn);
+    }
+
+    [Fact]
+    public async Task Toggle_DisableAntiCheat_RemovesExactSubscription()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.AntiCheatSubscriptions.Enable(harness.SettingsService.Load().Settings.AntiCheat, Callback(KnownIdentifiers.WorkerCommandOptimizeAntiCheat));
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        vm.ApplyAntiCheatToggle(false);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "关闭开关操作收敛");
+
+        Assert.Equal([(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName)], harness.WmiManager.RemoveCalls);
+        Assert.Equal("关闭反作弊自动优化订阅成功", vm.LastMessage);
+        Assert.False(vm.AntiCheatOn);
+    }
+
+    [Fact]
+    public async Task Toggle_SameAsKnownState_RejectedWithoutSystemCall()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        vm.ApplyAntiCheatToggle(false);
+        vm.ApplyGameAffinityToggle(false);
+        vm.ApplyPowerPlanToggle(false);
+
+        Assert.Empty(harness.WmiManager.RemoveCalls);
+        Assert.Empty(harness.PowerPlanAdapter.DeleteCalls);
+        Assert.Empty(vm.LastMessage);
+
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Toggle_WhileBusy_RejectedAndCommandsDisabled()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+        harness.WmiManager.CreateGate = new ManualResetEventSlim(false);
+
+        vm.ApplyAntiCheatToggle(true);
+        await TestWait.UntilAsync(() => harness.WmiManager.CreateCalls.Count == 1, "反作弊订阅创建进入门控");
+
+        // 忙碌期间：其他开关与命令被拒绝。
+        vm.ApplyGameAffinityToggle(true);
+        Assert.DoesNotContain(harness.WmiManager.CreateCalls, r => r.FilterName == KnownIdentifiers.GameAffinityWmiFilterName);
+        Assert.False(vm.CanToggle);
+        Assert.False(vm.OptimizeAntiCheatNowCommand.CanExecute(null));
+        Assert.False(vm.OptimizeGameAffinityNowCommand.CanExecute(null));
+        Assert.False(vm.RunOneClickCommand.CanExecute(null));
+
+        harness.WmiManager.CreateGate.Set();
+        await TestWait.UntilAsync(() => !vm.IsBusy, "门控操作收敛");
+        Assert.True(vm.CanToggle);
+        Assert.True(vm.OptimizeAntiCheatNowCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Toggle_PowerPlan_CreatesThenRemovesThroughRealService()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        vm.ApplyPowerPlanToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "创建电源计划操作收敛");
+
+        Assert.Equal("创建游戏专用电源计划成功", vm.LastMessage);
+        Assert.True(vm.PowerPlanOn);
+        Assert.NotNull(harness.PowerPlanAdapter.ListSchemes().FindByName(KnownIdentifiers.PowerPlanName));
+        Assert.Equal(KnownIdentifiers.GamePowerPlanGuid, harness.PowerPlanAdapter.ActiveGuid);
+
+        vm.ApplyPowerPlanToggle(false);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "删除电源计划操作收敛");
+
+        Assert.Equal("删除游戏专用电源计划成功", vm.LastMessage);
+        Assert.False(vm.PowerPlanOn);
+        Assert.Null(harness.PowerPlanAdapter.ListSchemes().FindByName(KnownIdentifiers.PowerPlanName));
+        Assert.Equal(KnownIdentifiers.BalancedPowerPlanGuid, harness.PowerPlanAdapter.ActiveGuid);
+    }
+
+    [Fact]
+    public async Task OptimizeAntiCheatNow_NoRunningTargets_ReportsSkipped()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+
+        await vm.OptimizeAntiCheatNowCommand.ExecuteAsync(null);
+
+        Assert.Equal("反作弊进程：当前无运行中的目标进程（跳过 1 项）", vm.LastMessage);
+    }
+
+    [Fact]
+    public async Task OptimizeAntiCheatNow_RunningProcess_SetsIdlePriorityAndLastCoreAffinity()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        var process = new FakeProcessController.FakeProcess(42, "sguard") { AffinityMask = 0xFF };
+        harness.Processes.Processes.Add(process);
+
+        await vm.OptimizeAntiCheatNowCommand.ExecuteAsync(null);
+
+        Assert.Equal(System.Diagnostics.ProcessPriorityClass.Idle, process.Priority);
+        Assert.Equal(0x80, process.AffinityMask);
+        Assert.Equal("反作弊进程：已优化 1 项", vm.LastMessage);
+    }
+
+    [Fact]
+    public async Task OptimizeAntiCheatNow_UnsupportedEnvironment_NoSystemTouch()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        var process = new FakeProcessController.FakeProcess(42, "sguard") { AffinityMask = 0xFF };
+        harness.Processes.Processes.Add(process);
+        harness.SystemInformation.LogicalProcessorCount = 128;
+
+        await vm.OptimizeAntiCheatNowCommand.ExecuteAsync(null);
+
+        Assert.Contains("当前环境不支持", vm.LastMessage);
+        Assert.Contains("128", vm.LastMessage);
+        Assert.Equal(System.Diagnostics.ProcessPriorityClass.Normal, process.Priority);
+        Assert.Equal(0xFF, process.AffinityMask);
+    }
+
+    [Fact]
+    public async Task OptimizeGameAffinityNow_ClearsOnlyBit0()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        var process = new FakeProcessController.FakeProcess(7, "game1") { AffinityMask = 0xFF };
+        harness.Processes.Processes.Add(process);
+
+        await vm.OptimizeGameAffinityNowCommand.ExecuteAsync(null);
+
+        Assert.Equal(0xFE, process.AffinityMask);
+        Assert.Equal("游戏进程亲和性：已优化 1 项", vm.LastMessage);
+    }
+
+    [Fact]
+    public async Task OneClick_AllSucceed_ShowsStepProgressAndRevertEntry()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+
+        await vm.RunOneClickCommand.ExecuteAsync(null);
+
+        Assert.Equal(5, vm.OneClickSteps.Count);
+        Assert.Equal(OneClickOptimizationService.PlannedSteps.Select(s => s.Name), vm.OneClickSteps.Select(s => s.Name));
+        Assert.Equal("Normal", vm.OneClickSteps[0].StateLevel);
+        Assert.Equal("Caution", vm.OneClickSteps[1].StateLevel);
+        Assert.Equal("当前无运行中的反作弊进程", vm.OneClickSteps[1].StateText);
+        Assert.Equal("Normal", vm.OneClickSteps[2].StateLevel);
+        Assert.Equal("Normal", vm.OneClickSteps[3].StateLevel);
+        Assert.Equal("Normal", vm.OneClickSteps[4].StateLevel);
+        Assert.Equal("一键全开完成：全部步骤成功", vm.LastMessage);
+        Assert.True(vm.HasRevertableSteps);
+        Assert.False(vm.OneClickRunning);
+        Assert.True(vm.RunOneClickCommand.CanExecute(null));
+        Assert.False(vm.CancelOneClickCommand.CanExecute(null));
+        Assert.True(vm.RevertOneClickCommand.CanExecute(null));
+
+        // 逐步骤核对系统写入：两条订阅 + 两个 IFEO 优先级 + 电源计划。
+        Assert.Equal(2, harness.WmiManager.CreateCalls.Count);
+        Assert.Equal(2, harness.PriorityStore.SetCalls.Count);
+        Assert.NotNull(harness.PowerPlanAdapter.ListSchemes().FindByName(KnownIdentifiers.PowerPlanName));
+        Assert.Equal(KnownIdentifiers.GamePowerPlanGuid, harness.PowerPlanAdapter.ActiveGuid);
+    }
+
+    [Fact]
+    public async Task OneClick_StepFailure_ReportsFailuresAndKeepsRevertEntry()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.WmiManager.CreateError = "注入的创建失败";
+
+        await vm.RunOneClickCommand.ExecuteAsync(null);
+
+        Assert.Equal("Error", vm.OneClickSteps[0].StateLevel);
+        Assert.Equal("失败", vm.OneClickSteps[0].StateText);
+        Assert.Equal("Error", vm.OneClickSteps[3].StateLevel);
+        Assert.Equal("一键全开完成：2 个步骤失败；已成功应用的步骤可点击“撤销已应用步骤”恢复", vm.LastMessage);
+        // 失败不阻断后续步骤：IFEO 与电源计划仍写入成功，构成可撤销集合。
+        Assert.True(vm.HasRevertableSteps);
+        Assert.Equal(2, harness.PriorityStore.SetCalls.Count);
+        Assert.NotNull(harness.PowerPlanAdapter.ListSchemes().FindByName(KnownIdentifiers.PowerPlanName));
+    }
+
+    [Fact]
+    public async Task OneClick_Cancel_CompletesCurrentStepSkipsTheRest()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.WmiManager.CreateGate = new ManualResetEventSlim(false);
+
+        var run = vm.RunOneClickCommand.ExecuteAsync(null);
+        try
+        {
+            Assert.True(vm.OneClickRunning);
+            await TestWait.UntilAsync(() => harness.WmiManager.CreateCalls.Count == 1, "第一步进入订阅创建");
+            vm.CancelOneClickCommand.Execute(null);
+            Assert.Equal("已请求取消：当前步骤完成后停止，剩余步骤记为跳过。", vm.LastMessage);
+        }
+        finally
+        {
+            harness.WmiManager.CreateGate.Set();
+        }
+
+        await run;
+
+        Assert.Equal("Normal", vm.OneClickSteps[0].StateLevel);
+        Assert.All(vm.OneClickSteps.Skip(1), step =>
+        {
+            Assert.Equal("Caution", step.StateLevel);
+            Assert.Equal("已取消", step.StateText);
+        });
+        // 跳过不是失败，仍提供撤销入口。
+        Assert.Equal("一键全开完成：全部步骤成功", vm.LastMessage);
+        Assert.True(vm.HasRevertableSteps);
+        Assert.False(vm.OneClickRunning);
+        Assert.False(vm.CancelOneClickCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task OneClick_Revert_RestoresSystemStateAndClearsEntry()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        await vm.RunOneClickCommand.ExecuteAsync(null);
+
+        await vm.RevertOneClickCommand.ExecuteAsync(null);
+
+        Assert.Equal("撤销完成：成功 4 项，失败 0 项", vm.LastMessage);
+        Assert.False(vm.HasRevertableSteps);
+        Assert.False(vm.RevertOneClickCommand.CanExecute(null));
+        Assert.False(harness.WmiManager.Inspect(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName).IsComplete);
+        Assert.False(harness.WmiManager.Inspect(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName).IsComplete);
+        Assert.False(harness.PriorityStore.IsWritten("game1.exe"));
+        Assert.False(harness.PriorityStore.IsWritten("game2.exe"));
+        Assert.Null(harness.PowerPlanAdapter.ListSchemes().FindByName(KnownIdentifiers.PowerPlanName));
+        Assert.Equal(KnownIdentifiers.BalancedPowerPlanGuid, harness.PowerPlanAdapter.ActiveGuid);
+    }
+}

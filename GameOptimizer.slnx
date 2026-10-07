@@ -6,6 +6,7 @@
     <Project Path="src/GameOptimizer.Worker/GameOptimizer.Worker.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj" />
     <Project Path="tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj" />
     <Project Path="tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj" />
   </Folder>

@@ -7,9 +7,10 @@ GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常
 | 层级 | 项目 / 路径 | 默认行为 |
 | --- | --- | --- |
 | Core 单元测试 | `tests/GameOptimizer.Core.Tests` | 确定性运行，不要求 Windows 系统状态 |
+| App ViewModel 交互回归 | `tests/GameOptimizer.App.Tests` | 引用 WinUI App 工程但不实例化 XAML：内存假件驱动真实 Core 用例装配 ViewModel，确定性锁定状态回填、忙碌门控、订阅开关、一键全开/撤销与游戏编辑校验（不触碰 WMI / 注册表 / powercfg） |
 | Windows 适配器测试 | `tests/GameOptimizer.Windows.Tests` | 解析和受控文件系统测试默认运行 |
 | Windows 集成检查 | `tests/GameOptimizer.Windows.Tests` | 检查当前 Windows 环境的测试要求 `GAMEOPTIMIZER_ITEST=1`；这些是只读冒烟检查，不等于完整安装 / 升级验收 |
-| App UI | 当前没有独立 App/UI 测试项目 | 关键页面和交互目前需手工检查；后续可单独引入 UI 自动化 |
+| XAML 布局与真机 UI 自动化 | 未覆盖 | 页面布局、窄窗 / DPI / 高对比度仍需手工检查（见工程评审 UI-01）；真机 UI 自动化留作 Windows CI/VM 后续工作 |
 | 安装与系统行为 | 隔离 Windows 10/11 x64 VM | 更改 WMI、IFEO、电源计划、迁移、ACL 或卸载行为时需要验证 |
 
 设置 `GAMEOPTIMIZER_ITEST=1` 前，先检查集成测试源码，并只在适合的测试机上运行。修改系统状态的验收使用可还原快照的 VM。
@@ -24,6 +25,7 @@ dotnet build GameOptimizer.slnx -c Release --nologo
 
 # 确定性测试项目
 dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo
+dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo
 dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
 
 # 可选的只读 Windows 集成检查，仅在合适的测试机运行
@@ -41,7 +43,7 @@ pwsh scripts/check-repo-hygiene.ps1
 pwsh scripts/check-doc-links.ps1
 ```
 
-`scripts/build-winui.ps1` 会构建、运行两个测试项目、自包含发布 App 和 Worker 的 `win-x64` 目录，并在未跳过时调用 NSIS。CI 也会执行构建、测试、发布和安装包打包。门禁规则见 [AGENTS.md](../AGENTS.md)，开发流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
+`scripts/build-winui.ps1` 会构建、运行三个测试项目、自包含发布 App 和 Worker 的 `win-x64` 目录，并在未跳过时调用 NSIS。CI 也会执行构建、测试、发布和安装包打包。门禁规则见 [AGENTS.md](../AGENTS.md)，开发流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 
 ## 最近一次记录的基线
 
