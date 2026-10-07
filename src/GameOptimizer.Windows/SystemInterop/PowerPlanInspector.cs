@@ -87,7 +87,13 @@ public static class PowerPlanOutputParser
         return null;
     }
 
-    /// <summary>解析 /list 输出中的全部方案（GUID + 名称 + 是否活动）。名称取 GUID 之后的行尾文本（去除活动标记）。</summary>
+    /// <summary>
+    /// 解析 /list 输出中的全部方案（GUID + 名称 + 是否活动）。名称取 GUID 之后的行尾文本。
+    /// 实测 Windows 输出有两种形态，名称一律被 ASCII 括号包裹：
+    ///   Win10（zh-CN / en-US）：电源方案 GUID: xxx  (名称) [*]   —— 活动方案在名称括号后带尾部星号；
+    ///   Win11（zh-CN）：        电源方案 GUID: xxx  ( * 名称 * )  —— 星号在括号内。
+    /// 必须剥掉括号与星号只留纯名称，否则按名称查找方案（重复启用复用 / 删除）会永远失配。
+    /// </summary>
     public static IReadOnlyList<PowerPlanScheme> ParseSchemes(string listOutput)
     {
         var schemes = new List<PowerPlanScheme>();
@@ -113,6 +119,30 @@ public static class PowerPlanOutputParser
                     remainder = remainder.Remove(index, marker.Length).Trim();
                     break;
                 }
+            }
+
+            // 星号活动标记（Win10 尾部 / Win11 括号内前后），随后剥掉包裹名称的括号。
+            if (remainder.EndsWith('*'))
+            {
+                isActive = true;
+                remainder = remainder.TrimEnd('*').Trim();
+            }
+
+            if (remainder.StartsWith('(') && remainder.EndsWith(')'))
+            {
+                remainder = remainder[1..^1].Trim();
+            }
+
+            if (remainder.StartsWith('*'))
+            {
+                isActive = true;
+                remainder = remainder.TrimStart('*').Trim();
+            }
+
+            if (remainder.EndsWith('*'))
+            {
+                isActive = true;
+                remainder = remainder.TrimEnd('*').Trim();
             }
 
             schemes.Add(new PowerPlanScheme(match.Groups[1].Value, remainder, isActive));

@@ -358,6 +358,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Worker 1.0.0: `WmiSubscriptionInspector.Inspect` escaped raw exceptions when the WMI
+  infrastructure was unavailable (service stopped, access denied), so `migrate-wmi` crashed
+  without writing worker.log and the installer's migration gate lost its failure record.
+  Inspect now folds infrastructure failures into a `Failed` state; the migrator reports the
+  failure honestly in worker.log and leaves legacy subscriptions untouched (old scripts and
+  shortcuts stay in place, so the previous version remains usable). Found by the VM-01
+  acceptance failure-injection batch. (2026-10-07)
+- Power plan 1.0.0: `PowerPlanInspector.ParseSchemes` kept the parenthesized display name and
+  the active-scheme marker from `powercfg /list` output ("(游戏专用高性能) *" on Win10 zh-CN,
+  asterisk inside the parentheses on Win11), so strict name matching failed — re-enabling the
+  game power plan misjudged it as absent and disabling could not find the plan it created
+  (delete path broken). The parser now strips the active asterisk and the wrapping parentheses;
+  two regression tests lock both real output formats captured during VM-01 acceptance.
+  (2026-10-07)
 - App 1.0.0: fresh installs could not launch — the navigation items in
   `MainWindow.xaml` used the UWP-style string shorthand `Icon="Info"`,
   which the XAML compiler does not check; at runtime the parser threw
