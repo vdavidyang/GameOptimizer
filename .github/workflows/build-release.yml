@@ -35,7 +35,7 @@ jobs:
         shell: pwsh
         run: dotnet build GameOptimizer.slnx -c Release --nologo
 
-      - name: 测试（Core + App + Windows；集成组默认跳过）
+      - name: 测试（Core + App + Windows + Worker；集成组默认跳过）
         shell: pwsh
         run: |
           dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo
@@ -43,6 +43,9 @@ jobs:
           dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo
           if ($LASTEXITCODE -ne 0) { exit 1 }
           dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: 发布 App 与 Worker（自包含 win-x64）
         shell: pwsh

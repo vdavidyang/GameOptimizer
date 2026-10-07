@@ -59,6 +59,7 @@ dotnet test GameOptimizer.slnx -c Release --nologo
 dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo
 dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo
 dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
+dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo
 
 # Full pipeline: build + test + publish (self-contained win-x64) + NSIS installer
 pwsh scripts/build-winui.ps1
@@ -75,6 +76,7 @@ makensis.exe /DVERSION=x.y.z /DROOT=<repo-root> src\Installer\GameOptimizer.nsi
 
 - **Default suite is deterministic and system-free**: `GameOptimizer.Core.Tests` is pure .NET and runs on any machine; it is the backbone of the commit gate.
 - **ViewModel interaction regression lives in `GameOptimizer.App.Tests`**: it references the WinUI App project but instantiates no XAML — ViewModels are wired to real Core use cases backed by in-memory fakes of every system-port interface (assembly mirrors `App.xaml.cs` DI), locking status backfill, busy gating, subscription toggles, one-click/revert and game edit validation. The csproj sets `CopyLocalLockFileAssemblies=true` because `UseWinUI=true` keeps the test project a Library, where package runtime assets are not copied by default (testhost would crash on startup).
+- **Worker command routing is covered without touching the system**: `GameOptimizer.Worker.Tests` injects a fake `IWorkerUseCases` into the real `CommandRouter`, locking the exit-code matrix of all six commands (including that both WMI callback branches map a structural refusal to `1` and per-process failures to `0`).
 - **Integration tests are environment-gated**: `GameOptimizer.Windows.Tests` runs its parsing/filesystem tests everywhere, but tests touching real WMI / registry / `powercfg` only execute when `GAMEOPTIMIZER_ITEST=1` is set — those belong on an isolated VM (they inspect system state read-only).
 - **Publish layout is self-contained multi-file**: `PublishSingleFile` is not used (it breaks WinUI window subclassing with `DllNotFoundException`); the installer packages the publish directories as-is.
 
@@ -123,13 +125,16 @@ GameOptimizer/
 │   │   ├── IO/                    # ProgramDataLocations, DataDirectoryProvisioner (ACL hardening),
 │   │   │                          #   LegacyUserSettingsLocator, PowerPlanStateStore
 │   │   └── CrossClean/            # LoLPathProber (WeGame/Riot/registry/config.json), RunningProcessScanner
-│   ├── GameOptimizer.Worker/      # Headless Worker (WinExe, single Program.cs): WMI callbacks + maintenance commands,
+│   ├── GameOptimizer.Worker/      # Headless Worker (WinExe): Program.cs (provisioning + logging) delegates to
+│   │                              #   CommandRouter (dispatch + exit-code mapping behind the IWorkerUseCases seam,
+│   │                              #   real composition in WorkerUseCases); WMI callbacks + maintenance commands,
 │   │                              #   exit codes 0/1/2
 │   └── Installer/GameOptimizer.nsi # NSIS installer script (the only distribution form is Setup.exe)
 ├── tests/
 │   ├── GameOptimizer.Core.Tests/      # Pure .NET unit tests (dotnet test anywhere)
 │   ├── GameOptimizer.App.Tests/       # ViewModel interaction regression (fakes + real Core use cases, no XAML)
-│   └── GameOptimizer.Windows.Tests/   # Parsing unit tests + GAMEOPTIMIZER_ITEST=1-gated real-system tests
+│   ├── GameOptimizer.Windows.Tests/   # Parsing unit tests + GAMEOPTIMIZER_ITEST=1-gated real-system tests
+│   └── GameOptimizer.Worker.Tests/    # Command routing + exit-code matrix via faked IWorkerUseCases (no system state)
 ├── scripts/
 │   ├── build-winui.ps1                # build + test + publish + NSIS full pipeline
 │   ├── check-repo-hygiene.ps1         # Repository hygiene gate (forbidden tracked files)
@@ -147,7 +152,7 @@ GameOptimizer/
 
 | File/Dir | Purpose |
 | --- | --- |
-| `GameOptimizer.slnx` | Solution: 4 src projects + 2 test projects |
+| `GameOptimizer.slnx` | Solution: 4 src projects + 4 test projects |
 | `global.json` | Pins SDK to 10.0.400 (`rollForward latestFeature`, no prerelease) |
 | `Directory.Build.props` | Shared settings for all `GameOptimizer.*` projects: x64-only platform, `Nullable` enable, `LangVersion latest` |
 | `Directory.Packages.props` | Central NuGet versions (MAINT-01): introduce a package by adding a `PackageVersion` here; csproj `PackageReference` entries carry ids only, and version bumps must be reviewed explicitly (no accidental upgrades) |
@@ -180,7 +185,8 @@ GameOptimizer/
 
 ### GameOptimizer.Worker (`src/GameOptimizer.Worker/`)
 
-- Single `Program.cs` entry; designed as a **LocalSystem / Session 0 non-interactive process**: no WinUI, no window, no interactive input; all output goes to `worker.log`
+- `Program.cs` only provisions the data directory and the logger, then delegates to `CommandRouter` — the command dispatch and the exit-code mapping live there, behind the `IWorkerUseCases` seam (`WorkerUseCases` is the real composition, tests inject a fake), so the six-command exit-code matrix is deterministically covered by `GameOptimizer.Worker.Tests` (WORKER-01)
+- Designed as a **LocalSystem / Session 0 non-interactive process**: no WinUI, no window, no interactive input; all output goes to `worker.log`
 - Loads machine-level settings from the ACL-protected data directory (no user-profile reliance)
 - Commands and exit codes are a fixed contract — see [Worker Quick Reference](#worker-quick-reference)
 
@@ -307,7 +313,7 @@ GameOptimizer.Worker.exe selfcheck               # Diagnostics: version / data d
 GameOptimizer.Worker.exe --version
 ```
 
-Exit codes: `0` = success, `1` = execution failure, `2` = usage error (unknown command or wrong argument count — exactly one fixed command is accepted).
+Exit codes: `0` = success, `1` = execution failure, `2` = usage error (unknown command or wrong argument count — exactly one fixed command is accepted). The two WMI callback commands share one exit-code mapping: a structural refusal (environment unsupported, nothing touched) is `1`, while per-process failures (process already gone / access denied) are logged and still exit `0`, because the callback-vs-process-start race is the normal case. The `CommandLineEventConsumer` never reads the exit code, so this mapping is diagnostics only.
 
 The WMI `CommandLineEventConsumer` references the Worker by **absolute quoted path with an explicit `WorkingDirectory`** (`$INSTDIR\Worker\`), so callbacks never depend on `PATH` or the user environment.
 

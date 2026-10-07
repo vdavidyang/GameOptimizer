@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Worker command routing is now a testable seam with a locked exit-code matrix
+  (engineering review WORKER-01): `Program.Main` only provisions the data
+  directory and creates the logger, then hands the arguments to the new
+  internal `CommandRouter`, which performs the dispatch and maps every
+  command's result object to `0` / `1` / `2`; the Core use cases and Windows
+  adapters it used to construct inline now live behind the replaceable
+  `IWorkerUseCases` seam (`WorkerUseCases` is the real composition, built per
+  command exactly as before). The new `GameOptimizer.Worker.Tests` project
+  (28 deterministic cases, registered in the solution, CI and
+  `scripts/build-winui.ps1`) injects a fake seam and pins the matrix for all
+  six commands — argument-count and unknown-command usage errors, the two
+  callback branches, the `migrate-wmi` path guard and uninstall step failures —
+  without touching WMI, the registry, `powercfg` or real processes. (2026-10-08)
+
 - Deterministic unit coverage for `IfeoPriorityStore`, the highest-risk
   system module (engineering review TEST-03): the registry access surface
   moved behind an internal `IIfeoRegistryRoot` / `IRegistryKeyHandle` seam
@@ -470,6 +484,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   guide. (P6)
 
 ### Fixed
+
+- The two Worker WMI callback commands now share one exit-code mapping
+  (engineering review WORKER-01): `optimize-game-affinity` returned `0`
+  unconditionally, so a structural refusal — a result that reports nothing was
+  touched — was reported as success while `optimize-anticheat` returned `1`
+  for the same shape of outcome. Both branches now map
+  `EnvironmentSupported == false` to `1` and log the refusal reason to
+  `worker.log`, while keeping the frozen "a single process failing is only
+  logged, completing the flow exits 0" callback-race semantics; the callback
+  log lines are now produced from one shared template. `GameAffinityService`
+  never reports an unsupported environment today, so no observable behavior
+  changes on current machines, the WMI `CommandLineEventConsumer` does not
+  read exit codes, and the installer's `migrate-wmi` deletion gate is
+  untouched. Two theory cases in `GameOptimizer.Worker.Tests` fail against the
+  previous always-zero mapping. A collecting `ILogger` double pins the failure
+  trail alongside the codes: the refusal reason, the per-process outcome levels,
+  the migration notes / items / stray count / error and the uninstall step
+  details, so deleting those log loops can no longer pass the suite silently.
+  Two reverse checks (restore-the-old-mapping and strip-the-log-loops mutations)
+  confirmed the cases discriminate. (2026-10-08)
+
+- The CI test step could not fail on the last project's red run: the trailing
+  `dotnet test` had no `if ($LASTEXITCODE -ne 0) { exit 1 }` guard, and PowerShell
+  does not turn a native command's exit code into the step's exit code. All four
+  test projects are now guarded individually (verified with a minimal pwsh probe).
+  Found while doing WORKER-01; the `-warnaserror` part of the zero-warning gate
+  stays open as CI-01. (2026-10-08)
 
 - Concurrent access to the shared WMI subscription manager singleton is now
   serialized (engineering review CONC-01): `WmiSubscriptionManager` guards its

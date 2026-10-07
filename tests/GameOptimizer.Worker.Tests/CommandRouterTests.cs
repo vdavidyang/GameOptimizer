@@ -1,0 +1,286 @@
+using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Maintenance;
+using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.Operations;
+using GameOptimizer.Core.Settings;
+using GameOptimizer.Windows.IO;
+using GameOptimizer.Worker.Tests.TestInfrastructure;
+using Microsoft.Extensions.Logging;
+using Xunit;
+
+namespace GameOptimizer.Worker.Tests;
+
+/// <summary>
+/// WORKER-01：Worker 命令路由与退出码矩阵（确定性，不触碰 WMI / 注册表 / powercfg / 真实进程）。
+/// 锁定三件事：① 0 / 1 / 2 的取值与"只接受一个固定命令"的参数约定；② 六命令 × 关键分支的折算；
+/// ③ 两个 WMI 回调命令对"结构性拒绝"的对称语义（反作弊分支按 EnvironmentSupported 区分、
+/// 相关性分支过去恒返回 0，现共用同一路径）。失败留痕的日志契约（拒绝原因、迁移备注与条目、
+/// 卸载步骤结局、配置回退与逐项警告）经 <see cref="CollectingLogger"/> 同批钉住。
+/// </summary>
+public sealed class CommandRouterTests
+{
+    // 命令名字节级冻结：WMI 消费者与 NSIS 安装器按这些字面量调用 Worker。
+    private const string VersionCommand = "--version";
+    private const string SelfCheckCommand = "selfcheck";
+    private const string AntiCheatCommand = "optimize-anticheat";
+    private const string GameAffinityCommand = "optimize-game-affinity";
+    private const string MigrateCommand = "migrate-wmi";
+    private const string UninstallCommand = "uninstall";
+
+    private static int Run(FakeWorkerUseCases useCases, params string[] args) =>
+        Run(new CollectingLogger(), useCases, args);
+
+    private static int Run(CollectingLogger logger, FakeWorkerUseCases useCases, params string[] args) =>
+        new CommandRouter(
+            logger,
+            new ProgramDataLocations(Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerTests")),
+            useCases).Run(args);
+
+    [Fact]
+    public void ExitCodes_MatchTheDocumentedContract()
+    {
+        Assert.Equal(0, WorkerExitCodes.Success);
+        Assert.Equal(1, WorkerExitCodes.Failure);
+        Assert.Equal(2, WorkerExitCodes.Usage);
+    }
+
+    [Fact]
+    public void CallbackCommandNames_MatchKnownIdentifiers()
+    {
+        Assert.Equal(KnownIdentifiers.WorkerCommandOptimizeAntiCheat, AntiCheatCommand);
+        Assert.Equal(KnownIdentifiers.WorkerCommandOptimizeGameAffinity, GameAffinityCommand);
+    }
+
+    [Theory]
+    [InlineData(VersionCommand)]
+    [InlineData(SelfCheckCommand)]
+    [InlineData(AntiCheatCommand)]
+    [InlineData(GameAffinityCommand)]
+    [InlineData(MigrateCommand)]
+    [InlineData(UninstallCommand)]
+    public void Run_AllowedCommands_AreRouted(string command)
+    {
+        var exit = Run(new FakeWorkerUseCases(), command);
+
+        Assert.Equal(WorkerExitCodes.Success, exit);
+    }
+
+    [Fact]
+    public void Run_NoArguments_IsUsageError()
+    {
+        var useCases = new FakeWorkerUseCases();
+
+        Assert.Equal(WorkerExitCodes.Usage, Run(useCases));
+        Assert.Empty(useCases.Calls);
+    }
+
+    [Fact]
+    public void Run_MoreThanOneArgument_IsUsageError()
+    {
+        var useCases = new FakeWorkerUseCases();
+
+        Assert.Equal(WorkerExitCodes.Usage, Run(useCases, UninstallCommand, "--version"));
+        Assert.Empty(useCases.Calls);
+    }
+
+    [Fact]
+    public void Run_UnknownCommand_IsUsageError()
+    {
+        var useCases = new FakeWorkerUseCases();
+
+        Assert.Equal(WorkerExitCodes.Usage, Run(useCases, "bogus-command"));
+        Assert.Empty(useCases.Calls);
+    }
+
+    [Fact]
+    public void Run_Version_DoesNotTouchSystemState()
+    {
+        var useCases = new FakeWorkerUseCases();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(useCases, VersionCommand));
+        Assert.Empty(useCases.Calls);
+    }
+
+    [Fact]
+    public void Run_SelfCheck_DoesNotTouchSystemState()
+    {
+        var useCases = new FakeWorkerUseCases();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(useCases, SelfCheckCommand));
+        Assert.Empty(useCases.Calls);
+    }
+
+    [Fact]
+    public void Run_AntiCheat_OptimizesTheAntiCheatListFromMachineSettings()
+    {
+        var useCases = new FakeWorkerUseCases();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(useCases, AntiCheatCommand));
+        Assert.Equal(
+            new[] { nameof(FakeWorkerUseCases.LoadSettings), nameof(FakeWorkerUseCases.OptimizeAntiCheat) },
+            useCases.Calls);
+        var target = Assert.Single(useCases.ReceivedAntiCheatTargets!);
+        Assert.Equal("测试反作弊", target.Name);
+        Assert.Null(useCases.ReceivedGames);
+    }
+
+    [Fact]
+    public void Run_GameAffinity_OptimizesTheGameListFromMachineSettings()
+    {
+        var useCases = new FakeWorkerUseCases();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(useCases, GameAffinityCommand));
+        Assert.Equal(
+            new[] { nameof(FakeWorkerUseCases.LoadSettings), nameof(FakeWorkerUseCases.OptimizeGameAffinity) },
+            useCases.Calls);
+        var game = Assert.Single(useCases.ReceivedGames!);
+        Assert.Equal("测试游戏", game.Name);
+        Assert.Null(useCases.ReceivedAntiCheatTargets);
+    }
+
+    [Theory]
+    [InlineData(AntiCheatCommand)]
+    [InlineData(GameAffinityCommand)]
+    public void CallbackCommand_StructuralRefusal_IsExecutionFailure(string command)
+    {
+        // 对称化：两分支都把"环境结构性拒绝、本次未触碰任何进程"折算为退出码 1（原相关性分支恒 0）。
+        var refused = FakeWorkerUseCases.StructurallyRefused();
+        var useCases = command == AntiCheatCommand
+            ? new FakeWorkerUseCases { AntiCheatResult = refused }
+            : new FakeWorkerUseCases { GameAffinityResult = refused };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Failure, Run(logger, useCases, command));
+
+        // 拒绝必须留痕：汇总行报告环境不支持，且结构性拒绝原因写入 Error（原实现只记录布尔值）。
+        Assert.True(logger.Has(LogLevel.Information, "环境支持=False"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Error, refused.UnsupportedReason!));
+    }
+
+    [Theory]
+    [InlineData(AntiCheatCommand)]
+    [InlineData(GameAffinityCommand)]
+    public void CallbackCommand_PerProcessFailures_AreRecordedNotFatal(string command)
+    {
+        // 边界语义保持：WMI 回调与进程启动天然竞态，单进程失败逐条记录即流程完成 → 退出码 0。
+        var items = new[]
+        {
+            FakeWorkerUseCases.Item("已退出的进程", OperationStatus.Failed),
+            FakeWorkerUseCases.Item("未运行的进程", OperationStatus.Skipped),
+            FakeWorkerUseCases.Item("优化的进程", OperationStatus.Succeeded),
+        };
+        var completed = FakeWorkerUseCases.OptimizationCompleted(items);
+        var useCases = command == AntiCheatCommand
+            ? new FakeWorkerUseCases { AntiCheatResult = completed }
+            : new FakeWorkerUseCases { GameAffinityResult = completed };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, command));
+
+        // 逐条结局仍按级别留痕：失败 Warning、跳过 / 成功 Information。
+        var label = command == AntiCheatCommand ? "反作弊优化" : "游戏相关性";
+        Assert.True(logger.Has(LogLevel.Warning, $"{label}失败：已退出的进程（PID 1234）"));
+        Assert.True(logger.Has(LogLevel.Information, $"{label}[Skipped]：未运行的进程（PID 1234）"));
+        Assert.True(logger.Has(LogLevel.Information, $"{label}[Succeeded]：优化的进程（PID 1234）"));
+        Assert.False(logger.Has(LogLevel.Error, label));
+    }
+
+    [Fact]
+    public void CallbackCommand_SettingsFallbackToDefaults_StillRunsOptimization()
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            SettingsResult = new SettingsLoadResult
+            {
+                Settings = FakeWorkerUseCases.SampleSettings,
+                Source = SettingsSource.Defaults,
+                FallbackReason = "games.json 不存在",
+                Warnings = ["条目校验跳过：缺少进程名"],
+            },
+        };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, AntiCheatCommand));
+        Assert.Contains(nameof(FakeWorkerUseCases.OptimizeAntiCheat), useCases.Calls);
+
+        // 回退与逐项警告不得静默。
+        Assert.True(logger.Has(LogLevel.Warning, "设置加载回退内置默认：games.json 不存在"));
+        Assert.True(logger.Has(LogLevel.Warning, "设置警告：条目校验跳过：缺少进程名"));
+    }
+
+    [Fact]
+    public void Run_Migrate_PassesWorkerPathAndSucceeds()
+    {
+        var useCases = new FakeWorkerUseCases();
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, MigrateCommand));
+        Assert.Equal([nameof(FakeWorkerUseCases.MigrateWmi)], useCases.Calls);
+        Assert.Equal(FakeWorkerUseCases.DefaultWorkerPath, useCases.ReceivedMigrateWorkerPath);
+        Assert.True(logger.Has(LogLevel.Information, "旧 WMI 订阅迁移完成"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Run_Migrate_WithoutResolvableWorkerPath_AbortsBeforeTouchingWmi(string? workerPath)
+    {
+        var useCases = new FakeWorkerUseCases { WorkerPath = workerPath };
+
+        Assert.Equal(WorkerExitCodes.Failure, Run(useCases, MigrateCommand));
+        Assert.Empty(useCases.Calls);
+    }
+
+    [Fact]
+    public void Run_Migrate_ReportedFailure_IsExecutionFailure()
+    {
+        var useCases = new FakeWorkerUseCases { MigrateResult = FakeWorkerUseCases.MigrationFailed() };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Failure, Run(logger, useCases, MigrateCommand));
+
+        // 迁移的备注 / 条目 / 散落清理与失败原因都必须在 worker.log 里可追（安装器据此决定是否删旧入口）。
+        Assert.True(logger.Has(LogLevel.Warning, "迁移备注：设置加载回退内置默认"));
+        Assert.True(logger.Has(LogLevel.Information, "迁移[反作弊自动优化]：Failed —— 创建筛选器失败"));
+        Assert.True(logger.Has(LogLevel.Information, "已精确清理散落旧订阅 1 条"));
+        Assert.True(logger.Has(LogLevel.Error, "旧 WMI 订阅迁移失败：终验失败：仍有消费者引用旧脚本"));
+    }
+
+    [Fact]
+    public void Run_Uninstall_AllStepsSucceeded_IsSuccess()
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            UninstallResult = new UninstallResult(
+                true,
+                [
+                    new UninstallStepResult("移除反作弊自动优化 WMI 订阅", true),
+                    new UninstallStepResult("还原本工具写入的 IFEO 优先级", true, "恢复 2 个进程"),
+                ]),
+        };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, UninstallCommand));
+        Assert.True(logger.Has(LogLevel.Information, "卸载清理[还原本工具写入的 IFEO 优先级]：完成 —— 恢复 2 个进程"));
+    }
+
+    [Fact]
+    public void Run_Uninstall_AnyStepFailed_IsExecutionFailure()
+    {
+        var useCases = new FakeWorkerUseCases { UninstallResult = FakeWorkerUseCases.UninstallFailed() };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Failure, Run(logger, useCases, UninstallCommand));
+        Assert.True(logger.Has(LogLevel.Error, "卸载清理[删除游戏电源计划并恢复原活动方案]：失败 —— powercfg 失败（退出码 1）"));
+    }
+
+    [Fact]
+    public void Run_Uninstall_UsesCleanupServiceOnce()
+    {
+        var useCases = new FakeWorkerUseCases();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(useCases, UninstallCommand));
+        Assert.Equal([nameof(FakeWorkerUseCases.Uninstall)], useCases.Calls);
+    }
+}
