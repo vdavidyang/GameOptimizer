@@ -27,12 +27,28 @@ internal sealed record PerfOptionsSnapshot
 /// - 仅当键由本工具创建（原始不存在）且现已为空时删除键；绝不递归删除整个进程键，
 ///   以保留 Debugger、GlobalFlag 等其他工具写入的值；无备份记录时返回 NotOwned 不做任何修改。
 /// </summary>
+/// <remarks>
+/// 注册表访问面收敛为 <see cref="IIfeoRegistryRoot"/> 可替换接缝（评审 TEST-03），
+/// 决策逻辑提取为 internal static 纯函数，由 IfeoPriorityStoreTests 以内存注册表替身
+/// 在不触碰真实注册表的前提下锁定"写入 → 快照 → 还原 → 备份清理"全链路；
+/// 真实实现 <see cref="IfeoRegistryAccess"/> 逐方法委托 Microsoft.Win32，语义不变。
+/// </remarks>
 public sealed class IfeoPriorityStore : IProcessPriorityStore
 {
     private const string IfeoRoot = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options";
     private const string BackupRoot = @"SOFTWARE\GameOptimizer\PerfOptionsBackup";
     private const string CpuPriorityValueName = "CpuPriorityClass";
     private const string IoPriorityValueName = "IoPriority";
+
+    private readonly IIfeoRegistryRoot _registry;
+
+    public IfeoPriorityStore()
+        : this(new IfeoRegistryAccess())
+    {
+    }
+
+    /// <summary>测试接缝：注入可替换的注册表访问实现，确定性验证全链路（不触真实注册表）。</summary>
+    internal IfeoPriorityStore(IIfeoRegistryRoot registry) => _registry = registry;
 
     /// <summary>查询进程的 IFEO 优先级写入状态（任一值存在即视为已写入；语义对齐 Get-GamePriorityState）。</summary>
     public GamePriorityStatus GetPriorityState(string processName)
@@ -123,15 +139,9 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
             // 仅清理本工具创建（原始不存在）的键，且只在完全为空时删除；他人内容一律保留。
             var processPath = $@"{IfeoRoot}\{processName}";
             var perfPath = $@"{processPath}\PerfOptions";
-            if (!backup.PerfOptionsKeyExists)
+            foreach (var path in GetEmptyShellCleanupPaths(backup, processPath, perfPath))
             {
-                DeleteKeyIfEmpty(perfPath);
-            }
-
-            if (!backup.ProcessKeyExists)
-            {
-                DeleteKeyIfEmpty(perfPath);
-                DeleteKeyIfEmpty(processPath);
+                DeleteKeyIfEmpty(path);
             }
 
             DeleteBackupKey(processName);
@@ -143,32 +153,87 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
         }
     }
 
-    private static bool ContainsIllegalKeyNameChars(string name) =>
+    /// <summary>注册表键名合法性判定：含文件系统路径样式或注册表键非法字符的进程名一律拒绝。</summary>
+    internal static bool ContainsIllegalKeyNameChars(string name) =>
         name.IndexOfAny(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) >= 0;
 
-    private static RegistryKey? OpenPerfOptionsForRead(string processName)
+    /// <summary>注册表键名清洗（仅用于备份键命名；沿用旧版实现的清洗规则）。</summary>
+    internal static string GetSafeKeyName(string name) =>
+        Regex.Replace(name, @"[\\/:*?""<>|]", "_");
+
+    /// <summary>快照对比（保存决策）：备份键已存在时保留最初记录，不把本工具已写入的值当成原始值。</summary>
+    internal static bool ShouldSaveSnapshot(bool backupKeyExists) => !backupKeyExists;
+
+    /// <summary>注册表类型名解析（恢复映射）：无法识别的类型名按 String 还原（兼容旧版备份）。</summary>
+    internal static RegistryValueKind ParseValueKind(string? kindText) =>
+        Enum.TryParse<RegistryValueKind>(kindText, out var parsed) ? parsed : RegistryValueKind.String;
+
+    /// <summary>
+    /// 恢复值与注册表类型的映射（备份记录 → 快照）：未记录存在或原始值缺失按"不存在"还原；
+    /// 类型名经 <see cref="ParseValueKind"/> 解析。
+    /// </summary>
+    internal static RegistryValueSnapshot? MapPersistedValue(bool exists, object? rawValue, string? kindText)
     {
-        using var processKey = Registry.LocalMachine.OpenSubKey($@"{IfeoRoot}\{processName}", writable: false);
+        if (!exists || rawValue is null)
+        {
+            return null;
+        }
+
+        return new RegistryValueSnapshot(rawValue, ParseValueKind(kindText));
+    }
+
+    /// <summary>空壳键判定：不含任何子键与值的键才是本工具可清理的空壳。</summary>
+    internal static bool IsEmptyShell(int subKeyCount, int valueCount) => subKeyCount == 0 && valueCount == 0;
+
+    /// <summary>备份键集合计算：优先取备份键内记录的原始进程名；旧版（PowerShell）备份无该值时回退清洗后的键名。</summary>
+    internal static string ResolveBackedUpProcessName(string backupKeyName, string? recordedProcessName) =>
+        string.IsNullOrWhiteSpace(recordedProcessName) ? backupKeyName : recordedProcessName;
+
+    /// <summary>
+    /// 仅删两值的键范围判定：按备份记录的存在性给出 Remove 可尝试清空的键路径（有序，
+    /// 保留既有实现中 PerfOptions 的重复尝试序列；路径仅在"完全为空"时才会被删除）。
+    /// </summary>
+    internal static IReadOnlyList<string> GetEmptyShellCleanupPaths(
+        PerfOptionsSnapshot backup, string processPath, string perfPath)
+    {
+        List<string> paths = [];
+        if (!backup.PerfOptionsKeyExists)
+        {
+            paths.Add(perfPath);
+        }
+
+        if (!backup.ProcessKeyExists)
+        {
+            paths.Add(perfPath);
+            paths.Add(processPath);
+        }
+
+        return paths;
+    }
+
+    private IRegistryKeyHandle? OpenPerfOptionsForRead(string processName)
+    {
+        using var processKey = _registry.OpenSubKey($@"{IfeoRoot}\{processName}", writable: false);
         return processKey?.OpenSubKey("PerfOptions", writable: false);
     }
 
     /// <summary>打开（必要时创建）PerfOptions 键供写入；进程键同样按需创建。</summary>
-    private static RegistryKey? CreatePerfOptionsWritable(string processName)
+    private IRegistryKeyHandle? CreatePerfOptionsWritable(string processName)
     {
-        using var processKey = Registry.LocalMachine.CreateSubKey($@"{IfeoRoot}\{processName}", writable: true);
+        using var processKey = _registry.CreateSubKey($@"{IfeoRoot}\{processName}", writable: true);
         return processKey.CreateSubKey("PerfOptions", writable: true);
     }
 
     /// <summary>PerfOptions 键已存在时以可写方式打开；不存在返回 null（Remove 不得凭空创建）。</summary>
-    private static RegistryKey? OpenPerfOptionsWritableIfExisting(string processName)
+    private IRegistryKeyHandle? OpenPerfOptionsWritableIfExisting(string processName)
     {
-        using var processKey = Registry.LocalMachine.OpenSubKey($@"{IfeoRoot}\{processName}", writable: true);
+        using var processKey = _registry.OpenSubKey($@"{IfeoRoot}\{processName}", writable: true);
         return processKey?.OpenSubKey("PerfOptions", writable: true);
     }
 
-    private static PerfOptionsSnapshot ReadSnapshot(string processName)
+    private PerfOptionsSnapshot ReadSnapshot(string processName)
     {
-        var processKeyExists = Registry.LocalMachine.OpenSubKey($@"{IfeoRoot}\{processName}") is not null;
+        var processKeyExists = _registry.OpenSubKey($@"{IfeoRoot}\{processName}", writable: false) is not null;
         using var perfKey = OpenPerfOptionsForRead(processName);
         if (perfKey is null)
         {
@@ -184,7 +249,7 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
         };
     }
 
-    private static RegistryValueSnapshot? ReadValue(RegistryKey key, string valueName)
+    private static RegistryValueSnapshot? ReadValue(IRegistryKeyHandle key, string valueName)
     {
         var value = key.GetValue(valueName);
         if (value is null)
@@ -205,7 +270,7 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
         return new RegistryValueSnapshot(value, kind);
     }
 
-    private static void RestoreValue(RegistryKey key, string valueName, RegistryValueSnapshot? snapshot)
+    private static void RestoreValue(IRegistryKeyHandle key, string valueName, RegistryValueSnapshot? snapshot)
     {
         if (snapshot is not null)
         {
@@ -218,15 +283,15 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
     }
 
     /// <summary>把快照持久化到备份键（HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup）；已有备份保留最初记录。</summary>
-    private static void SaveSnapshot(string processName, PerfOptionsSnapshot snapshot)
+    private void SaveSnapshot(string processName, PerfOptionsSnapshot snapshot)
     {
         var backupPath = $@"{BackupRoot}\{GetSafeKeyName(processName)}";
-        if (Registry.LocalMachine.OpenSubKey(backupPath) is not null)
+        if (!ShouldSaveSnapshot(_registry.OpenSubKey(backupPath, writable: false) is not null))
         {
             return;
         }
 
-        using var backupKey = Registry.LocalMachine.CreateSubKey(backupPath);
+        using var backupKey = _registry.CreateSubKey(backupPath, writable: true);
         // 记录原始进程名（P4）：备份键名经过非法字符清洗，可能无法还原原名；卸载全量恢复时按此读取。
         backupKey.SetValue("ProcessName", processName, RegistryValueKind.String);
         backupKey.SetValue("ProcessKeyExists", snapshot.ProcessKeyExists ? 1 : 0, RegistryValueKind.DWord);
@@ -235,7 +300,7 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
         SaveValueSnapshot(backupKey, "Io", snapshot.Io);
     }
 
-    private static void SaveValueSnapshot(RegistryKey backupKey, string prefix, RegistryValueSnapshot? snapshot)
+    private static void SaveValueSnapshot(IRegistryKeyHandle backupKey, string prefix, RegistryValueSnapshot? snapshot)
     {
         backupKey.SetValue($"{prefix}Exists", snapshot is not null ? 1 : 0, RegistryValueKind.DWord);
         if (snapshot is null)
@@ -248,9 +313,9 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
     }
 
     /// <summary>读取持久化快照；无备份键返回 null（NotOwned 依据）。</summary>
-    private static PerfOptionsSnapshot? ReadPersistedSnapshot(string processName)
+    private PerfOptionsSnapshot? ReadPersistedSnapshot(string processName)
     {
-        using var backupKey = Registry.LocalMachine.OpenSubKey($@"{BackupRoot}\{GetSafeKeyName(processName)}");
+        using var backupKey = _registry.OpenSubKey($@"{BackupRoot}\{GetSafeKeyName(processName)}", writable: false);
         if (backupKey is null)
         {
             return null;
@@ -274,7 +339,7 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
     public IReadOnlyList<string> GetBackedUpProcessNames()
     {
         var names = new List<string>();
-        using var root = Registry.LocalMachine.OpenSubKey(BackupRoot);
+        using var root = _registry.OpenSubKey(BackupRoot, writable: false);
         if (root is null)
         {
             return names;
@@ -284,9 +349,8 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
         {
             try
             {
-                using var backupKey = root.OpenSubKey(keyName);
-                var original = backupKey?.GetValue("ProcessName") as string;
-                names.Add(string.IsNullOrWhiteSpace(original) ? keyName : original);
+                using var backupKey = root.OpenSubKey(keyName, writable: false);
+                names.Add(ResolveBackedUpProcessName(keyName, backupKey?.GetValue("ProcessName") as string));
             }
             catch (Exception)
             {
@@ -297,32 +361,27 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
         return names;
     }
 
-    private static bool ReadFlag(RegistryKey key, string name) =>
+    private static bool ReadFlag(IRegistryKeyHandle key, string name) =>
         key.GetValue(name) is int flag && flag != 0;
 
-    private static RegistryValueSnapshot? ReadPersistedValue(RegistryKey backupKey, string prefix)
+    private static RegistryValueSnapshot? ReadPersistedValue(IRegistryKeyHandle backupKey, string prefix)
     {
         if (!ReadFlag(backupKey, $"{prefix}Exists"))
         {
             return null;
         }
 
-        var value = backupKey.GetValue($"{prefix}Value");
-        if (value is null)
-        {
-            return null;
-        }
-
-        var kindText = backupKey.GetValue($"{prefix}Kind") as string;
-        var kind = Enum.TryParse<RegistryValueKind>(kindText, out var parsed) ? parsed : RegistryValueKind.String;
-        return new RegistryValueSnapshot(value, kind);
+        return MapPersistedValue(
+            exists: true,
+            backupKey.GetValue($"{prefix}Value"),
+            backupKey.GetValue($"{prefix}Kind") as string);
     }
 
-    private static void DeleteBackupKey(string processName)
+    private void DeleteBackupKey(string processName)
     {
         try
         {
-            Registry.LocalMachine.DeleteSubKey($@"{BackupRoot}\{GetSafeKeyName(processName)}", throwOnMissingSubKey: false);
+            _registry.DeleteSubKey($@"{BackupRoot}\{GetSafeKeyName(processName)}", throwOnMissingSubKey: false);
         }
         catch (Exception)
         {
@@ -331,22 +390,18 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
     }
 
     /// <summary>仅当键存在且不含任何子键与值时删除（清理本工具创建的空壳键）。</summary>
-    private static void DeleteKeyIfEmpty(string path)
+    private void DeleteKeyIfEmpty(string path)
     {
-        using var key = Registry.LocalMachine.OpenSubKey(path, writable: true);
+        using var key = _registry.OpenSubKey(path, writable: true);
         if (key is null)
         {
             return;
         }
 
-        if (key.SubKeyCount == 0 && key.ValueCount == 0)
+        if (IsEmptyShell(key.SubKeyCount, key.ValueCount))
         {
             key.Close();
-            Registry.LocalMachine.DeleteSubKey(path, throwOnMissingSubKey: false);
+            _registry.DeleteSubKey(path, throwOnMissingSubKey: false);
         }
     }
-
-    /// <summary>注册表键名清洗（仅用于备份键命名；沿用旧版实现的清洗规则）。</summary>
-    private static string GetSafeKeyName(string name) =>
-        Regex.Replace(name, @"[\\/:*?""<>|]", "_");
 }
