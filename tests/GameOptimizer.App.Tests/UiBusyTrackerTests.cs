@@ -27,7 +27,7 @@ public sealed class UiBusyTrackerTests
     [Fact]
     public void NestedScopes_BusyUntilLastDisposed()
     {
-        // Changed 在每次 Begin/Dispose 都触发（订阅方以 IsBusy 为准判断窗口可否关闭）。
+        // Changed 仅在 0↔1 翻转时触发：嵌套的中间 Begin/Dispose 不产生事件。
         var tracker = new UiBusyTracker();
         var changes = new List<bool>();
         tracker.Changed += () => changes.Add(tracker.IsBusy);
@@ -41,7 +41,7 @@ public sealed class UiBusyTrackerTests
 
         outer.Dispose();
         Assert.False(tracker.IsBusy);
-        Assert.Equal([true, true, true, false], changes);
+        Assert.Equal([true, false], changes);
     }
 
     [Fact]

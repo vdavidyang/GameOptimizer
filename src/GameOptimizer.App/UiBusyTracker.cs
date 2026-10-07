@@ -17,15 +17,22 @@ public sealed class UiBusyTracker
     /// <summary>登记一个在途操作；用 using 包裹操作体，结束时自动释放。</summary>
     public IDisposable Begin()
     {
-        Interlocked.Increment(ref _operations);
-        Changed?.Invoke();
+        var count = Interlocked.Increment(ref _operations);
+        if (count == 1)
+        {
+            Changed?.Invoke();
+        }
+
         return new OperationScope(this);
     }
 
     private void End()
     {
-        Interlocked.Decrement(ref _operations);
-        Changed?.Invoke();
+        var count = Interlocked.Decrement(ref _operations);
+        if (count == 0)
+        {
+            Changed?.Invoke();
+        }
     }
 
     private sealed class OperationScope(UiBusyTracker owner) : IDisposable
