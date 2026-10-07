@@ -110,7 +110,9 @@ sequenceDiagram
 | --- | --- |
 | `src/GameOptimizer.App/App.xaml.cs` | App 启动、依赖注册、旧配置导入与后台迁移 |
 | `src/GameOptimizer.App/MainWindow.xaml` / `.xaml.cs` | 导航外壳和页面选择 |
-| `src/GameOptimizer.Worker/Program.cs` | Worker 固定命令入口和退出码契约 |
+| `src/GameOptimizer.Worker/Program.cs` | Worker 入口：数据目录供应 + 日志建立，随后交给命令路由 |
+| `src/GameOptimizer.Worker/CommandRouter.cs` | 固定命令分发与退出码契约（`IWorkerUseCases` 接缝可替换，矩阵由 `Worker.Tests` 锁定） |
+| `src/GameOptimizer.Worker/WorkerUseCases.cs` | Worker 组合根：逐命令装配 Core 用例与 Windows 适配器 |
 | `src/GameOptimizer.Core/Domain/KnownIdentifiers.cs` | 稳定 WMI / 电源计划标识；升级兼容名称不得随意改动 |
 | `src/Installer/GameOptimizer.nsi` | 安装、升级、ACL、快捷方式和卸载流程 |
 | `scripts/build-winui.ps1` | Release 构建、测试、发布和可选 NSIS 打包 |

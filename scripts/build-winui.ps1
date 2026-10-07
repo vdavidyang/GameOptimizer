@@ -3,7 +3,7 @@
   Build, test and package the .NET 10 / WinUI 3 refactor solution (P2+).
 .DESCRIPTION
   1. dotnet build (Release) - zero warnings/errors expected.
-  2. dotnet test (Core.Tests + App.Tests always; Windows.Tests gated by GAMEOPTIMIZER_ITEST=1 internally).
+  2. dotnet test (Core.Tests + App.Tests + Worker.Tests always; Windows.Tests gated by GAMEOPTIMIZER_ITEST=1 internally).
   3. dotnet publish App + Worker (self-contained, win-x64) into artifacts/publish/.
   4. Build the NSIS installer (scripts/..\src\Installer\GameOptimizer.nsi) with makensis.
   Exit codes: 0 = success, 1 = any step failed.
@@ -34,6 +34,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "app tests failed" }
     dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
     if ($LASTEXITCODE -ne 0) { throw "windows tests failed" }
+    dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo
+    if ($LASTEXITCODE -ne 0) { throw "worker tests failed" }
 
     Write-Host "==> [3/4] Publish (self-contained win-x64)" -ForegroundColor Cyan
     dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -o artifacts/publish/app --nologo

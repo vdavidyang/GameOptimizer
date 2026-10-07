@@ -37,6 +37,7 @@ pwsh scripts/check-repo-hygiene.ps1              # 仓库卫生门禁
 
 - `tests/GameOptimizer.Core.Tests` 为纯 .NET 单元测试，任何机器可运行，是提交门禁的主体。
 - `tests/GameOptimizer.App.Tests` 为 ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，确定性锁定状态回填、忙碌门控与编辑校验，不实例化 XAML、不触碰 WMI / 注册表 / powercfg。
+- `tests/GameOptimizer.Worker.Tests` 为 Worker 命令路由与退出码矩阵的确定性回归：假 `IWorkerUseCases` 注入真实 `CommandRouter`，不触碰 WMI / 注册表 / `powercfg` / 真实进程。
 - `tests/GameOptimizer.Windows.Tests` 中只读的解析 / 文件系统测试默认运行；触碰真实 WMI / 注册表 / `powercfg` 的集成测试仅在设置 `GAMEOPTIMIZER_ITEST=1` 时执行，须在隔离 VM 上进行。
 - 涉及 WMI / 注册表 / 电源计划的改动：记录隔离 VM 验收结果；未做的在提交说明中如实写明"留待隔离 VM"及原因。
 

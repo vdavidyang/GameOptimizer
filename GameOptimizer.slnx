@@ -9,5 +9,6 @@
     <Project Path="tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj" />
     <Project Path="tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj" />
     <Project Path="tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj" />
+    <Project Path="tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj" />
   </Folder>
 </Solution>
