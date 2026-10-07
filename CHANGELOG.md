@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Engineering review execution plan for the 2026-10-07 round
+  (`docs/engineering-review-execution-plan-2026-10-07.md`, indexed as the
+  current plan in `docs/README.md`; the 2026-10-06 plan stays archived):
+  static-review findings registered as a problem/acceptance matrix — P1:
+  CONC-01 (serialize concurrent access to the shared WMI subscription
+  manager singleton), TEST-03 (unit-testable seams and coverage for the
+  untested `IfeoPriorityStore`), WORKER-01 (symmetric Worker exit-code
+  semantics plus a testable command router); P2: CI-01 (machine-enforce
+  the zero-warning gate in CI), ERR-01 (distinguish process-enumeration
+  failure from "not found"), MAINT-02 (converge the five duplicated
+  ViewModel exclusive-execution templates, inheriting the MAINT-01
+  observation), MAINT-03 (split the longest methods); condition-triggered:
+  COPY-01 (extract user-facing copy from Core use cases). Includes the
+  review baseline, priority definitions, recommended execution order,
+  four feature candidates (live optimization-event panel, game preset
+  library, config export/import, one-click self-check report) and risk
+  triage. (2026-10-07)
+
 - Documentation audit fixes and new fact-maintenance docs
   (2026-10-07): `docs/dev-spec.md` now owns the mutable engineering facts —
   the current deterministic test baseline (the single maintenance point for
