@@ -485,6 +485,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A process-enumeration failure is no longer reported as "process not found"
+  (engineering review ERR-01): `RuntimeOptimizationService.SafeFindByName` caught
+  every exception from the process lookup and returned an empty list, so an
+  access failure surfaced as `Skipped` with "未找到进程" and pointed
+  troubleshooting at a process that might well have been running. `OperationStatus`
+  gains an `EnumerationFailed` member, now used by both callback use cases (the
+  affinity branch previously folded the lookup exception into a per-process
+  `Failed`), and the presentation rule — an enumeration failure counts as a
+  failure, while `Skipped` stays reserved for "confirmed nothing to do" — lives
+  in one place (`OperationStatus.IsFailure`). The distinct copy reaches every
+  consumer: `worker.log` records the item at warning as
+  "进程枚举失败：<reason>" and counts it under 失败 instead of 跳过, the
+  Auto-optimize page reports "优化失败 1 项（进程枚举失败：…）" instead of
+  "当前无运行中的目标进程", and the one-click immediate step fails rather than
+  claiming no anti-cheat process is running. Per-target semantics are unchanged:
+  one failed lookup does not stop the other targets and does not change the
+  Worker exit code (the callback flow still completes → `0`). Seven new
+  deterministic cases (Core 142 → 146, App 46 → 47, Worker 28 → 30) cover both
+  branches, and two reverse checks — restoring the swallow, and reverting the
+  Worker / UI consumer conditions — confirmed they discriminate (the reverted
+  router showed the item vanishing from all three summary counts). (2026-10-08)
+
 - The CI zero-warning gate can now actually fail the pipeline (engineering
   review CI-01): `dotnet build` exits `0` however many warnings it prints, so
   the build step's "zero warnings" claim was enforced by reviewers alone. The

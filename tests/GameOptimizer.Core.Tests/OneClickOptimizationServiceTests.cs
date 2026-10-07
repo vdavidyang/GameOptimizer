@@ -94,7 +94,11 @@ public sealed class OneClickOptimizationServiceTests
 
     private sealed class FakeProcessController : IProcessController
     {
-        public IReadOnlyList<RunningProcess> FindByName(string processName) => [];
+        /// <summary>非空时进程枚举按该异常失败（ERR-01 枚举失败分支）。</summary>
+        public Exception? OnFindFailure { get; set; }
+
+        public IReadOnlyList<RunningProcess> FindByName(string processName) =>
+            OnFindFailure is { } failure ? throw failure : [];
 
         public void SetPriority(int processId, ProcessPriorityClass priority) { }
 
@@ -198,6 +202,32 @@ public sealed class OneClickOptimizationServiceTests
         var step = result.Steps.Single(s => s.Id == OneClickStepIds.AntiCheatImmediate);
         Assert.Equal(OperationStatus.Skipped, step.Status);
         Assert.False(result.HasFailures);
+    }
+
+    /// <summary>
+    /// ERR-01：进程枚举失败时"当前无运行中的反作弊进程"无从判定，该步骤如实失败而非跳过
+    /// （旧实现吞枚举异常后只能报"未找到"，一键步骤把它折算成了跳过）。
+    /// </summary>
+    [Fact]
+    public void Enable_AntiCheatEnumerationFailure_ImmediateStepFailedNotSkipped()
+    {
+        var controller = new FakeProcessController { OnFindFailure = new InvalidOperationException("拒绝访问。") };
+        var service = new OneClickOptimizationService(
+            new AntiCheatSubscriptionService(new FakeWmiManager()),
+            new GameAffinitySubscriptionService(new FakeWmiManager()),
+            new GamePriorityService(new FakePriorityStore()),
+            new PowerPlanService(new FakePowerPlanAdapter(), new FakePowerPlanStateStore()),
+            new RuntimeOptimizationService(controller, new FakeSystemInformation()));
+
+        var result = service.Enable(Request());
+
+        var step = result.Steps.Single(s => s.Id == OneClickStepIds.AntiCheatImmediate);
+        Assert.Equal(OperationStatus.Failed, step.Status);
+        Assert.Contains("进程枚举失败", step.Detail);
+        Assert.DoesNotContain("无运行中", step.Detail);
+        Assert.True(result.HasFailures);
+        // 单步失败不阻断：其余步骤照常成功。
+        Assert.Equal(OperationStatus.Succeeded, result.Steps.Single(s => s.Id == OneClickStepIds.PowerPlan).Status);
     }
 
     [Fact]

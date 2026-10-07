@@ -439,10 +439,18 @@ internal sealed class FakeProcessController : IProcessController
     /// <summary>对这些进程 ID 的优先级 / 亲和性读写抛异常（逐进程失败分支）。</summary>
     public HashSet<int> FailingProcessIds { get; } = [];
 
+    /// <summary>非空时进程枚举按该异常失败（进程枚举失败分支，ERR-01）。</summary>
+    public Exception? OnFindFailure { get; set; }
+
     public IReadOnlyList<RunningProcess> FindByName(string processName)
     {
         lock (_lock)
         {
+            if (OnFindFailure is { } failure)
+            {
+                throw failure;
+            }
+
             return Processes
                 .Where(p => string.Equals(p.Name, processName, StringComparison.OrdinalIgnoreCase))
                 .Select(p => new RunningProcess(p.Id, p.Name))

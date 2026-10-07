@@ -173,7 +173,7 @@ GameOptimizer/
 - **Domain**: `OptimizerSettings` (versioned root object, `schemaVersion = 1`), priority enums with localized display names, `KnownIdentifiers` (all system-object names — see table below)
 - **Settings**: `JsonGameSettingsStore` (atomic temp-file + replace, UTF-8 no BOM, non-ASCII unescaped, legacy array format auto-migrates with backup, corrupt files backed up as `*.Invalid-*.bak` with the original untouched), `GameSettingsService` (CRUD + duplicate-process rejection), `LegacyUserSettingsImporter` (merges old per-user/install-dir `games.json` into the machine store, renames consumed originals to `games.json.migrated-<owner>-<timestamp>.bak`)
 - **Optimization**: `GamePriorityService` (IFEO), `RuntimeOptimizationService` + `GameAffinityService` (running-process priority/affinity), `AntiCheatSubscriptionService` / `GameAffinitySubscriptionService` (create/enable), `AntiCheatSubscriptionRefresher` / `GameAffinitySubscriptionRefresher` (rebuild WQL from current settings), `WmiLegacySubscriptionMigrator`, `WmiQueryBuilder` (WQL quote escaping)
-- **Operations**: `OneClickOptimizationService` (applies every step in sequence, streams progress, honours cancellation between steps, reverts exactly the steps that changed system state) and the shared `Succeeded/Failed/Skipped` result vocabulary
+- **Operations**: `OneClickOptimizationService` (applies every step in sequence, streams progress, honours cancellation between steps, reverts exactly the steps that changed system state) and the shared result vocabulary (`Succeeded / Failed / Skipped / EnumerationFailed`); `OperationStatus.IsFailure` is the single presentation rule: an enumeration failure ("could not look the processes up at all") counts as a failure, while `Skipped` stays reserved for confirmed nothing-to-do
 - **Status**: `OptimizerStatusService` orchestrating read-only inspectors into structured DTOs — any single inspector failure isolates to its own section
 - **Others**: `PowerPlanService`, `CrossCacheService` (probing separated from deletion), `UninstallCleanupService`, `FileLoggerProvider` (5 MB rolling)
 
@@ -257,6 +257,7 @@ Pre-commit checklist:
 
 - Never enumerate-and-delete WMI objects by substring; bindings always go first, matched by exact `__RELPATH` reference (suffix-bound match). The legacy-migration cleanup then removes consumers and deletes filters only when no binding references them; the plain subscription delete removes filter then consumer after the bindings.
 - IFEO restore handles only `CpuPriorityClass` / `IoPriority`; a missing backup or un-owned key reports `NotOwned` instead of failing.
+- A failed process lookup is reported as `OperationStatus.EnumerationFailed` (and presented through `IsFailure`), never folded into the `Skipped` "not found" outcome: an access failure cannot prove the process is absent (ERR-01).
 - Power-plan deletion is cancelled when the previously active scheme cannot be determined; `powercfg` parsing never depends on localized display names (fixed GUIDs only; ACLs use SID notation like `*S-1-5-18`).
 
 ### Data & Migration
@@ -315,7 +316,7 @@ GameOptimizer.Worker.exe selfcheck               # Diagnostics: version / data d
 GameOptimizer.Worker.exe --version
 ```
 
-Exit codes: `0` = success, `1` = execution failure, `2` = usage error (unknown command or wrong argument count — exactly one fixed command is accepted). The two WMI callback commands share one exit-code mapping: a structural refusal (environment unsupported, nothing touched) is `1`, while per-process failures (process already gone / access denied) are logged and still exit `0`, because the callback-vs-process-start race is the normal case. The `CommandLineEventConsumer` never reads the exit code, so this mapping is diagnostics only.
+Exit codes: `0` = success, `1` = execution failure, `2` = usage error (unknown command or wrong argument count — exactly one fixed command is accepted). The two WMI callback commands share one exit-code mapping: a structural refusal (environment unsupported, nothing touched) is `1`, while per-process failures (process already gone / access denied) and per-target process-enumeration failures (`EnumerationFailed`, ERR-01) are logged and still exit `0`, because the callback-vs-process-start race is the normal case. The `CommandLineEventConsumer` never reads the exit code, so this mapping is diagnostics only.
 
 The WMI `CommandLineEventConsumer` references the Worker by **absolute quoted path with an explicit `WorkingDirectory`** (`$INSTDIR\Worker\`), so callbacks never depend on `PATH` or the user environment.
 

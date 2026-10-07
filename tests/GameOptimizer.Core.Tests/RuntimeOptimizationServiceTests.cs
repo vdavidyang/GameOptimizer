@@ -19,6 +19,9 @@ public sealed class RuntimeOptimizationServiceTests
         public List<string> Log { get; } = [];
         public Func<int, Exception>? OnSetAffinity { get; set; }
 
+        /// <summary>对指定进程名的枚举注入异常（进程枚举失败分支）。</summary>
+        public Func<string, Exception?>? OnFindByName { get; set; }
+
         public void AddProcess(string name, int id, long affinity = 0b111111)
         {
             if (!_processes.TryGetValue(name, out var list))
@@ -30,8 +33,15 @@ public sealed class RuntimeOptimizationServiceTests
             _affinity[id] = affinity;
         }
 
-        public IReadOnlyList<RunningProcess> FindByName(string processName) =>
-            _processes.TryGetValue(processName, out var list) ? list : [];
+        public IReadOnlyList<RunningProcess> FindByName(string processName)
+        {
+            if (OnFindByName is { } thrower && thrower(processName) is { } failure)
+            {
+                throw failure;
+            }
+
+            return _processes.TryGetValue(processName, out var list) ? list : [];
+        }
 
         public void SetPriority(int processId, ProcessPriorityClass priority) =>
             Log.Add($"priority:{processId}:{priority}");
@@ -106,6 +116,7 @@ public sealed class RuntimeOptimizationServiceTests
         Assert.Equal(ProcessPriorityClass.High, RuntimeOptimizationService.ToProcessPriorityClass(AntiCheatPriority.High));
     }
 
+    /// <summary>"未运行"是确认过的无事可做：跳过 + "未找到"文案。</summary>
     [Fact]
     public void OptimizeAntiCheat_ProcessNotRunning_Skipped()
     {
@@ -117,6 +128,49 @@ public sealed class RuntimeOptimizationServiceTests
         Assert.False(result.AnyProcessOptimized);
         var item = Assert.Single(result.Items);
         Assert.Equal(OperationStatus.Skipped, item.Status);
+        Assert.Contains("未找到进程", item.Message);
+    }
+
+    /// <summary>
+    /// ERR-01：枚举失败是"无法判定"，不是"进程不存在"——单独状态 + 枚举失败文案，
+    /// 且不触碰任何进程（旧实现吞异常后只能显示"未找到进程"，把排障方向带偏）。
+    /// </summary>
+    [Fact]
+    public void OptimizeAntiCheat_EnumerationFailure_ReportsEnumerationFailed()
+    {
+        var controller = new FakeController { OnFindByName = _ => new InvalidOperationException("拒绝访问。") };
+        var service = new RuntimeOptimizationService(controller, new FakeSystemInfo(8));
+
+        var result = service.OptimizeAntiCheat(AntiCheat);
+
+        var item = Assert.Single(result.Items);
+        Assert.Equal(OperationStatus.EnumerationFailed, item.Status);
+        Assert.Contains("进程枚举失败", item.Message);
+        Assert.Contains("拒绝访问", item.Message);
+        Assert.DoesNotContain("未找到", item.Message);
+        Assert.Empty(controller.Log);
+        // 环境仍然受支持：枚举失败是逐目标结局，不是结构性拒绝。
+        Assert.True(result.EnvironmentSupported);
+    }
+
+    /// <summary>枚举失败只影响对应目标，其余目标继续优化。</summary>
+    [Fact]
+    public void OptimizeAntiCheat_EnumerationFailure_OtherTargetsContinue()
+    {
+        var controller = new FakeController();
+        controller.AddProcess("acB", 200);
+        controller.OnFindByName = name => name == "acA" ? new InvalidOperationException("拒绝访问。") : null;
+        var service = new RuntimeOptimizationService(controller, new FakeSystemInfo(8));
+
+        var result = service.OptimizeAntiCheat(
+        [
+            new AntiCheatDefinition { Name = "反作弊A", Process = "acA.exe", Priority = AntiCheatPriority.Idle },
+            new AntiCheatDefinition { Name = "反作弊B", Process = "acB.exe", Priority = AntiCheatPriority.Idle },
+        ]);
+
+        Assert.Equal(OperationStatus.EnumerationFailed, result.Items.Single(i => i.Target == "反作弊A").Status);
+        Assert.Equal(OperationStatus.Succeeded, result.Items.Single(i => i.Target == "反作弊B").Status);
+        Assert.Equal(1, result.AppliedCount);
     }
 
     /// <summary>权限拒绝/进程退出：该进程记为失败（含异常消息），其余进程继续。</summary>
@@ -177,6 +231,22 @@ public sealed class RuntimeOptimizationServiceTests
         Assert.Contains("仅绑定核心0", item.Message);
     }
 
+    /// <summary>相关性分支与反作弊分支同一状态语义：枚举失败不是"未找到"（ERR-01）。</summary>
+    [Fact]
+    public void OptimizeRunningGames_EnumerationFailure_ReportsEnumerationFailed()
+    {
+        var controller = new FakeController { OnFindByName = _ => new InvalidOperationException("拒绝访问。") };
+        var service = new GameAffinityService(controller);
+
+        var result = service.OptimizeRunningGames(Games);
+
+        var item = Assert.Single(result.Items);
+        Assert.Equal(OperationStatus.EnumerationFailed, item.Status);
+        Assert.Contains("进程枚举失败", item.Message);
+        Assert.DoesNotContain("未找到", item.Message);
+        Assert.True(result.EnvironmentSupported);
+    }
+
     [Fact]
     public void OptimizeRunningGames_NoRunningProcess_Skipped()
     {
@@ -187,6 +257,7 @@ public sealed class RuntimeOptimizationServiceTests
 
         var item = Assert.Single(result.Items);
         Assert.Equal(OperationStatus.Skipped, item.Status);
+        Assert.Contains("未找到运行中的进程", item.Message);
     }
 
     /// <summary>

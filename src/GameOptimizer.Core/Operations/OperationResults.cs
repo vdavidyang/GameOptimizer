@@ -1,11 +1,27 @@
 namespace GameOptimizer.Core.Operations;
 
-/// <summary>单个操作条目的结局：成功 / 失败 / 跳过（跳过不是失败，不算谎报成功）。</summary>
+/// <summary>
+/// 单个操作条目的结局：成功 / 失败 / 跳过（跳过不是失败，不算谎报成功）/
+/// 进程枚举失败（无法判定目标是否存在，不是"未找到"，呈现为失败）。
+/// </summary>
 public enum OperationStatus
 {
     Succeeded,
     Failed,
     Skipped,
+
+    /// <summary>进程枚举本身失败（访问受阻）：既不能确认目标在运行，也不能报告"未找到"（ERR-01）。</summary>
+    EnumerationFailed,
+}
+
+/// <summary>
+/// 结局的呈现口径（ERR-01）：枚举失败按失败呈现——它的含义是"无法判定"，
+/// 而"跳过"保留给"确认无事可做"（进程确实未运行、仅绑定核心 0、已取消等）。
+/// </summary>
+public static class OperationStatusExtensions
+{
+    public static bool IsFailure(this OperationStatus status) =>
+        status is OperationStatus.Failed or OperationStatus.EnumerationFailed;
 }
 
 /// <summary>操作条目结果：目标（进程/游戏名等）、结局与说明消息。</summary>

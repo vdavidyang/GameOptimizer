@@ -471,7 +471,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
             return $"{kind}：当前环境不支持 —— {result.UnsupportedReason}";
         }
 
-        var failed = result.Items.Count(i => i.Status == OperationStatus.Failed);
+        var failed = result.Items.Count(i => i.Status.IsFailure());
         var skipped = result.Items.Count(i => i.Status == OperationStatus.Skipped);
         if (result.AppliedCount > 0)
         {
@@ -481,7 +481,8 @@ public partial class AutoOptimizeViewModel : ObservableObject
 
         if (failed > 0)
         {
-            return $"{kind}：优化失败 {failed} 项（{string.Join("；", result.Items.Where(i => i.Status == OperationStatus.Failed).Select(i => i.Message))}）";
+            // 含进程枚举失败：无法判定时不能说"当前无运行中的目标进程"（ERR-01）。
+            return $"{kind}：优化失败 {failed} 项（{string.Join("；", result.Items.Where(i => i.Status.IsFailure()).Select(i => i.Message))}）";
         }
 
         return $"{kind}：当前无运行中的目标进程（跳过 {skipped} 项）";

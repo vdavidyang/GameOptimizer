@@ -220,6 +220,19 @@ public sealed class AutoOptimizeViewModelTests
         Assert.Equal("反作弊进程：当前无运行中的目标进程（跳过 1 项）", vm.LastMessage);
     }
 
+    /// <summary>ERR-01：进程枚举失败不得显示成"当前无运行中的目标进程"，按失败如实呈现原因。</summary>
+    [Fact]
+    public async Task OptimizeAntiCheatNow_EnumerationFailure_ReportsEnumerationFailureNotNotFound()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.Processes.OnFindFailure = new InvalidOperationException("拒绝访问。");
+
+        await vm.OptimizeAntiCheatNowCommand.ExecuteAsync(null);
+
+        Assert.Equal("反作弊进程：优化失败 1 项（进程枚举失败：拒绝访问。）", vm.LastMessage);
+    }
+
     [Fact]
     public async Task OptimizeAntiCheatNow_RunningProcess_SetsIdlePriorityAndLastCoreAffinity()
     {
