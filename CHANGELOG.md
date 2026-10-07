@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Documentation audit fixes and new fact-maintenance docs
+  (2026-10-07): `docs/dev-spec.md` now owns the mutable engineering facts —
+  the current deterministic test baseline (the single maintenance point for
+  test counts; `AGENTS.md` no longer carries inline numbers), the
+  documentation source-of-truth map, and the settled review-decision index —
+  and `docs/development/open-risks.md` is the unified open-risk registry
+  (nine condition-triggered entries distilled from the review plan §9 and
+  the VM acceptance record). Audit fixes: `docs/troubleshooting.md` now
+  states the settled >64-logical-processor policy (SYS-01) instead of the
+  pre-decision "difference under review" wording; the VM acceptance record's
+  batch-6 run count now matches the retained transcripts; `docs/README.md`
+  no longer describes VM acceptance as pending; README / CONTRIBUTING now
+  mention the `App.Tests` project alongside Core / Windows; the user
+  guide's FAQ section was consolidated into README's FAQ as the single
+  source (the guide links to it); and the duplicated WMI inspection command
+  block in `AGENTS.md` was replaced by pointers to the canonical listing in
+  `docs/system-integration.md` (troubleshooting keeps its tool-scoped
+  filtered variant).
+
 - App/UI core-interaction regression coverage in a new
   `tests/GameOptimizer.App.Tests` project (engineering review TEST-02):
   46 xUnit cases wire the three page ViewModels (status overview,
@@ -223,6 +242,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Restructured the engineering review documentation to the per-round
+  task-record layout: the closed 2026-10-06 round now stores each task's
+  definition and execution record in its own file under
+  `docs/development/review-tasks/2026-10-06/` (`INDEX.md` plus one file per
+  task — SYS-01, MIG-01, VM-01, TEST-01, TEST-02, UI-01, SEC-01, DOC-01,
+  DOC-02, MAINT-01), with a round router at
+  `docs/development/review-tasks/README.md`; the plan itself moved to
+  `docs/archive/engineering-review-execution-plan-2026-10-06.md` keeping only
+  the round skeleton (conclusion, baseline, priority matrix, execution order,
+  completion definition, residual risks) without duplicating execution
+  evidence. Cross-references in `AGENTS.md`, `CONTRIBUTING.md`,
+  `docs/README.md`, `docs/architecture.md`, `docs/system-integration.md`,
+  `docs/vm-acceptance-2026-10-07.md` and `scripts/vm-acceptance/README.md`
+  now point at the new locations. Docs-only change. (2026-10-07)
+
 - Centralized NuGet package versions (engineering review MAINT-01): a new
   root-level `Directory.Packages.props` (`ManagePackageVersionsCentrally=true`)
   is the single source for all ten package versions, and the seven project
@@ -325,9 +359,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/troubleshooting.md` and `DESIGN.md` (WinUI UI guidelines, English) —
   and moved the refactor history into `docs/archive/` (P0–P6 reports and the
   refactor execution plan, now tracked instead of gitignored). The dated
-  engineering review plan stays at `docs/engineering-review-execution-plan-2026-10-06.md`
-  as the active plan (its P1/P2 tasks are still pending) and was brought to the
-  shared review-plan format: status header, gate-run baseline record, closed
+  engineering review plan was brought to the shared review-plan format:
+  status header, gate-run baseline record, closed
   DOC-02 task entry and a versioned footer. Fixed the resulting stale
   cross-references in `AGENTS.md` / `CONTRIBUTING.md` / `docs/README.md`
   (30 broken links), and aligned user-facing copy with the implementation: the

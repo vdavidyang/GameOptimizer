@@ -1,6 +1,6 @@
 # VM-01 全链路验收记录（2026-10-07）
 
-本记录对应[工程评审计划](engineering-review-execution-plan-2026-10-06.md)的 VM-01 任务与
+本记录对应 [VM-01 任务档案](development/review-tasks/2026-10-06/VM-01.md)与
 [testing-and-vm-acceptance.md](testing-and-vm-acceptance.md) 的验收矩阵。验收在 **开发机（本机）** 上执行——
 这是任务负责人明确授权的替代方案（"为了方便测试，直接在本机进行测试"），**不等同于一次性隔离 VM**；
 所有未执行项在 [§ 未验收项](#未验收项) 中如实列出。
@@ -79,7 +79,7 @@
 | 卸载和用户数据 | 通过 | 保留路径：批次 1 §7 与批次 6g（无人值守静默卸载）数据完整保留——并澄清静默模式不弹删除确认（观察 ④）；删除路径：批次 6d 交互式卸载中用户应答"是"后 `%ProgramData%\GameOptimizer` 整体删除（games.json + logs 全部消失，事态核查确认）；worker.log 四步卸载清理序列（订阅×2 / IFEO 恢复 / 电源计划）逐项"完成" | batch1、batch6d、batch6f、batch6g、worker-log-final-uninstall.log |
 | DPI 和无障碍 | 未执行 | 交互式人工检查（窄窗 / 高对比度 / 200% 文本缩放）属 UI-01 已列剩余风险，本机无交互 UI 会话，未执行 | — |
 
-批次 6 系列共 5 次运行（6A/6B/6c/6d/6e/6f/6g），期间定位了两类测试脚手架问题并如实区分：
+批次 6 系列共 6 份运行 transcript（batch6 / 6c / 6d / 6e / 6f / 6g；batch6 脚本调试期的前两轮 FAIL 未单独留存），期间定位了两类测试脚手架问题并如实区分：
 NSIS 卸载器自复制 `%TEMP%\~nsu*.tmp\Un.exe` 后原进程立即退出（进程监视失配 → 两轮 FAIL 为假阴性），
 以及静默模式不弹删除确认（观察 ④）。产品行为在两个卸载路径上均验证正确。
 

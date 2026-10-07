@@ -66,7 +66,7 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 3. 解析并激活 `MainWindow`。
 4. 后台执行旧 WMI 迁移；若本次导入过配置，则按最终配置刷新已启用的订阅。
 
-升级时 NSIS 还会在删除旧入口文件前调用 `Worker.exe migrate-wmi`。安装期迁移与 App 首次启动顺序都属于当前实现的一部分；其与冻结迁移契约的关系见[工程评审计划](engineering-review-execution-plan-2026-10-06.md)和[数据与迁移](data-and-migrations.md)。
+升级时 NSIS 还会在删除旧入口文件前调用 `Worker.exe migrate-wmi`。安装期迁移与 App 首次启动顺序都属于当前实现的一部分；其与冻结迁移契约的关系见[数据与迁移](data-and-migrations.md)与 [MIG-01 任务档案](development/review-tasks/2026-10-06/MIG-01.md)。
 
 ### 永久进程优化
 
