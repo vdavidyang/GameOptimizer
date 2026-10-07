@@ -1,0 +1,159 @@
+# VM-01 批次1（修订版）：基线快照 + 全新安装验证 + Worker 自检 + 静默卸载（保留数据）
+# 修订：NSIS 为 32 位安装器 —— 文件系统/注册表受 WOW64 重定向，安装目录以 32 位视图
+# 注册表 InstallDir（或默认 $PROGRAMFILES=Program Files (x86)）为准，脚本动态探测。
+$ErrorActionPreference = 'Continue'
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$evd  = "$repo\temp\vmevidence"
+Start-Transcript -Path "$evd\batch1-install-uninstall.log" -Force | Out-Null
+
+$script:failures = 0
+function Check([string]$name, [bool]$ok, [string]$detail = '') {
+    if (-not $ok) { $script:failures++ }
+    $mark = if ($ok) { 'PASS' } else { 'FAIL' }
+    Write-Output "[$mark] $name $detail"
+}
+function Section([string]$t) { Write-Output "`n========== $t ==========" }
+
+# 32 位视图注册表（NSIS 32 位安装器写入位置）
+function Get-Reg32([string]$path) {
+    return [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry32').OpenSubKey($path)
+}
+function Get-InstalledDir {
+    $d = (Get-Reg32 'SOFTWARE\GameOptimizer')?.GetValue('InstallDir')
+    if ($d -and (Test-Path $d)) { return $d }
+    foreach ($c in @("$env:ProgramFiles\GameOptimizer", "${env:ProgramFiles(x86)}\GameOptimizer", 'D:\GameOptimizer')) {
+        if (Test-Path "$c\GameOptimizer.App.exe") { return $c }
+    }
+    return $null
+}
+
+Section '0. 基线快照（安装前）'
+Write-Output "OS: $([Environment]::OSVersion.VersionString)  LogicalProcessors: $([Environment]::ProcessorCount)"
+(Get-CimInstance Win32_ComputerSystem | Select-Object NumberOfLogicalProcessors, NumberOfProcessors | Format-List | Out-String).Trim()
+Write-Output "--- powercfg /list ---"; powercfg -list
+Write-Output "--- powercfg /getactivescheme ---"; powercfg /getactivescheme
+Write-Output "--- WMI root\subscription（安装前）---"
+Get-CimInstance -Namespace root/subscription -ClassName __EventFilter | Select-Object Name | Out-String
+Get-CimInstance -Namespace root/subscription -ClassName CommandLineEventConsumer | Select-Object Name | Out-String
+Write-Output "--- 32 位视图注册表（安装前）---"
+$k = Get-Reg32 'SOFTWARE\GameOptimizer'
+Write-Output ("SOFTWARE\GameOptimizer(32): " + $(if ($k) { $k.GetValue('InstallDir') } else { '<不存在>' }))
+$k2 = Get-Reg32 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer'
+Write-Output ("Uninstall\GameOptimizer(32): " + $(if ($k2) { $k2.GetValue('UninstallString') } else { '<不存在>' }))
+Write-Output "--- HKLM\SOFTWARE\GameOptimizer（64 位视图）---"
+if (Test-Path 'HKLM:\SOFTWARE\GameOptimizer') { reg query 'HKLM\SOFTWARE\GameOptimizer' /s } else { Write-Output '<不存在>' }
+Write-Output "--- ProgramData\GameOptimizer（安装前）---"
+if (Test-Path "$env:ProgramData\GameOptimizer") { (Get-ChildItem -Recurse "$env:ProgramData\GameOptimizer" | Select-Object -ExpandProperty FullName | Out-String).Trim() } else { Write-Output '<不存在>' }
+
+Section '0.5 清理本批次前残留安装（如有）——恢复干净状态'
+$existing = Get-InstalledDir
+if ($existing) {
+    Write-Output "检测到残留安装：$existing —— 先静默卸载"
+    Start-Process "$existing\Uninstall.exe" -ArgumentList '/S' -Wait
+    Start-Sleep -Seconds 2
+    Write-Output "残留卸载后安装目录存在：$(Test-Path $existing)"
+} else {
+    Write-Output '无残留安装'
+}
+Check '清理后无安装残留' ($null -eq (Get-InstalledDir))
+
+Section '1. 全新安装（Setup.exe /S）'
+$setup = Get-ChildItem "$repo\dist\GameOptimizer-*-Setup.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+Write-Output "安装包：$($setup.FullName)  大小：$([math]::Round($setup.Length/1MB,1)) MB  版本：1.0.0"
+$p = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+Check '安装器退出码 = 0' ($p.ExitCode -eq 0) "ExitCode=$($p.ExitCode)"
+
+$inst = Get-InstalledDir
+Check '安装目录可定位' ($null -ne $inst) "实际安装目录：$inst"
+Write-Output "（NSIS 32 位安装器在 x64 系统上：若 32 位视图存在旧 InstallDir 则沿用，否则默认 \$PROGRAMFILES = Program Files (x86)）"
+
+Section '2. 安装结果验证'
+Check 'GameOptimizer.App.exe 存在' (Test-Path "$inst\GameOptimizer.App.exe")
+Check 'Worker\GameOptimizer.Worker.exe 存在' (Test-Path "$inst\Worker\GameOptimizer.Worker.exe")
+Check 'Uninstall.exe 存在' (Test-Path "$inst\Uninstall.exe")
+Write-Output "--- 安装目录顶层内容 ---"
+(Get-ChildItem $inst | Select-Object -ExpandProperty Name | Out-String).Trim()
+$k3 = Get-Reg32 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer'
+Check '卸载注册表键存在（32 位视图）' ($null -ne $k3) "UninstallString=$($k3?.GetValue('UninstallString')) Version=$($k3?.GetValue('DisplayVersion'))"
+$k4 = Get-Reg32 'SOFTWARE\GameOptimizer'
+Check 'HKLM(32)\Software\GameOptimizer\InstallDir 记录安装目录' ($k4?.GetValue('InstallDir') -eq $inst) "InstallDir=$($k4?.GetValue('InstallDir'))"
+Check '开始菜单快捷方式 GameOptimizer.lnk（当前用户）' (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\GameOptimizer\GameOptimizer.lnk")
+Check '开始菜单快捷方式 卸载 GameOptimizer.lnk（当前用户）' (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\GameOptimizer\卸载 GameOptimizer.lnk")
+Check '桌面快捷方式 GameOptimizer.lnk（当前用户）' (Test-Path "$env:USERPROFILE\Desktop\GameOptimizer.lnk")
+Write-Output '（NSIS 默认 shell 上下文为当前用户 —— 快捷方式写入安装时管理员用户的开始菜单/桌面）'
+
+Section '3. ProgramData 数据目录与 ACL'
+$data = "$env:ProgramData\GameOptimizer"
+Check '数据目录存在' (Test-Path $data)
+Write-Output "--- icacls 输出 ---"
+$acl = (icacls $data 2>&1) -join "`n"
+Write-Output $acl
+$sysLine = ($acl -split "`n") | Where-Object { $_ -match 'S-1-5-18|\\SYSTEM' } | Select-Object -First 1
+$admLine = ($acl -split "`n") | Where-Object { $_ -match 'S-1-5-32-544|Administrators' } | Select-Object -First 1
+$usrLine = ($acl -split "`n") | Where-Object { $_ -match 'S-1-5-32-545|\\Users' } | Select-Object -First 1
+Check 'ACL：SYSTEM 完全控制 (OI)(CI)(F)' ($null -ne $sysLine -and $sysLine -match '\(OI\)\(CI\)\(F\)')
+Check 'ACL：Administrators 完全控制 (OI)(CI)(F)' ($null -ne $admLine -and $admLine -match '\(OI\)\(CI\)\(F\)')
+Check 'ACL：Users 只读/执行 (OI)(CI)(RX)' ($null -ne $usrLine -and $usrLine -match '\(OI\)\(CI\)\(RX\)')
+
+Section '4. Worker 自检（selfcheck / --version / 用法错误）'
+$worker = "$inst\Worker\GameOptimizer.Worker.exe"
+$p1 = Start-Process $worker -ArgumentList '--version' -Wait -PassThru
+Check 'Worker --version 退出码 0' ($p1.ExitCode -eq 0) "ExitCode=$($p1.ExitCode)"
+$p2 = Start-Process $worker -ArgumentList 'selfcheck' -Wait -PassThru
+Check 'Worker selfcheck 退出码 0' ($p2.ExitCode -eq 0) "ExitCode=$($p2.ExitCode)"
+$p3 = Start-Process $worker -ArgumentList 'bogus-command' -Wait -PassThru
+Check 'Worker 未知命令退出码 2' ($p3.ExitCode -eq 2) "ExitCode=$($p3.ExitCode)"
+Write-Output '--- worker.log（selfcheck 后）---'
+Get-Content "$data\logs\worker.log" -Tail 10
+
+Section '5. 安装期 migrate-wmi 记录（干净机器：NotPresent×2 安全门）'
+Select-String -Path "$data\logs\worker.log" -Pattern '迁移' | Select-Object -Last 6 | ForEach-Object { $_.Line }
+
+Section '6. App 启动冒烟（gui.log 证据）'
+$guiLog = "$data\logs\gui.log"
+$offset = (Get-Item $guiLog -ErrorAction SilentlyContinue)?.Length ?? 0
+Start-Process "$inst\GameOptimizer.App.exe"
+$deadline = (Get-Date).AddSeconds(90)
+$ready = $false
+while ((Get-Date) -lt $deadline) {
+    Start-Sleep -Seconds 2
+    try {
+        $fs = [System.IO.File]::Open($guiLog, 'Open', 'Read', 'ReadWrite')
+        $fs.Seek($offset, 'Begin') | Out-Null
+        $reader = New-Object System.IO.StreamReader($fs)
+        $newText = $reader.ReadToEnd(); $reader.Close(); $fs.Close()
+    } catch { continue }
+    if ($newText -match '状态刷新完成') { $ready = $true; $newTextSnapshot = $newText; break }
+}
+Check 'App 启动并完成状态页首次刷新' $ready
+Write-Output '--- gui.log 本次启动片段 ---'
+if ($newTextSnapshot) { $newTextSnapshot -split "`n" | Select-String -Pattern 'App 启动|导入|迁移|核对|状态刷新完成' | ForEach-Object { $_.Line } }
+Stop-Process -Name 'GameOptimizer.App' -Force -ErrorAction SilentlyContinue
+
+Section '7. 静默卸载（/S，MessageBox 默认"否"= 保留数据）'
+$workerLogLen = (Get-Item "$data\logs\worker.log").Length
+$p4 = Start-Process "$inst\Uninstall.exe" -ArgumentList '/S' -Wait -PassThru
+Check '卸载器退出码 0' ($p4.ExitCode -eq 0) "ExitCode=$($p4.ExitCode)"
+Start-Sleep -Seconds 2
+Check "安装目录已删除（$inst）" (-not (Test-Path $inst))
+Check '开始菜单 GameOptimizer 目录已删除' (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\GameOptimizer"))
+Check '桌面快捷方式已删除' (-not (Test-Path "$env:USERPROFILE\Desktop\GameOptimizer.lnk"))
+Check '卸载注册表键已删除（32 位视图）' ($null -eq (Get-Reg32 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer'))
+Check 'HKLM(32)\Software\GameOptimizer 已删除' ($null -eq (Get-Reg32 'SOFTWARE\GameOptimizer'))
+Check '用户数据保留（keep-data 路径）' (Test-Path "$data\logs\worker.log")
+Write-Output '--- worker.log 卸载清理记录（本次新增）---'
+try {
+    $fs = [System.IO.File]::Open("$data\logs\worker.log", 'Open', 'Read', 'ReadWrite')
+    $fs.Seek($workerLogLen, 'Begin') | Out-Null
+    $reader = New-Object System.IO.StreamReader($fs)
+    $reader.ReadToEnd() -split "`n" | Where-Object { $_ -match '卸载清理|迁移' } | ForEach-Object { Write-Output $_ }
+    $reader.Close(); $fs.Close()
+} catch { Write-Output "读取 worker.log 失败：$_" }
+Write-Output '--- 卸载后 WMI 订阅（应只有系统自带）---'
+(Get-CimInstance -Namespace root/subscription -ClassName __EventFilter | Select-Object -ExpandProperty Name | Out-String).Trim()
+(Get-CimInstance -Namespace root/subscription -ClassName CommandLineEventConsumer | Select-Object -ExpandProperty Name | Out-String).Trim()
+
+Section '批次1 结束'
+Write-Output "FAILURES=$script:failures"
+Stop-Transcript | Out-Null
+exit $script:failures

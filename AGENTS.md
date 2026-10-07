@@ -134,10 +134,11 @@ GameOptimizer/
 ├── scripts/
 │   ├── build-winui.ps1                # build + test + publish + NSIS full pipeline
 │   ├── check-repo-hygiene.ps1         # Repository hygiene gate (forbidden tracked files)
-│   └── check-doc-links.ps1            # Docs gate: relative Markdown links must resolve
+│   ├── check-doc-links.ps1            # Docs gate: relative Markdown links must resolve
+│   └── vm-acceptance/                 # VM-01 acceptance harness + matrix batch scripts (see scripts/vm-acceptance/README.md)
 └── docs/                              # 使用指南.md (user guide), engineering docs (architecture /
                                         #   system-integration / data-and-migrations / testing-and-vm-acceptance /
-                                        #   troubleshooting / engineering review plan / README.md index),
+                                        #   vm-acceptance records / troubleshooting / engineering review plan / README.md index),
                                         #   archive/ (refactor P0–P6 reports + refactor execution plan)
 ```
 

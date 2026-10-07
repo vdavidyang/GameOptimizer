@@ -1,0 +1,226 @@
+# VM-01 批次3：订阅完整性（三件套 + 精确删除不误伤第三方对象）、IFEO 快照/精确还原/NotOwned、
+# 电源计划生命周期、Cross 缓存清理（伪造目录树 + 非法路径 + 游戏进程占用阻断）。
+$ErrorActionPreference = 'Continue'
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$evd  = "$repo\temp\vmevidence"
+
+# 机器基线活动电源方案（2026-10-07 验收机的快照实际值；在 VM/其他机器上先改为当前活动方案 GUID）
+$baselinePlanGuid = 'b3700455-1a40-4754-9352-fc99a63055db'
+Start-Transcript -Path "$evd\batch3-subscriptions-ifeo-powerplan-cross.log" -Force | Out-Null
+
+# 32 位视图注册表（NSIS 32 位安装器写入位置）；安装目录动态探测
+function Get-Reg32([string]$path) {
+    return [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry32').OpenSubKey($path)
+}
+function Get-InstalledDir {
+    $d = (Get-Reg32 'SOFTWARE\GameOptimizer')?.GetValue('InstallDir')
+    if ($d -and (Test-Path $d)) { return $d }
+    foreach ($c in @("$env:ProgramFiles\GameOptimizer", "${env:ProgramFiles(x86)}\GameOptimizer", 'D:\GameOptimizer')) {
+        if (Test-Path "$c\GameOptimizer.App.exe") { return $c }
+    }
+    return $null
+}
+$script:failures = 0
+function Check([string]$name, [bool]$ok, [string]$detail = '') {
+    if (-not $ok) { $script:failures++ }
+    $mark = if ($ok) { 'PASS' } else { 'FAIL' }
+    Write-Output "[$mark] $name $detail"
+}
+function Section([string]$t) { Write-Output "`n========== $t ==========" }
+
+$inst = Get-InstalledDir
+if (-not $inst) { throw "未检测到 GameOptimizer 安装目录（批次前置条件失败）" }
+Write-Output "实际安装目录：$inst"
+$worker = "$inst\Worker\GameOptimizer.Worker.exe"
+$harness = "$PSScriptRoot\AcceptanceHarness\bin\Release\net10.0-windows10.0.19041.0\AcceptanceHarness.exe"
+$ns = 'root/subscription'
+
+Section '0. 清理上一轮残留（若有）：产品电源计划与活动方案复位'
+$leftover = powercfg /list | Out-String
+if ($leftover -match 'af527407-532b-4391-90c8-5e943dd66c90') {
+    Write-Output '检测到上轮残留的产品电源计划，先恢复活动方案再删除'
+    powercfg /setactive $baselinePlanGuid
+    powercfg /delete af527407-532b-4391-90c8-5e943dd66c90
+    Remove-ItemProperty -Path 'HKLM:\SOFTWARE\GameOptimizer\PowerPlan' -Name 'PreviousActiveSchemeGuid' -ErrorAction SilentlyContinue
+}
+Write-Output "--- 复位后电源方案列表 ---"
+powercfg /list
+
+Section '1. 订阅完整性：第三方对象保护 + 启用/停用三件套'
+# 预置"第三方"订阅（非本工具命名，指向恒不匹配进程与无害命令）
+$fClass = New-Object System.Management.ManagementClass($ns, '__EventFilter', $null)
+$f = $fClass.CreateInstance(); $f['Name']='GOAcceptForeignFilter'; $f['EventNamespace']='root/cimv2'; $f['QueryLanguage']='WQL'
+$f['Query']="SELECT * FROM __InstanceCreationEvent WITHIN 5 WHERE TargetInstance ISA 'Win32_Process' AND TargetInstance.Name = 'go-accept-foreign-never.exe'"; $f.Put()
+$cClass = New-Object System.Management.ManagementClass($ns, 'CommandLineEventConsumer', $null)
+$c = $cClass.CreateInstance(); $c['Name']='GOAcceptForeignConsumer'; $c['CommandLineTemplate']='cmd.exe /c echo foreign-subscriber'; $c.Put()
+$bClass = New-Object System.Management.ManagementClass($ns, '__FilterToConsumerBinding', $null)
+$b = $bClass.CreateInstance(); $b['Filter']=$f.Path; $b['Consumer']=$c.Path; $b.Put()
+Write-Output '第三方测试订阅已创建（GOAcceptForeign*）'
+
+Write-Output '--- 启用两类订阅（经 Core 用例，等价自动优化页开关）---'
+& $harness enable-anticheat $worker
+& $harness enable-affinity $worker
+& $harness inspect
+
+$insp = (& $harness inspect | Out-String)
+Check '反作弊订阅三件套完整' ($insp -match '\[反作弊\][\s\S]*IsComplete=True')
+Check '相关性订阅三件套完整' ($insp -match '\[相关性\][\s\S]*IsComplete=True')
+Check '反作弊回调命令行 = Worker 绝对路径 + optimize-anticheat' ($insp -match [regex]::Escape("`"$worker`" optimize-anticheat"))
+Check '相关性回调命令行 = Worker 绝对路径 + optimize-game-affinity' ($insp -match [regex]::Escape("`"$worker`" optimize-game-affinity"))
+$foreign = Get-CimInstance -Namespace $ns -ClassName CommandLineEventConsumer -Filter "Name='GOAcceptForeignConsumer'"
+Check '启用后第三方消费者仍在' ($null -ne $foreign)
+
+Write-Output '--- 停用两类订阅 ---'
+& $harness disable-anticheat
+& $harness disable-affinity
+& $harness inspect
+$insp2 = (& $harness inspect | Out-String)
+$acConsumerGone = $null -eq (Get-CimInstance -Namespace $ns -ClassName CommandLineEventConsumer -Filter "Name='SGuardOptimizerConsumer'")
+$acFilterGone = $null -eq (Get-CimInstance -Namespace $ns -ClassName __EventFilter -Filter "Name='SGuardProcessCreated'")
+$acBindingGone = $null -eq (Get-CimInstance -Namespace $ns -ClassName __FilterToConsumerBinding | Where-Object { $_.Consumer -match 'SGuardOptimizerConsumer' })
+Check '停用后反作弊 filter/consumer/binding 全部不存在' ($acConsumerGone -and $acFilterGone -and $acBindingGone) "filter=$acFilterGone consumer=$acConsumerGone binding=$acBindingGone"
+$gaConsumerGone = $null -eq (Get-CimInstance -Namespace $ns -ClassName CommandLineEventConsumer -Filter "Name='GameAffinityOptimizerConsumer'")
+$gaFilterGone = $null -eq (Get-CimInstance -Namespace $ns -ClassName __EventFilter -Filter "Name='GameProcessCreated'")
+$gaBindingGone = $null -eq (Get-CimInstance -Namespace $ns -ClassName __FilterToConsumerBinding | Where-Object { $_.Consumer -match 'GameAffinityOptimizerConsumer' })
+Check '停用后相关性 filter/consumer/binding 全部不存在' ($gaConsumerGone -and $gaFilterGone -and $gaBindingGone) "filter=$gaFilterGone consumer=$gaConsumerGone binding=$gaBindingGone"
+$foreignAfter = Get-CimInstance -Namespace $ns -ClassName CommandLineEventConsumer -Filter "Name='GOAcceptForeignConsumer'"
+Check '停用后第三方消费者仍完好（未误删）' ($null -ne $foreignAfter)
+$foreignFilter = Get-CimInstance -Namespace $ns -ClassName __EventFilter -Filter "Name='GOAcceptForeignFilter'"
+Check '停用后第三方筛选器仍完好' ($null -ne $foreignFilter)
+$fBind = Get-CimInstance -Namespace $ns -ClassName __FilterToConsumerBinding | Where-Object { $_.Filter -match 'GOAcceptForeignFilter' }
+Check '停用后第三方绑定仍完好' ($null -ne $fBind)
+# 清理第三方测试对象
+(Get-CimInstance -Namespace $ns -ClassName __FilterToConsumerBinding | Where-Object { $_.Filter -match 'GOAcceptForeignFilter' }) | Remove-CimInstance
+(Get-CimInstance -Namespace $ns -ClassName CommandLineEventConsumer -Filter "Name='GOAcceptForeignConsumer'") | Remove-CimInstance
+(Get-CimInstance -Namespace $ns -ClassName __EventFilter -Filter "Name='GOAcceptForeignFilter'") | Remove-CimInstance
+Write-Output '第三方测试订阅已清理'
+
+Section '2. IFEO 精确快照与还原（含异构值类型 / 无关值保护 / NotOwned）'
+$proc = 'goacc-ifeo-target.exe'
+$ifeoKey = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$proc"
+# 预置：进程键 + PerfOptions（CpuPriorityClass 为 REG_SZ 类型、值 "7"）+ 他人值 Debugger / GlobalFlag
+New-Item -ItemType Directory -Force -Path "$ifeoKey\PerfOptions" | Out-Null
+Set-ItemProperty -Path "$ifeoKey\PerfOptions" -Name 'CpuPriorityClass' -Value '7' -Type String
+Set-ItemProperty -Path $ifeoKey -Name 'Debugger' -Value 'fake-debugger.exe' -Type String
+Set-ItemProperty -Path $ifeoKey -Name 'GlobalFlag' -Value 0x1234 -Type DWord
+Write-Output "预置完成：CpuPriorityClass=REG_SZ '7'，Debugger/GlobalFlag 为他人值"
+Check 'IFEO 备份子键初始不存在（根键允许因上轮运行残留空壳）' (-not (Test-Path 'HKLM:\SOFTWARE\GameOptimizer\PerfOptionsBackup\goacc-ifeo-target.exe'))
+
+& $harness ifeo-set $proc High Normal
+Write-Output "--- 启用后 PerfOptions 实际值 ---"
+$reg = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey("SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$proc\PerfOptions")
+Write-Output ("CpuPriorityClass Kind={0} Value={1}" -f $reg.GetValueKind('CpuPriorityClass'), $reg.GetValue('CpuPriorityClass'))
+Write-Output ("IoPriority Kind={0} Value={1}" -f $reg.GetValueKind('IoPriority'), $reg.GetValue('IoPriority'))
+Check 'CpuPriorityClass 已写为 DWord 3' ($reg.GetValueKind('CpuPriorityClass') -eq 'DWord' -and $reg.GetValue('CpuPriorityClass') -eq 3)
+Check 'IoPriority 已写为 DWord 2' ($reg.GetValueKind('IoPriority') -eq 'DWord' -and $reg.GetValue('IoPriority') -eq 2)
+$reg.Close()
+$procKey = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey("SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$proc")
+Check '他人值 Debugger 保留' ($procKey.GetValue('Debugger') -eq 'fake-debugger.exe')
+Check '他人值 GlobalFlag 保留' ($procKey.GetValue('GlobalFlag') -eq 0x1234)
+$procKey.Close()
+$bk = Get-ItemProperty 'HKLM:\SOFTWARE\GameOptimizer\PerfOptionsBackup\goacc-ifeo-target.exe' -ErrorAction SilentlyContinue
+Check '备份键已创建' ($null -ne $bk)
+Check '备份记录原始类型 CpuKind=String' ($bk.CpuKind -eq 'String')
+Check '备份记录原始值 CpuValue=7' ("$($bk.CpuValue)" -eq '7')
+Check '备份记录原始 Io 不存在（IoExists=0）' ($bk.IoExists -eq 0)
+Write-Output "备份键内容：$($bk | Out-String)"
+
+& $harness ifeo-remove $proc
+$reg = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey("SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$proc\PerfOptions")
+Check '还原后 CpuPriorityClass 恢复为 REG_SZ "7"（精确类型）' ($reg.GetValueKind('CpuPriorityClass') -eq 'String' -and "$($reg.GetValue('CpuPriorityClass'))" -eq '7')
+Check '还原后 IoPriority 值已删除' ($reg.GetValue('IoPriority') -eq $null)
+$reg.Close()
+$procKey = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey("SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$proc")
+Check '还原后 Debugger 仍保留' ($procKey.GetValue('Debugger') -eq 'fake-debugger.exe')
+Check '还原后 GlobalFlag 仍保留' ($procKey.GetValue('GlobalFlag') -eq 0x1234)
+$procKey.Close()
+Check '备份键已随还原清除' (-not (Test-Path 'HKLM:\SOFTWARE\GameOptimizer\PerfOptionsBackup\goacc-ifeo-target.exe'))
+& $harness ifeo-state $proc
+
+Write-Output '--- 无备份进程的移除 = NotOwned（不改他人键）---'
+New-Item -ItemType Directory -Force -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\goacc-unowned.exe\PerfOptions" | Out-Null
+Set-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\goacc-unowned.exe\PerfOptions" -Name 'CpuPriorityClass' -Value 3 -Type DWord
+& $harness ifeo-remove 'goacc-unowned.exe'  # 期望 Status=NotOwned（退出码 1）
+$reg = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey("SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\goacc-unowned.exe\PerfOptions")
+Check 'NotOwned：他人 CpuPriorityClass 未被删除' ($reg.GetValue('CpuPriorityClass') -eq 3)
+$reg.Close()
+Remove-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\goacc-unowned.exe" -Recurse -Force
+Remove-Item $ifeoKey -Recurse -Force
+
+Section '3. 电源计划生命周期（重复启用复用 / 关闭恢复原方案）'
+$before = powercfg /getactivescheme | Out-String
+Write-Output "启用前活动方案：$before"
+Check '启用前产品方案不存在' (-not (powercfg /list | Select-String 'af527407-532b-4391-90c8-5e943dd66c90'))
+
+& $harness powerplan-create
+$listed = powercfg /list | Out-String
+Write-Output $listed
+Check '产品方案 GUID 已创建' ($listed -match 'af527407-532b-4391-90c8-5e943dd66c90')
+Check '产品方案已激活' ((powercfg /getactivescheme | Out-String) -match 'af527407-532b-4391-90c8-5e943dd66c90')
+$prev = (Get-ItemProperty 'HKLM:\SOFTWARE\GameOptimizer\PowerPlan' -ErrorAction SilentlyContinue).PreviousActiveSchemeGuid
+Check '原活动方案 GUID 已记录到状态存储' ("$prev" -match $baselinePlanGuid) "记录值=$prev"
+
+& $harness powerplan-create
+$listed2 = powercfg /list | Out-String
+$count = ([regex]::Matches($listed2, 'af527407-532b-4391-90c8-5e943dd66c90')).Count
+Check '重复启用后仍只有一个产品方案' ($count -eq 1) "出现次数=$count"
+
+& $harness powerplan-remove
+$listed3 = powercfg /list | Out-String
+Write-Output $listed3
+Check '关闭后产品方案已删除' (-not ($listed3 -match 'af527407-532b-4391-90c8-5e943dd66c90'))
+Check '关闭后活动方案恢复为基线方案' ((powercfg /getactivescheme | Out-String) -match $baselinePlanGuid)
+$prevAfter = (Get-ItemProperty 'HKLM:\SOFTWARE\GameOptimizer\PowerPlan' -ErrorAction SilentlyContinue).PreviousActiveSchemeGuid
+Check '状态存储记录已清除' ([string]::IsNullOrEmpty("$prevAfter")) "记录值=$prevAfter"
+
+Section '4. Cross 缓存清理（手动路径 / 非法路径 / 进程占用阻断）'
+$fakeRoot = "$env:TEMP\goacc-lolfake"
+$cross = "$fakeRoot\Game\英雄联盟\Cross"
+New-Item -ItemType Directory -Force -Path "$cross\CacheDir" | Out-Null
+Set-Content "$cross\junk1.tmp" 'x'
+Set-Content "$cross\CacheDir\junk2.tmp" 'x'
+Set-Content "$cross\CacheDir\junk3.log" 'x'
+Write-Output "伪造 Cross 树：$cross"
+
+Write-Output '--- 4a. 非法路径（目录树中完全不存在 Cross）应被拒绝 ---'
+$emptyDir = "$env:TEMP\goacc-empty-target"
+New-Item -ItemType Directory -Force -Path $emptyDir | Out-Null
+& $harness cross-clean $emptyDir
+$crossItems = Get-ChildItem $cross -Recurse | Measure-Object
+Check '非法路径拒绝后目标未受影响' ($crossItems.Count -gt 0) "剩余条目=$($crossItems.Count)"
+
+Write-Output '--- 4b. 手动路径正常清理 ---'
+& $harness cross-clean "$fakeRoot\Game\英雄联盟"
+$left = Get-ChildItem $cross -ErrorAction SilentlyContinue | Measure-Object
+Check 'Cross 内容已清空' ($left.Count -eq 0) "剩余条目=$($left.Count)"
+Check 'Cross 目录本身保留' (Test-Path $cross)
+
+Write-Output '--- 4c. 游戏进程运行时清理被阻断 ---'
+Set-Content "$cross\junk4.tmp" 'x'
+$tmpHost = "$env:TEMP\goacc-proc"
+New-Item -ItemType Directory -Force -Path $tmpHost | Out-Null
+# notepad 副本在本机启动即退出（批次3 首轮实测），改用 cmd.exe 副本保活
+Copy-Item "$env:SystemRoot\System32\cmd.exe" "$tmpHost\League of Legends.exe" -Force
+$gameProc = Start-Process "$tmpHost\League of Legends.exe" -ArgumentList '/k','ping','127.0.0.1','-n','120' -WindowStyle Hidden -PassThru
+Start-Sleep -Seconds 2
+$gameProc.Refresh()
+Write-Output "假游戏进程：Id=$($gameProc.Id) HasExited=$($gameProc.HasExited)"
+Check '假游戏进程在运行' (-not $gameProc.HasExited)
+& $harness cross-clean "$fakeRoot\Game\英雄联盟"  # 期望被阻断（退出码 1）
+$blocked = Get-ChildItem $cross | Measure-Object
+Check '进程运行时清理被阻断且文件保留' ($blocked.Count -eq 1) "剩余条目=$($blocked.Count)"
+Stop-Process -Id $gameProc.Id -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 1
+
+Write-Output '--- 4d. 进程关闭后清理成功 ---'
+& $harness cross-clean "$fakeRoot\Game\英雄联盟"
+$left2 = Get-ChildItem $cross -ErrorAction SilentlyContinue | Measure-Object
+Check '进程关闭后清理成功' ($left2.Count -eq 0)
+Remove-Item $fakeRoot -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item $tmpHost -Recurse -Force -ErrorAction SilentlyContinue
+
+Section '批次3 结束'
+Write-Output "FAILURES=$script:failures"
+Stop-Transcript | Out-Null
+exit $script:failures
+

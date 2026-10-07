@@ -58,8 +58,10 @@
 
 ## 批次执行记录（对应验收矩阵）
 
-证据文件为本地不跟踪产物：`temp/vmevidence/batch*.log`（PowerShell transcript，UTF-16）、
-`temp/vm-acceptance/batch*.ps1`（可复跑脚本）与 `AcceptanceHarness/`（测试专用 CLI，命令见脚本）。
+可复跑工具已收编进仓库：`scripts/vm-acceptance/`（AcceptanceHarness 驱动 CLI 与批次 1-5 / 6g
+脚本，用法与机器可调项见其 [README](../scripts/vm-acceptance/README.md)；被 6g 取代的早期
+卸载迭代脚本未收编，结论均在本记录内）。证据 transcript 为本地不跟踪产物：
+`temp/vmevidence/batch*.log`（PowerShell transcript，UTF-16）。
 
 | 矩阵场景 | 结果 | 覆盖内容（批次） | 证据 |
 | --- | --- | --- | --- |
