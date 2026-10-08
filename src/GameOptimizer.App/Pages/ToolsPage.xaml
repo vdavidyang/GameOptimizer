@@ -3,7 +3,9 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <!-- 其他工具页（P5）：Cross 清理。占用阻断时经用户明确确认才忽略重试。
+    <!-- 其他工具页（P5）：Cross 清理 + 一键自检诊断报告（FEAT-04）。
+         占用阻断时经用户明确确认才忽略重试；诊断报告全程只读，不写盘、不改系统状态，
+         报告文本可选中复制（"复制报告"进剪贴板），脱敏开关隐藏用户名与路径且只重画不重读。
          UI-01 布局规则：手动路径输入占满星号列随窗口伸缩（无固定最小宽度），提示文本 Auto；
          卡片 / 标题 / 次要文本使用 Styles/AppStyles.xaml 共享样式。 -->
     <ScrollViewer Padding="20,16,20,16">
@@ -37,6 +39,27 @@
                         <TextBlock Grid.Column="1" Text="填写后将优先使用该路径。" Style="{StaticResource AppSecondaryTextStyle}"
                                    VerticalAlignment="Center" />
                     </Grid>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="一键自检诊断报告" Style="{StaticResource AppCardTitleStyle}" />
+                    <TextBlock Text="只读检查 WMI 订阅三要素、IFEO 备份、电源计划、Worker 可达性与数据目录 ACL，生成可复制的报告；不修改任何系统状态、不写入磁盘。"
+                               Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Command="{x:Bind ViewModel.GenerateDiagnosticsCommand}" Content="生成报告"
+                                Style="{ThemeResource AccentButtonStyle}" />
+                        <Button Click="CopyReport_Click" Content="复制报告" />
+                        <CheckBox Content="脱敏（隐藏用户名与路径）" MinWidth="0"
+                                  IsChecked="{x:Bind ViewModel.MaskSensitiveInfo, Mode=TwoWay}" />
+                    </StackPanel>
+                    <TextBox IsReadOnly="True" FontFamily="Consolas" IsSpellCheckEnabled="False"
+                             AcceptsReturn="True" TextWrapping="NoWrap" Height="320"
+                             Text="{x:Bind ViewModel.ReportText, Mode=OneWay}"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                             Visibility="{x:Bind ToVisibility(ViewModel.HasReport), Mode=OneWay}" />
                 </StackPanel>
             </Border>
 

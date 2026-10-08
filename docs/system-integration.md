@@ -84,7 +84,7 @@ Worker 每次只接收一个固定命令：
 | `optimize-game-affinity` | WMI 回调；从进程当前亲和性掩码清除核心 0 |
 | `migrate-wmi` | NSIS 升级路径；把旧脚本订阅迁移为 Worker 回调 |
 | `uninstall` | NSIS 卸载路径；移除本工具 WMI 订阅、还原 IFEO 值、删除本工具电源计划 |
-| `selfcheck` | 检查版本、数据目录和 ACL |
+| `selfcheck` | 只读诊断：版本 / 运行身份 / 系统能力（含 >64 判定）/ 两类订阅三要素 / IFEO 备份 / 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源与警告，逐节写入 `worker.log`（FEAT-04：经 `IWorkerUseCases` 与 App 生成报告共用同一只读聚合用例；报告产出即退出码 0，分节失败只在日志如实留痕） |
 | `--version` | 输出 Worker 版本 |
 
 退出码：`0` 成功、`1` 执行失败、`2` 用法错误。回调命令与工作目录显式设置；不得改为通过 PATH 查找 Worker。

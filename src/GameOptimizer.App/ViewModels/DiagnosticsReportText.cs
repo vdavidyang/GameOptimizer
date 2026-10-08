@@ -1,0 +1,103 @@
+using System.Globalization;
+using System.Text;
+using GameOptimizer.Core.Diagnostics;
+using GameOptimizer.Core.Settings;
+
+namespace GameOptimizer.App.ViewModels;
+
+/// <summary>
+/// 一键自检诊断报告的呈现文本（FEAT-04）：报告是结构化模型（Core 零中文字面量），
+/// 本类把它渲染为可复制的纯文本。脱敏开关只重画不重读 —— 隐藏运行用户名与绝对路径。
+/// </summary>
+internal static class DiagnosticsReportText
+{
+    /// <summary>脱敏时的替代文本（用户名与路径共用）。</summary>
+    public const string MaskedText = "（已隐藏）";
+
+    public static string Build(DiagnosticsReport report, bool mask)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine("GameOptimizer 自检诊断报告");
+        builder.AppendLine($"生成时间：{report.GeneratedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}");
+        builder.AppendLine($"版本：{report.Version}");
+        builder.AppendLine($"运行用户：{(mask ? MaskedText : report.UserName)}（已提升：{(report.IsElevated ? "是" : "否")}）");
+        builder.AppendLine($"数据目录：{(mask ? MaskedText : report.DataDirectory)}");
+
+        AppendSectionHeader(builder, "系统能力");
+        builder.AppendLine(report.System is { QuerySucceeded: true, Value: { } system }
+            ? $"逻辑处理器：{system.LogicalProcessorCount}（反作弊末核绑定：{(system.Exceeds64LogicalProcessors ? "不支持，超过 64 逻辑处理器" : "支持")}）"
+            : $"查询失败：{report.System.Error}");
+
+        AppendSectionHeader(builder, "WMI 订阅");
+        builder.AppendLine($"反作弊订阅：{ViewModelText.WmiSubscriptionDetail(report.AntiCheatWmi)}");
+        builder.AppendLine($"相关性订阅：{ViewModelText.WmiSubscriptionDetail(report.GameAffinityWmi)}");
+
+        AppendSectionHeader(builder, "电源计划");
+        builder.AppendLine(report.PowerPlan.QuerySucceeded
+            ? report.PowerPlan.Exists
+                ? report.PowerPlan.IsActive == true ? "已创建并激活" : "已创建（未激活）"
+                : "未创建"
+            : $"查询失败：{report.PowerPlan.Error}");
+
+        AppendSectionHeader(builder, "IFEO 备份");
+        builder.AppendLine(report.IfeoBackups is { QuerySucceeded: true, Value: { } backupNames }
+            ? backupNames.Count == 0
+                ? "无备份记录"
+                : $"备份进程：{backupNames.Count} 个（{string.Join("、", backupNames)}）"
+            : $"查询失败：{report.IfeoBackups.Error}");
+
+        AppendSectionHeader(builder, "Worker");
+        builder.AppendLine(report.Worker is { QuerySucceeded: true, Value: { } worker }
+            ? $"{(worker.Exists ? "存在" : "缺失")}：{(mask ? MaskedText : worker.ExePath ?? "（无法确定路径）")}"
+            : $"查询失败：{report.Worker.Error}");
+
+        AppendSectionHeader(builder, "数据目录 ACL");
+        builder.AppendLine(DescribeAcl(report.DataDirectoryAcl));
+
+        AppendSectionHeader(builder, "配置");
+        builder.AppendLine(report.Settings is { QuerySucceeded: true, Value: { } settings }
+            ? DescribeSettings(settings)
+            : $"查询失败：{report.Settings.Error}");
+
+        return builder.ToString().TrimEnd();
+    }
+
+    private static void AppendSectionHeader(StringBuilder builder, string title)
+    {
+        builder.AppendLine();
+        builder.AppendLine($"[{title}]");
+    }
+
+    private static string DescribeAcl(DataDirectoryAclStatus acl) => !acl.QuerySucceeded
+        ? $"查询失败：{acl.Error}"
+        : !acl.DirectoryExists
+            ? "目录不存在"
+            : acl.Hardened
+                ? "已加固：SYSTEM / Administrators 完全控制，Users 只读，继承已关闭"
+                : "未加固："
+                    + $"继承{(acl.InheritanceDisabled ? "已关闭" : "未关闭")}"
+                    + $"，SYSTEM 完全控制={YesNo(acl.SystemFullControl)}"
+                    + $"，Administrators 完全控制={YesNo(acl.AdministratorsFullControl)}"
+                    + $"，Users 只读={YesNo(acl.UsersReadOnly)}";
+
+    private static string DescribeSettings(SettingsDiagnostics settings)
+    {
+        var text = settings.Source == SettingsSource.File
+            ? $"来源：games.json（游戏 {settings.GameCount} 项，反作弊 {settings.AntiCheatCount} 项）"
+            : $"来源：内置默认（游戏 {settings.GameCount} 项，反作弊 {settings.AntiCheatCount} 项）";
+
+        if (!string.IsNullOrEmpty(settings.FallbackReason))
+        {
+            text += $"{Environment.NewLine}回退原因：{settings.FallbackReason}";
+        }
+
+        foreach (var warning in settings.Warnings)
+        {
+            text += $"{Environment.NewLine}警告：{warning}";
+        }
+
+        return text;
+    }
+
+    private static string YesNo(bool value) => value ? "是" : "否";
+}

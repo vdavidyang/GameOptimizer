@@ -1,4 +1,7 @@
 using GameOptimizer.App.Tests.TestInfrastructure;
+using GameOptimizer.App.ViewModels;
+using GameOptimizer.Core.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace GameOptimizer.App.Tests;
@@ -113,6 +116,137 @@ public sealed class ToolsViewModelTests : IDisposable
         Assert.Equal("操作失败：清理英雄联盟 Cross 文件夹 —— 注入的探测失败", vm.LastMessage);
         Assert.False(vm.IsBusy);
         Assert.False(harness.Tracker.IsBusy);
+    }
+
+    // ---- FEAT-04：一键自检诊断报告 ----
+
+    [Fact]
+    public async Task GenerateDiagnostics_RendersReportThroughCoreUseCase()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateToolsViewModel();
+
+        // 未生成时报告区为空。
+        Assert.Equal(string.Empty, vm.ReportText);
+
+        await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
+
+        // 各分节来自真实 DiagnosticsService + 布景假件：布景默认未启用订阅 / 未建电源计划 / 无 IFEO 备份。
+        Assert.Contains("GameOptimizer 自检诊断报告", vm.ReportText);
+        Assert.Contains("逻辑处理器：8（反作弊末核绑定：支持）", vm.ReportText);
+        Assert.Contains("反作弊订阅：三要素缺失：filter=False，consumer=False，binding=False", vm.ReportText);
+        Assert.Contains("[电源计划]", vm.ReportText);
+        Assert.Contains("未创建", vm.ReportText);
+        Assert.Contains("无备份记录", vm.ReportText);
+        Assert.Contains($"缺失：{AppTestHarness.WorkerExePath}", vm.ReportText);
+        Assert.Contains("已加固：SYSTEM / Administrators 完全控制，Users 只读，继承已关闭", vm.ReportText);
+        Assert.Contains("来源：games.json（游戏 2 项，反作弊 1 项）", vm.ReportText);
+        // 全程只读 → 页面提示条保持干净，门控释放。
+        Assert.Equal(string.Empty, vm.LastMessage);
+        Assert.False(vm.IsBusy);
+        Assert.False(harness.Tracker.IsBusy);
+        Assert.True(vm.GenerateDiagnosticsCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task GenerateDiagnostics_MaskHidesUserNameAndPathsWithoutRequery()
+    {
+        var harness = new AppTestHarness();
+        var diagnostics = new FakeDiagnosticsService { Result = DiagnosticsReportFixtures.HealthyReport() };
+        var vm = new ToolsViewModel(harness.CrossCleaner, diagnostics, harness.Tracker, NullLogger<ToolsViewModel>.Instance);
+
+        await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
+        Assert.Equal(1, diagnostics.Calls);
+
+        vm.MaskSensitiveInfo = true;
+        Assert.Contains("运行用户：（已隐藏）（已提升：是）", vm.ReportText);
+        Assert.Contains("数据目录：（已隐藏）", vm.ReportText);
+        Assert.Contains("缺失：（已隐藏）", vm.ReportText);
+        Assert.DoesNotContain(DiagnosticsReportFixtures.TesterName, vm.ReportText);
+        Assert.DoesNotContain(AppTestHarness.WorkerExePath, vm.ReportText);
+        Assert.Equal(1, diagnostics.Calls);
+
+        // 切回不脱敏同样只重画。
+        vm.MaskSensitiveInfo = false;
+        Assert.Contains($"运行用户：{DiagnosticsReportFixtures.TesterName}（已提升：是）", vm.ReportText);
+        Assert.Equal(1, diagnostics.Calls);
+    }
+
+    [Fact]
+    public async Task GenerateDiagnostics_WhileBusy_SecondCommandRejected()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateToolsViewModel();
+        var gate = new ManualResetEventSlim(false);
+        harness.SettingsStore.LoadGate = gate;
+
+        var first = vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
+        try
+        {
+            // 同步前缀进入忙碌；所有命令（含清理）在忙碌期间被拒。
+            Assert.True(vm.IsBusy);
+            Assert.False(vm.GenerateDiagnosticsCommand.CanExecute(null));
+            Assert.False(vm.CleanCrossCommand.CanExecute(null));
+
+            vm.CleanCrossCommand.Execute(null);
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        await first;
+
+        Assert.False(vm.IsBusy);
+        Assert.False(harness.Tracker.IsBusy);
+        Assert.Equal(0, harness.Prober.Calls);
+    }
+
+    [Fact]
+    public async Task GenerateDiagnostics_UseCaseThrows_FoldsIntoPageMessage()
+    {
+        var harness = new AppTestHarness();
+        var vm = new ToolsViewModel(
+            harness.CrossCleaner,
+            new ThrowingDiagnosticsService(),
+            harness.Tracker,
+            NullLogger<ToolsViewModel>.Instance);
+
+        await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
+
+        Assert.Equal("生成诊断报告失败：注入的查询失败", vm.LastMessage);
+        Assert.Equal(string.Empty, vm.ReportText);
+        Assert.False(vm.IsBusy);
+        Assert.False(harness.Tracker.IsBusy);
+        Assert.True(vm.GenerateDiagnosticsCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task GenerateDiagnostics_ReadsNoSystemWrites()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateToolsViewModel();
+
+        await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
+
+        // 全程只读：任何系统写面都没有被触碰；ACL 检查恰好以布景数据目录调用一次。
+        Assert.Empty(harness.WmiManager.CreateCalls);
+        Assert.Empty(harness.WmiManager.RemoveCalls);
+        Assert.Empty(harness.PriorityStore.SetCalls);
+        Assert.Empty(harness.PriorityStore.RemoveCalls);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+        Assert.Empty(harness.PowerPlanAdapter.SetActiveCalls);
+        Assert.Empty(harness.PowerPlanAdapter.DeleteCalls);
+        Assert.Empty(harness.PowerPlanAdapter.DuplicateCalls);
+        Assert.Empty(harness.PowerPlanAdapter.ApplySettingsCalls);
+        Assert.Equal(0, harness.Prober.Calls);
+        Assert.Equal(1, harness.AclInspector.Calls);
+        Assert.Equal(harness.Locations.DataDirectory, harness.AclInspector.LastDirectory);
+    }
+
+    private sealed class ThrowingDiagnosticsService : IDiagnosticsService
+    {
+        public DiagnosticsReport GetReport() => throw new InvalidOperationException("注入的查询失败");
     }
 
     public void Dispose()

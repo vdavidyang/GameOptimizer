@@ -1,9 +1,11 @@
+using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Status;
 using GameOptimizer.Windows.IO;
 using Microsoft.Extensions.Logging;
 
@@ -49,6 +51,9 @@ internal interface IWorkerUseCases
 
     /// <summary>卸载清理（订阅 / IFEO / 电源计划）。</summary>
     UninstallResult Uninstall();
+
+    /// <summary>只读自检诊断报告（FEAT-04）：聚合 WMI 订阅 / IFEO 备份 / 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源。</summary>
+    DiagnosticsReport SelfCheck();
 }
 
 /// <summary>
@@ -125,6 +130,7 @@ internal sealed class CommandRouter
             case CommandSelfCheck:
                 _logger.LogInformation("selfcheck 开始：进程 {ProcessId}，版本 {Version}，用户 {User}，是否提升 {Elevated}",
                     Environment.ProcessId, GetVersion(), Environment.UserName, IsElevated());
+                LogSelfCheckReport(_useCases.SelfCheck());
                 _logger.LogInformation("selfcheck 完成：数据目录 {DataDir}，日志写入受 ACL 保护的 {LogPath}",
                     _locations.DataDirectory, _locations.WorkerLogPath);
                 return WorkerExitCodes.Success;
@@ -204,6 +210,132 @@ internal sealed class CommandRouter
         if (!append.Succeeded)
         {
             _logger.LogWarning("优化事件记录写入失败（不影响本次回调结局）：{Error}", append.Error);
+        }
+    }
+
+    /// <summary>
+    /// 把诊断报告逐节写入 <c>worker.log</c>（FEAT-04）。selfcheck 是诊断不是修复：
+    /// 报告产出即成功（退出码 0），分节失败只在日志里如实留痕，不翻转退出码；
+    /// 分节查询失败按 Error 留痕，订阅三要素缺失 / ACL 未加固按 Warning 留痕，其余按 Information。
+    /// </summary>
+    private void LogSelfCheckReport(DiagnosticsReport report)
+    {
+        _logger.LogInformation("selfcheck[版本]：{Version}", report.Version);
+
+        if (report.System is { QuerySucceeded: true, Value: { } system })
+        {
+            _logger.LogInformation("selfcheck[系统能力]：逻辑处理器 {Count}，反作弊末核绑定 {BindingSupport}",
+                system.LogicalProcessorCount,
+                system.Exceeds64LogicalProcessors ? "不支持（超过 64 逻辑处理器）" : "支持");
+        }
+        else
+        {
+            _logger.LogError("selfcheck[系统能力]：查询失败：{Error}", report.System.Error);
+        }
+
+        LogSelfCheckWmiSection("反作弊订阅", report.AntiCheatWmi);
+        LogSelfCheckWmiSection("相关性订阅", report.GameAffinityWmi);
+
+        if (report.PowerPlan.QuerySucceeded)
+        {
+            _logger.LogInformation("selfcheck[电源计划]：{State}",
+                report.PowerPlan.Exists
+                    ? (report.PowerPlan.IsActive == true ? "已创建并激活" : "已创建（未激活）")
+                    : "未创建");
+        }
+        else
+        {
+            _logger.LogError("selfcheck[电源计划]：查询失败：{Error}", report.PowerPlan.Error);
+        }
+
+        if (report.IfeoBackups is { QuerySucceeded: true, Value: { } backupNames })
+        {
+            if (backupNames.Count == 0)
+            {
+                _logger.LogInformation("selfcheck[IFEO 备份]：无备份记录");
+            }
+            else
+            {
+                _logger.LogInformation("selfcheck[IFEO 备份]：{Count} 个进程（{Names}）",
+                    backupNames.Count, string.Join("、", backupNames));
+            }
+        }
+        else
+        {
+            _logger.LogError("selfcheck[IFEO 备份]：查询失败：{Error}", report.IfeoBackups.Error);
+        }
+
+        if (report.Worker is { QuerySucceeded: true, Value: { } worker })
+        {
+            _logger.LogInformation("selfcheck[Worker]：{State}（{Path}）",
+                worker.Exists ? "存在" : "缺失", worker.ExePath ?? "（无法确定路径）");
+        }
+        else
+        {
+            _logger.LogError("selfcheck[Worker]：查询失败：{Error}", report.Worker.Error);
+        }
+
+        if (report.DataDirectoryAcl.QuerySucceeded)
+        {
+            if (!report.DataDirectoryAcl.DirectoryExists)
+            {
+                _logger.LogWarning("selfcheck[数据目录 ACL]：目录不存在：{DataDir}", report.DataDirectory);
+            }
+            else if (report.DataDirectoryAcl.Hardened)
+            {
+                _logger.LogInformation("selfcheck[数据目录 ACL]：已加固（SYSTEM / Administrators 完全控制，Users 只读，继承已关闭）");
+            }
+            else
+            {
+                _logger.LogWarning(
+                    "selfcheck[数据目录 ACL]：未加固：继承{Inheritance}，SYSTEM 完全控制={System}，Administrators 完全控制={Admins}，Users 只读={Users}",
+                    report.DataDirectoryAcl.InheritanceDisabled ? "已关闭" : "未关闭",
+                    report.DataDirectoryAcl.SystemFullControl,
+                    report.DataDirectoryAcl.AdministratorsFullControl,
+                    report.DataDirectoryAcl.UsersReadOnly);
+            }
+        }
+        else
+        {
+            _logger.LogError("selfcheck[数据目录 ACL]：查询失败：{Error}", report.DataDirectoryAcl.Error);
+        }
+
+        if (report.Settings is { QuerySucceeded: true, Value: { } settings })
+        {
+            _logger.LogInformation("selfcheck[配置]：来源 {Source}（游戏 {Games} 项，反作弊 {AntiCheat} 项）",
+                settings.Source == SettingsSource.File ? "games.json" : "内置默认",
+                settings.GameCount, settings.AntiCheatCount);
+
+            if (settings.FallbackReason is not null)
+            {
+                _logger.LogWarning("selfcheck[配置]：回退原因：{Reason}", settings.FallbackReason);
+            }
+
+            foreach (var warning in settings.Warnings)
+            {
+                _logger.LogWarning("selfcheck[配置]：警告：{Warning}", warning);
+            }
+        }
+        else
+        {
+            _logger.LogError("selfcheck[配置]：查询失败：{Error}", report.Settings.Error);
+        }
+    }
+
+    private void LogSelfCheckWmiSection(string section, WmiSubscriptionState state)
+    {
+        if (!state.QuerySucceeded)
+        {
+            _logger.LogError("selfcheck[{Section}]：查询失败：{Error}", section, state.Error);
+        }
+        else if (state.IsComplete)
+        {
+            _logger.LogInformation("selfcheck[{Section}]：filter / consumer / binding 三要素齐全", section);
+        }
+        else
+        {
+            _logger.LogWarning("selfcheck[{Section}]：三要素缺失：filter={Filter}，consumer={Consumer}，binding={Binding}",
+                section, state.FilterExists, state.ConsumerExists, state.BindingExists);
         }
     }
 

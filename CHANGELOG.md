@@ -9,6 +9,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **One-click self-check diagnostic report (engineering review FEAT-04)**: the
+  tools page gains a "generate report" action that runs one read-only health
+  check and renders the result as copyable text — version, run identity,
+  system capability (logical processor count with the >64 structural verdict),
+  both WMI subscriptions' three-part state, IFEO backup names, power plan
+  state, Worker executability and the data directory's ACL hardening
+  (checked against the same baseline the installer and the provisioner write:
+  SYSTEM / Administrators full control, Users read-only, inheritance
+  disabled). The aggregation lives in a single Core use case
+  (`DiagnosticsService`) that both the Worker `selfcheck` command (now behind
+  the `IWorkerUseCases` seam, logging one `selfcheck[<section>]` line per
+  section) and the App share; any section's failure isolates to that section —
+  the report is still produced in full with the failure reason attached — and
+  the use case performs zero writes, so no isolated-VM row applies. The report
+  is a pure structured model (no presentation strings in Core, per COPY-01);
+  the Tools page renders it, a copy button transfers it to the clipboard
+  (the report is **never written to disk**, and the masking switch hides the
+  user name and absolute paths while re-rendering without re-querying), and
+  `selfcheck` keeps exit code 0 whenever the report is produced — it is a
+  diagnostic, not a repair. The Windows adapter's new read-only ACL inspector
+  evaluates ACEs with primitive rights only: composite values (`Modify` /
+  `FullControl`) carry the `Synchronize` bit, which had misjudged icacls's
+  standard read-only entry ("ReadAndExecute, Synchronize") as writable — caught
+  by a test that aligns the evaluation directly with `CreateHardenedSecurity`.
+  Covered by 31 new deterministic cases (Core 11 fault isolation / >64
+  verdict / read-only boundary, Windows 6 ACL evaluation aligned with the
+  hardening baseline, Worker 2 selfcheck seam + per-section logging, App 12
+  rendering / masking / gating / zero system writes); one pre-existing
+  Events-panel test had a wait race (it used the synchronously-set `IsBusy`
+  as its synchronization point) that the added parallel load exposed — fixed
+  by waiting on the read having started, per the flaky policy, not by
+  re-running to green. The report's content still needs one manual real-machine
+  verification against live subscriptions / backups / DACLs, registered as
+  open-risk item 13 alongside the deferred WMI / IFEO re-checks. (2026-10-08)
+
 - **Configuration export / import (engineering review FEAT-03)**: the game
   priority page can now take the machine-level game list out to a file and
   bring it back. Export shows the complete text first and only writes after the
