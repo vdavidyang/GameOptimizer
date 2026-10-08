@@ -33,7 +33,7 @@ These are hard boundaries that must never be violated:
 
 5. **Machine-level data & ACL**: all machine configuration and logs live in `%ProgramData%\GameOptimizer` (`games.json`, `logs\gui.log`, `logs\worker.log`, `logs\optimize-events.jsonl`) with hardened ACLs — SYSTEM / Administrators full control, Users read-only, inheritance disabled (installer `icacls` with SID notation; `DataDirectoryProvisioner` is the first-run fallback). Both ACL paths declare inheritance for **child objects** as well (`(OI)` / `ObjectInherit`), so a file first written later — like the optimization-event record — is expected to inherit the same ACL instead of needing per-file hardening (declared behaviour; the real-machine check is open-risk registry item 11). The Worker reads and writes this same directory in Session 0, so the GUI and the callbacks always see one configuration.
 
-6. **>64 logical processors**: a single affinity mask cannot span processor groups — affinity operations must never **construct** a mask from the logical processor count. The anti-cheat last-core binding therefore **conservatively refuses** beyond 64 logical processors and reports structurally — never silently succeeds or fails. The one frozen exception is the game affinity optimization: it only clears bit 0 of the process's current (primary-group) mask — a strict subset of the affinity the OS already granted — skips a process bound only to that core, and reports read/write failures per process (SYS-01 decision, see the engineering review plan).
+6. **>64 logical processors**: a single affinity mask cannot span processor groups — affinity operations must never **construct** a mask from the logical processor count. The anti-cheat last-core binding therefore **conservatively refuses** beyond 64 logical processors and reports structurally — never silently succeeds or fails. The one frozen exception is the game affinity optimization: it only clears bit 0 of the process's current (primary-group) mask — a strict subset of the affinity the OS already granted — skips a process bound only to that core, and reports read/write failures per process (SYS-01 decision, see the [SYS-01 task record](docs/development/review-tasks/2026-10-06/SYS-01.md)).
 
 ## Build & Test
 
@@ -122,6 +122,8 @@ GameOptimizer/
 │   │   ├── PowerPlan/             # Power plan use case
 │   │   ├── CrossClean/            # Cross cache use case (path probing is a Windows adapter)
 │   │   ├── Status/                # OptimizerStatusService + structured DTOs
+│   │   ├── Diagnostics/           # DiagnosticsService: read-only health-report aggregation with
+│   │   │                          #   per-section fault isolation (FEAT-04), pure structured report model
 │   │   ├── Maintenance/           # Uninstall cleanup use case
 │   │   ├── IO/                    # IGameDataLocations
 │   │   └── Logging/               # FileLoggerProvider (5 MB rolling, UTF-8 no BOM)
@@ -132,6 +134,11 @@ GameOptimizer/
 │   │   ├── IO/                    # ProgramDataLocations, DataDirectoryProvisioner (ACL hardening),
 │   │   │                          #   LegacyUserSettingsLocator, PowerPlanStateStore
 │   │   └── CrossClean/            # LoLPathProber (WeGame/Riot/registry/config.json), RunningProcessScanner
+│   ├── GameOptimizer.App/         # WinUI 3 shell (unpackaged): App.xaml.cs composition root / startup
+│   │                              #   convergence sequence, MainWindow, 7 navigation Pages/ + dialogs,
+│   │                              #   ViewModels/ (MVVM Toolkit; busy gating via the shared
+│   │                              #   ExclusiveOperationRunner, shared text in ViewModels/ViewModelText.cs),
+│   │                              #   Styles/AppStyles.xaml
 │   ├── GameOptimizer.Worker/      # Headless Worker (WinExe): Program.cs (provisioning + logging) delegates to
 │   │                              #   CommandRouter (dispatch + exit-code mapping behind the IWorkerUseCases seam,
 │   │                              #   real composition in WorkerUseCases); WMI callbacks + maintenance commands,
@@ -149,8 +156,10 @@ GameOptimizer/
 │   └── vm-acceptance/                 # VM-01 acceptance harness + matrix batch scripts (see scripts/vm-acceptance/README.md)
 └── docs/                              # 使用指南.md (user guide), engineering docs (architecture /
                                         #   system-integration / data-and-migrations / testing-and-vm-acceptance /
-                                        #   vm-acceptance records / troubleshooting / engineering review plan / README.md index),
-                                        #   archive/ (refactor P0–P6 reports + refactor execution plan)
+                                        #   vm-acceptance records / troubleshooting / dev-spec / README.md index),
+                                        #   development/ (review-tasks/<round> task records + open-risks registry),
+                                        #   archive/ (refactor P0–P6 reports + refactor execution plan +
+                                        #   archived engineering-review round plans)
 ```
 
 `temp/` and `dist/` are local scratch / build-output directories — untracked and never committed (`scripts/check-repo-hygiene.ps1` gates this).
@@ -311,7 +320,7 @@ These names are byte-for-byte identical to the legacy PowerShell implementation 
 | [`docs/dev-spec.md`](docs/dev-spec.md) | Developer fact maintenance: current test baseline, documentation source-of-truth map, settled review decisions |
 | [`docs/troubleshooting.md`](docs/troubleshooting.md) | Logs and read-only diagnostics |
 | [`DESIGN.md`](DESIGN.md) | WinUI visual and interaction guidelines (English) |
-| [`docs/development/review-tasks/`](docs/development/review-tasks/README.md) + [`docs/archive/engineering-review-execution-plan-2026-10-06.md`](docs/archive/engineering-review-execution-plan-2026-10-06.md) | Engineering review task records by round; the 2026-10-06 round is closed — tasks live in `docs/development/review-tasks/2026-10-06/`, the plan is archived as the round skeleton |
+| [`docs/development/review-tasks/`](docs/development/review-tasks/README.md) + archived round plans: [`2026-10-07`](docs/archive/engineering-review-execution-plan-2026-10-07.md) / [`2026-10-06`](docs/archive/engineering-review-execution-plan-2026-10-06.md) | Engineering review task records by round; both rounds are closed — task definitions and execution records live in `docs/development/review-tasks/<round>/`, the plans are archived as round skeletons |
 | [`docs/development/open-risks.md`](docs/development/open-risks.md) | Open-risk registry: condition-triggered items and accepted risks, one entry per open thread with its task-record link |
 | [`docs/archive/refactor-p0-baseline.md`](docs/archive/refactor-p0-baseline.md) … [`refactor-p6-report.md`](docs/archive/refactor-p6-report.md) | Refactor phase reports (tracked history, includes the VM acceptance process in P0 §9) |
 | [`docs/archive/refactor-execution-plan.md`](docs/archive/refactor-execution-plan.md) | Refactor plan (tracked historical archive; may describe layouts that predate the archive move) |

@@ -28,7 +28,7 @@ git clone https://github.com/vdavidyang/GameOptimizer.git
 cd GameOptimizer
 
 dotnet build GameOptimizer.slnx -c Release        # 必须零警告零错误（CI 用 -warnaserror 机控，见下文）
-dotnet test  GameOptimizer.slnx -c Release        # Core / Windows / App 测试
+dotnet test  GameOptimizer.slnx -c Release        # Core / Windows / App / Worker 测试
 pwsh scripts/build-winui.ps1                     # build + test + publish + NSIS 全链路
 pwsh scripts/check-repo-hygiene.ps1              # 仓库卫生门禁
 ```
@@ -70,6 +70,7 @@ CI 的构建步骤单独带 `-warnaserror` 把警告折算为错误并以 `$LAST
 - `docs/troubleshooting.md`：日志位置、只读诊断和问题处理
 - `DESIGN.md`：WinUI 界面设计规范（英文）
 - `docs/development/review-tasks/`：工程评审任务档案（任务定义与执行记录，按轮次索引；轮次路由见 `docs/development/review-tasks/README.md`）
+- `docs/archive/engineering-review-execution-plan-2026-10-07.md`：2026-10-07 轮评审计划（已收口归档，仅保留轮次骨架；任务档案见 `docs/development/review-tasks/2026-10-07/`）
 - `docs/archive/engineering-review-execution-plan-2026-10-06.md`：2026-10-06 轮评审计划（已收口归档，仅保留轮次骨架）
 - `AGENTS.md`：面向 AI / 新维护者的架构地图与踩坑约束（改动破坏性系统行为时必须更新）
 - `docs/archive/refactor-p0-baseline.md` ~ `docs/archive/refactor-p6-report.md`：重构各阶段报告（历史记录）

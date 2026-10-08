@@ -35,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   by a test that aligns the evaluation directly with `CreateHardenedSecurity`.
   Covered by 31 new deterministic cases (Core 11 fault isolation / >64
   verdict / read-only boundary, Windows 6 ACL evaluation aligned with the
-  hardening baseline, Worker 2 selfcheck seam + per-section logging, App 12
+  hardening baseline, Worker 2 selfcheck seam + per-section logging, App 13
   rendering / masking / gating / zero system writes); one pre-existing
   Events-panel test had a wait race (it used the synchronously-set `IsBusy`
   as its synchronization point) that the added parallel load exposed — fixed
@@ -450,7 +450,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scenario, source-verified landing facts, direction, acceptance and boundaries — as
   FEAT-01 (live optimization-event panel), FEAT-02 (game preset library), FEAT-03
   (config export/import) and FEAT-04 (one-click self-check diagnostic report). All four
-  stay **not started**; §5 Phase 5 and the §4.6 task index now point at them, and the
+  were chartered only at that moment — each was implemented later the same day (see the
+  Added entries above); §5 Phase 5 and the §4.6 task index now point at them, and the
   section deletion shifted the top-level numbering (不纳入本轮的事项 §7→§6, 完成定义 §8→§7,
   剩余风险分诊 §9→§8, 阶段汇报模板 §10→§9) with the in-document pointers repaired to match.
   The landing facts are current-code checks, not candidate-table restatements: `selfcheck`

@@ -11,7 +11,7 @@ GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常
 | Windows 适配器测试 | `tests/GameOptimizer.Windows.Tests` | 解析和受控文件系统测试默认运行 |
 | Worker 命令路由测试 | `tests/GameOptimizer.Worker.Tests` | 确定性运行：假 `IWorkerUseCases` 与假 `IOptimizationEventLog` 注入真实 `CommandRouter`，锁定六命令 × 关键分支的退出码矩阵与"恰好一个固定命令"约定，并锁定回调结局 → 事件字段的折算（不触碰 WMI / 注册表 / powercfg / 真实进程） |
 | Windows 集成检查 | `tests/GameOptimizer.Windows.Tests` | 检查当前 Windows 环境的测试要求 `GAMEOPTIMIZER_ITEST=1`；这些是只读冒烟检查，不等于完整安装 / 升级验收 |
-| XAML 布局与真机 UI 自动化 | 未覆盖 | 页面布局、窄窗 / DPI / 高对比度仍需手工检查（见工程评审 UI-01）；真机 UI 自动化留作 Windows CI/VM 后续工作 |
+| XAML 布局与真机 UI 自动化 | 未覆盖 | 页面布局、窄窗 / DPI / 高对比度仍需手工检查（见 [2026-10-06 轮 UI-01 档案](development/review-tasks/2026-10-06/UI-01.md)）；真机 UI 自动化留作 Windows CI/VM 后续工作 |
 | 安装与系统行为 | 隔离 Windows 10/11 x64 VM | 更改 WMI、IFEO、电源计划、迁移、ACL 或卸载行为时需要验证 |
 
 设置 `GAMEOPTIMIZER_ITEST=1` 前，先检查集成测试源码，并只在适合的测试机上运行。修改系统状态的验收使用可还原快照的 VM。
