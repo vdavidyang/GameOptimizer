@@ -36,9 +36,11 @@ App 和 Worker 在组合根中将 Core 服务与 Windows 适配器接线；Core 
 | `GameOptimizer.App` | `net10.0-windows10.0.19041.0`，`win-x64` | 非 MSIX、自包含 WinUI 3 应用；组合根、NavigationView 外壳、页面和 ViewModel |
 | `GameOptimizer.Worker` | `net10.0-windows10.0.19041.0`，`win-x64` | WMI 回调、旧版迁移、卸载清理、自检和版本输出的无界面 WinExe |
 | `GameOptimizer.Core.Tests` | `net10.0` | 不依赖系统状态的 Core 单元测试 |
+| `GameOptimizer.App.Tests` | `net10.0-windows10.0.19041.0` | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统 |
 | `GameOptimizer.Windows.Tests` | `net10.0-windows10.0.19041.0` | 适配器解析 / 文件系统测试，以及可选的只读系统集成检查 |
+| `GameOptimizer.Worker.Tests` | `net10.0-windows10.0.19041.0` | Worker 命令路由与退出码矩阵的确定性回归：假接缝注入真实 `CommandRouter`，不触碰系统状态 |
 
-App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用 Core。这些项目引用位于 `GameOptimizer.slnx` 和各自的 `.csproj` 中。
+App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用 Core。四个测试项目分别引用被测项目。这些项目引用位于 `GameOptimizer.slnx` 和各自的 `.csproj` 中。
 
 ## App 组合根与导航
 
