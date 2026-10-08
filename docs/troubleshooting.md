@@ -7,11 +7,14 @@
 ```text
 %ProgramData%\GameOptimizer\logs\gui.log
 %ProgramData%\GameOptimizer\logs\worker.log
+%ProgramData%\GameOptimizer\logs\optimize-events.jsonl
 ```
 
 “日志”页面可在 GUI / Worker 日志间切换、刷新并打开日志目录。`gui.log` 记录 UI 操作和启动迁移；`worker.log` 记录 WMI 回调、安装期迁移、自检和卸载清理。
 
-将日志片段发到公开 Issue 前，请检查是否含用户名、安装路径、进程 ID 或其他机器信息。
+无人值守回调的结局还另有一份结构化记录 `optimize-events.jsonl`（一行一条 JSON：时间 / 回调命令名 / 目标 / PID / `OperationStatus`），“优化事件”页显示的就是它，最新在前。排查“回调到底跑没跑”时看这份记录最快：文件里没有对应命令名的行 = 回调没触发；有 `Failed` 且目标为空 = 回调跑了但被环境结构性拒绝（逐条原因仍要看 `worker.log`，事件记录刻意不含中文消息）。轮转备份是 `.1` / `.2`，与日志同一口径。
+
+将日志片段发到公开 Issue 前，请检查是否含用户名、安装路径、进程 ID 或其他机器信息（“优化事件”页的“隐藏 PID”开关用于就地脱敏后再截图）。
 
 ## 常见症状
 

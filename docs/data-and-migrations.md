@@ -9,12 +9,37 @@
 | 机器级配置 | `%ProgramData%\GameOptimizer\games.json` | GUI 与 Worker 共用；普通 Users 只读 |
 | GUI 日志 | `%ProgramData%\GameOptimizer\logs\gui.log` | GUI 进程 |
 | Worker 日志 | `%ProgramData%\GameOptimizer\logs\worker.log` | WMI Worker 与维护命令 |
+| 优化事件记录 | `%ProgramData%\GameOptimizer\logs\optimize-events.jsonl` | Worker 回调追加；GUI 只读（FEAT-01） |
 | IFEO 快照 | `HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup` | Windows 适配器用于恢复本工具写入的值 |
 | 原活动电源方案 | 由 `PowerPlanStateStore` 保存 | 删除本工具方案时用于还原 |
 
-`ProgramDataLocations` 为 App 和 Worker 提供统一路径。安装器将 ACL 设置为 SYSTEM / Administrators 完全控制、Users 只读 / 执行，并关闭继承。首次运行供应器仅在创建目录时应用此 ACL，不会修复已存在目录的 ACL。
+`ProgramDataLocations` 为 App 和 Worker 提供统一路径。安装器将 ACL 设置为 SYSTEM / Administrators 完全控制、Users 只读 / 执行，并关闭继承。首次运行供应器仅在创建目录时应用此 ACL，不会修复已存在目录的 ACL。安装器的 `icacls` 与供应器的 `CreateHardenedSecurity` 都声明对容器**与子对象**生效（`(OI)(CI)` / `ObjectInherit`），按该声明，后来才第一次写入 `logs\` 的文件（如优化事件记录）应继承同一加固口径而不需要逐文件设置；这条继承关系尚未在真机取证，取证点见 [开放风险登记表条目 11](development/open-risks.md)。
 
 `FileLoggerProvider` 使用 UTF-8 无 BOM，并在日志达到 5 MB 时滚动。日志页显示当前日志；如调查需要更早事件，应保留滚动日志文件。
+
+## 优化事件记录（FEAT-01）
+
+无人值守回调的结局除了写在 `worker.log` 的中文文本行里，还追加一份**结构化**记录，供"优化事件"页只读呈现。格式是一行一条 JSON（UTF-8 无 BOM、非 ASCII 不转义），字段固定为五个：
+
+```json
+{"timestamp":"2026-10-08T16:20:31.0000000+08:00","operation":"optimize-anticheat","target":"SGuard","processId":4021,"status":"Succeeded"}
+```
+
+| 字段 | 取值 | 说明 |
+| --- | --- | --- |
+| `timestamp` | 往返格式（含本地偏移） | 事件写入时刻 |
+| `operation` | `optimize-anticheat` / `optimize-game-affinity` | 即 `KnownIdentifiers` 里的回调命令名，字节稳定、与区域无关 |
+| `target` | 配置条目名 | 空串表示"本次回调整体"（环境结构性拒绝，未触碰任何进程） |
+| `processId` | 整数 | 未定位到进程时为 `0` |
+| `status` | `OperationStatus` 成员名 | `Succeeded` / `Skipped` / `Failed` / `EnumerationFailed` |
+
+- **刻意不含中文消息**：Core 用例返回的 `Message` 只进 `worker.log`。事件文件因此不是界面本地化的障碍，也不构成对用例文案的程序化消费（见 [评审计划 §4.3 COPY-01](engineering-review-execution-plan-2026-10-07.md)）。呈现文案由 App 侧从结构化字段映射。
+- 大小上限与轮转备份与统一日志一致：5 MB、保留 `.1` / `.2`（同一个 Worker 在同一个目录里写两个文件，两套轮转语义必须相同）。
+- 读写都以 `FileShare.ReadWrite` 打开：回调追加与面板刷新可能同时发生。
+- 读取侧对不可解析的行（并发追加被切断的尾行、轮转中断的残行、不认识的 `status` 值）按"没有这条事件"处理，不猜结局；文件打不开则如实失败——"读不到"不等于"没有事件"（ERR-01 同一口径）。
+- 追加失败只留痕于 `worker.log` 一条警告，不改变回调退出码：事件文件是日志的镜像，权威记录仍是日志。
+- 该文件属"配置与日志"目录内容，卸载时随 `%ProgramData%\GameOptimizer` 整体保留或删除（安装器询问用户，默认保留），`UninstallCleanupService` 不逐文件处理。
+- 格式由 `GameOptimizer.Core.Events.JsonOptimizationEventLog` 拥有（与 `JsonGameSettingsStore` 同一形态：Core 掌握格式与文件读写，路径来自 `IGameDataLocations`）。字段名是机器级数据契约，改名即改格式。
 
 ## 当前 `games.json` 格式
 

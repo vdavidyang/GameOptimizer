@@ -1,3 +1,4 @@
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Logging;
 using GameOptimizer.Windows.IO;
 using Microsoft.Extensions.Logging;
@@ -35,6 +36,10 @@ internal static class Program
             return WorkerExitCodes.Failure;
         }
 
-        return new CommandRouter(logger, locations, new WorkerUseCases(locations)).Run(args);
+        return new CommandRouter(
+            logger,
+            locations,
+            new WorkerUseCases(locations),
+            new JsonOptimizationEventLog(locations.OptimizationEventsPath)).Run(args);
     }
 }

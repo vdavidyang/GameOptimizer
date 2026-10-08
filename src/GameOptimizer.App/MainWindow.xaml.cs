@@ -18,6 +18,7 @@ public sealed partial class MainWindow : Window
     public MainWindow(
         StatusPage statusPage,
         AutoOptimizePage autoOptimizePage,
+        EventsPage eventsPage,
         GamePriorityPage gamePriorityPage,
         ToolsPage toolsPage,
         LogPage logPage,
@@ -32,6 +33,7 @@ public sealed partial class MainWindow : Window
         {
             ["status"] = statusPage,
             ["auto"] = autoOptimizePage,
+            ["events"] = eventsPage,
             ["priority"] = gamePriorityPage,
             ["tools"] = toolsPage,
             ["logs"] = logPage,

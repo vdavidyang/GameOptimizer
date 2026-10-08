@@ -20,4 +20,7 @@ public interface IGameDataLocations
 
     /// <summary>Worker 日志文件完整路径。</summary>
     string WorkerLogPath { get; }
+
+    /// <summary>优化事件记录文件完整路径（FEAT-01：Worker 回调追加、App 面板只读）。</summary>
+    string OptimizationEventsPath { get; }
 }

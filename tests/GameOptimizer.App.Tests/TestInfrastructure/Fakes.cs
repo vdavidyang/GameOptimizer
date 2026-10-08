@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
@@ -578,11 +579,55 @@ internal sealed class FakeGameDataLocations : IGameDataLocations
 
     public string WorkerLogPath { get; set; }
 
+    public string OptimizationEventsPath { get; set; }
+
     public FakeGameDataLocations()
     {
         LogsDirectory = Path.Combine(DataDirectory, "logs");
         GamesJsonPath = Path.Combine(DataDirectory, "games.json");
         GuiLogPath = Path.Combine(LogsDirectory, "gui.log");
         WorkerLogPath = Path.Combine(LogsDirectory, "worker.log");
+        OptimizationEventsPath = Path.Combine(LogsDirectory, "optimize-events.jsonl");
+    }
+}
+
+/// <summary>
+/// 内存版优化事件记录（FEAT-01）：结果与读取次数可回溯，读取可设门闩或注入失败。
+/// <see cref="AppendCalls"/> 存在是为了能断言"面板从不写"这条边界。
+/// </summary>
+internal sealed class FakeOptimizationEventLog : IOptimizationEventLog
+{
+    public List<OptimizationEvent> Events { get; } = [];
+
+    public int ReadCalls { get; private set; }
+
+    public int AppendCalls { get; private set; }
+
+    /// <summary>最近一次读取收到的条数上限（锁定面板的取数边界）。</summary>
+    public int? LastReadMaxCount { get; private set; }
+
+    /// <summary>非 null 时读取在此门上等待（确定性保持忙碌状态）；等待有上限，避免测试死锁。</summary>
+    public ManualResetEventSlim? ReadGate { get; set; }
+
+    /// <summary>非 null 时读取抛出该异常（模拟记录文件不可读）。</summary>
+    public Exception? FailWith { get; set; }
+
+    public OptimizationEventAppendResult Append(IReadOnlyList<OptimizationEvent> events)
+    {
+        AppendCalls++;
+        return OptimizationEventAppendResult.Ok;
+    }
+
+    public IReadOnlyList<OptimizationEvent> ReadRecent(int maxCount)
+    {
+        ReadCalls++;
+        LastReadMaxCount = maxCount;
+        ReadGate?.Wait(TimeSpan.FromSeconds(10));
+        if (FailWith is not null)
+        {
+            throw FailWith;
+        }
+
+        return [.. Events];
     }
 }
