@@ -295,6 +295,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The four feature candidates of the 2026-10-07 plan were chartered as execution
+  items (engineering review, documentation only — no source, test or behavior change).
+  The plan's "推荐新功能" candidate table is gone: each candidate now carries a task
+  definition in §4.4 in the same shape as the defect tasks — status, value and user
+  scenario, source-verified landing facts, direction, acceptance and boundaries — as
+  FEAT-01 (live optimization-event panel), FEAT-02 (game preset library), FEAT-03
+  (config export/import) and FEAT-04 (one-click self-check diagnostic report). All four
+  stay **not started**; §5 Phase 5 and the §4.6 task index now point at them, and the
+  section deletion shifted the top-level numbering (不纳入本轮的事项 §7→§6, 完成定义 §8→§7,
+  剩余风险分诊 §9→§8, 阶段汇报模板 §10→§9) with the in-document pointers repaired to match.
+  The landing facts are current-code checks, not candidate-table restatements: `selfcheck`
+  today writes two log lines and is not behind `IWorkerUseCases`, the log tail is read by
+  direct file IO inside `LogViewModel`, `GameSettingsService.AddGame` already rejects
+  duplicate process names case-insensitively, and `OptimizerStatusService` already
+  aggregates per-section read-only inspectors — so FEAT-01 names a form decision
+  (parse the existing Chinese message lines versus have the Worker write structured
+  events) and records that only the first choice would establish COPY-01's trigger.
+  Chartering alone does not: `docs/dev-spec.md`, the open-risks registry entry 10 and the
+  plan's §4.3 were updated to state that the gate is "the candidate needs structured
+  outcomes when built", not "the candidate is listed". The 2026-10-06 round's two
+  candidates that were never carried forward (per-game profile, before/after measurement
+  wizard) stay explicitly unchartered in §4.5. (2026-10-08)
+
 - The conditional COPY-01 item was re-measured and re-gated (engineering review
   COPY-01, documentation only — no source, test or behavior change). The plan gates
   Core display-text externalization on a second-language need or on messages being
