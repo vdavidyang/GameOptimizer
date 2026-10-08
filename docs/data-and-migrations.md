@@ -13,7 +13,7 @@
 | IFEO 快照 | `HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup` | Windows 适配器用于恢复本工具写入的值 |
 | 原活动电源方案 | 由 `PowerPlanStateStore` 保存 | 删除本工具方案时用于还原 |
 
-`ProgramDataLocations` 为 App 和 Worker 提供统一路径。安装器将 ACL 设置为 SYSTEM / Administrators 完全控制、Users 只读 / 执行，并关闭继承。首次运行供应器仅在创建目录时应用此 ACL，不会修复已存在目录的 ACL。安装器的 `icacls` 与供应器的 `CreateHardenedSecurity` 都声明对容器**与子对象**生效（`(OI)(CI)` / `ObjectInherit`），按该声明，后来才第一次写入 `logs\` 的文件（如优化事件记录）应继承同一加固口径而不需要逐文件设置；这条继承关系尚未在真机取证，取证点见 [开放风险登记表条目 11](development/open-risks.md)。
+`ProgramDataLocations` 为 App 和 Worker 提供统一路径。安装器将 ACL 设置为 SYSTEM / Administrators 完全控制、Users 只读 / 执行，并关闭继承。首次运行供应器仅在创建目录时应用此 ACL，不会修复已存在目录的 ACL。安装器的 `icacls` 与供应器的 `CreateHardenedSecurity` 都**声明**继承适用于容器与子对象（`(OI)(CI)` / `ObjectInherit`），按该声明，后来才首次写入 `logs\` 的文件（如优化事件记录）应取得同一加固口径、无需逐文件设置；这条继承关系本身尚未在真机取证，取证点见 [开放风险登记表条目 11](development/open-risks.md)。
 
 `FileLoggerProvider` 使用 UTF-8 无 BOM，并在日志达到 5 MB 时滚动。日志页显示当前日志；如调查需要更早事件，应保留滚动日志文件。
 
