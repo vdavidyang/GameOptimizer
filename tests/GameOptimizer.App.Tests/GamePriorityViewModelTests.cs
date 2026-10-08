@@ -313,4 +313,109 @@ public sealed class GamePriorityViewModelTests
         Assert.Equal(0, harness.SettingsStore.SaveCalls);
         Assert.Equal(2, vm.Games.Count);
     }
+
+    // ---- 预设库添加（FEAT-02） ----
+
+    [Fact]
+    public async Task AddPresets_OnlyGoesThroughCoreSettingsUseCases()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        // 预置与当前配置一致的相关性订阅：确认预设路径不会重建它（订阅在下次启动核对时收敛，不在此处写 WMI）。
+        harness.GameAffinitySubscriptions.Enable(harness.SettingsService.Load().Settings.Games, AffinityCallback());
+        harness.WmiManager.CreateCalls.Clear();
+        harness.WmiManager.RemoveCalls.Clear();
+
+        var games = new[] { new GameDefinition { Name = "预设一", Process = "preset1.exe", Cpu = CpuPriority.High, Io = IoPriority.High } };
+        var antiCheat = new[] { new AntiCheatDefinition { Name = "预设反作弊", Process = "BEService", Priority = AntiCheatPriority.Idle } };
+
+        var error = await vm.AddPresetsAsync(games, antiCheat);
+
+        Assert.Null(error);
+        Assert.Equal("预设添加完成：新增 2 项", vm.LastMessage);
+        // 落盘经 Core 用例的原子保存（每条一次 Save），未启用任何订阅、未触发任何 WMI 写。
+        Assert.Equal(2, harness.SettingsStore.SaveCalls);
+        Assert.Empty(harness.WmiManager.CreateCalls);
+        Assert.Empty(harness.WmiManager.RemoveCalls);
+        Assert.Equal(3, vm.Games.Count);
+        Assert.Equal("预设一", vm.Games[2].DisplayName);
+        Assert.Contains(harness.SettingsService.Load().Settings.AntiCheat, a => a.Process == "BEService");
+    }
+
+    [Fact]
+    public async Task AddPresets_DuplicateEntries_AreSkippedWithReasonInMessage()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        var error = await vm.AddPresetsAsync(
+            [
+                new GameDefinition { Name = "重复游戏", Process = "GAME1.EXE", Cpu = CpuPriority.High, Io = IoPriority.High },
+                new GameDefinition { Name = "新游戏", Process = "preset2.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+            ],
+            []);
+
+        // 重复项按"已存在跳过"报告且不算失败（对话框可关闭），提示条注明跳过目标与新增数。
+        Assert.Null(error);
+        Assert.Equal("预设添加完成：新增 1 项；已存在跳过 1 项（重复游戏）", vm.LastMessage);
+        Assert.Equal(3, vm.Games.Count);
+    }
+
+    [Fact]
+    public async Task AddPresets_InvalidEntry_KeepsDialogOpenWithFailureSummary()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        var error = await vm.AddPresetsAsync([new GameDefinition { Name = "", Process = "", Cpu = CpuPriority.High, Io = IoPriority.High }], []);
+
+        Assert.NotNull(error);
+        Assert.Contains("失败 1 项", error);
+        Assert.StartsWith("预设添加完成：失败 1 项", vm.LastMessage);
+        // 无效条目不落盘、不改动列表。
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+        Assert.Equal(2, vm.Games.Count);
+    }
+
+    [Fact]
+    public async Task AddPresets_EmptySelection_ReportsWithoutWriting()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+
+        var error = await vm.AddPresetsAsync([], []);
+
+        Assert.Equal("未选择任何预设条目", error);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+    }
+
+    [Fact]
+    public async Task AddPresets_WhileBusy_IsRejectedWithoutWriting()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        harness.SettingsStore.LoadGate = new ManualResetEventSlim(false);
+
+        var reload = vm.ReloadCommand.ExecuteAsync(null);
+        string? error;
+        try
+        {
+            Assert.True(vm.IsBusy);
+            error = await vm.AddPresetsAsync(
+                [new GameDefinition { Name = "预设", Process = "preset3.exe", Cpu = CpuPriority.High, Io = IoPriority.High }],
+                []);
+        }
+        finally
+        {
+            harness.SettingsStore.LoadGate!.Set();
+        }
+
+        await reload;
+        Assert.Equal("已有操作进行中，请稍后重试", error);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+    }
 }

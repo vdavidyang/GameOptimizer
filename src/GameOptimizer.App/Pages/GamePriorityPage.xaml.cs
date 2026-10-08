@@ -6,10 +6,9 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace GameOptimizer.App;
 
-/// <summary>
-/// 游戏优先级页：输入对话框收集字段（客户端 + 服务端校验错误即时展示），
-/// 删除需确认；开关事件转发 ViewModel（回填由比对忽略）。代码后置不触碰系统 API。
-/// </summary>
+/// <summary>游戏优先级页：输入对话框收集字段（客户端 + 服务端校验错误即时展示）、
+/// 预设库勾选批量添加、删除需确认；开关事件转发 ViewModel（回填由比对忽略）。
+/// 代码后置不触碰系统 API。</summary>
 public sealed partial class GamePriorityPage : Page
 {
     private readonly ILogger<GamePriorityPage> _logger;
@@ -28,6 +27,13 @@ public sealed partial class GamePriorityPage : Page
     {
         var dialog = new GameEditDialog { Title = "新增游戏" };
         dialog.SubmitValidator = game => ViewModel.AddGameAsync(game);
+        await ShowDialogAsync(dialog);
+    }
+
+    private async void OnAddPresetClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new GamePresetDialog();
+        dialog.SubmitValidator = (games, antiCheat) => ViewModel.AddPresetsAsync(games, antiCheat);
         await ShowDialogAsync(dialog);
     }
 
@@ -80,7 +86,7 @@ public sealed partial class GamePriorityPage : Page
         }
     }
 
-    private async Task ShowDialogAsync(GameEditDialog dialog)
+    private async Task ShowDialogAsync(ContentDialog dialog)
     {
         dialog.XamlRoot = XamlRoot;
         await dialog.ShowAsync();

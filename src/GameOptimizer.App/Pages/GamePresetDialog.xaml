@@ -1,0 +1,73 @@
+<ContentDialog
+    x:Class="GameOptimizer.App.GamePresetDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:GameOptimizer.App"
+    Title="添加预设条目"
+    PrimaryButtonText="添加所选"
+    CloseButtonText="取消"
+    DefaultButton="Primary">
+
+    <!-- 预设库选择对话框（FEAT-02）：勾选后逐条经 Core 用例（统一校验 + 进程名去重 + 原子保存）
+         加入机器级列表；已存在的条目由用例判定，重复项在页面结果里回显原因而不是静默忽略。
+         预设不自动启用订阅、不改电源计划（订阅监控列表在下次启动核对时收敛）。 -->
+    <ScrollViewer MinWidth="560" MaxHeight="460">
+        <StackPanel Spacing="12">
+            <TextBlock Text="勾选要加入游戏列表的预设条目。添加经统一校验与进程名去重（大小写不敏感），已存在的条目跳过并注明；反作弊预设只写入列表，订阅开关仍在自动优化页。"
+                       Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+
+            <StackPanel Spacing="4">
+                <TextBlock Text="游戏预设（IFEO CPU / I/O 优先级）" FontWeight="SemiBold" />
+                <ListView ItemsSource="{x:Bind GamePresets}" SelectionMode="None" MaxHeight="200">
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="local:PresetItem">
+                            <Grid ColumnSpacing="10" Padding="0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="1.3*" />
+                                    <ColumnDefinition Width="1.7*" />
+                                    <ColumnDefinition Width="1.4*" />
+                                </Grid.ColumnDefinitions>
+                                <CheckBox Grid.Column="0" IsChecked="{x:Bind IsSelected, Mode=TwoWay}" MinWidth="0" />
+                                <TextBlock Grid.Column="1" Text="{x:Bind Name}" FontSize="13" FontWeight="SemiBold"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="2" Text="{x:Bind Process}" Style="{StaticResource AppSecondaryTextStyle}"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="3" Text="{x:Bind Detail}" FontSize="12" VerticalAlignment="Center"
+                                           Opacity="0.85" TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </StackPanel>
+
+            <StackPanel Spacing="4">
+                <TextBlock Text="反作弊预设（运行时优先级；自动优化页的反作弊订阅按此列表监控）" FontWeight="SemiBold" />
+                <ListView ItemsSource="{x:Bind AntiCheatPresets}" SelectionMode="None" MaxHeight="200">
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="local:PresetItem">
+                            <Grid ColumnSpacing="10" Padding="0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="1.3*" />
+                                    <ColumnDefinition Width="1.7*" />
+                                    <ColumnDefinition Width="1.4*" />
+                                </Grid.ColumnDefinitions>
+                                <CheckBox Grid.Column="0" IsChecked="{x:Bind IsSelected, Mode=TwoWay}" MinWidth="0" />
+                                <TextBlock Grid.Column="1" Text="{x:Bind Name}" FontSize="13" FontWeight="SemiBold"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="2" Text="{x:Bind Process}" Style="{StaticResource AppSecondaryTextStyle}"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="3" Text="{x:Bind Detail}" FontSize="12" VerticalAlignment="Center"
+                                           Opacity="0.85" TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </StackPanel>
+
+            <TextBlock x:Name="ErrorText" Text="" Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                       FontSize="12" TextWrapping="Wrap" Visibility="Collapsed" />
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>
