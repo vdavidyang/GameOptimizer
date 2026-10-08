@@ -7,7 +7,7 @@ GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常
 | 层级 | 项目 / 路径 | 默认行为 |
 | --- | --- | --- |
 | Core 单元测试 | `tests/GameOptimizer.Core.Tests` | 确定性运行，不要求 Windows 系统状态；含优化事件记录的格式 / 尾部读取 / 5 MB 轮转 / 残行容错（用例自建临时目录，不碰 `%ProgramData%`）、配置导出 / 导入的 schema 逐字节同形 / 差异四类 / 确认前不写盘 / 写前必备份 / 合并语义 / 导入后订阅核对（同样用例自建临时目录） |
-| App ViewModel 交互回归 | `tests/GameOptimizer.App.Tests` | 引用 WinUI App 工程但不实例化 XAML：内存假件驱动真实 Core 用例装配 ViewModel，确定性锁定状态回填、忙碌门控、订阅开关、一键全开/撤销、游戏编辑校验、优化事件面板的映射 / 排序 / 脱敏 / 只读边界与配置导出 / 导入的门控 / 结果文案 / 导入后订阅重建（不触碰 WMI / 注册表 / powercfg） |
+| App ViewModel 交互回归 | `tests/GameOptimizer.App.Tests` | 引用 WinUI App 工程但不实例化 XAML：内存假件驱动真实 Core 用例装配 ViewModel，确定性锁定状态回填、忙碌门控、订阅开关、一键全开/撤销、游戏编辑校验、优化事件面板的映射 / 排序 / 脱敏 / 只读边界、配置导出 / 导入的门控 / 结果文案 / 导入后订阅重建，以及自检诊断报告的渲染 / 脱敏只重画不重读 / 门控 / 零系统写（不触碰 WMI / 注册表 / powercfg） |
 | Windows 适配器测试 | `tests/GameOptimizer.Windows.Tests` | 解析和受控文件系统测试默认运行 |
 | Worker 命令路由测试 | `tests/GameOptimizer.Worker.Tests` | 确定性运行：假 `IWorkerUseCases` 与假 `IOptimizationEventLog` 注入真实 `CommandRouter`，锁定六命令 × 关键分支的退出码矩阵与"恰好一个固定命令"约定，并锁定回调结局 → 事件字段的折算（不触碰 WMI / 注册表 / powercfg / 真实进程） |
 | Windows 集成检查 | `tests/GameOptimizer.Windows.Tests` | 检查当前 Windows 环境的测试要求 `GAMEOPTIMIZER_ITEST=1`；这些是只读冒烟检查，不等于完整安装 / 升级验收 |
@@ -87,6 +87,7 @@ pwsh scripts/check-doc-links.ps1
 | Worker 会话行为 | 注销或无交互用户时触发订阅；重启后再次触发 | Worker 在 Session 0 执行；订阅在重启后仍存在；无窗口 / 控制台交互，结果进 `worker.log` |
 | Cross 缓存清理 | 覆盖自动发现、手动父目录、非法路径和游戏进程运行情况 | 只清理经过校验的 Cross 目标；非法路径和不允许的运行中清理被拒绝；结果说明删除或跳过内容 |
 | 卸载和用户数据 | 分别选保留与删除 ProgramData 数据两条卸载路径 | 删除二进制前清理系统对象；配置和日志（含 `optimize-events.jsonl`）按选择保留 / 删除——事件文件属"配置与日志"面，卸载用例不逐文件处理；失败出现在安装器信息和 Worker 日志 |
+| 自检诊断报告内容核对（FEAT-04，真机手工核对，非隔离 VM 验收行） | 在已启用订阅 / 有 IFEO 备份 / 已建电源计划的真实机器上：工具页"生成报告"，另在 Worker 上跑一次 `selfcheck` 对照 `worker.log` 逐节行 | 报告七分节齐全且与机器真实状态一致（三要素、IFEO 备份名单、电源计划激活态、Worker 路径、ACL 加固口径、配置来源与计数）；分节查询失败只标注该节；勾选"脱敏"后用户名与绝对路径不再出现在文本中；复制到剪贴板的内容与页面一致；全程未发生任何系统状态变化 |
 | DPI 和无障碍 | 检查窄窗口、高 DPI、高对比度和至少 200% 文本缩放 | 核心操作仍可见可用；文字不裁切；键盘焦点和屏幕阅读器名称可用；主题资源正确切换 |
 
 升级场景必须同时检查安装器迁移门控和 App 启动的导入 / 核对路径（MIG-01 定案：安装期迁移是安全门，最终一致性由 App 启动的核对保证）。仅安装器退出码成功，不能证明导入的设置与 WQL 已一致。

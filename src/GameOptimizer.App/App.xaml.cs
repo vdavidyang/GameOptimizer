@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using GameOptimizer.App.ViewModels;
 
 using GameOptimizer.Core.CrossClean;
+using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.IO;
@@ -234,6 +235,10 @@ public partial class App : Application
         services.AddSingleton<IPowerPlanInspector, PowerPlanInspector>();
         services.AddSingleton<IProcessPriorityInspector>(sp => sp.GetRequiredService<IProcessPriorityStore>());
         services.AddSingleton<IOptimizerStatusService, OptimizerStatusService>();
+        // FEAT-04：只读诊断聚合（与状态查询同一批只读检查器 + 新的 ACL 只读检查适配器）。
+        // Worker selfcheck 与工具页「生成报告」共用同一用例。
+        services.AddSingleton<IDataDirectoryAclInspector, DataDirectoryAclInspector>();
+        services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
         // FEAT-01：优化事件面板的数据源。写入方是 Worker 回调（机器级事件记录），界面侧只读取最近若干条；
         // 与 JsonGameSettingsStore 同一形态 —— 格式与文件读写在 Core，路径来自机器级数据目录。
         services.AddSingleton<IOptimizationEventLog>(new JsonOptimizationEventLog(locations.OptimizationEventsPath));

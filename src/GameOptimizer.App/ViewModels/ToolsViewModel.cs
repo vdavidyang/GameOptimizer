@@ -1,26 +1,32 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using GameOptimizer.Core.CrossClean;
+using GameOptimizer.Core.Diagnostics;
 using Microsoft.Extensions.Logging;
 
 namespace GameOptimizer.App.ViewModels;
 
 /// <summary>
 /// 其他工具页 ViewModel（P5）：Cross 清理（自动探测 / 手动路径 / 进程占用阻断后经用户明确
-/// 确认再忽略重试）。失败项与占用进程如实展示，不谎报成功。
+/// 确认再忽略重试）与一键自检诊断报告（FEAT-04，只读聚合用例 → 可复制文本）。
+/// 失败项与占用进程如实展示，不谎报成功。
 /// </summary>
 public partial class ToolsViewModel : ObservableObject
 {
     private readonly CrossCacheService _crossCleaner;
+    private readonly IDiagnosticsService _diagnostics;
     private readonly ILogger<ToolsViewModel> _logger;
     private readonly ExclusiveOperationRunner _runner;
+    private DiagnosticsReport? _lastReport;
 
     public ToolsViewModel(
         CrossCacheService crossCleaner,
+        IDiagnosticsService diagnostics,
         UiBusyTracker tracker,
         ILogger<ToolsViewModel> logger)
     {
         _crossCleaner = crossCleaner;
+        _diagnostics = diagnostics;
         _logger = logger;
         _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LastMessage = message);
     }
@@ -40,6 +46,21 @@ public partial class ToolsViewModel : ObservableObject
     [ObservableProperty]
     public partial bool CanIgnoreRunning { get; set; }
 
+    /// <summary>诊断报告文本（生成后可复制；尚未生成为空字符串）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasReport))]
+    public partial string ReportText { get; set; } = string.Empty;
+
+    /// <summary>报告区是否可见（已生成过报告）。</summary>
+    public bool HasReport => !string.IsNullOrEmpty(ReportText);
+
+    /// <summary>脱敏开关：隐藏运行用户名与绝对路径。只按已生成的报告重画，不重新查询。</summary>
+    [ObservableProperty]
+    public partial bool MaskSensitiveInfo { get; set; }
+
+    /// <summary>切换脱敏不重新查询，只按最后一次生成的报告重画。</summary>
+    partial void OnMaskSensitiveInfoChanged(bool value) => RenderReport();
+
     /// <summary>Cross 清理（自动探测或使用手动路径）。</summary>
     [RelayCommand(CanExecute = nameof(CanRun))]
     private async Task CleanCrossAsync() => await CleanCrossCoreAsync(ignoreRunningProcesses: false);
@@ -47,6 +68,20 @@ public partial class ToolsViewModel : ObservableObject
     /// <summary>忽略运行中的 League 进程并重试（仅在用户点击该按钮时置位 IgnoreRunningProcesses）。</summary>
     [RelayCommand(CanExecute = nameof(CanRun))]
     private async Task CleanCrossIgnoreRunningAsync() => await CleanCrossCoreAsync(ignoreRunningProcesses: true);
+
+    /// <summary>生成自检诊断报告（FEAT-04）：只读聚合用例 → 可复制文本；不写盘、不改任何系统状态。</summary>
+    [RelayCommand(CanExecute = nameof(CanRun))]
+    private async Task GenerateDiagnosticsAsync() =>
+        await _runner.RunAsync(
+            "生成自检诊断报告",
+            async () =>
+            {
+                _lastReport = await Task.Run(_diagnostics.GetReport);
+                RenderReport();
+                return null;
+            },
+            NotifyCommands,
+            failureMessage: message => $"生成诊断报告失败：{message}");
 
     private bool CanRun() => !IsBusy;
 
@@ -66,13 +101,17 @@ public partial class ToolsViewModel : ObservableObject
                 ApplyCrossResult(result);
                 return null;
             },
-            NotifyCleanCommands);
+            NotifyCommands);
 
-    private void NotifyCleanCommands()
+    private void NotifyCommands()
     {
         CleanCrossCommand.NotifyCanExecuteChanged();
         CleanCrossIgnoreRunningCommand.NotifyCanExecuteChanged();
+        GenerateDiagnosticsCommand.NotifyCanExecuteChanged();
     }
+
+    private void RenderReport() =>
+        ReportText = _lastReport is null ? string.Empty : DiagnosticsReportText.Build(_lastReport, MaskSensitiveInfo);
 
     private void ApplyCrossResult(CrossCleanResult result)
     {

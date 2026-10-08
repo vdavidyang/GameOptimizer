@@ -1,9 +1,11 @@
+using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Status;
 using GameOptimizer.Windows.IO;
 using GameOptimizer.Worker.Tests.TestInfrastructure;
 using Microsoft.Extensions.Logging;
@@ -112,12 +114,48 @@ public sealed class CommandRouterTests
     }
 
     [Fact]
-    public void Run_SelfCheck_DoesNotTouchSystemState()
+    public void Run_SelfCheck_ProducesReportThroughTheUseCaseSeam()
     {
+        // FEAT-04：selfcheck 经 IWorkerUseCases.SelfCheck 取报告并逐节留痕；
+        // 仍然不触碰回调 / 迁移 / 卸载等任何写面。
         var useCases = new FakeWorkerUseCases();
+        var logger = new CollectingLogger();
 
-        Assert.Equal(WorkerExitCodes.Success, Run(useCases, SelfCheckCommand));
-        Assert.Empty(useCases.Calls);
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, SelfCheckCommand));
+        Assert.Equal([nameof(FakeWorkerUseCases.SelfCheck)], useCases.Calls);
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[版本]：1.0.0"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[系统能力]：逻辑处理器 8，反作弊末核绑定 支持"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[反作弊订阅]：filter / consumer / binding 三要素齐全"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[相关性订阅]：filter / consumer / binding 三要素齐全"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[电源计划]：已创建并激活"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[IFEO 备份]：1 个进程（testgame.exe）"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, $"selfcheck[Worker]：存在（{FakeWorkerUseCases.DefaultWorkerPath}）"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[数据目录 ACL]：已加固（SYSTEM / Administrators 完全控制，Users 只读，继承已关闭）"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[配置]：来源 games.json（游戏 1 项，反作弊 1 项）"), string.Join(" | ", logger.Entries));
+    }
+
+    [Fact]
+    public void Run_SelfCheck_FailedSectionsAreLoggedButExitStaysZero()
+    {
+        // selfcheck 是诊断不是修复：报告产出即 0；分节失败按级别如实留痕（Error / Warning）。
+        var useCases = new FakeWorkerUseCases
+        {
+            SelfCheckResult = FakeWorkerUseCases.HealthySelfCheck(
+                system: DiagnosticsSection<SystemCapabilities>.Fail("注入的查询失败"),
+                antiCheatWmi: WmiSubscriptionState.Failed(
+                    KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName, "注入的 WMI 查询失败"),
+                ifeoBackups: DiagnosticsSection<IReadOnlyList<string>>.Fail("注入的备份枚举失败")),
+        };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, SelfCheckCommand));
+
+        Assert.True(logger.Has(LogLevel.Error, "selfcheck[系统能力]：查询失败：注入的查询失败"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Error, "selfcheck[反作弊订阅]：查询失败：注入的 WMI 查询失败"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Error, "selfcheck[IFEO 备份]：查询失败：注入的备份枚举失败"), string.Join(" | ", logger.Entries));
+        // 其余分节照常留痕，报告完整。
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[相关性订阅]：filter / consumer / binding 三要素齐全"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[配置]：来源 games.json（游戏 1 项，反作弊 1 项）"), string.Join(" | ", logger.Entries));
     }
 
     [Fact]

@@ -1,8 +1,10 @@
+using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Status;
 using GameOptimizer.Windows.IO;
 using GameOptimizer.Windows.SystemInterop;
 
@@ -45,4 +47,15 @@ internal sealed class WorkerUseCases : IWorkerUseCases
             new WmiSubscriptionManager(),
             new IfeoPriorityStore(),
             new PowerPlanService(new PowerPlanAdapter(), new PowerPlanStateStore())).Run();
+
+    public DiagnosticsReport SelfCheck() =>
+        new DiagnosticsService(
+            new WmiSubscriptionInspector(),
+            new PowerPlanInspector(),
+            new IfeoPriorityStore(),
+            new WindowsSystemInformation(),
+            new JsonGameSettingsStore(_locations.GamesJsonPath),
+            _locations,
+            new DataDirectoryAclInspector(),
+            new WorkerInstallation(WorkerPath ?? string.Empty)).GetReport();
 }

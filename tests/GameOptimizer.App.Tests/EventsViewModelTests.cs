@@ -168,8 +168,10 @@ public sealed class EventsViewModelTests
         var vm = harness.CreateEventsViewModel(events, new FakeGameDataLocations());
 
         var first = vm.RefreshCommand.ExecuteAsync(null);
-        await TestWait.UntilAsync(() => vm.IsBusy, "读取进入忙碌");
+        // IsBusy 在同步前缀就置位，早于 Task.Run 里的读取真正开始 —— 以"读取已进入"为同步点。
+        await TestWait.UntilAsync(() => events.ReadCalls == 1, "读取已进入");
 
+        Assert.True(vm.IsBusy);
         Assert.True(harness.Tracker.IsBusy);
         Assert.False(vm.RefreshCommand.CanExecute(null));
         vm.RefreshCommand.Execute(null);

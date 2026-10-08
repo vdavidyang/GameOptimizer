@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using GameOptimizer.Core.CrossClean;
+using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.IO;
@@ -635,4 +636,114 @@ internal sealed class FakeOptimizationEventLog : IOptimizationEventLog
 
         return [.. Events];
     }
+}
+
+/// <summary>
+/// 内存版数据目录 ACL 检查器（FEAT-04）：返回注入的状态并回溯调用，
+/// 使诊断报告的 ACL 分节可确定性驱动（真实实现读 DACL，不进默认测试组）。
+/// </summary>
+internal sealed class FakeDataDirectoryAclInspector : IDataDirectoryAclInspector
+{
+    /// <summary>默认返回与安装器 icacls 同基线的"已加固"现场。</summary>
+    public DataDirectoryAclStatus Status { get; set; } = new()
+    {
+        DirectoryExists = true,
+        InheritanceDisabled = true,
+        SystemFullControl = true,
+        AdministratorsFullControl = true,
+        UsersReadOnly = true,
+    };
+
+    public int Calls { get; private set; }
+
+    public string? LastDirectory { get; private set; }
+
+    public DataDirectoryAclStatus Inspect(string dataDirectory)
+    {
+        Calls++;
+        LastDirectory = dataDirectory;
+        return Status;
+    }
+}
+
+/// <summary>
+/// 诊断服务替身（FEAT-04）：返回注入的报告并计数 —— 用于锁定"脱敏只重画不重读"与
+/// "忙碌门控"这类只关心调用次数的用例；需要真实分节折算的用例走布景里的真实
+/// <see cref="DiagnosticsService"/>。
+/// </summary>
+internal sealed class FakeDiagnosticsService : IDiagnosticsService
+{
+    public DiagnosticsReport Result { get; set; } = DiagnosticsReportFixtures.HealthyReport();
+
+    public int Calls { get; private set; }
+
+    public DiagnosticsReport GetReport()
+    {
+        Calls++;
+        return Result;
+    }
+}
+
+/// <summary>诊断报告测试现场（FEAT-04）：各分节可逐项覆盖的可调构造，App 呈现测试与 Worker 假接缝共用同一形状。</summary>
+internal static class DiagnosticsReportFixtures
+{
+    public const string TesterName = "tester";
+    public const string TesterDataDirectory = @"C:\ProgramData\GameOptimizer";
+
+    public static DiagnosticsReport HealthyReport(
+        string version = "1.0.0",
+        int logicalProcessors = 8,
+        string? workerPath = AppTestHarness.WorkerExePath,
+        bool workerExists = false) => Report(
+            version: version,
+            system: DiagnosticsSection<SystemCapabilities>.Ok(new SystemCapabilities(logicalProcessors)),
+            worker: DiagnosticsSection<WorkerDiagnostics>.Ok(new WorkerDiagnostics(workerPath, Exists: workerExists)));
+
+    /// <summary>构造报告；未指定的分节取健康默认值，分节参数可整体注入（含失败分节）。</summary>
+    public static DiagnosticsReport Report(
+        string version = "1.0.0",
+        string? userName = TesterName,
+        bool isElevated = true,
+        string? dataDirectory = TesterDataDirectory,
+        DiagnosticsSection<SystemCapabilities>? system = null,
+        WmiSubscriptionState? antiCheatWmi = null,
+        WmiSubscriptionState? gameAffinityWmi = null,
+        PowerPlanStatus? powerPlan = null,
+        DiagnosticsSection<IReadOnlyList<string>>? ifeoBackups = null,
+        DiagnosticsSection<WorkerDiagnostics>? worker = null,
+        DataDirectoryAclStatus? acl = null,
+        DiagnosticsSection<SettingsDiagnostics>? settings = null) => new()
+    {
+        Version = version,
+        GeneratedAt = DateTimeOffset.Now,
+        UserName = userName ?? string.Empty,
+        IsElevated = isElevated,
+        DataDirectory = dataDirectory ?? string.Empty,
+        System = system ?? DiagnosticsSection<SystemCapabilities>.Ok(new SystemCapabilities(8)),
+        AntiCheatWmi = antiCheatWmi ?? CompleteState(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName),
+        GameAffinityWmi = gameAffinityWmi ?? CompleteState(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName),
+        PowerPlan = powerPlan ?? new PowerPlanStatus { Exists = true, Guid = KnownIdentifiers.GamePowerPlanGuid, IsActive = true },
+        IfeoBackups = ifeoBackups ?? DiagnosticsSection<IReadOnlyList<string>>.Ok(["game1.exe", "game2.exe"]),
+        Worker = worker ?? DiagnosticsSection<WorkerDiagnostics>.Ok(
+            new WorkerDiagnostics(AppTestHarness.WorkerExePath, Exists: false)),
+        DataDirectoryAcl = acl ?? new DataDirectoryAclStatus
+        {
+            DirectoryExists = true,
+            InheritanceDisabled = true,
+            SystemFullControl = true,
+            AdministratorsFullControl = true,
+            UsersReadOnly = true,
+        },
+        Settings = settings ?? DiagnosticsSection<SettingsDiagnostics>.Ok(
+            new SettingsDiagnostics(SettingsSource.File, null, [], 2, 1)),
+    };
+
+    private static WmiSubscriptionState CompleteState(string filterName, string consumerName) => new()
+    {
+        FilterName = filterName,
+        ConsumerName = consumerName,
+        FilterExists = true,
+        ConsumerExists = true,
+        BindingExists = true,
+    };
 }

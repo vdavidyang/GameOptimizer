@@ -1,8 +1,10 @@
+using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Status;
 
 namespace GameOptimizer.Worker.Tests.TestInfrastructure;
 
@@ -30,6 +32,7 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
     public RuntimeOptimizationResult GameAffinityResult { get; init; } = OptimizationCompleted();
     public WmiMigrationResult MigrateResult { get; init; } = MigrationSucceeded();
     public UninstallResult UninstallResult { get; init; } = UninstallSucceeded();
+    public DiagnosticsReport SelfCheckResult { get; init; } = HealthySelfCheck();
 
     /// <summary>按调用顺序记录进入过的接缝方法。</summary>
     public IReadOnlyList<string> Calls => _calls;
@@ -37,6 +40,49 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
     public IReadOnlyList<AntiCheatDefinition>? ReceivedAntiCheatTargets { get; private set; }
     public IReadOnlyList<GameDefinition>? ReceivedGames { get; private set; }
     public string? ReceivedMigrateWorkerPath { get; private set; }
+
+    /// <summary>selfcheck 的健康报告现场（分节可注入失败以锁定日志留痕）。</summary>
+    public static DiagnosticsReport HealthySelfCheck(
+        DiagnosticsSection<SystemCapabilities>? system = null,
+        WmiSubscriptionState? antiCheatWmi = null,
+        DiagnosticsSection<IReadOnlyList<string>>? ifeoBackups = null) => new()
+    {
+        Version = "1.0.0",
+        GeneratedAt = DateTimeOffset.Now,
+        UserName = "tester",
+        IsElevated = true,
+        DataDirectory = @"C:\ProgramData\GameOptimizer",
+        System = system ?? DiagnosticsSection<SystemCapabilities>.Ok(new SystemCapabilities(8)),
+        AntiCheatWmi = antiCheatWmi ?? new WmiSubscriptionState
+        {
+            FilterName = KnownIdentifiers.AntiCheatWmiFilterName,
+            ConsumerName = KnownIdentifiers.AntiCheatWmiConsumerName,
+            FilterExists = true,
+            ConsumerExists = true,
+            BindingExists = true,
+        },
+        GameAffinityWmi = new WmiSubscriptionState
+        {
+            FilterName = KnownIdentifiers.GameAffinityWmiFilterName,
+            ConsumerName = KnownIdentifiers.GameAffinityWmiConsumerName,
+            FilterExists = true,
+            ConsumerExists = true,
+            BindingExists = true,
+        },
+        PowerPlan = new PowerPlanStatus { Exists = true, Guid = KnownIdentifiers.GamePowerPlanGuid, IsActive = true },
+        IfeoBackups = ifeoBackups ?? DiagnosticsSection<IReadOnlyList<string>>.Ok(["testgame.exe"]),
+        Worker = DiagnosticsSection<WorkerDiagnostics>.Ok(new WorkerDiagnostics(DefaultWorkerPath, Exists: true)),
+        DataDirectoryAcl = new DataDirectoryAclStatus
+        {
+            DirectoryExists = true,
+            InheritanceDisabled = true,
+            SystemFullControl = true,
+            AdministratorsFullControl = true,
+            UsersReadOnly = true,
+        },
+        Settings = DiagnosticsSection<SettingsDiagnostics>.Ok(
+            new SettingsDiagnostics(SettingsSource.File, null, [], 1, 1)),
+    };
 
     public static RuntimeOptimizationResult OptimizationCompleted(params ProcessOptimizationResult[] items) =>
         new(EnvironmentSupported: true, UnsupportedReason: null, items);
@@ -96,5 +142,11 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
     {
         _calls.Add(nameof(Uninstall));
         return UninstallResult;
+    }
+
+    public DiagnosticsReport SelfCheck()
+    {
+        _calls.Add(nameof(SelfCheck));
+        return SelfCheckResult;
     }
 }
