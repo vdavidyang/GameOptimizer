@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Settings;
 using Xunit;
 
@@ -100,5 +101,130 @@ public sealed class GameSettingsServiceTests : IDisposable
 
         Assert.False(save.Succeeded);
         Assert.Contains("未找到", save.Error);
+    }
+
+    // ---- 反作弊增补与批量形态（FEAT-02） ----
+
+    [Fact]
+    public void AddAntiCheat_ValidEntry_PersistsToFile()
+    {
+        var save = _service.AddAntiCheat(new AntiCheatDefinition { Name = "第三方反作弊", Process = "BEService", Priority = AntiCheatPriority.Idle });
+
+        Assert.True(save.Succeeded, save.Error);
+        var reloaded = _service.Load();
+        Assert.Contains(reloaded.Settings.AntiCheat, entry => entry.Process == "BEService" && entry.Priority == AntiCheatPriority.Idle);
+    }
+
+    [Fact]
+    public void AddAntiCheat_DuplicateProcessName_RejectedCaseInsensitively()
+    {
+        var first = _service.AddAntiCheat(new AntiCheatDefinition { Name = "A", Process = "BEService", Priority = AntiCheatPriority.Idle });
+
+        var second = _service.AddAntiCheat(new AntiCheatDefinition { Name = "B", Process = "beservice", Priority = AntiCheatPriority.Idle });
+
+        Assert.True(first.Succeeded, first.Error);
+        Assert.False(second.Succeeded);
+        Assert.Contains("相同进程名", second.Error);
+    }
+
+    [Fact]
+    public void AddAntiCheat_InvalidEntry_RejectedWithoutWrite()
+    {
+        var save = _service.AddAntiCheat(new AntiCheatDefinition { Name = "", Process = "x", Priority = AntiCheatPriority.Idle });
+
+        Assert.False(save.Succeeded);
+        Assert.Contains("反作弊条目无效", save.Error);
+        Assert.False(File.Exists(_filePath));
+    }
+
+    [Fact]
+    public void AddGames_MixedBatch_FoldsPerEntryOutcome()
+    {
+        // 起点是内置兜底列表（无 games.json 时 Load 即回退默认），断言只针对本用例涉及的条目。
+        _service.AddGame(new GameDefinition { Name = "既有", Process = "existing.exe", Cpu = CpuPriority.High, Io = IoPriority.High });
+
+        var batch = _service.AddGames(
+        [
+            new GameDefinition { Name = "新增一", Process = "new1.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+            new GameDefinition { Name = "重复既有", Process = "EXISTING.EXE", Cpu = CpuPriority.High, Io = IoPriority.High },
+            new GameDefinition { Name = "重复批内", Process = "new1.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+            new GameDefinition { Name = "", Process = "invalid.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+            new GameDefinition { Name = "新增二", Process = "new2.exe", Cpu = CpuPriority.AboveNormal, Io = IoPriority.Normal },
+        ]);
+
+        // 逐条折算：新增成功 / 与既有列表重复跳过 / 与批内先到条目重复跳过 / 无效失败 / 新增成功。
+        Assert.Equal(
+            [OperationStatus.Succeeded, OperationStatus.Skipped, OperationStatus.Skipped, OperationStatus.Failed, OperationStatus.Succeeded],
+            batch.Items.Select(i => i.Status));
+        // 目标名取条目名；条目名为空时回退进程名（无效条目也必须能被回显定位）。
+        Assert.Equal(["新增一", "重复既有", "重复批内", "invalid.exe", "新增二"], batch.Items.Select(i => i.Target));
+        Assert.Equal(2, batch.SucceededCount);
+        Assert.Equal(2, batch.SkippedCount);
+        Assert.Equal(1, batch.FailedCount);
+        Assert.True(batch.HasFailures);
+
+        // 重复与无效条目不改动列表（各进程名恰好一份）；无效条目按校验错误报告原因。
+        var games = _service.Load().Settings.Games;
+        Assert.Single(games, g => string.Equals(g.Process, "new1.exe", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(games, g => string.Equals(g.Process, "existing.exe", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(games, g => g.Process == "new2.exe" && g.Cpu == CpuPriority.AboveNormal);
+        Assert.DoesNotContain(games, g => g.Process == "invalid.exe");
+        Assert.Contains("已存在相同进程名的游戏条目", batch.Items[1].Message);
+        Assert.Contains("游戏条目无效", batch.Items[3].Message);
+    }
+
+    [Fact]
+    public void AddAntiCheats_MixedBatch_FoldsPerEntryOutcome()
+    {
+        var batch = _service.AddAntiCheats(
+        [
+            new AntiCheatDefinition { Name = "新增反作弊", Process = "BEService", Priority = AntiCheatPriority.Idle },
+            new AntiCheatDefinition { Name = "重复", Process = "BESERVICE", Priority = AntiCheatPriority.Idle },
+        ]);
+
+        Assert.Equal([OperationStatus.Succeeded, OperationStatus.Skipped], batch.Items.Select(i => i.Status));
+        Assert.Single(_service.Load().Settings.AntiCheat, a => string.Equals(a.Process, "BEService", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void AddGames_EmptyBatch_WritesNothing()
+    {
+        var batch = _service.AddGames([]);
+
+        Assert.Empty(batch.Items);
+        Assert.Equal(0, batch.SucceededCount + batch.FailedCount + batch.SkippedCount);
+        Assert.False(File.Exists(_filePath));
+    }
+
+    [Fact]
+    public void AddGames_SaveFailure_ReportsEveryEntryAsFailedWithoutClaimingSuccess()
+    {
+        var store = new FakeStore { SaveFails = true };
+
+        var batch = new GameSettingsService(store).AddGames(
+        [
+            new GameDefinition { Name = "一", Process = "one.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+            new GameDefinition { Name = "二", Process = "two.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+        ]);
+
+        Assert.All(batch.Items, item => Assert.Equal(OperationStatus.Failed, item.Status));
+        Assert.Contains("保存失败", batch.Items[0].Message);
+        Assert.Equal(2, store.SaveCalls);
+    }
+
+    /// <summary>内存存储：专门驱动"保存失败如实报告、不谎报成功"分支（真实实现无注入面）。</summary>
+    private sealed class FakeStore : IGameSettingsStore
+    {
+        public bool SaveFails { get; init; }
+
+        public int SaveCalls { get; private set; }
+
+        public SettingsLoadResult Load() => new() { Settings = new OptimizerSettings() };
+
+        public SettingsSaveResult Save(OptimizerSettings settings)
+        {
+            SaveCalls++;
+            return SaveFails ? SettingsSaveResult.Fail("注入的保存失败") : SettingsSaveResult.Ok;
+        }
     }
 }

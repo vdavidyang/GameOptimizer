@@ -40,10 +40,11 @@
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
                 <Button Content="新增游戏" Style="{ThemeResource AccentButtonStyle}" Click="OnAddGameClick" />
+                <Button Content="添加预设" Click="OnAddPresetClick" />
                 <Button Command="{x:Bind ViewModel.SetAllPrioritiesCommand}" Content="全部写入" />
                 <Button Command="{x:Bind ViewModel.RemoveAllPrioritiesCommand}" Content="全部恢复" />
             </StackPanel>
-            <TextBlock Grid.Column="1" Text="开关 = 该进程 IFEO 优先级的真实写入状态；新增/编辑/删除自动保存 games.json。"
+            <TextBlock Grid.Column="1" Text="开关 = 该进程 IFEO 优先级的真实写入状态；新增/编辑/删除/添加预设自动保存 games.json。"
                        Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
         </Grid>
 

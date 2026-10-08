@@ -9,6 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Game / anti-cheat preset library (engineering review FEAT-02)**: the game
+  priority page gains an "add preset" dialog listing a built-in catalog
+  (`GamePresetCatalog`, 30 games + 8 anti-cheat entries) so a list entry no
+  longer has to be typed in by hand. Selecting entries writes them through the
+  existing Core use cases — each entry goes through the same
+  `GameSettingsValidator` check, case-insensitive process-name de-duplication
+  and atomic `games.json` save as the manual "add game" path — and the outcome
+  is folded per entry: newly added, skipped as already present (with the target
+  names echoed in the page message, not silently dropped) or failed (invalid
+  entry / save failure, with the reason). Because anti-cheat entries previously
+  had no CRUD use case at all (they only came from the built-in fallback and
+  the legacy import), `GameSettingsService` gained `AddAntiCheat` in exactly
+  the `AddGame` shape plus the batch forms `AddGames` / `AddAntiCheats`. The
+  catalog is **independent of `DefaultSettings`** — the fallback list is what
+  the tool runs on when `games.json` is missing, the catalog is what the user
+  may choose from; every fallback entry is also available as a preset (so a
+  deleted default can be added back), the fallback file itself is untouched,
+  and a test pins that. Adding presets deliberately **writes only the
+  configuration**: no WMI subscription is enabled or reconciled on this path
+  (the subscription's monitored list converges through the existing startup
+  reconciliation), no power plan is touched — pinned by an App test asserting
+  zero WMI calls (reverse verification confirmed the assertion discriminates).
+  Covered by 13 Core cases (catalog self-consistency and the batch three-state
+  folding, including "empty batch writes nothing" and "save failure never
+  claims success") and 5 App cases (the Core-only path with no subscription
+  writes, duplicate echo, invalid entry keeping the dialog open, empty
+  selection, busy rejection). The UI itself was not smoke-tested on a real
+  machine (the build is `requireAdministrator` and no interactive session was
+  available) — visibility evidence is the App interaction regression, same
+  handling as MAINT-02 / FEAT-01. (2026-10-08)
+
 - **Optimization-events panel (engineering review FEAT-01, form B)**: the
   unattended WMI callbacks now leave a machine-level **structured** outcome
   record next to the logs —

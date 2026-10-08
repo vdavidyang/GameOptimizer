@@ -247,6 +247,68 @@ public partial class GamePriorityViewModel : ObservableObject
             return null;
         }, NotifyBatchCommands);
 
+    /// <summary>
+    /// 批量添加预设（FEAT-02）：逐条经 <see cref="GameSettingsService.AddGames"/> /
+    /// <see cref="GameSettingsService.AddAntiCheats"/> 复用统一校验、进程名去重与原子保存，
+    /// 逐条折算结果并在提示条汇总（重复项按"已存在跳过"列出目标名，失败项列出原因）。
+    /// 本路径**只写配置**：不启用 / 不核对任何 WMI 订阅、不改电源计划（预设不自动启用订阅），
+    /// 订阅监控列表在下次启动的既有一致性核对中收敛。
+    /// 返回值：仅当有条目失败时返回汇总（供对话框保持打开并展示原因），否则 null（调用方关闭对话框）。
+    /// </summary>
+    public async Task<string?> AddPresetsAsync(
+        IReadOnlyList<GameDefinition> games,
+        IReadOnlyList<AntiCheatDefinition> antiCheat) =>
+        await _runner.RunAsync("添加预设条目", async () =>
+        {
+            if (games.Count == 0 && antiCheat.Count == 0)
+            {
+                return "未选择任何预设条目";
+            }
+
+            var items = new List<OperationItemResult>();
+            if (games.Count > 0)
+            {
+                items.AddRange(_settingsService.AddGames(games).Items);
+            }
+
+            if (antiCheat.Count > 0)
+            {
+                items.AddRange(_settingsService.AddAntiCheats(antiCheat).Items);
+            }
+
+            var summary = DescribePresetOutcome(items);
+            LastMessage = summary;
+            _logger.LogInformation("预设添加完成：{Summary}", summary);
+
+            await ReloadCoreAsync();
+            return items.Any(item => item.Status.IsFailure()) ? summary : null;
+        }, NotifyBatchCommands);
+
+    private static string DescribePresetOutcome(IReadOnlyList<OperationItemResult> items)
+    {
+        var parts = new List<string>();
+        var succeeded = items.Count(item => item.Status == OperationStatus.Succeeded);
+        var skipped = items.Where(item => item.Status == OperationStatus.Skipped).ToList();
+        var failed = items.Where(item => item.Status.IsFailure()).ToList();
+
+        if (succeeded > 0)
+        {
+            parts.Add($"新增 {succeeded} 项");
+        }
+
+        if (skipped.Count > 0)
+        {
+            parts.Add($"已存在跳过 {skipped.Count} 项（{string.Join("、", skipped.Select(item => item.Target))}）");
+        }
+
+        if (failed.Count > 0)
+        {
+            parts.Add($"失败 {failed.Count} 项（{ViewModelText.FailureDetails(failed)}）");
+        }
+
+        return $"预设添加完成：{string.Join("；", parts)}";
+    }
+
     // ---- 全部写入 / 全部恢复 ----
 
     [RelayCommand(CanExecute = nameof(CanModifyAll))]
