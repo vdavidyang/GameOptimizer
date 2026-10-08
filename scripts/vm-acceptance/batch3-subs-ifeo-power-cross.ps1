@@ -219,6 +219,76 @@ Check '进程关闭后清理成功' ($left2.Count -eq 0)
 Remove-Item $fakeRoot -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item $tmpHost -Recurse -Force -ErrorAction SilentlyContinue
 
+Section '5. 配置导出 / 导入（FEAT-03）：导出文件、差异预览、导入后订阅按新列表收敛与覆盖前备份'
+$dataDir = "$env:ProgramData\GameOptimizer"
+$gamesJson = "$dataDir\games.json"
+$exportFile = "$env:TEMP\goacc-export-config.json"
+$importFile = "$env:TEMP\goacc-import-config.json"
+$beforeJson = if (Test-Path $gamesJson) { Get-Content $gamesJson -Raw } else { $null }
+
+Write-Output '--- 5a. 导出：生成与 games.json 同 schema 的文件（预览后写入用户选定路径）---'
+& $harness add-test-processes | Out-Null
+& $harness config-export $exportFile
+Check '导出文件已生成' (Test-Path $exportFile)
+$exported = Get-Content $exportFile -Raw
+$exportParsed = $exported | ConvertFrom-Json
+Check '导出内容是当前根对象格式（schemaVersion/games/antiCheat）' `
+    ($null -ne $exportParsed.schemaVersion -and $null -ne $exportParsed.games -and $null -ne $exportParsed.antiCheat)
+Check '导出条目与机器级配置一致（含验收测试进程）' (($exportParsed.games | Where-Object { $_.Process -eq 'goacc-game-target.exe' }).Count -eq 1)
+$head = [System.IO.File]::ReadAllBytes($exportFile)[0..2]
+Check '导出文件为 UTF-8 无 BOM' (-not ($head[0] -eq 0xEF -and $head[1] -eq 0xBB -and $head[2] -eq 0xBF))
+
+Write-Output '--- 5b. 差异预览：只算差异、不写任何文件 ---'
+$hashBeforePreview = if (Test-Path $gamesJson) { (Get-FileHash $gamesJson -Algorithm SHA256).Hash } else { $null }
+$previewInput = @{
+    schemaVersion = 1
+    games = @(
+        @{ Name = '验收导入新游戏'; Process = 'goacc-import-new.exe'; Cpu = 3; Io = 3 }
+        @{ Name = '验收测试游戏改写'; Process = 'goacc-game-target.exe'; Cpu = 1; Io = 0 }
+        @{ Name = '无效条目'; Process = ''; Cpu = 3; Io = 3 }
+    )
+    antiCheat = @()
+} | ConvertTo-Json -Depth 6
+Set-Content -Path $importFile -Value $previewInput -Encoding UTF8
+$preview = (& $harness config-preview $importFile | Out-String)
+Write-Output $preview
+Check '预览报告新增 / 覆盖 / 无效三类' ($preview -match 'Added=1' -and $preview -match 'Overwrite=1' -and $preview -match 'Invalid=1')
+$hashAfterPreview = if (Test-Path $gamesJson) { (Get-FileHash $gamesJson -Algorithm SHA256).Hash } else { $null }
+Check '预览不写入 games.json（哈希不变）' ($hashBeforePreview -eq $hashAfterPreview)
+Check '预览不产生 Import 备份' ((Get-ChildItem $dataDir -Filter 'games.json.Import-*.bak' -ErrorAction SilentlyContinue).Count -eq 0)
+
+Write-Output '--- 5c. 导入：备份现文件 → 按进程名合并 → 相关性订阅按新列表核对重建 ---'
+& $harness enable-affinity $worker | Out-Null
+$importOut = (& $harness config-import $importFile | Out-String)
+Write-Output $importOut
+Check '导入已执行（Performed=True）' ($importOut -match 'Performed=True')
+$backup = Get-ChildItem $dataDir -Filter 'games.json.Import-*.bak' -ErrorAction SilentlyContinue | Select-Object -First 1
+Check '导入产生覆盖前备份（games.json.Import-<时间戳>.bak）' ($null -ne $backup)
+if ($backup) {
+    Check '备份内容为覆盖前的原文件' ((Get-Content $backup.FullName -Raw) -eq $beforeJson)
+    Write-Output '--- 备份文件 ACL（应与数据目录同口径：SYSTEM/Administrators 全控、Users 只读）---'
+    icacls $backup.FullName
+}
+$mergedJson = Get-Content $gamesJson -Raw | ConvertFrom-Json
+Check '新条目已加入机器级配置' (($mergedJson.games | Where-Object { $_.Process -eq 'goacc-import-new.exe' }).Count -eq 1)
+Check '同名条目按导入文件覆盖（Cpu=1）' ((($mergedJson.games | Where-Object { $_.Process -eq 'goacc-game-target.exe' }).Cpu) -eq 1)
+Check '导入文件里没有的现有条目保持不变（反作弊条目仍在）' `
+    (($mergedJson.antiCheat | Where-Object { $_.Process -eq 'goacc-anti-target.exe' }).Count -eq 1)
+$inspAfterImport = (& $harness inspect | Out-String)
+Check '导入后相关性订阅 WQL 已按新列表收敛（含新进程）' ($inspAfterImport -match [regex]::Escape('goacc-import-new.exe'))
+Check '导入后相关性订阅仍三件套完整' ($inspAfterImport -match '\[相关性\][\s\S]*IsComplete=True')
+
+Write-Output '--- 5d. 清理：停用订阅、还原配置（备份即回滚源）---'
+& $harness disable-affinity | Out-Null
+if ($null -ne $beforeJson) {
+    Set-Content -Path $gamesJson -Value $beforeJson -Encoding UTF8 -NoNewline
+    Check '已用导入前内容还原 games.json' ((Get-Content $gamesJson -Raw) -eq $beforeJson)
+} else {
+    & $harness remove-test-processes | Out-Null
+    Write-Output '导入前不存在 games.json：已移除验收测试进程'
+}
+Remove-Item $exportFile, $importFile -Force -ErrorAction SilentlyContinue
+
 Section '批次3 结束'
 Write-Output "FAILURES=$script:failures"
 Stop-Transcript | Out-Null

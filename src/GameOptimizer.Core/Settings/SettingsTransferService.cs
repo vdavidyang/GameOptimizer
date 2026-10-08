@@ -1,0 +1,458 @@
+using System.Text;
+using System.Text.Json;
+using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Operations;
+using GameOptimizer.Core.Optimization;
+
+namespace GameOptimizer.Core.Settings;
+
+/// <summary>
+/// 导出内容（预览后写入）：与 games.json 同 schema 的完整文本 + 条目计数。
+/// 预览与写盘共用同一份文本，因此"用户确认时看到的内容"与"落盘的内容"逐字节相同。
+/// </summary>
+public sealed record SettingsExportContent(string Text, int GamesExported, int AntiCheatExported);
+
+/// <summary>
+/// 导入候选文件的读取与逐条校验结果（FEAT-03 确认前的差异预览）。语义：
+/// <list type="bullet">
+/// <item><see cref="Items"/> 复用 <see cref="OperationStatus"/> 既有三态词汇，对应预览的三类结局：
+/// <c>Succeeded</c> = 将新增、<c>Skipped</c> = 与现有条目同名（按备注区分"无需改动"与"按导入文件覆盖"）、
+/// <c>Failed</c> = 无效条目（校验不通过或文件内重复进程名）。</item>
+/// <item><see cref="Candidate"/> 只含**需要写入的条目**（新增 + 同名但配置不同的）；同名同值的条目
+/// 与无效条目都不在内——确认后写入的正是这份候选，未确认时它不落盘。</item>
+/// <item><see cref="Error"/> 非空表示候选文件本身不可用（不存在 / 不可读 / 非当前 schema 的对象格式），
+/// 此时没有任何可确认的内容。</item>
+/// </list>
+/// </summary>
+public sealed record SettingsImportPreview
+{
+    public required string SourcePath { get; init; }
+
+    /// <summary>候选文件不可用的原因；非空表示预览失败（<see cref="Succeeded"/> 为 false）。</summary>
+    public string? Error { get; init; }
+
+    /// <summary>确认后写入的条目（新增 + 同名覆盖），按导入文件顺序，已按进程名去重。</summary>
+    public OptimizerSettings Candidate { get; init; } = new();
+
+    /// <summary>逐条差异（复用 <see cref="OperationStatus"/> 三态与 Notes 式备注，不新建分类类型）。</summary>
+    public BatchOperationResult Items { get; init; } = new([]);
+
+    /// <summary>同名同值、确认后无需改动的条目数（三态里同样记为 <c>Skipped</c>）。</summary>
+    public int UnchangedCount { get; init; }
+
+    /// <summary>同名但配置不同、确认后会覆盖的条目数（与 <see cref="UnchangedCount"/> 共同构成 <see cref="ConflictCount"/>）。</summary>
+    public int OverwriteCount { get; init; }
+
+    public bool Succeeded => Error is null;
+
+    public int AddedCount => Items.SucceededCount;
+
+    /// <summary>同名条目总数（"覆盖"与"同值无需改动"两种，本条数与原因在 <see cref="Items"/> 里逐条给出）。</summary>
+    public int ConflictCount => Items.SkippedCount;
+
+    public int InvalidCount => Items.FailedCount;
+
+    /// <summary>确认后实际会发生的写入条目数（新增 + 同名覆盖）。</summary>
+    public int WritableCount => Candidate.Games.Count + Candidate.AntiCheat.Count;
+}
+
+/// <summary>
+/// 导入应用结果（用户在差异预览上确认之后）。<see cref="Performed"/> 为 false 时
+/// <see cref="Reason"/> 说明原因且机器级配置未被修改；<see cref="BackupPath"/> 是覆盖前对现文件的备份
+/// （现文件不存在时为 null）；<see cref="Notes"/> 承载"导入已写入但后续步骤未完成"这类备注。
+/// </summary>
+public sealed record SettingsImportResult(
+    bool Performed,
+    string? Reason,
+    int GamesImported,
+    int AntiCheatImported,
+    string? BackupPath,
+    IReadOnlyList<string> Notes)
+{
+    public static SettingsImportResult Skipped(string reason) => new(false, reason, 0, 0, null, []);
+}
+
+/// <summary>
+/// 配置导出 / 导入用例（FEAT-03）：把机器级游戏列表导出为与 <c>games.json</c> 同 schema 的文件，
+/// 或把候选文件合并回机器级配置。语义要点：
+/// <list type="bullet">
+/// <item><b>导出</b>先用与存储同一写入器序列化（<see cref="JsonGameSettingsStore.Serialize"/>）供用户预览，
+/// 确认后才写盘（UTF-8 无 BOM）。预览步骤不产生任何文件。</item>
+/// <item><b>导入</b>先读取候选文件并按与 <c>Load</c> 同一份映射逐条校验（
+/// <see cref="JsonGameSettingsStore.MapGame"/> / <see cref="JsonGameSettingsStore.MapAntiCheat"/>），
+/// 产出差异预览；用户确认后才写盘，且写盘前**先备份**现文件（<c>games.json.Import-&lt;时间戳&gt;.bak</c>，
+/// 与既有备份命名同一形态）；备份失败即取消导入，不留下无法回退的覆盖。</item>
+/// <item><b>合并语义</b>是按进程名（大小写不敏感）合并，不是整体替换：导入文件里没有的现有条目保持不变；
+/// 同名条目以导入文件的值为准（预览里如实标注为"覆盖"）；同名同值的条目不动；无效条目跳过并逐条回显原因。</item>
+/// <item><b>导入成功后</b>按新配置核对两类订阅（与页面保存同一条收敛路径：订阅开启且漂移才重建，
+/// 未开启时只读无操作）。核对失败只记备注，不回滚已写入的配置。</item>
+/// <item>文件读写落在本类（与 <see cref="JsonGameSettingsStore"/>、<see cref="LegacyUserSettingsImporter"/>
+/// 同形：Core 掌握配置格式与文件读写）；**文件选择**（用户选定路径）属呈现层的 WinUI 选择器。</item>
+/// </list>
+/// </summary>
+public sealed class SettingsTransferService
+{
+    /// <summary>导入前备份的命名原因（<c>games.json.Import-&lt;时间戳&gt;.bak</c>）。</summary>
+    public const string ImportBackupReason = "Import";
+
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
+    private readonly string _settingsFilePath;
+    private readonly IGameSettingsStore _store;
+    private readonly AntiCheatSubscriptionRefresher _antiCheatRefresher;
+    private readonly GameAffinitySubscriptionRefresher _affinityRefresher;
+    private readonly WorkerInstallation _worker;
+
+    public SettingsTransferService(
+        string settingsFilePath,
+        IGameSettingsStore store,
+        AntiCheatSubscriptionRefresher antiCheatRefresher,
+        GameAffinitySubscriptionRefresher affinityRefresher,
+        WorkerInstallation worker)
+    {
+        _settingsFilePath = settingsFilePath;
+        _store = store;
+        _antiCheatRefresher = antiCheatRefresher;
+        _affinityRefresher = affinityRefresher;
+        _worker = worker;
+    }
+
+    /// <summary>按 games.json 格式生成导出内容（不写盘；预览与写入共用此文本）。</summary>
+    public SettingsExportContent BuildExportContent(OptimizerSettings settings) => new(
+        JsonGameSettingsStore.Serialize(settings),
+        settings.Games.Count,
+        settings.AntiCheat.Count);
+
+    /// <summary>把已预览的导出内容写入用户选定路径（UTF-8 无 BOM，非 ASCII 不转义）。</summary>
+    public OperationResult WriteExport(string targetPath, SettingsExportContent content)
+    {
+        try
+        {
+            File.WriteAllText(targetPath, content.Text, Utf8NoBom);
+            return OperationResult.Ok;
+        }
+        catch (Exception ex)
+        {
+            return OperationResult.Fail($"写入导出文件失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 读取候选文件并与当前配置计算差异（不写盘）。候选文件必须是当前根对象格式。
+    /// </summary>
+    public SettingsImportPreview PreviewImport(string sourcePath)
+    {
+        if (string.IsNullOrWhiteSpace(sourcePath))
+        {
+            return new SettingsImportPreview { SourcePath = sourcePath ?? string.Empty, Error = "导入文件路径为空" };
+        }
+
+        if (!File.Exists(sourcePath))
+        {
+            return new SettingsImportPreview { SourcePath = sourcePath, Error = $"导入文件不存在：{sourcePath}" };
+        }
+
+        string raw;
+        try
+        {
+            raw = File.ReadAllText(sourcePath);
+        }
+        catch (Exception ex)
+        {
+            return new SettingsImportPreview { SourcePath = sourcePath, Error = $"读取导入文件失败：{ex.Message}" };
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(raw, new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true,
+            });
+
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return new SettingsImportPreview
+                {
+                    SourcePath = sourcePath,
+                    Error = "导入文件不是当前 games.json 格式（根节点必须是对象；旧数组格式请交由升级导入处理）",
+                };
+            }
+
+            return BuildPreview(sourcePath, document.RootElement);
+        }
+        catch (JsonException ex)
+        {
+            return new SettingsImportPreview { SourcePath = sourcePath, Error = $"导入文件解析失败：{ex.Message}" };
+        }
+    }
+
+    /// <summary>
+    /// 应用已确认的导入：备份现文件 → 按进程名合并写回 → 按新配置核对两类订阅。
+    /// 未确认（未经 <see cref="PreviewImport"/> 的预览对象）不会写入任何数据。
+    /// </summary>
+    public SettingsImportResult ApplyImport(SettingsImportPreview preview)
+    {
+        if (!preview.Succeeded)
+        {
+            return SettingsImportResult.Skipped(preview.Error ?? "导入预览不可用，未修改任何数据");
+        }
+
+        if (preview.Candidate.Games.Count == 0 && preview.Candidate.AntiCheat.Count == 0)
+        {
+            return SettingsImportResult.Skipped(preview.Items.SkippedCount > 0
+                ? "导入文件与当前配置没有差异，未修改任何数据"
+                : "导入文件没有可用的有效条目，未修改任何数据");
+        }
+
+        var current = _store.Load().Settings;
+
+        // 覆盖现文件之前先备份（Imported 备份与既有 *.Legacy-*.bak / *.Invalid-*.bak 同一命名形态）；
+        // 备份失败即取消：宁可本次不导入，也不留下无法回退的覆盖。
+        string? backupPath = null;
+        if (File.Exists(_settingsFilePath))
+        {
+            try
+            {
+                backupPath = $"{_settingsFilePath}.{ImportBackupReason}-{DateTime.Now:yyyyMMdd-HHmmss}.bak";
+                File.Copy(_settingsFilePath, backupPath, overwrite: true);
+            }
+            catch (Exception ex)
+            {
+                return SettingsImportResult.Skipped($"写入前备份当前配置失败，已取消导入（当前配置未修改）：{ex.Message}");
+            }
+        }
+
+        var merged = Merge(current, preview.Candidate);
+        var save = _store.Save(merged);
+        if (!save.Succeeded)
+        {
+            var backupDetail = backupPath is null ? string.Empty : $"，备份保留在 {backupPath}";
+            return new SettingsImportResult(
+                false,
+                $"写入机器级配置失败（当前配置未修改{backupDetail}）：{save.Error}",
+                0,
+                0,
+                backupPath,
+                []);
+        }
+
+        var notes = new List<string>();
+        ReconcileSubscriptions(merged, notes);
+        return new SettingsImportResult(true, null, merged.Games.Count, merged.AntiCheat.Count, backupPath, notes);
+    }
+
+    private SettingsImportPreview BuildPreview(string sourcePath, JsonElement root)
+    {
+        var current = _store.Load().Settings;
+        var candidate = new OptimizerSettings();
+        var items = new List<OperationItemResult>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var counts = new DifferenceCounts();
+
+        Classify(
+            root,
+            "games",
+            "游戏",
+            JsonGameSettingsStore.MapGame,
+            current.Games,
+            game => game.Process,
+            candidate.Games.Add,
+            items,
+            seen,
+            counts,
+            SameGame);
+        Classify(
+            root,
+            "antiCheat",
+            "反作弊",
+            JsonGameSettingsStore.MapAntiCheat,
+            current.AntiCheat,
+            entry => entry.Process,
+            candidate.AntiCheat.Add,
+            items,
+            seen,
+            counts,
+            SameAntiCheat);
+
+        return new SettingsImportPreview
+        {
+            SourcePath = sourcePath,
+            Candidate = candidate,
+            Items = new BatchOperationResult(items),
+            UnchangedCount = counts.Unchanged,
+            OverwriteCount = counts.Overwrite,
+        };
+    }
+
+    /// <summary>
+    /// 逐条归类候选条目（复用 Load 的映射与校验）：无效 → Failed、文件内重复 → 失败、
+    /// 当前配置里没有 → 新增（进候选）、同名同值 → 跳过（不进候选）、同名不同值 → 冲突并覆盖（进候选）。
+    /// </summary>
+    private static void Classify<T>(
+        JsonElement root,
+        string propertyName,
+        string kind,
+        Func<JsonElement, T?> map,
+        IReadOnlyList<T> currentEntries,
+        Func<T, string> processOf,
+        Action<T> keepForWrite,
+        List<OperationItemResult> items,
+        HashSet<string> seen,
+        DifferenceCounts counts,
+        Func<T, T, bool> sameValues)
+        where T : class
+    {
+        if (!root.TryGetProperty(propertyName, out var array) || array.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+
+        var index = 0;
+        foreach (var element in array.EnumerateArray())
+        {
+            index++;
+            var target = IdentifyEntry(element, kind, index);
+            if (map(element) is not { } entry)
+            {
+                items.Add(OperationItemResult.Failure(target, "无效条目（Name/Process 为空或优先级越界）"));
+                continue;
+            }
+
+            var process = processOf(entry);
+            if (!seen.Add(process))
+            {
+                items.Add(OperationItemResult.Failure(target, $"文件内重复进程名：{process}（保留首次出现的条目）"));
+                continue;
+            }
+
+            var existing = currentEntries.FirstOrDefault(e =>
+                string.Equals(processOf(e), process, StringComparison.OrdinalIgnoreCase));
+            if (existing is null)
+            {
+                keepForWrite(entry);
+                items.Add(OperationItemResult.Success(target, $"将新增 {process}"));
+            }
+            else if (sameValues(existing, entry))
+            {
+                counts.Unchanged++;
+                items.Add(OperationItemResult.Skipped(target, $"已存在完全相同配置（无需改动）：{process}"));
+            }
+            else
+            {
+                counts.Overwrite++;
+                keepForWrite(entry);
+                items.Add(OperationItemResult.Skipped(target, $"与现有条目同名且配置不同，确认后按导入文件覆盖：{process}"));
+            }
+        }
+    }
+
+    /// <summary>同名条目的两种结局计数（同值无需改动 / 覆盖）；两者都记为三态里的 <c>Skipped</c>。</summary>
+    private sealed class DifferenceCounts
+    {
+        public int Unchanged { get; set; }
+
+        public int Overwrite { get; set; }
+    }
+
+    /// <summary>条目定位文本：优先 Name，其次 Process，都缺时按"游戏 / 反作弊第 N 项"（无效条目也要能被回显定位）。</summary>
+    private static string IdentifyEntry(JsonElement item, string kind, int index)
+    {
+        if (item.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var propertyName in new[] { "Name", "Process" })
+            {
+                if (item.TryGetProperty(propertyName, out var value)
+                    && value.ValueKind == JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(value.GetString()))
+                {
+                    return value.GetString()!;
+                }
+            }
+        }
+
+        return $"{kind}第 {index} 项";
+    }
+
+    private static bool SameGame(GameDefinition existing, GameDefinition candidate) =>
+        string.Equals(existing.Name, candidate.Name, StringComparison.Ordinal)
+        && existing.Cpu == candidate.Cpu
+        && existing.Io == candidate.Io;
+
+    private static bool SameAntiCheat(AntiCheatDefinition existing, AntiCheatDefinition candidate) =>
+        string.Equals(existing.Name, candidate.Name, StringComparison.Ordinal)
+        && existing.Priority == candidate.Priority;
+
+    /// <summary>按进程名（大小写不敏感）合并：导入文件的条目覆盖同名项、追加新项，其余现有条目保持原位。</summary>
+    private static OptimizerSettings Merge(OptimizerSettings current, OptimizerSettings candidate)
+    {
+        var merged = new OptimizerSettings { SchemaVersion = OptimizerSettings.CurrentSchemaVersion };
+        merged.Games.AddRange(current.Games);
+        merged.AntiCheat.AddRange(current.AntiCheat);
+
+        foreach (var game in candidate.Games)
+        {
+            var index = merged.Games.FindIndex(g => string.Equals(g.Process, game.Process, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+            {
+                merged.Games.Add(game);
+            }
+            else
+            {
+                merged.Games[index] = game;
+            }
+        }
+
+        foreach (var entry in candidate.AntiCheat)
+        {
+            var index = merged.AntiCheat.FindIndex(a => string.Equals(a.Process, entry.Process, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+            {
+                merged.AntiCheat.Add(entry);
+            }
+            else
+            {
+                merged.AntiCheat[index] = entry;
+            }
+        }
+
+        return merged;
+    }
+
+    /// <summary>
+    /// 导入写入成功后按新配置核对两类订阅（订阅未开启时只读无操作，漂移才幂等重建）；
+    /// 核对失败或异常只记备注——配置已写入且不回滚，订阅由下次启动的既有核对继续收敛。
+    /// </summary>
+    private void ReconcileSubscriptions(OptimizerSettings settings, List<string> notes)
+    {
+        try
+        {
+            var antiCheat = _antiCheatRefresher.RefreshIfEnabled(
+                settings.AntiCheat,
+                WorkerCallbackCommand.Create(_worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat));
+            if (!antiCheat.Succeeded)
+            {
+                notes.Add($"导入后反作弊订阅未完成按新列表的核对：{antiCheat.Error}（下次启动会再次核对）");
+            }
+        }
+        catch (Exception ex)
+        {
+            notes.Add($"导入后反作弊订阅核对未执行：{ex.Message}（下次启动会再次核对）");
+        }
+
+        try
+        {
+            var affinity = _affinityRefresher.RefreshIfEnabled(
+                settings.Games,
+                WorkerCallbackCommand.Create(_worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity));
+            if (!affinity.Succeeded)
+            {
+                notes.Add($"导入后相关性订阅未完成按新列表的核对：{affinity.Error}（下次启动会再次核对）");
+            }
+        }
+        catch (Exception ex)
+        {
+            notes.Add($"导入后相关性订阅核对未执行：{ex.Message}（下次启动会再次核对）");
+        }
+    }
+}

@@ -49,7 +49,7 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 | 状态总览 | 只读显示配置和当前系统状态 |
 | 自动优化 | 反作弊 / 游戏 WMI 订阅、电源计划、即时操作、一键启用与撤销 |
 | 优化事件 | 只读呈现 Worker 回调写进机器级事件记录的最近结局（时间 / 操作 / 目标 / PID / 结局），可按开关隐藏 PID |
-| 游戏优先级 | 按进程配置 IFEO CPU / I/O 优先级并显示写入状态；列表条目可手工新增 / 编辑 / 删除，也可从内置预设库（`GamePresetCatalog`）勾选批量添加（预设只写 `games.json`，不启用订阅） |
+| 游戏优先级 | 按进程配置 IFEO CPU / I/O 优先级并显示写入状态；列表条目可手工新增 / 编辑 / 删除，可从内置预设库（`GamePresetCatalog`）勾选批量添加（预设只写 `games.json`，不启用订阅），也可导出 / 导入与 `games.json` 同 schema 的配置文件（先预览、确认后才写盘，导入前备份原配置） |
 | 其他工具 | 清理英雄联盟 Cross 缓存 |
 | 日志 | 查看 `gui.log` 或 `worker.log`，打开日志目录 |
 | 关于 | 版本、项目、许可证和产品信息 |
@@ -120,6 +120,8 @@ sequenceDiagram
 | `src/GameOptimizer.Core/Events/JsonOptimizationEventLog.cs` | 优化事件记录的格式、追加与尾部读取（FEAT-01；`logs\optimize-events.jsonl`） |
 | `src/GameOptimizer.App/ViewModels/EventsViewModel.cs` | 优化事件面板：字段映射、最新在前排序、PID 脱敏与只读刷新门控 |
 | `src/GameOptimizer.Core/Settings/GamePresetCatalog.cs` | 内置游戏 / 反作弊预设候选（FEAT-02；与 `DefaultSettings` 兜底列表互不为来源，只作为"添加预设"的数据） |
+| `src/GameOptimizer.Core/Settings/SettingsTransferService.cs` | 配置导出 / 导入用例（FEAT-03）：导出用与存储同一写入器序列化后写用户选定路径、导入按进程名合并（写前必备份、备份失败即取消）、写入后按新列表核对两类订阅 |
+| `src/GameOptimizer.App/Pages/SettingsExportDialog.xaml(.cs)` / `SettingsImportDialog.xaml(.cs)` | 导出内容预览 / 导入差异预览对话框（确认前不写盘；文件位置选择由 `GamePriorityPage` 的 WinUI 选择器完成） |
 | `src/GameOptimizer.Core/Domain/KnownIdentifiers.cs` | 稳定 WMI / 电源计划标识；升级兼容名称不得随意改动 |
 | `src/Installer/GameOptimizer.nsi` | 安装、升级、ACL、快捷方式和卸载流程 |
 | `scripts/build-winui.ps1` | Release 构建、测试、发布和可选 NSIS 打包 |

@@ -1,16 +1,23 @@
 using GameOptimizer.App.ViewModels;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Settings;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.Windows.Storage.Pickers;
+using Microsoft.UI;
 
 namespace GameOptimizer.App;
 
 /// <summary>游戏优先级页：输入对话框收集字段（客户端 + 服务端校验错误即时展示）、
-/// 预设库勾选批量添加、删除需确认；开关事件转发 ViewModel（回填由比对忽略）。
-/// 代码后置不触碰系统 API。</summary>
+/// 预设库勾选批量添加、配置导出 / 导入（FEAT-03；文件位置选择由本页的 WinUI 选择器完成）、
+/// 删除需确认；开关事件转发 ViewModel（回填由比对忽略）。
+/// 代码后置不触碰系统 API —— 导出内容与导入写入全部经 Core 用例。</summary>
 public sealed partial class GamePriorityPage : Page
 {
+    /// <summary>FEAT-03 的导出 / 导入文件类型（与 games.json 同 schema）。</summary>
+    private const string ConfigFileExtension = ".json";
+
     private readonly ILogger<GamePriorityPage> _logger;
 
     public GamePriorityViewModel ViewModel { get; }
@@ -35,6 +42,98 @@ public sealed partial class GamePriorityPage : Page
         var dialog = new GamePresetDialog();
         dialog.SubmitValidator = (games, antiCheat) => ViewModel.AddPresetsAsync(games, antiCheat);
         await ShowDialogAsync(dialog);
+    }
+
+    /// <summary>导出：先生成预览（不写盘），确认后才询问保存位置并写入。</summary>
+    private async void OnExportSettingsClick(object sender, RoutedEventArgs e)
+    {
+        var content = await ViewModel.PrepareExportAsync();
+        if (content is null)
+        {
+            return;
+        }
+
+        var preview = new SettingsExportDialog(content) { XamlRoot = XamlRoot };
+        if (await preview.ShowAsync() != ContentDialogResult.Primary)
+        {
+            _logger.LogInformation("配置导出已取消（未写入任何文件）");
+            return;
+        }
+
+        var targetPath = await PickExportPathAsync();
+        if (targetPath is null)
+        {
+            _logger.LogInformation("配置导出已取消（未选择保存位置）");
+            return;
+        }
+
+        await ViewModel.WriteExportAsync(targetPath, content);
+    }
+
+    /// <summary>导入：先选文件并算差异预览（不写盘），确认后才写入（Core 先备份现文件再合并）。</summary>
+    private async void OnImportSettingsClick(object sender, RoutedEventArgs e)
+    {
+        var sourcePath = await PickImportPathAsync();
+        if (sourcePath is null)
+        {
+            _logger.LogInformation("配置导入已取消（未选择文件）");
+            return;
+        }
+
+        var preview = await ViewModel.PreviewImportAsync(sourcePath);
+        if (preview is null || !preview.Succeeded)
+        {
+            // 预览不可用：原因已在页面提示条上（不存在 / 不可读 / 不是当前格式），无内容可确认。
+            return;
+        }
+
+        var dialog = new SettingsImportDialog(preview) { XamlRoot = XamlRoot };
+        dialog.SubmitValidator = () => ViewModel.ApplyImportAsync(preview);
+        await dialog.ShowAsync();
+    }
+
+    /// <summary>
+    /// 本页所在窗口的 WindowId（选择器以此定位父窗口）。页面没有 Window 引用，
+    /// 故经 <c>XamlRoot.ContentIslandEnvironment.AppWindowId</c> 取（面板加载后非空）。
+    /// </summary>
+    private WindowId PickerWindowId => XamlRoot.ContentIslandEnvironment.AppWindowId;
+
+    private async Task<string?> PickExportPathAsync()
+    {
+        try
+        {
+            // WinUI 保存位置选择器（Microsoft.Windows.Storage.Pickers）：桌面 + 提升权限下可用
+            // （Windows.Storage.Pickers 在管理员模式不可用，本应用是 requireAdministrator）。
+            var picker = new FileSavePicker(PickerWindowId)
+            {
+                SuggestedFileName = $"GameOptimizer-config-{DateTime.Now:yyyyMMdd-HHmmss}",
+                DefaultFileExtension = ConfigFileExtension,
+            };
+            picker.FileTypeChoices.Add("GameOptimizer 配置", [ConfigFileExtension]);
+            var result = await picker.PickSaveFileAsync();
+            return result?.Path;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "打开保存位置选择器失败");
+            return null;
+        }
+    }
+
+    private async Task<string?> PickImportPathAsync()
+    {
+        try
+        {
+            var picker = new FileOpenPicker(PickerWindowId);
+            picker.FileTypeFilter.Add(ConfigFileExtension);
+            var result = await picker.PickSingleFileAsync();
+            return result?.Path;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "打开文件选择器失败");
+            return null;
+        }
     }
 
     private async void OnEditItemClick(object sender, RoutedEventArgs e)

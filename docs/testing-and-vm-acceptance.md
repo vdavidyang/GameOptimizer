@@ -6,8 +6,8 @@ GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常
 
 | 层级 | 项目 / 路径 | 默认行为 |
 | --- | --- | --- |
-| Core 单元测试 | `tests/GameOptimizer.Core.Tests` | 确定性运行，不要求 Windows 系统状态；含优化事件记录的格式 / 尾部读取 / 5 MB 轮转 / 残行容错（用例自建临时目录，不碰 `%ProgramData%`） |
-| App ViewModel 交互回归 | `tests/GameOptimizer.App.Tests` | 引用 WinUI App 工程但不实例化 XAML：内存假件驱动真实 Core 用例装配 ViewModel，确定性锁定状态回填、忙碌门控、订阅开关、一键全开/撤销、游戏编辑校验与优化事件面板的映射 / 排序 / 脱敏 / 只读边界（不触碰 WMI / 注册表 / powercfg） |
+| Core 单元测试 | `tests/GameOptimizer.Core.Tests` | 确定性运行，不要求 Windows 系统状态；含优化事件记录的格式 / 尾部读取 / 5 MB 轮转 / 残行容错（用例自建临时目录，不碰 `%ProgramData%`）、配置导出 / 导入的 schema 逐字节同形 / 差异四类 / 确认前不写盘 / 写前必备份 / 合并语义 / 导入后订阅核对（同样用例自建临时目录） |
+| App ViewModel 交互回归 | `tests/GameOptimizer.App.Tests` | 引用 WinUI App 工程但不实例化 XAML：内存假件驱动真实 Core 用例装配 ViewModel，确定性锁定状态回填、忙碌门控、订阅开关、一键全开/撤销、游戏编辑校验、优化事件面板的映射 / 排序 / 脱敏 / 只读边界与配置导出 / 导入的门控 / 结果文案 / 导入后订阅重建（不触碰 WMI / 注册表 / powercfg） |
 | Windows 适配器测试 | `tests/GameOptimizer.Windows.Tests` | 解析和受控文件系统测试默认运行 |
 | Worker 命令路由测试 | `tests/GameOptimizer.Worker.Tests` | 确定性运行：假 `IWorkerUseCases` 与假 `IOptimizationEventLog` 注入真实 `CommandRouter`，锁定六命令 × 关键分支的退出码矩阵与"恰好一个固定命令"约定，并锁定回调结局 → 事件字段的折算（不触碰 WMI / 注册表 / powercfg / 真实进程） |
 | Windows 集成检查 | `tests/GameOptimizer.Windows.Tests` | 检查当前 Windows 环境的测试要求 `GAMEOPTIMIZER_ITEST=1`；这些是只读冒烟检查，不等于完整安装 / 升级验收 |
@@ -81,6 +81,7 @@ pwsh scripts/check-doc-links.ps1
 | 游戏亲和性回调 | 启用后启动已配置游戏；覆盖核心 0 加其他核心、以及只绑定核心 0 的掩码 | 普通情况只清 bit 0；只绑定核心 0 时说明并跳过；>64 逻辑处理器机器按定案策略（SYS-01）仍只清主组 bit 0，记录实际掩码 |
 | App 控件 | 使用刷新、开关、即时操作、一键执行、取消和撤销 | 开关反映实际查询状态；检测中禁用；结果区分成功 / 跳过 / 失败；撤销只还原本次更改步骤；系统操作期间窗口不被强制关闭 |
 | 优化事件记录（FEAT-01 新增的系统写入面） | 批次 4 触发两类回调后读 `logs\optimize-events.jsonl`（`batch4-callbacks.ps1` §6b），并在"优化事件"页切页 / 刷新 / 开"隐藏 PID" | 文件由 SYSTEM 回调创建且 ACL 与数据目录同口径（继承 `(OI)`，Users 只读）；每目标一行、字段恰为 `timestamp` / `operation` / `target` / `processId` / `status` 五项且不含中文消息；两条回调命令各写自己的命令名；仅绑核心 0 的进程记为 `Skipped`；面板最新在前、PID 可隐藏；把文件改大触发 5 MB 轮转后 `.1` 仍在；面板读不出来的行不会谎报结局 |
+| 配置导出 / 导入（FEAT-03 新增的配置改写面） | 先在"游戏优先级"页导出配置（记下导出路径），再手工改几条游戏优先级，最后用导出文件导入并确认差异预览 | 导出文件与 `games.json` 同格式且为 UTF-8 无 BOM；差异预览列出新增 / 覆盖 / 同名同值 / 无效四类且此时 `games.json` 未变（哈希不变、无 `.bak`）；确认后出现 `games.json.Import-<时间戳>.bak` 且内容 = 覆盖前的原文件；同名条目按导入文件覆盖、导入文件里没有的现有条目保持不变；导入后相关性订阅 WQL 按新列表收敛（可用 `batch3` §5 的 `config-*` 子命令复核） |
 | IFEO 精确还原 | 记录原 `CpuPriorityClass` / `IoPriority` 的存在、值和类型；另设 `Debugger` 或 `GlobalFlag`；启用再恢复 | 只改动 / 还原两个目标值且恢复原类型；无关值保留；无 GameOptimizer 备份的进程报告为未拥有 |
 | 电源计划 | 记录当前方案；重复启用；再关闭；同时覆盖读取活动方案失败、已记录方案消失等情况 | 复用单一产品方案；可用时还原原方案；无法读取当前方案时取消删除；每个 `powercfg` 失败都如实报告 |
 | Worker 会话行为 | 注销或无交互用户时触发订阅；重启后再次触发 | Worker 在 Session 0 执行；订阅在重启后仍存在；无窗口 / 控制台交互，结果进 `worker.log` |

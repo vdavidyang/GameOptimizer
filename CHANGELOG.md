@@ -9,6 +9,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Configuration export / import (engineering review FEAT-03)**: the game
+  priority page can now take the machine-level game list out to a file and
+  bring it back. Export shows the complete text first and only writes after the
+  user confirms (the preview dialog, then the WinUI save picker); the file has
+  the exact `games.json` schema — the same writer as the store, so the two
+  cannot drift — is UTF-8 without BOM, and contains only name / process /
+  priority (no PID, user name, path or machine identifier). Import reads the
+  candidate file, validates every entry through the **same** mapping the store's
+  `Load` uses (`MapGame` / `MapAntiCheat`, now internal seams, plus
+  `GameSettingsValidator`) and produces a **difference preview** before writing
+  anything: new, overwrite (same process name with a different value),
+  identical (no change needed — counted separately so the summary does not
+  overstate what will change) and invalid (skipped with the reason, located by
+  name / process / index). Two safety properties cannot be bypassed: nothing is
+  written before the user confirms, and the current `games.json` is **backed up
+  first** (`games.json.Import-<timestamp>.bak`, the same naming family as the
+  existing `*.Legacy-*.bak` / `*.Invalid-*.bak`) — if the backup fails the
+  import is cancelled instead of leaving an unrollbackable overwrite. The merge
+  is **by process name, not a replacement**: entries absent from the imported
+  file stay untouched, same-name entries take the imported value, and the write
+  still goes through the atomic save path. After a successful import both WMI
+  subscriptions are reconciled against the new lists (the same path the page's
+  own saves use: rebuild only when the subscription is enabled and drifted); a
+  failed reconciliation is reported as a note and never rolls back the written
+  configuration — the next launch's existing reconciliation converges. Covered
+  by 23 Core cases (byte-identical schema, export round-trip, the four
+  difference kinds, duplicate process names inside the file, "no write before
+  confirmation", backup content / naming / cancellation-on-backup-failure /
+  save-failure, merge semantics, subscription reconciliation, export→import
+  restore) and 8 App cases (preview writes nothing, busy gating, result text,
+  import rebuilds both subscriptions with their own lists, backup failure keeps
+  the dialog open); five reverse-verification rounds confirmed the new
+  assertions discriminate. The export format is the existing `games.json`
+  schema, so COPY-01 stays suspended (data crosses the process boundary, not
+  the Core use-case messages). The isolated-VM evidence is **not collected** (an
+  import rewrites machine-level configuration) — the assertions are recorded in
+  `vm-acceptance` batch 3 §5 alongside new `config-export` / `config-preview` /
+  `config-import` harness commands, the pickers' behaviour under elevation is
+  registered as open-risk item 12, and the WinUI surface was not smoke-tested
+  (no interactive session). (2026-10-08)
+
 - **Game / anti-cheat preset library (engineering review FEAT-02)**: the game
   priority page gains an "add preset" dialog listing a built-in catalog
   (`GamePresetCatalog`, 30 games + 8 anti-cheat entries) so a list entry no

@@ -418,4 +418,206 @@ public sealed class GamePriorityViewModelTests
         Assert.Equal("已有操作进行中，请稍后重试", error);
         Assert.Equal(0, harness.SettingsStore.SaveCalls);
     }
+
+    // ---- 配置导出 / 导入（FEAT-03） ----
+
+    [Fact]
+    public async Task PrepareExport_ThenWriteExport_ProducesAShareableGamesJsonFile()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        var target = Path.Combine(harness.TransferDirectory, "shared-config.json");
+
+        var content = await vm.PrepareExportAsync();
+
+        Assert.NotNull(content);
+        Assert.Equal(2, content.GamesExported);
+        Assert.Equal(1, content.AntiCheatExported);
+        Assert.Equal("导出预览已生成：游戏 2 项，反作弊 1 项（尚未写入文件）", vm.LastMessage);
+        // 预览阶段不写任何文件。
+        Assert.False(File.Exists(target));
+
+        var error = await vm.WriteExportAsync(target, content);
+
+        Assert.Null(error);
+        Assert.True(File.Exists(target));
+        Assert.Equal($"配置已导出：{target}（游戏 2 项，反作弊 1 项）", vm.LastMessage);
+        // 导出文件可被同一读取器读回（与 games.json 同 schema）。
+        var reloaded = new JsonGameSettingsStore(target).Load();
+        Assert.Equal(["game1.exe", "game2.exe"], reloaded.Settings.Games.Select(g => g.Process));
+    }
+
+    [Fact]
+    public async Task WriteExport_UnwritableTarget_ReportsFailureOnThePage()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        var content = await vm.PrepareExportAsync();
+
+        var error = await vm.WriteExportAsync(harness.TransferDirectory, content!);
+
+        Assert.NotNull(error);
+        Assert.Contains("写入导出文件失败", error);
+        Assert.Contains("写入导出文件失败", vm.LastMessage);
+    }
+
+    [Fact]
+    public async Task PreviewImport_ComputesDiffWithoutWriting()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        var source = Path.Combine(harness.TransferDirectory, "incoming.json");
+        File.WriteAllText(source, """
+            {"schemaVersion":1,
+             "games":[
+               {"Name":"游戏一改","Process":"game1.exe","Cpu":1,"Io":0},
+               {"Name":"游戏二","Process":"game2.exe","Cpu":6,"Io":2},
+               {"Name":"新游戏","Process":"new.exe","Cpu":3,"Io":3}],
+             "antiCheat":[]}
+            """);
+
+        var preview = await vm.PreviewImportAsync(source);
+
+        Assert.NotNull(preview);
+        Assert.True(preview.Succeeded);
+        Assert.Equal("导入预览：新增 1 项，覆盖 1 项，同名同值跳过 1 项，无效 0 项 —— 确认前不会修改任何数据", vm.LastMessage);
+        // 确认之前没有任何写入。
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+        Assert.False(File.Exists(harness.SettingsStore.FilePath));
+        Assert.Empty(harness.WmiManager.CreateCalls);
+    }
+
+    [Fact]
+    public async Task PreviewImport_UnusableFile_ReportsReasonAndOffersNothing()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        var source = Path.Combine(harness.TransferDirectory, "broken.json");
+        File.WriteAllText(source, """{"schemaVersion":1,"games":[""");
+
+        var preview = await vm.PreviewImportAsync(source);
+
+        Assert.NotNull(preview);
+        Assert.False(preview.Succeeded);
+        Assert.Contains("导入文件解析失败", preview.Error);
+        Assert.Contains("导入文件解析失败", vm.LastMessage);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+    }
+
+    [Fact]
+    public async Task ApplyImport_BacksUpAndRebuildsBothSubscriptionsFromTheNewLists()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        // 现文件与两条订阅都预置成"与当前配置一致"：导入后应按新列表核对重建。
+        File.WriteAllText(harness.SettingsStore.FilePath, """{"schemaVersion":1,"games":[],"antiCheat":[]}""");
+        harness.GameAffinitySubscriptions.Enable(harness.SettingsService.Load().Settings.Games, AffinityCallback());
+        harness.AntiCheatSubscriptions.Enable(harness.SettingsService.Load().Settings.AntiCheat,
+            WorkerCallbackCommand.Create(AppTestHarness.WorkerExePath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat));
+        harness.WmiManager.CreateCalls.Clear();
+        var source = Path.Combine(harness.TransferDirectory, "incoming.json");
+        File.WriteAllText(source, """
+            {"schemaVersion":1,
+             "games":[{"Name":"新游戏","Process":"new.exe","Cpu":3,"Io":3}],
+             "antiCheat":[{"Name":"新反作弊","Process":"newac.exe","Priority":"High"}]}
+            """);
+        var preview = await vm.PreviewImportAsync(source);
+
+        var error = await vm.ApplyImportAsync(preview!);
+
+        Assert.Null(error);
+        Assert.Equal(1, harness.SettingsStore.SaveCalls);
+        // 提示条含导入计数与备份路径；备份内容即覆盖前的现文件。
+        Assert.Contains("配置已导入：游戏 3 项，反作弊 2 项", vm.LastMessage);
+        Assert.Contains("原配置已备份为", vm.LastMessage);
+        var backup = Assert.Single(Directory.GetFiles(harness.TransferDirectory, "games.json.Import-*.bak"));
+        Assert.Equal("""{"schemaVersion":1,"games":[],"antiCheat":[]}""", File.ReadAllText(backup));
+        // 两条订阅按合并后的新列表核对重建（各取用自己的回调命令与自己的名单）。
+        Assert.Equal(2, harness.WmiManager.CreateCalls.Count);
+        var affinity = Assert.Single(harness.WmiManager.CreateCalls,
+            r => r.FilterName == KnownIdentifiers.GameAffinityWmiFilterName);
+        Assert.Contains("new.exe", affinity.Query);
+        Assert.Contains(KnownIdentifiers.WorkerCommandOptimizeGameAffinity, affinity.ConsumerCommandLineTemplate);
+        var antiCheat = Assert.Single(harness.WmiManager.CreateCalls,
+            r => r.FilterName == KnownIdentifiers.AntiCheatWmiFilterName);
+        Assert.Contains("newac.exe", antiCheat.Query);
+        // 页面列表随后刷新为新列表。
+        await TestWait.UntilAsync(() => !vm.IsBusy, "导入后的页面刷新收敛");
+        Assert.Equal(3, vm.Games.Count);
+    }
+
+    [Fact]
+    public async Task ApplyImport_BackupFailure_KeepsDialogOpenWithoutTouchingCurrentConfig()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        File.WriteAllText(harness.SettingsStore.FilePath, """{"schemaVersion":1,"games":[],"antiCheat":[]}""");
+        var source = Path.Combine(harness.TransferDirectory, "incoming.json");
+        File.WriteAllText(source, """{"schemaVersion":1,"games":[{"Name":"新游戏","Process":"new.exe","Cpu":3,"Io":3}],"antiCheat":[]}""");
+        var preview = await vm.PreviewImportAsync(source);
+        var before = harness.SettingsStore.Current;
+
+        string? error;
+        using (var hold = new FileStream(harness.SettingsStore.FilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            error = await vm.ApplyImportAsync(preview!);
+        }
+
+        // 备份失败即取消：对话框保持打开并展示原因，配置未被修改。
+        Assert.NotNull(error);
+        Assert.Contains("写入前备份当前配置失败，已取消导入", error);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+        Assert.Same(before, harness.SettingsStore.Current);
+        Assert.Empty(harness.WmiManager.CreateCalls);
+        Assert.Empty(Directory.GetFiles(harness.TransferDirectory, "*.bak"));
+    }
+
+    [Fact]
+    public async Task ApplyImport_NoDifferences_ReportsWithoutWriting()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        var source = Path.Combine(harness.TransferDirectory, "same.json");
+        File.WriteAllText(source, """
+            {"schemaVersion":1,
+             "games":[
+               {"Name":"游戏一","Process":"game1.exe","Cpu":3,"Io":3},
+               {"Name":"游戏二","Process":"game2.exe","Cpu":6,"Io":2}]}
+            """);
+        var preview = await vm.PreviewImportAsync(source);
+
+        var error = await vm.ApplyImportAsync(preview!);
+
+        Assert.Equal("导入文件与当前配置没有差异，未修改任何数据", error);
+        Assert.Equal("导入文件与当前配置没有差异，未修改任何数据", vm.LastMessage);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+    }
+
+    [Fact]
+    public async Task PrepareExportAndPreviewImport_WhileBusy_AreRejectedWithoutSideEffects()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        var source = Path.Combine(harness.TransferDirectory, "incoming.json");
+        File.WriteAllText(source, """{"schemaVersion":1,"games":[{"Name":"新游戏","Process":"new.exe","Cpu":3,"Io":3}],"antiCheat":[]}""");
+        harness.SettingsStore.LoadGate = new ManualResetEventSlim(false);
+
+        var reload = vm.ReloadCommand.ExecuteAsync(null);
+        try
+        {
+            Assert.True(vm.IsBusy);
+            Assert.Null(await vm.PrepareExportAsync());
+            Assert.Null(await vm.PreviewImportAsync(source));
+        }
+        finally
+        {
+            harness.SettingsStore.LoadGate!.Set();
+        }
+
+        await reload;
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+        Assert.Empty(harness.WmiManager.CreateCalls);
+    }
 }

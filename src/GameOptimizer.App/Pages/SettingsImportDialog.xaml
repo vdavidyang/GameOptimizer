@@ -1,0 +1,39 @@
+<ContentDialog
+    x:Class="GameOptimizer.App.SettingsImportDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:GameOptimizer.App"
+    Title="导入配置"
+    PrimaryButtonText="导入"
+    CloseButtonText="取消"
+    DefaultButton="Primary">
+
+    <!-- 配置导入的差异预览（FEAT-03）：确认之前不改动任何数据；确认后由 Core 用例先备份现文件
+         再按进程名合并写回，导入文件里没有的现有条目保持不变。 -->
+    <StackPanel Spacing="12" MinWidth="560">
+        <TextBlock Text="按进程名合并到当前列表：导入文件里没有的现有条目保持不变；同名条目以导入文件的值为准。"
+                   Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+        <TextBlock x:Name="SummaryText" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+        <ListView x:Name="DiffList" SelectionMode="None" MaxHeight="300">
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="local:SettingsImportDiffItem">
+                    <Grid ColumnSpacing="10" Padding="0,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="1.3*" />
+                            <ColumnDefinition Width="2.4*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="{x:Bind Kind}" FontSize="12" MinWidth="56"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="{x:Bind Target}" FontSize="13" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="2" Text="{x:Bind Detail}" Style="{StaticResource AppSecondaryTextStyle}"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+        <TextBlock x:Name="ErrorText" Text="" Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                   FontSize="12" TextWrapping="Wrap" Visibility="Collapsed" />
+    </StackPanel>
+</ContentDialog>

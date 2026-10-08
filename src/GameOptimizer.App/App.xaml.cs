@@ -210,6 +210,14 @@ public partial class App : Application
         services.AddSingleton<ILoLPathProber, LoLPathProber>();
         services.AddSingleton<IRunningProcessScanner, RunningProcessScanner>();
         services.AddSingleton<GameSettingsService>();
+        // FEAT-03：配置导出 / 导入用例（读写机器级 games.json；导入写盘前先备份，成功后按新配置核对两类订阅，
+        // 与页面保存同一条收敛路径）。构造点在两个 Refresher 注册之后解析，故用工厂注册。
+        services.AddSingleton(sp => new SettingsTransferService(
+            locations.GamesJsonPath,
+            settingsStore,
+            sp.GetRequiredService<AntiCheatSubscriptionRefresher>(),
+            sp.GetRequiredService<GameAffinitySubscriptionRefresher>(),
+            sp.GetRequiredService<WorkerInstallation>()));
         services.AddSingleton<GamePriorityService>();
         services.AddSingleton<RuntimeOptimizationService>();
         services.AddSingleton<GameAffinityService>();
