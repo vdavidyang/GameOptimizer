@@ -295,6 +295,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The conditional COPY-01 item was re-measured and re-gated (engineering review
+  COPY-01, documentation only — no source, test or behavior change). The plan gates
+  Core display-text externalization on a second-language need or on messages being
+  consumed programmatically, and the 2026-10-08 assessment confirmed neither: the
+  source tree carries no `.resx`, satellite assembly, resource manager or
+  `NeutralResourcesLanguage` attribute (the four `.pri` files under
+  `artifacts/publish/` are WinUI runtime resource indexes, not localization
+  resources), the only `CultureInfo` reference in `src/` is the OEM-codepage decode in
+  `PowerCfgRunner`, and none of the four §6 feature candidates has been opened. The
+  round's original estimate was replaced with measurements — all 39 Core files contain
+  Chinese, but 347 of the 503 CJK lines are comments and the runtime string literals
+  live in only 20 files / 156 lines, against 45 `Message` / `Error` reference sites in
+  App and Worker. Three carve-outs were registered as **not** presentation text, so a
+  future pass cannot sweep them up: `KnownIdentifiers.PowerPlanName` (the game power
+  plan name, byte-identical to the legacy PowerShell implementation and frozen for
+  upgrade migration), the `DefaultSettings` entry names (user data persisted to
+  `games.json`) and `PriorityNames` (a documented Core responsibility, and the one
+  place Core composes display text straight into a runtime message —
+  `RuntimeOptimizationService.cs:90`). The task index, risk-triage table and the
+  open-risks registry now record explicit re-trigger criteria instead of a bare
+  "conditional". (2026-10-08)
+
 - The three longest methods in the repository were split into single-purpose
   units (engineering review MAINT-03, structural only — no behavior change).
   `LoLPathProber.CollectCandidates` (149 lines of six-source probing) became six
