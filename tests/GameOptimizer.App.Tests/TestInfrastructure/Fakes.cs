@@ -11,7 +11,9 @@ using GameOptimizer.Core.Status;
 
 namespace GameOptimizer.App.Tests.TestInfrastructure;
 
-/// <summary>内存版设置存储：加载返回当前状态，保存记录最近写入（不落盘、不触碰真实文件）。</summary>
+/// <summary>内存版设置存储：加载返回当前状态，保存记录最近写入（不落盘、不触碰真实文件）。
+/// <see cref="FilePath"/> 是"机器级配置所在路径"的声明（设置导出 / 导入用例的备份与存在性判定用它），
+/// 需要真实落盘的用例指向用例自建的临时目录。</summary>
 internal sealed class FakeSettingsStore : IGameSettingsStore
 {
     private readonly object _lock = new();
@@ -25,6 +27,9 @@ internal sealed class FakeSettingsStore : IGameSettingsStore
     public List<string> Warnings { get; } = [];
 
     public int SaveCalls { get; private set; }
+
+    /// <summary>机器级配置文件的所在路径；文件实际存不存在由用例决定（默认不存在，模拟首次运行）。</summary>
+    public string FilePath { get; set; } = Path.Combine(Path.GetTempPath(), $"GameOptimizer.FakeStore.{Guid.NewGuid():N}", "games.json");
 
     /// <summary>注入保存失败（返回值为保存结果；返回失败时内存状态不变）。</summary>
     public Func<OptimizerSettings, SettingsSaveResult>? OnSave { get; set; }

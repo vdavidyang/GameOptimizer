@@ -1,0 +1,21 @@
+<ContentDialog
+    x:Class="GameOptimizer.App.SettingsExportDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="导出配置"
+    PrimaryButtonText="保存到文件"
+    CloseButtonText="取消"
+    DefaultButton="Primary">
+
+    <!-- 配置导出预览（FEAT-03）：先展示与 games.json 同 schema 的完整内容（写盘与预览逐字节相同），
+         用户确认后才弹出保存位置选择器。导入文件不含任何路径、账号或本机标识。 -->
+    <StackPanel Spacing="12" MinWidth="520">
+        <TextBlock x:Name="SummaryText" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+        <TextBlock Text="以下内容将写入导出文件（与 games.json 同格式，可直接编辑或分享）："
+                   Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+        <ScrollViewer MaxHeight="320" HorizontalScrollBarVisibility="Auto">
+            <TextBox x:Name="ContentBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                     FontFamily="Consolas" FontSize="12" />
+        </ScrollViewer>
+    </StackPanel>
+</ContentDialog>

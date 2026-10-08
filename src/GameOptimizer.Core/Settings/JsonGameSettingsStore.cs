@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using GameOptimizer.Core.Domain;
@@ -303,6 +304,21 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         }
     }
 
+    /// <summary>
+    /// 按当前 games.json 格式序列化为文本（FEAT-03 配置导出复用同一写入器：导出格式与存储格式
+    /// 共用一份实现，不可能各自漂移）。写入器与 <see cref="Save"/> 完全同源。
+    /// </summary>
+    internal static string Serialize(OptimizerSettings settings)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream, WriterOptions))
+        {
+            WriteJson(writer, settings);
+        }
+
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
     /// <summary>以当前格式序列化（属性名与既有 games.json 完全一致：根小写、条目 PascalCase）。</summary>
     private static void WriteJson(Utf8JsonWriter writer, OptimizerSettings settings)
     {
@@ -346,7 +362,11 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         Warnings = warnings ?? [],
     };
 
-    private static GameDefinition? MapGame(JsonElement item)
+    /// <summary>
+    /// 单条游戏条目映射 + 校验（含数值枚举范围判定）。FEAT-03 的导入差异预览复用本方法，
+    /// 使"导入时的条目校验"与"Load 时的条目校验"是同一份实现。
+    /// </summary>
+    internal static GameDefinition? MapGame(JsonElement item)
     {
         string? name = item.TryGetProperty("Name", out var nameElement) && nameElement.ValueKind == JsonValueKind.String
             ? nameElement.GetString()
@@ -370,7 +390,11 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         return GameSettingsValidator.IsValid(game) ? game : null;
     }
 
-    private static AntiCheatDefinition? MapAntiCheat(JsonElement item)
+    /// <summary>
+    /// 单条反作弊条目映射 + 校验（Priority 名称字符串，兼容数字）。FEAT-03 的导入差异预览复用本方法，
+    /// 使"导入时的条目校验"与"Load 时的条目校验"是同一份实现。
+    /// </summary>
+    internal static AntiCheatDefinition? MapAntiCheat(JsonElement item)
     {
         string? name = item.TryGetProperty("Name", out var nameElement) && nameElement.ValueKind == JsonValueKind.String
             ? nameElement.GetString()

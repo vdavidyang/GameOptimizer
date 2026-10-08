@@ -41,14 +41,22 @@ internal sealed class AppTestHarness
     public GameAffinityService GameAffinity { get; }
     public OneClickOptimizationService OneClick { get; }
     public GameAffinitySubscriptionRefresher AffinityRefresher { get; }
+    public AntiCheatSubscriptionRefresher AntiCheatRefresher { get; }
+    public SettingsTransferService Transfer { get; }
     public OptimizerStatusService StatusService { get; }
     public CrossCacheService CrossCleaner { get; }
     public WorkerInstallation Worker { get; }
     public UiBusyTracker Tracker { get; } = new();
 
+    /// <summary>配置导出 / 导入用例落盘的目录（一次性临时目录，不触碰 %ProgramData%）。</summary>
+    public string TransferDirectory { get; }
+
     public AppTestHarness(OptimizerSettings? initialSettings = null)
     {
         SettingsStore.Current = initialSettings ?? TwoGamesAndOneAntiCheat();
+        TransferDirectory = Path.Combine(Path.GetTempPath(), $"GameOptimizer.TransferTests.{Guid.NewGuid():N}");
+        Directory.CreateDirectory(TransferDirectory);
+        SettingsStore.FilePath = Path.Combine(TransferDirectory, "games.json");
 
         // 真实机器总有内置"平衡"方案（删除游戏计划时记录缺失的回退目标）。
         PowerPlanAdapter.Schemes.Add(new FakePowerPlanAdapter.Scheme(KnownIdentifiers.BalancedPowerPlanGuid, "平衡"));
@@ -63,6 +71,13 @@ internal sealed class AppTestHarness
         GameAffinity = new GameAffinityService(Processes);
         OneClick = new OneClickOptimizationService(AntiCheatSubscriptions, GameAffinitySubscriptions, Priorities, PowerPlans, RuntimeOptimization);
         AffinityRefresher = new GameAffinitySubscriptionRefresher(WmiManager);
+        AntiCheatRefresher = new AntiCheatSubscriptionRefresher(WmiManager);
+        Transfer = new SettingsTransferService(
+            SettingsStore.FilePath,
+            SettingsStore,
+            AntiCheatRefresher,
+            AffinityRefresher,
+            new WorkerInstallation(WorkerExePath));
         StatusService = new OptimizerStatusService(WmiManager, PowerPlanInspector, PriorityStore, SettingsStore);
         CrossCleaner = new CrossCacheService(Prober, Scanner);
         Worker = new WorkerInstallation(WorkerExePath);
@@ -76,7 +91,7 @@ internal sealed class AppTestHarness
             RuntimeOptimization, GameAffinity, OneClick, Worker, Tracker, NullLogger<AutoOptimizeViewModel>.Instance);
 
     public GamePriorityViewModel CreateGamePriorityViewModel() =>
-        new(StatusService, SettingsService, Priorities, AffinityRefresher, Worker, Tracker,
+        new(StatusService, SettingsService, Priorities, AffinityRefresher, Transfer, Worker, Tracker,
             NullLogger<GamePriorityViewModel>.Instance);
 
     public ToolsViewModel CreateToolsViewModel() =>

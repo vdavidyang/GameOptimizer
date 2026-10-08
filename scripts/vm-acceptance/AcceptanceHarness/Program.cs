@@ -170,6 +170,55 @@ internal static class Program
                     return 0;
                 }
 
+                // FEAT-03：配置导出 / 导入的机器级验收入口（与 App 页按钮同一条 Core 用例路径）。
+                // export  = 生成导出内容并写入指定路径（预览与写入同一文本）；
+                // preview = 只算差异预览并打印逐条分类，不写任何文件；
+                // import  = 应用导入（备份现文件 → 合并写回 → 按新列表核对两类订阅），打印结局与备份路径。
+                case "config-export":
+                {
+                    var transfer = NewTransfer(locations, settingsStore);
+                    var exported = transfer.BuildExportContent(settingsStore.Load().Settings);
+                    var write = transfer.WriteExport(args[1], exported);
+                    Console.WriteLine($"config-export: Succeeded={write.Succeeded} Path={args[1]} games={exported.GamesExported} anticheat={exported.AntiCheatExported}");
+                    Console.WriteLine($"  Error={write.Error}");
+                    return write.Succeeded ? 0 : 1;
+                }
+
+                case "config-preview":
+                {
+                    var preview = NewTransfer(locations, settingsStore).PreviewImport(args[1]);
+                    Console.WriteLine($"config-preview: Succeeded={preview.Succeeded} Source={preview.SourcePath}");
+                    Console.WriteLine($"  Error={preview.Error}");
+                    Console.WriteLine($"  Added={preview.AddedCount} Overwrite={preview.OverwriteCount} Unchanged={preview.UnchangedCount} Invalid={preview.InvalidCount} Writable={preview.WritableCount}");
+                    foreach (var item in preview.Items.Items)
+                    {
+                        Console.WriteLine($"  [{item.Status}] {item.Target}: {item.Message}");
+                    }
+
+                    return preview.Succeeded ? 0 : 1;
+                }
+
+                case "config-import":
+                {
+                    var transfer = NewTransfer(locations, settingsStore);
+                    var preview = transfer.PreviewImport(args[1]);
+                    if (!preview.Succeeded)
+                    {
+                        Console.WriteLine($"config-import: preview failed: {preview.Error}");
+                        return 1;
+                    }
+
+                    var applied = transfer.ApplyImport(preview);
+                    Console.WriteLine($"config-import: Performed={applied.Performed} Reason={applied.Reason}");
+                    Console.WriteLine($"  Games={applied.GamesImported} AntiCheat={applied.AntiCheatImported} Backup={applied.BackupPath}");
+                    foreach (var note in applied.Notes)
+                    {
+                        Console.WriteLine($"  Note: {note}");
+                    }
+
+                    return applied.Performed ? 0 : 1;
+                }
+
                 default:
                     Console.WriteLine($"unknown command: {args[0]}");
                     return 2;
@@ -182,13 +231,24 @@ internal static class Program
         }
     }
 
-    private static void PrintSubscription(string label, WmiSubscriptionState s)
-    {
+    private static void PrintSubscription(string label, WmiSubscriptionState s)    {
         Console.WriteLine($"[{label}] QuerySucceeded={s.QuerySucceeded} Error={s.Error}");
         Console.WriteLine($"  Filter={s.FilterName} Exists={s.FilterExists}");
         Console.WriteLine($"  Consumer={s.ConsumerName} Exists={s.ConsumerExists}");
         Console.WriteLine($"  BindingExists={s.BindingExists} IsComplete={s.IsComplete}");
         Console.WriteLine($"  FilterQuery={s.FilterQuery ?? "<null>"}");
         Console.WriteLine($"  ConsumerCommandLine={s.ConsumerCommandLine ?? "<null>"}");
+    }
+
+    /// <summary>配置导出 / 导入用例的真实装配（与 App.xaml.cs 组合根同一批依赖）。</summary>
+    private static SettingsTransferService NewTransfer(ProgramDataLocations locations, IGameSettingsStore settingsStore)
+    {
+        var manager = new WmiSubscriptionManager();
+        return new SettingsTransferService(
+            locations.GamesJsonPath,
+            settingsStore,
+            new AntiCheatSubscriptionRefresher(manager),
+            new GameAffinitySubscriptionRefresher(manager),
+            WorkerInstallation.FromAppBase());
     }
 }

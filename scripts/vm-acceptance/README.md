@@ -15,7 +15,7 @@ scripts/vm-acceptance/
 │   └── Program.cs
 ├── batch1-install-uninstall.ps1    # 全新安装：目录/ACL/快捷方式/Worker 自检退出码/App 启动冒烟 + 静默卸载
 ├── batch2-upgrade.ps1              # 旧版升级成功：安装期迁移 + 首次启动导入 + WQL 收敛（MIG-01）
-├── batch3-subs-ifeo-power-cross.ps1# 订阅三件套与第三方保护 / IFEO 精确还原 / 电源计划生命周期 / Cross 清理
+├── batch3-subs-ifeo-power-cross.ps1# 订阅三件套与第三方保护 / IFEO 精确还原 / 电源计划生命周期 / Cross 清理 / §5 配置导出导入（FEAT-03）
 ├── batch4-callbacks.ps1            # WMI 回调端到端：Idle+末核 / 清 bit 0 / 仅核 0 跳过 / Session 0 证据 / §6b 优化事件记录（FEAT-01）
 ├── batch5-failure-injection.ps1    # 升级失败注入：WMI 停服 → 门禁保留旧文件 → 重试成功 → 幂等
 └── batch6g-observer.ps1            # 卸载决定性观察：NSIS 临时副本监视 + 静默卸载弹窗行为取证
@@ -40,7 +40,10 @@ pwsh scripts/vm-acceptance/batch1-install-uninstall.ps1   # 依批次顺序 1 �
 - harness 命令（独立使用）：`inspect` / `enable-anticheat` / `disable-anticheat` /
   `enable-affinity` / `disable-affinity` / `worker-callback <worker> <command>` /
   `ifeo-set|ifeo-remove|ifeo-state <process>` / `powerplan-create` / `powerplan-remove` /
-  `cross-clean` / `add-test-processes` / `remove-test-processes` / `print-games-json`。
+  `cross-clean` / `add-test-processes` / `remove-test-processes` / `print-games-json` /
+  `config-export <path>` / `config-preview <path>` / `config-import <path>`（配置导出 / 导入走
+  App 页按钮同一条 Core 用例路径：`config-preview` 只算差异不写盘，`config-import` 备份现文件后
+  按进程名合并写回并按新列表核对两类订阅）。
 
 ## 机器可调项
 

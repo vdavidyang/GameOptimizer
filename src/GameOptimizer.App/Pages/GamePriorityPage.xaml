@@ -14,6 +14,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -48,7 +49,21 @@
                        Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
         </Grid>
 
-        <ListView Grid.Row="3" ItemsSource="{x:Bind ViewModel.Games}" SelectionMode="None">
+        <!-- 配置迁移（FEAT-03）单独一行：与列表编辑动作分开放置，窄窗下两行按钮都不会挤压同行文本。 -->
+        <Grid Grid.Row="3" ColumnSpacing="10" Margin="0,2,0,2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
+                <Button Content="导出配置" Click="OnExportSettingsClick" />
+                <Button Content="导入配置" Click="OnImportSettingsClick" />
+            </StackPanel>
+            <TextBlock Grid.Column="1" Text="导出 / 导入为与 games.json 同格式的文件：先预览（导入会列出新增 / 覆盖 / 同名同值 / 无效），确认后才写盘，导入前自动备份原配置。"
+                       Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
+        </Grid>
+
+        <ListView Grid.Row="4" ItemsSource="{x:Bind ViewModel.Games}" SelectionMode="None">
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="vm:GamePriorityItem">
                     <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="12,8" Margin="0,0,0,6">

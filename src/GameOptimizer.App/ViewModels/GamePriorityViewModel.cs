@@ -39,6 +39,8 @@ public sealed partial class GamePriorityItem : ObservableObject
 /// 游戏优先级页 ViewModel（P5）：列表与每个游戏开关展示系统真实状态；
 /// 增删改经 GameSettingsService 统一校验（重名进程 / 空值 / 越界优先级返回明确错误并展示）；
 /// 保存后经 GameAffinitySubscriptionRefresher 刷新订阅所用配置（订阅开启时以新列表重建）。
+/// 配置导出 / 导入（FEAT-03）经 <see cref="SettingsTransferService"/>：导出前先生成预览、导入先算差异预览，
+/// 两条路径都不触碰订阅与电源计划，写入与订阅核对全部发生在 Core 用例内。
 /// 全部耗时操作异步执行，忙碌门控与在途登记由 <see cref="ExclusiveOperationRunner"/> 单点负责。
 /// </summary>
 public partial class GamePriorityViewModel : ObservableObject
@@ -47,6 +49,7 @@ public partial class GamePriorityViewModel : ObservableObject
     private readonly GameSettingsService _settingsService;
     private readonly GamePriorityService _priorities;
     private readonly GameAffinitySubscriptionRefresher _subscriptionRefresher;
+    private readonly SettingsTransferService _transfer;
     private readonly WorkerInstallation _worker;
     private readonly ILogger<GamePriorityViewModel> _logger;
     private readonly ExclusiveOperationRunner _runner;
@@ -56,6 +59,7 @@ public partial class GamePriorityViewModel : ObservableObject
         GameSettingsService settingsService,
         GamePriorityService priorities,
         GameAffinitySubscriptionRefresher subscriptionRefresher,
+        SettingsTransferService transfer,
         WorkerInstallation worker,
         UiBusyTracker tracker,
         ILogger<GamePriorityViewModel> logger)
@@ -64,6 +68,7 @@ public partial class GamePriorityViewModel : ObservableObject
         _settingsService = settingsService;
         _priorities = priorities;
         _subscriptionRefresher = subscriptionRefresher;
+        _transfer = transfer;
         _worker = worker;
         _logger = logger;
         _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LastMessage = message);
@@ -307,6 +312,100 @@ public partial class GamePriorityViewModel : ObservableObject
         }
 
         return $"预设添加完成：{string.Join("；", parts)}";
+    }
+
+    // ---- 配置导出 / 导入（FEAT-03；文件选择器在页面代码后置，View 侧不触碰配置本身） ----
+
+    /// <summary>
+    /// 生成导出内容供预览（不写盘）。返回 null 表示未生成（忙碌被拒或读取失败，提示条已更新）。
+    /// </summary>
+    public async Task<SettingsExportContent?> PrepareExportAsync()
+    {
+        SettingsExportContent? content = null;
+        var error = await _runner.RunAsync("准备导出内容", async () =>
+        {
+            var settings = await Task.Run(() => _settingsService.Load().Settings);
+            content = _transfer.BuildExportContent(settings);
+            LastMessage = $"导出预览已生成：游戏 {content.GamesExported} 项，反作弊 {content.AntiCheatExported} 项（尚未写入文件）";
+            _logger.LogInformation("配置导出预览：游戏 {Games} 项，反作弊 {AntiCheat} 项", content.GamesExported, content.AntiCheatExported);
+            return null;
+        }, NotifyBatchCommands);
+
+        return error is null ? content : null;
+    }
+
+    /// <summary>把已预览的导出内容写入用户选定路径；返回值仅供页面日志（null = 已写入）。</summary>
+    public async Task<string?> WriteExportAsync(string targetPath, SettingsExportContent content)
+    {
+        var error = await _runner.RunAsync("导出配置", async () =>
+        {
+            var result = await Task.Run(() => _transfer.WriteExport(targetPath, content));
+            LastMessage = result.Succeeded
+                ? $"配置已导出：{targetPath}（游戏 {content.GamesExported} 项，反作弊 {content.AntiCheatExported} 项）"
+                : result.Error!;
+            return result.Succeeded ? null : result.Error;
+        }, NotifyBatchCommands);
+
+        _logger.LogInformation("配置导出：{Target} → {Message}", targetPath, LastMessage);
+        return error;
+    }
+
+    /// <summary>
+    /// 读取候选文件并计算差异（不写盘）。返回 null 表示未得到预览（忙碌被拒）。
+    /// 预览不可用时提示条展示原因，调用方不应再打开确认对话框。
+    /// </summary>
+    public async Task<SettingsImportPreview?> PreviewImportAsync(string sourcePath)
+    {
+        SettingsImportPreview? preview = null;
+        var error = await _runner.RunAsync("读取导入文件并计算差异", async () =>
+        {
+            preview = await Task.Run(() => _transfer.PreviewImport(sourcePath));
+            LastMessage = preview.Succeeded ? DescribeImportPreview(preview) : preview.Error!;
+            _logger.LogInformation("配置导入预览 {Source}：{Message}", sourcePath, LastMessage);
+            return null;
+        }, NotifyBatchCommands);
+
+        return error is null ? preview : null;
+    }
+
+    /// <summary>
+    /// 应用已确认的导入：备份现文件 → 按进程名合并写回 → 按新列表核对两类订阅 → 刷新页面状态。
+    /// 返回值仅供确认对话框展示（null = 已写入，可关闭；非 null = 未写入及其原因）。
+    /// </summary>
+    public async Task<string?> ApplyImportAsync(SettingsImportPreview preview)
+    {
+        var error = await _runner.RunAsync("导入配置", async () =>
+        {
+            var result = await Task.Run(() => _transfer.ApplyImport(preview));
+            LastMessage = DescribeImportResult(result);
+            foreach (var note in result.Notes)
+            {
+                _logger.LogWarning("配置导入备注：{Note}", note);
+            }
+
+            _logger.LogInformation("配置导入结局：{Message}", LastMessage);
+            await ReloadCoreAsync();
+            return result.Performed ? null : result.Reason;
+        }, NotifyBatchCommands);
+
+        return error;
+    }
+
+    /// <summary>预览汇总（"同值跳过"与"覆盖"分开计数，避免把冲突数说成会改动的数量）。</summary>
+    private static string DescribeImportPreview(SettingsImportPreview preview) =>
+        $"导入预览：新增 {preview.AddedCount} 项，覆盖 {preview.OverwriteCount} 项，"
+        + $"同名同值跳过 {preview.UnchangedCount} 项，无效 {preview.InvalidCount} 项 —— 确认前不会修改任何数据";
+
+    private static string DescribeImportResult(SettingsImportResult result)
+    {
+        if (!result.Performed)
+        {
+            return result.Reason ?? "导入未执行（未修改任何数据）";
+        }
+
+        var backup = result.BackupPath is null ? "原配置不存在，无需备份" : $"原配置已备份为 {result.BackupPath}";
+        var text = $"配置已导入：游戏 {result.GamesImported} 项，反作弊 {result.AntiCheatImported} 项（按进程名合并，列表外的现有条目保持不变）；{backup}";
+        return result.Notes.Count == 0 ? text : $"{text}；{string.Join("；", result.Notes)}";
     }
 
     // ---- 全部写入 / 全部恢复 ----
