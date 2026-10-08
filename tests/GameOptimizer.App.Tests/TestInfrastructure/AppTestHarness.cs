@@ -1,6 +1,7 @@
 using GameOptimizer.App.ViewModels;
 using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
@@ -83,6 +84,9 @@ internal sealed class AppTestHarness
 
     public LogViewModel CreateLogViewModel(IGameDataLocations locations) =>
         new(locations, Tracker, NullLogger<LogViewModel>.Instance);
+
+    public EventsViewModel CreateEventsViewModel(IOptimizationEventLog events, IGameDataLocations locations) =>
+        new(events, locations, Tracker, NullLogger<EventsViewModel>.Instance);
 
     /// <summary>默认布景数据：两个游戏 + 一个反作弊进程。</summary>
     public static OptimizerSettings TwoGamesAndOneAntiCheat() => new()

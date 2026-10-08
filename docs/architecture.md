@@ -42,18 +42,19 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 
 ## App 组合根与导航
 
-`src/GameOptimizer.App/App.xaml.cs` 是组合根。其 `BuildServices` 注册 Core 用例、Windows 实现、日志、页面 ViewModel、页面和 `MainWindow`。六个导航页面为：
+`src/GameOptimizer.App/App.xaml.cs` 是组合根。其 `BuildServices` 注册 Core 用例、Windows 实现、日志、页面 ViewModel、页面和 `MainWindow`。七个导航页面为：
 
 | 页面 | 主要职责 |
 | --- | --- |
 | 状态总览 | 只读显示配置和当前系统状态 |
 | 自动优化 | 反作弊 / 游戏 WMI 订阅、电源计划、即时操作、一键启用与撤销 |
+| 优化事件 | 只读呈现 Worker 回调写进机器级事件记录的最近结局（时间 / 操作 / 目标 / PID / 结局），可按开关隐藏 PID |
 | 游戏优先级 | 按进程配置 IFEO CPU / I/O 优先级，并显示写入状态 |
 | 其他工具 | 清理英雄联盟 Cross 缓存 |
 | 日志 | 查看 `gui.log` 或 `worker.log`，打开日志目录 |
 | 关于 | 版本、项目、许可证和产品信息 |
 
-页面和 ViewModel 不包含注册表、WMI、`powercfg` 或进程控制代码。XAML 事件处理器只把控件事件交给 ViewModel；系统行为由用例和适配器接口负责。
+页面和 ViewModel 不包含注册表、WMI、`powercfg` 或进程控制代码。XAML 事件处理器只把控件事件交给 ViewModel；系统行为由用例和适配器接口负责。优化事件页是**只读页**：它的唯一动作是读取 `IOptimizationEventLog`（格式与文件读写在 `GameOptimizer.Core.Events`，与 `JsonGameSettingsStore` 同一形态），页面上没有任何写系统状态的入口。
 
 各页面对异步系统操作使用忙碌门控，并在 UI 线程外运行。门控样板（忙碌拒绝、在途登记、异常折算成用户提示、命令可用性刷新）只有一份实现 `ExclusiveOperationRunner`，`IsBusy` 与提示文本仍是各 ViewModel 的观察属性，因此 XAML 绑定不变；两页共用的呈现文本（WMI 三要素详情、设置来源汇总、批量失败摘要）集中在 `ViewModels/ViewModelText.cs`。操作期间 `UiBusyTracker` 阻止关闭窗口中断系统写入，操作结束后允许关闭；状态页的只读刷新不登记在途。
 
@@ -77,15 +78,17 @@ sequenceDiagram
   participant Worker as Worker（Session 0）
   participant Core as Core 用例
   participant Adapter as Windows 适配器
+  participant Events as 机器级事件记录
   OS->>WMI: Win32_Process 创建事件
   WMI->>Worker: Worker 绝对路径 + 固定命令
   Worker->>Core: 读取 ProgramData 配置并执行用例
   Core->>Adapter: 进程控制接口
   Adapter->>OS: 设置优先级或亲和性
   Worker->>Worker: 结果写入 worker.log
+  Worker->>Events: 逐目标结局追加为结构化事件（FEAT-01）
 ```
 
-回调不要求 GUI 常驻，也不依赖交互式用户会话。Worker 不是面向用户的快捷方式或启动项。命令契约与对象所有权见[Windows 系统集成](system-integration.md)。
+回调不要求 GUI 常驻，也不依赖交互式用户会话。Worker 不是面向用户的快捷方式或启动项。命令契约与对象所有权见[Windows 系统集成](system-integration.md)。事件记录的字段与轮转口径见[数据与迁移](data-and-migrations.md)；"优化事件"页只读呈现它，回调本身仍是无人值守的。
 
 ## Core 用例与设计模式
 
@@ -99,6 +102,7 @@ sequenceDiagram
 ## 数据与系统边界
 
 - 机器配置与日志位于 `%ProgramData%\GameOptimizer`；`ProgramDataLocations` 为 App 和 Worker 提供一致路径。
+- 优化事件记录（`logs\optimize-events.jsonl`）由 Worker 回调追加、"优化事件"页只读；格式与文件读写在 `GameOptimizer.Core.Events`（与 `games.json` 的 `JsonGameSettingsStore` 同一形态：Core 拥有格式，路径来自 `IGameDataLocations`）。
 - App 与 Worker 共享同一配置；Worker 不依赖交互用户配置文件。
 - 系统写入范围为 IFEO `PerfOptions`、WMI 永久订阅、进程调度 / 亲和性和电源计划。
 - 产品不读写游戏内存。Cross 缓存清理是用户主动发起、受目标路径校验保护的文件操作；不得扩大为游戏安装目录或配置目录清理。
@@ -111,8 +115,10 @@ sequenceDiagram
 | `src/GameOptimizer.App/App.xaml.cs` | App 启动、依赖注册、旧配置导入与后台迁移 |
 | `src/GameOptimizer.App/MainWindow.xaml` / `.xaml.cs` | 导航外壳和页面选择 |
 | `src/GameOptimizer.Worker/Program.cs` | Worker 入口：数据目录供应 + 日志建立，随后交给命令路由 |
-| `src/GameOptimizer.Worker/CommandRouter.cs` | 固定命令分发与退出码契约（`IWorkerUseCases` 接缝可替换，矩阵由 `Worker.Tests` 锁定） |
+| `src/GameOptimizer.Worker/CommandRouter.cs` | 固定命令分发与退出码契约（`IWorkerUseCases` 接缝可替换，矩阵由 `Worker.Tests` 锁定）；回调结局同时追加进优化事件记录 |
 | `src/GameOptimizer.Worker/WorkerUseCases.cs` | Worker 组合根：逐命令装配 Core 用例与 Windows 适配器 |
+| `src/GameOptimizer.Core/Events/JsonOptimizationEventLog.cs` | 优化事件记录的格式、追加与尾部读取（FEAT-01；`logs\optimize-events.jsonl`） |
+| `src/GameOptimizer.App/ViewModels/EventsViewModel.cs` | 优化事件面板：字段映射、最新在前排序、PID 脱敏与只读刷新门控 |
 | `src/GameOptimizer.Core/Domain/KnownIdentifiers.cs` | 稳定 WMI / 电源计划标识；升级兼容名称不得随意改动 |
 | `src/Installer/GameOptimizer.nsi` | 安装、升级、ACL、快捷方式和卸载流程 |
 | `scripts/build-winui.ps1` | Release 构建、测试、发布和可选 NSIS 打包 |

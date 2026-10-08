@@ -9,6 +9,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Optimization-events panel (engineering review FEAT-01, form B)**: the
+  unattended WMI callbacks now leave a machine-level **structured** outcome
+  record next to the logs —
+  `%ProgramData%\GameOptimizer\logs\optimize-events.jsonl`, one JSON line per
+  target with `timestamp` / `operation` (the callback command name) / `target` /
+  `processId` / `status` (`OperationStatus`), deliberately **without** the
+  Chinese message the Core use cases return, so presentation text stays in the
+  App and `worker.log` remains the authoritative record. A seventh navigation
+  page ("优化事件") reads it read-only: newest first, columns mapped from the
+  structured fields, a `隐藏 PID` masking switch, refresh on page visibility plus
+  a manual refresh, all gated by the existing `ExclusiveOperationRunner` /
+  `UiBusyTracker` machinery — the page has no way to write system state, and a
+  test pins that it never calls `Append`. The record sits in the already
+  hardened `logs` directory (whose ACLs are declared with `(OI)` /
+  `ObjectInherit`, so child files are expected to inherit them — that
+  inheritance is not yet verified on a real machine and is registered as
+  open-risk item 11), rolls over at the same 5 MB / `.1` `.2` policy as the
+  logger, is opened with `FileShare.ReadWrite` on both sides so a callback
+  appending and a panel reading cannot exclude each other,
+  and its reader skips lines it cannot parse (torn tail, rotation residue,
+  unknown `status`) instead of guessing an outcome — while a file it cannot
+  open fails loudly ("cannot read" is not "no events", ERR-01). A failed append
+  only warns in `worker.log` and never changes a callback's exit code. A
+  structural refusal now also records one callback-wide row (empty target) so
+  the panel can tell "the callback never ran" from "it ran and was refused" —
+  previously only an exit-code-1 line in the log distinguished them. Covered by
+  25 Core (format / tail read / rotation / rotation-blocked / tolerance), 10 Worker (field mapping,
+  per-command names, refusal row, non-callback commands write nothing, append
+  failure keeps the exit code) and 11 App (mapping, ordering including
+  same-timestamp ties, capacity, masking, busy gating, failure folding,
+  read-only boundary) deterministic cases; `vm-acceptance` batch 4 gained a
+  section that inspects the generated file and its ACL when that batch is run
+  (the batch itself has not been re-run — no isolated VM was available, and the
+  WinUI surface was not smoke-tested either).
+  Choosing form B is what keeps COPY-01 suspended (form A, parsing the existing
+  Chinese log lines, would have made the message a programmatic consumer
+  surface); the decision is recorded in `docs/dev-spec.md`. (2026-10-08)
+
 - Worker command routing is now a testable seam with a locked exit-code matrix
   (engineering review WORKER-01): `Program.Main` only provisions the data
   directory and creates the logger, then hands the arguments to the new

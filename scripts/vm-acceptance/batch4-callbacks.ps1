@@ -122,6 +122,23 @@ try {
     Check 'worker.log 记录仅核0进程跳过' ($newLog -match '\[Skipped\].*仅绑定核心0')
 } catch { Write-Output "读取 worker.log 失败：$_" }
 
+Section '6b. 优化事件记录（FEAT-01：Worker 追加的结构化事件文件）'
+$eventsFile = "$data\logs\optimize-events.jsonl"
+Check '事件记录文件已由回调生成' (Test-Path $eventsFile)
+if (Test-Path $eventsFile) {
+    $rows = @(Get-Content $eventsFile -Encoding UTF8 | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
+    Write-Output ("--- 事件行（{0} 条）---" -f $rows.Count)
+    Write-Output ($rows | Select-Object timestamp, operation, target, processId, status | Out-String).Trim()
+    Check '事件含反作弊回调命令名' (@($rows | Where-Object { $_.operation -eq 'optimize-anticheat' }).Count -ge 1)
+    Check '事件含游戏相关性回调命令名' (@($rows | Where-Object { $_.operation -eq 'optimize-game-affinity' }).Count -ge 1)
+    Check '仅核0进程按 Skipped 记录' (@($rows | Where-Object { $_.status -eq 'Skipped' }).Count -ge 1)
+    # 契约面：只有五个结构化字段（中文文案不落进事件文件，呈现文案在界面侧）。
+    $fields = (@($rows | Get-Member -MemberType NoteProperty).Name | Sort-Object) -join ','
+    Check '事件字段为结构化五项' ($fields -eq 'operation,processId,status,target,timestamp') "实际=$fields"
+    Write-Output '--- 事件文件 ACL（应与数据目录同一加固口径）---'
+    (Get-Acl $eventsFile).Access | Format-Table IdentityReference, FileSystemRights, AccessControlType -AutoSize | Out-String
+}
+
 Section '7. 清理测试进程配置（订阅保持启用，交由卸载批次移除）'
 & $harness remove-test-processes
 & $harness print-games-json

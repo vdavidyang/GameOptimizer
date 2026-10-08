@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
@@ -31,10 +32,19 @@ public sealed class CommandRouterTests
         Run(new CollectingLogger(), useCases, args);
 
     private static int Run(CollectingLogger logger, FakeWorkerUseCases useCases, params string[] args) =>
+        Run(logger, useCases, new FakeOptimizationEventLog(), args);
+
+    /// <summary>带事件记录替身的入口：需要断言"回调结局 → 事件字段"的用例用它。</summary>
+    private static int Run(
+        CollectingLogger logger,
+        FakeWorkerUseCases useCases,
+        FakeOptimizationEventLog events,
+        params string[] args) =>
         new CommandRouter(
             logger,
             new ProgramDataLocations(Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerTests")),
-            useCases).Run(args);
+            useCases,
+            events).Run(args);
 
     [Fact]
     public void ExitCodes_MatchTheDocumentedContract()
@@ -307,5 +317,98 @@ public sealed class CommandRouterTests
 
         Assert.Equal(WorkerExitCodes.Success, Run(useCases, UninstallCommand));
         Assert.Equal([nameof(FakeWorkerUseCases.Uninstall)], useCases.Calls);
+    }
+
+    // ---- FEAT-01：回调结局 → 机器级优化事件记录 ----
+
+    [Fact]
+    public void CallbackCommand_PerTargetOutcome_BecomesOneStructuredEvent()
+    {
+        var completed = FakeWorkerUseCases.OptimizationCompleted(
+            new ProcessOptimizationResult("成功的进程", 101, OperationStatus.Succeeded, "优先级=低 (Idle)，CPU 相关性：最后一个核心"),
+            new ProcessOptimizationResult("未运行的进程", 0, OperationStatus.Skipped, "未找到进程 testac"),
+            new ProcessOptimizationResult("拒绝访问的进程", 202, OperationStatus.Failed, "拒绝访问。"),
+            new ProcessOptimizationResult("查不到的进程", 0, OperationStatus.EnumerationFailed, "进程枚举失败：拒绝访问。"));
+        var useCases = new FakeWorkerUseCases { AntiCheatResult = completed };
+        var events = new FakeOptimizationEventLog();
+        var before = DateTimeOffset.Now.AddSeconds(-5);
+
+        Assert.Equal(WorkerExitCodes.Success, Run(new CollectingLogger(), useCases, events, AntiCheatCommand));
+
+        // 逐目标一条，字段取命令名 / 目标名 / PID / OperationStatus —— 中文消息不落进事件文件（呈现文案留在界面侧）。
+        Assert.Equal(
+            [
+                ("成功的进程", 101, OperationStatus.Succeeded),
+                ("未运行的进程", 0, OperationStatus.Skipped),
+                ("拒绝访问的进程", 202, OperationStatus.Failed),
+                ("查不到的进程", 0, OperationStatus.EnumerationFailed),
+            ],
+            events.Appended.Select(e => (e.Target, e.ProcessId, e.Status)));
+        Assert.All(events.Appended, e => Assert.Equal(AntiCheatCommand, e.Operation));
+        Assert.All(events.Appended, e => Assert.InRange(e.Timestamp, before, DateTimeOffset.Now.AddSeconds(5)));
+    }
+
+    [Theory]
+    [InlineData(AntiCheatCommand)]
+    [InlineData(GameAffinityCommand)]
+    public void CallbackCommand_EventCarriesItsOwnCommandName(string command)
+    {
+        var useCases = command == AntiCheatCommand
+            ? new FakeWorkerUseCases { AntiCheatResult = FakeWorkerUseCases.OptimizationCompleted(FakeWorkerUseCases.Item("测试反作弊", OperationStatus.Succeeded)) }
+            : new FakeWorkerUseCases { GameAffinityResult = FakeWorkerUseCases.OptimizationCompleted(FakeWorkerUseCases.Item("测试游戏", OperationStatus.Succeeded)) };
+        var events = new FakeOptimizationEventLog();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(new CollectingLogger(), useCases, events, command));
+
+        // 两条回调命令各写自己的命令名，面板才分得清是哪条订阅触发的优化。
+        Assert.Equal([command], events.Appended.Select(e => e.Operation));
+    }
+
+    [Theory]
+    [InlineData(AntiCheatCommand)]
+    [InlineData(GameAffinityCommand)]
+    public void CallbackCommand_StructuralRefusal_RecordsOneCallbackWideEvent(string command)
+    {
+        // 结构性拒绝没有任何逐目标条目；若什么都不记，面板就无法把"回调没跑"与"回调跑了但被环境拒绝"分开。
+        var refused = FakeWorkerUseCases.StructurallyRefused();
+        var useCases = command == AntiCheatCommand
+            ? new FakeWorkerUseCases { AntiCheatResult = refused }
+            : new FakeWorkerUseCases { GameAffinityResult = refused };
+        var events = new FakeOptimizationEventLog();
+
+        Assert.Equal(WorkerExitCodes.Failure, Run(new CollectingLogger(), useCases, events, command));
+
+        var entry = Assert.Single(events.Appended);
+        Assert.Equal(command, entry.Operation);
+        Assert.Equal(string.Empty, entry.Target);
+        Assert.Equal(0, entry.ProcessId);
+        Assert.Equal(OperationStatus.Failed, entry.Status);
+    }
+
+    [Theory]
+    [InlineData(VersionCommand)]
+    [InlineData(SelfCheckCommand)]
+    [InlineData(MigrateCommand)]
+    [InlineData(UninstallCommand)]
+    public void NonCallbackCommands_WriteNoEvents(string command)
+    {
+        var events = new FakeOptimizationEventLog();
+
+        Run(new CollectingLogger(), new FakeWorkerUseCases(), events, command);
+
+        Assert.Empty(events.Batches);
+    }
+
+    [Fact]
+    public void CallbackCommand_EventWriteFailure_LeavesExitCodeAndLogAlone()
+    {
+        // 事件文件只是 worker.log 的镜像：写失败必须留痕，但不得改变本次回调的结局（退出码仍 0）。
+        var useCases = new FakeWorkerUseCases();
+        var events = new FakeOptimizationEventLog { NextResult = new OptimizationEventAppendResult(false, "磁盘不可用") };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, events, AntiCheatCommand));
+
+        Assert.True(logger.Has(LogLevel.Warning, "优化事件记录写入失败（不影响本次回调结局）：磁盘不可用"), string.Join(" | ", logger.Entries));
     }
 }

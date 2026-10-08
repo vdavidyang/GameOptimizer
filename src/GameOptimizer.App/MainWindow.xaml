@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="GameOptimizer">
 
-    <!-- P5 导航壳：状态总览 / 自动优化 / 游戏优先级 / 其他工具 / 日志 / 关于；
+    <!-- P5 导航壳：状态总览 / 自动优化 / 优化事件 / 游戏优先级 / 其他工具 / 日志 / 关于；
          页面实例由组合根（App.xaml.cs）注入，系统访问全部经由 Core 用例。
          UI-01：PaneDisplayMode 保持默认 Auto —— 窗格随窗口宽度自适应（>1008 常驻展开、
          其下折叠为紧凑 / 迷你图标窗格），窄窗时内容区不被常驻展开窗格挤压。 -->
@@ -25,6 +25,11 @@
             <NavigationViewItem Content="自动优化" Tag="auto">
                 <NavigationViewItem.Icon>
                     <SymbolIcon Symbol="Sync" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="优化事件" Tag="events">
+                <NavigationViewItem.Icon>
+                    <FontIcon Glyph="&#xE81C;" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
             <NavigationViewItem Content="游戏优先级" Tag="priority">

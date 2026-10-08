@@ -8,7 +8,7 @@
 - App 清单要求管理员权限。UI 通过 Core 用例操作；Windows 适配器负责系统访问。
 - 永久 WMI 命令行消费者在非交互式系统上下文（Session 0）启动 `GameOptimizer.Worker.exe`。WMI 回调不依赖 GUI 常驻。
 - Worker 是内部 WinExe；不要为它增加普通用户快捷方式、启动项、交互输入或控制台 UI。
-- Worker 日志位于 `%ProgramData%\GameOptimizer\logs\worker.log`，GUI 日志位于同目录的 `gui.log`。
+- Worker 日志位于 `%ProgramData%\GameOptimizer\logs\worker.log`，GUI 日志位于同目录的 `gui.log`；两条回调命令还把逐目标结局追加进同目录的 `optimize-events.jsonl`（结构化优化事件记录，供界面的"优化事件"页只读呈现）。
 
 当前发行说明称安装包尚未做 Authenticode 签名。由于产品要求提权并注册永久回调，建议评估代码签名与可验证的发布哈希，详见 [SEC-01 任务档案](development/review-tasks/2026-10-06/SEC-01.md)。
 
@@ -38,6 +38,7 @@ Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造�
 - **处理器组策略（SYS-01 定案）**：反作弊"绑定末核"的掩码由逻辑处理器总数构造，无法跨处理器组表达，超过 64 个逻辑处理器时保守拒绝且不改动进程；游戏亲和性只清除现有掩码的 bit 0——写回值始终是系统已授予掩码的严格子集，不按核心数构造掩码——在任何处理器数量下都允许。Win32 `Get/SetProcessAffinityMask` 的 64 位掩码在 Windows 10 与 Windows 11 上均按进程主组解释；读取失败（Win10 线程跨组、Win11 显式把线程钉在主组之外）会以逐进程异常如实报告，不会静默写错掩码。
 - **枚举失败 ≠ 未找到（ERR-01 定案）**：进程名查询本身失败（访问受阻）时，两条回调命令都把该目标记为 `OperationStatus.EnumerationFailed`，文案是"进程枚举失败：\<原因\>"，并按失败呈现（`OperationStatus.IsFailure` 是这条呈现口径的唯一位置）。"跳过"因此只表示"确认无事可做"：进程确实未运行、仅绑定核心 0、已取消。影响面只在呈现层：`worker.log` 该条按 Warning 记录、汇总计入"失败"而非"跳过"；一键全开的"立即优化反作弊进程"步骤如实失败，不再宣称"当前无运行中的反作弊进程"。逐目标语义不变——一个目标枚举失败不影响其余目标，回调流程仍算完成（退出码 `0`）。
 - IFEO 优先级在进程启动时生效；修改 IFEO 不会追溯改变已经运行的进程。WMI 回调是另一个面向新进程创建事件的即时路径。
+- **回调结局另写一份结构化事件（FEAT-01 形态 B 定案）**：两条回调命令在写 `worker.log` 的同时，把逐目标结局追加进 `%ProgramData%\GameOptimizer\logs\optimize-events.jsonl`。字段只有 `timestamp` / `operation`（回调命令名）/ `target`（配置条目名）/ `processId` / `status`（`OperationStatus` 成员名），**不含用例返回的中文消息** —— 呈现文案由 App 侧从结构化字段映射，因此这份记录不构成对 Core 文案的程序化消费（COPY-01 判据不成立）。环境结构性拒绝没有逐目标条目，记一条目标为空串的"回调整体"事件，否则界面无法把"回调没跑"与"回调跑了但被环境拒绝"分开。事件文件只是日志的镜像：追加失败写一条 Warning 后继续，退出码折算不变（`Worker.Tests` 锁定）。格式、轮转与 ACL 见[数据与迁移](data-and-migrations.md)。
 
 ## IFEO 优先级所有权
 

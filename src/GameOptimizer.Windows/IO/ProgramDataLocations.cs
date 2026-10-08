@@ -21,6 +21,7 @@ public sealed class ProgramDataLocations : IGameDataLocations
         LogsDirectory = Path.Combine(dataDirectory, "logs");
         GuiLogPath = Path.Combine(LogsDirectory, "gui.log");
         WorkerLogPath = Path.Combine(LogsDirectory, "worker.log");
+        OptimizationEventsPath = Path.Combine(LogsDirectory, "optimize-events.jsonl");
     }
 
     public string DataDirectory { get; }
@@ -28,4 +29,5 @@ public sealed class ProgramDataLocations : IGameDataLocations
     public string LogsDirectory { get; }
     public string GuiLogPath { get; }
     public string WorkerLogPath { get; }
+    public string OptimizationEventsPath { get; }
 }

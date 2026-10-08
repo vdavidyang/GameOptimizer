@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
@@ -74,15 +75,35 @@ internal sealed class CommandRouter
         CommandUninstall,
     ];
 
+    /// <summary>
+    /// 一条回调命令的两种口径：`worker.log` 里的中文操作名（ERR-01 已锁定其呈现语义，一字不能改）
+    /// 与优化事件记录里的命令名（字节稳定的 ASCII 标识，界面据此映射文案）。
+    /// 两者成对出现，故绑成一个值传递，避免调用点把标签与命令名接反。
+    /// </summary>
+    private sealed record CallbackKind(string LogOperation, string EventOperation)
+    {
+        public static readonly CallbackKind AntiCheat =
+            new("反作弊优化", KnownIdentifiers.WorkerCommandOptimizeAntiCheat);
+
+        public static readonly CallbackKind GameAffinity =
+            new("游戏相关性", KnownIdentifiers.WorkerCommandOptimizeGameAffinity);
+    }
+
     private readonly ILogger _logger;
     private readonly ProgramDataLocations _locations;
     private readonly IWorkerUseCases _useCases;
+    private readonly IOptimizationEventLog _events;
 
-    public CommandRouter(ILogger logger, ProgramDataLocations locations, IWorkerUseCases useCases)
+    public CommandRouter(
+        ILogger logger,
+        ProgramDataLocations locations,
+        IWorkerUseCases useCases,
+        IOptimizationEventLog events)
     {
         _logger = logger;
         _locations = locations;
         _useCases = useCases;
+        _events = events;
     }
 
     public int Run(IReadOnlyList<string> args)
@@ -109,11 +130,11 @@ internal sealed class CommandRouter
                 return WorkerExitCodes.Success;
 
             case KnownIdentifiers.WorkerCommandOptimizeAntiCheat:
-                return RunOptimization("反作弊优化",
+                return RunOptimization(CallbackKind.AntiCheat,
                     _useCases.OptimizeAntiCheat(LoadSettingsAndLog().AntiCheat));
 
             case KnownIdentifiers.WorkerCommandOptimizeGameAffinity:
-                return RunOptimization("游戏相关性",
+                return RunOptimization(CallbackKind.GameAffinity,
                     _useCases.OptimizeGameAffinity(LoadSettingsAndLog().Games));
 
             case CommandMigrateWmi:
@@ -133,9 +154,11 @@ internal sealed class CommandRouter
     /// 两个回调命令共用的结果折算（WORKER-01 对称化）：反作弊分支过去按
     /// <see cref="RuntimeOptimizationResult.EnvironmentSupported"/> 区分成功 / 失败，相关性分支恒返回 0；
     /// 现两分支同一路径——环境结构性拒绝即本次回调未完成任何优化 → 执行失败并记录原因。
+    /// 结果同时写入优化事件记录（FEAT-01）供界面呈现。
     /// </summary>
-    private int RunOptimization(string operation, RuntimeOptimizationResult result)
+    private int RunOptimization(CallbackKind kind, RuntimeOptimizationResult result)
     {
+        var operation = kind.LogOperation;
         LogOptimizationItems(_logger, operation, result.Items);
         _logger.LogInformation(
             "{Operation}完成：环境支持={EnvironmentSupported}，成功 {Succeeded}，跳过 {Skipped}，失败 {Failed}",
@@ -144,6 +167,8 @@ internal sealed class CommandRouter
             result.AppliedCount,
             result.Items.Count(i => i.Status == OperationStatus.Skipped),
             result.Items.Count(i => i.Status.IsFailure()));
+
+        RecordEvents(kind.EventOperation, result);
 
         if (!result.EnvironmentSupported)
         {
@@ -154,6 +179,32 @@ internal sealed class CommandRouter
 
         // 单个进程的退出 / 权限失败与进程枚举失败都已逐条留痕，回调流程本身完成 → 按成功退出。
         return WorkerExitCodes.Success;
+    }
+
+    /// <summary>
+    /// 把回调结局写进机器级事件记录（FEAT-01 形态 B：字段取命令名、目标名与 <see cref="OperationStatus"/>，
+    /// 不取上面的中文文案 —— 呈现文案留在界面侧）。结构性拒绝没有逐目标条目，记一条"回调整体"事件
+    /// （目标为空），否则面板无法把"回调没跑"与"回调跑了但被环境拒绝"分开。
+    /// 事件文件只是 <c>worker.log</c> 的镜像：写失败如实留痕，不改退出码。
+    /// </summary>
+    private void RecordEvents(string callbackCommand, RuntimeOptimizationResult result)
+    {
+        var entries = new List<OptimizationEvent>(result.Items.Count);
+        if (result.EnvironmentSupported)
+        {
+            entries.AddRange(result.Items.Select(item =>
+                new OptimizationEvent(DateTimeOffset.Now, callbackCommand, item.Target, item.ProcessId, item.Status)));
+        }
+        else
+        {
+            entries.Add(new OptimizationEvent(DateTimeOffset.Now, callbackCommand, string.Empty, 0, OperationStatus.Failed));
+        }
+
+        var append = _events.Append(entries);
+        if (!append.Succeeded)
+        {
+            _logger.LogWarning("优化事件记录写入失败（不影响本次回调结局）：{Error}", append.Error);
+        }
     }
 
     private int RunMigrateWmi()

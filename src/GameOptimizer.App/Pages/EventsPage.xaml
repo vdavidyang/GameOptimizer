@@ -1,0 +1,86 @@
+<Page
+    x:Class="GameOptimizer.App.EventsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:GameOptimizer.App.ViewModels">
+
+    <!-- 优化事件页（FEAT-01）：无人值守 WMI 回调的最近结局。本页只读 —— 唯一的动作是读取
+         机器级事件记录，没有任何写系统状态的入口。
+         UI-01 布局规则：文本列为加权星号列（窄窗 / 文本缩放时按比例收缩并省略号裁剪）。
+         这里用 ItemsControl 而不是 ListView：ListViewItem 的默认内边距会让表头与行的列边界错位，
+         而 ItemsControl 的条目直接由模板呈现，表头与行共用同一组星号列与同一个 12px 左边距，
+         对齐由构造保证（本页在真机上的可见性未人工核验，见工程评审 UI-01 的未执行项）。 -->
+    <Grid Padding="20,16,20,16" RowSpacing="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="优化事件" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Command="{x:Bind ViewModel.RefreshCommand}" Content="刷新" VerticalAlignment="Center" />
+            <ToggleSwitch Grid.Column="2" IsOn="{x:Bind ViewModel.MaskSensitiveInfo, Mode=TwoWay}"
+                          OnContent="隐藏 PID" OffContent="隐藏 PID" FontSize="12" VerticalAlignment="Center" />
+            <ProgressRing Grid.Column="3" IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="4" Text="{x:Bind ViewModel.LastMessage, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
+                       VerticalAlignment="Center" TextWrapping="Wrap" />
+        </Grid>
+
+        <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.EventSourceText, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
+                   TextWrapping="Wrap" />
+
+        <Grid Grid.Row="2" ColumnSpacing="12" Margin="12,0,12,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.5*" />
+                <ColumnDefinition Width="1.1*" />
+                <ColumnDefinition Width="1.7*" />
+                <ColumnDefinition Width="0.8*" />
+                <ColumnDefinition Width="1.2*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="时间" Style="{StaticResource AppCardTitleStyle}" />
+            <TextBlock Grid.Column="1" Text="操作" Style="{StaticResource AppCardTitleStyle}" />
+            <TextBlock Grid.Column="2" Text="目标" Style="{StaticResource AppCardTitleStyle}" />
+            <TextBlock Grid.Column="3" Text="PID" Style="{StaticResource AppCardTitleStyle}" />
+            <TextBlock Grid.Column="4" Text="结局" Style="{StaticResource AppCardTitleStyle}" />
+        </Grid>
+
+        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+            <ItemsControl ItemsSource="{x:Bind ViewModel.Events}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:OptimizationEventItem">
+                        <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="12,8" Margin="0,0,0,6">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.5*" />
+                                    <ColumnDefinition Width="1.1*" />
+                                    <ColumnDefinition Width="1.7*" />
+                                    <ColumnDefinition Width="0.8*" />
+                                    <ColumnDefinition Width="1.2*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{x:Bind Time}" FontSize="12" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="1" Text="{x:Bind Operation}" FontSize="12" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="2" Text="{x:Bind Target}" FontSize="13" FontWeight="SemiBold"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="3" Text="{x:Bind ProcessId}" Style="{StaticResource AppSecondaryTextStyle}"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="4" Text="{x:Bind Result}" FontSize="12" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </Grid>
+</Page>

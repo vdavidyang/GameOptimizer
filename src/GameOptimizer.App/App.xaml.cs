@@ -4,6 +4,7 @@ using GameOptimizer.App.ViewModels;
 
 using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Logging;
 using GameOptimizer.Core.Optimization;
@@ -225,15 +226,20 @@ public partial class App : Application
         services.AddSingleton<IPowerPlanInspector, PowerPlanInspector>();
         services.AddSingleton<IProcessPriorityInspector>(sp => sp.GetRequiredService<IProcessPriorityStore>());
         services.AddSingleton<IOptimizerStatusService, OptimizerStatusService>();
+        // FEAT-01：优化事件面板的数据源。写入方是 Worker 回调（机器级事件记录），界面侧只读取最近若干条；
+        // 与 JsonGameSettingsStore 同一形态 —— 格式与文件读写在 Core，路径来自机器级数据目录。
+        services.AddSingleton<IOptimizationEventLog>(new JsonOptimizationEventLog(locations.OptimizationEventsPath));
         // P5 页面与 ViewModel（页面单例：页面状态在导航间保留；系统访问全部经 Core 用例）。
         services.AddSingleton<StatusViewModel>();
         services.AddSingleton<AutoOptimizeViewModel>();
+        services.AddSingleton<EventsViewModel>();
         services.AddSingleton<GamePriorityViewModel>();
         services.AddSingleton<ToolsViewModel>();
         services.AddSingleton<LogViewModel>();
         services.AddSingleton<AboutViewModel>();
         services.AddSingleton<StatusPage>();
         services.AddSingleton<AutoOptimizePage>();
+        services.AddSingleton<EventsPage>();
         services.AddSingleton<GamePriorityPage>();
         services.AddSingleton<ToolsPage>();
         services.AddSingleton<LogPage>();

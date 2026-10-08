@@ -6,10 +6,10 @@ GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常
 
 | 层级 | 项目 / 路径 | 默认行为 |
 | --- | --- | --- |
-| Core 单元测试 | `tests/GameOptimizer.Core.Tests` | 确定性运行，不要求 Windows 系统状态 |
-| App ViewModel 交互回归 | `tests/GameOptimizer.App.Tests` | 引用 WinUI App 工程但不实例化 XAML：内存假件驱动真实 Core 用例装配 ViewModel，确定性锁定状态回填、忙碌门控、订阅开关、一键全开/撤销与游戏编辑校验（不触碰 WMI / 注册表 / powercfg） |
+| Core 单元测试 | `tests/GameOptimizer.Core.Tests` | 确定性运行，不要求 Windows 系统状态；含优化事件记录的格式 / 尾部读取 / 5 MB 轮转 / 残行容错（用例自建临时目录，不碰 `%ProgramData%`） |
+| App ViewModel 交互回归 | `tests/GameOptimizer.App.Tests` | 引用 WinUI App 工程但不实例化 XAML：内存假件驱动真实 Core 用例装配 ViewModel，确定性锁定状态回填、忙碌门控、订阅开关、一键全开/撤销、游戏编辑校验与优化事件面板的映射 / 排序 / 脱敏 / 只读边界（不触碰 WMI / 注册表 / powercfg） |
 | Windows 适配器测试 | `tests/GameOptimizer.Windows.Tests` | 解析和受控文件系统测试默认运行 |
-| Worker 命令路由测试 | `tests/GameOptimizer.Worker.Tests` | 确定性运行：假 `IWorkerUseCases` 注入真实 `CommandRouter`，锁定六命令 × 关键分支的退出码矩阵与"恰好一个固定命令"约定（不触碰 WMI / 注册表 / powercfg / 真实进程） |
+| Worker 命令路由测试 | `tests/GameOptimizer.Worker.Tests` | 确定性运行：假 `IWorkerUseCases` 与假 `IOptimizationEventLog` 注入真实 `CommandRouter`，锁定六命令 × 关键分支的退出码矩阵与"恰好一个固定命令"约定，并锁定回调结局 → 事件字段的折算（不触碰 WMI / 注册表 / powercfg / 真实进程） |
 | Windows 集成检查 | `tests/GameOptimizer.Windows.Tests` | 检查当前 Windows 环境的测试要求 `GAMEOPTIMIZER_ITEST=1`；这些是只读冒烟检查，不等于完整安装 / 升级验收 |
 | XAML 布局与真机 UI 自动化 | 未覆盖 | 页面布局、窄窗 / DPI / 高对比度仍需手工检查（见工程评审 UI-01）；真机 UI 自动化留作 Windows CI/VM 后续工作 |
 | 安装与系统行为 | 隔离 Windows 10/11 x64 VM | 更改 WMI、IFEO、电源计划、迁移、ACL 或卸载行为时需要验证 |
@@ -73,18 +73,19 @@ pwsh scripts/check-doc-links.ps1
 
 | 场景 | 操作 | 验收证据 |
 | --- | --- | --- |
-| 全新安装 | 干净快照安装，接受 UAC，使用默认安装目录并启动 App | 程序位于 Program Files；六个页面正常；ProgramData 路径存在；ACL 为 SYSTEM/Admin 完全控制、Users 只读 / 执行、关闭继承；快捷方式仅指向 App |
+| 全新安装 | 干净快照安装，接受 UAC，使用默认安装目录并启动 App | 程序位于 Program Files；七个页面正常；ProgramData 路径存在；ACL 为 SYSTEM/Admin 完全控制、Users 只读 / 执行、关闭继承；快捷方式仅指向 App |
 | 旧版升级成功 | 安装旧版；自定义游戏与反作弊列表并启用旧订阅；覆盖安装新版 | `migrate-wmi` 成功；新 Consumer 指向 Worker；旧入口只在成功后删除；分别记录安装器执行后与首次启动后的 Filter.Query / Consumer 命令 / Binding；首次启动后旧配置导入并保留备份；最终 WQL 和配置一致（MIG-01 定案：安装期查询允许暂时基于内置默认，由 App 启动核对收敛）；日志记录冲突 |
 | 旧版升级失败 | 通过受控故障注入让安装期 `migrate-wmi` 失败 | 安装器保留旧脚本、旧订阅和旧快捷方式；日志说明原因；旧版回调目标仍在 |
 | 订阅完整性 | 启用 / 关闭两类订阅，检查修改前后的三个 WMI 对象 | 启用时 filter、consumer、binding 齐全；关闭只删精确属于本工具的对象和引用；其他订阅不变 |
 | 反作弊进程回调 | 启用后启动已配置反作弊进程；有条件时覆盖 ≤64 和 >64 逻辑处理器环境 | Worker 日志有逐进程结果；支持环境设置了优先级和末核亲和性；处理器组不支持时明确拒绝且未改进程 |
 | 游戏亲和性回调 | 启用后启动已配置游戏；覆盖核心 0 加其他核心、以及只绑定核心 0 的掩码 | 普通情况只清 bit 0；只绑定核心 0 时说明并跳过；>64 逻辑处理器机器按定案策略（SYS-01）仍只清主组 bit 0，记录实际掩码 |
 | App 控件 | 使用刷新、开关、即时操作、一键执行、取消和撤销 | 开关反映实际查询状态；检测中禁用；结果区分成功 / 跳过 / 失败；撤销只还原本次更改步骤；系统操作期间窗口不被强制关闭 |
+| 优化事件记录（FEAT-01 新增的系统写入面） | 批次 4 触发两类回调后读 `logs\optimize-events.jsonl`（`batch4-callbacks.ps1` §6b），并在"优化事件"页切页 / 刷新 / 开"隐藏 PID" | 文件由 SYSTEM 回调创建且 ACL 与数据目录同口径（继承 `(OI)`，Users 只读）；每目标一行、字段恰为 `timestamp` / `operation` / `target` / `processId` / `status` 五项且不含中文消息；两条回调命令各写自己的命令名；仅绑核心 0 的进程记为 `Skipped`；面板最新在前、PID 可隐藏；把文件改大触发 5 MB 轮转后 `.1` 仍在；面板读不出来的行不会谎报结局 |
 | IFEO 精确还原 | 记录原 `CpuPriorityClass` / `IoPriority` 的存在、值和类型；另设 `Debugger` 或 `GlobalFlag`；启用再恢复 | 只改动 / 还原两个目标值且恢复原类型；无关值保留；无 GameOptimizer 备份的进程报告为未拥有 |
 | 电源计划 | 记录当前方案；重复启用；再关闭；同时覆盖读取活动方案失败、已记录方案消失等情况 | 复用单一产品方案；可用时还原原方案；无法读取当前方案时取消删除；每个 `powercfg` 失败都如实报告 |
 | Worker 会话行为 | 注销或无交互用户时触发订阅；重启后再次触发 | Worker 在 Session 0 执行；订阅在重启后仍存在；无窗口 / 控制台交互，结果进 `worker.log` |
 | Cross 缓存清理 | 覆盖自动发现、手动父目录、非法路径和游戏进程运行情况 | 只清理经过校验的 Cross 目标；非法路径和不允许的运行中清理被拒绝；结果说明删除或跳过内容 |
-| 卸载和用户数据 | 分别选保留与删除 ProgramData 数据两条卸载路径 | 删除二进制前清理系统对象；配置和日志按选择保留 / 删除；失败出现在安装器信息和 Worker 日志 |
+| 卸载和用户数据 | 分别选保留与删除 ProgramData 数据两条卸载路径 | 删除二进制前清理系统对象；配置和日志（含 `optimize-events.jsonl`）按选择保留 / 删除——事件文件属"配置与日志"面，卸载用例不逐文件处理；失败出现在安装器信息和 Worker 日志 |
 | DPI 和无障碍 | 检查窄窗口、高 DPI、高对比度和至少 200% 文本缩放 | 核心操作仍可见可用；文字不裁切；键盘焦点和屏幕阅读器名称可用；主题资源正确切换 |
 
 升级场景必须同时检查安装器迁移门控和 App 启动的导入 / 核对路径（MIG-01 定案：安装期迁移是安全门，最终一致性由 App 启动的核对保证）。仅安装器退出码成功，不能证明导入的设置与 WQL 已一致。

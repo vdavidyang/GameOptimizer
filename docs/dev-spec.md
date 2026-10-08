@@ -23,16 +23,17 @@
 
 | 测试项目 | 用例数 | 说明 |
 | --- | --- | --- |
-| `GameOptimizer.Core.Tests` | 149 | 纯 .NET 确定性单元测试，任何机器可运行；含 `games.json` 根节点分派与 schemaVersion 口径的直接用例（MAINT-03） |
-| `GameOptimizer.App.Tests` | 70 | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统；含独占执行样板与共享呈现文本的直接用例（MAINT-02）、一键全开请求装配的回调 / 名单归属用例（MAINT-03） |
+| `GameOptimizer.Core.Tests` | 174 | 纯 .NET 确定性单元测试，任何机器可运行；含 `games.json` 根节点分派与 schemaVersion 口径的直接用例（MAINT-03）、优化事件记录的格式 / 尾部读取 / 轮转 / 容错矩阵（FEAT-01） |
+| `GameOptimizer.App.Tests` | 81 | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统；含独占执行样板与共享呈现文本的直接用例（MAINT-02）、一键全开请求装配的回调 / 名单归属用例（MAINT-03）、优化事件面板的映射 / 排序 / 脱敏 / 只读边界（FEAT-01） |
 | `GameOptimizer.Windows.Tests` | 131 | 解析 / 受控文件系统测试默认运行；另有 `GAMEOPTIMIZER_ITEST=1` 门控的只读集成检查（不计入本基线） |
-| `GameOptimizer.Worker.Tests` | 30 | Worker 命令路由与退出码矩阵：假 `IWorkerUseCases` 注入真实 `CommandRouter`，不触碰系统状态 |
+| `GameOptimizer.Worker.Tests` | 40 | Worker 命令路由与退出码矩阵：假 `IWorkerUseCases` 与假 `IOptimizationEventLog` 注入真实 `CommandRouter`，不触碰系统状态；含回调结局 → 事件字段的折算（FEAT-01） |
 
 - 基线记录（2026-10-08，WORKER-01 后）：`dotnet test GameOptimizer.slnx -c Release` 全绿（142 + 46 + 131 + 28，零失败零跳过）；`dotnet build` Release 零警告零错误。
 - 基线记录（2026-10-08，CI-01 后）：计数不变；干净树（清空 `bin/` `obj/` 后全量还原 + 编译）以 `-warnaserror` 构建仍是 0 警告 0 错误，即零警告机控上线时无存量警告需要先清零。
 - 基线记录（2026-10-08，ERR-01 后）：`dotnet test GameOptimizer.slnx -c Release` 全绿（146 + 47 + 131 + 30，零失败零跳过）；`dotnet build` Release 零警告零错误（计数 +4 / +1 / 0 / +2）。
 - 基线记录（2026-10-08，MAINT-02 后）：`dotnet test GameOptimizer.slnx -c Release` 全绿（146 + 69 + 131 + 30，零失败零跳过）；`dotnet build` Release 零警告零错误（计数仅 App.Tests +22：新增独占执行样板 5、共享呈现文本 8、此前零覆盖的工具页 5 与日志页 4）。既有 47 个用例未修改即通过，作为"行为不变"证据。
 - 基线记录（2026-10-08，MAINT-03 后）：`dotnet test GameOptimizer.slnx -c Release` 全绿（149 + 70 + 131 + 30，零失败零跳过）；`dotnet build GameOptimizer.slnx -c Release` 零警告零错误（计数 +3 / +1：`games.json` 根节点分派与 schemaVersion 口径 3 条、一键全开请求装配的回调与名单归属 1 条）。三处拆分（`LoLPathProber.CollectCandidates`、`JsonGameSettingsStore.Load`、`AutoOptimizeViewModel.RunOneClickAsync`）为逐字移动，既有 19 + 13 + 19 个用例未修改即通过，作为"行为不变"证据。
+- 基线记录（2026-10-08，FEAT-01 后）：`dotnet test GameOptimizer.slnx -c Release` 全绿（174 + 81 + 131 + 40，零失败零跳过）；`dotnet build GameOptimizer.slnx -c Release` 零警告零错误（计数 +25 / +11 / 0 / +10，全部来自新功能的直接用例：Core 事件记录格式 / 尾部读取 / 轮转 / 残行容错 25、App 面板映射 / 排序 / 脱敏 / 门控 / 只读边界 11、Worker 回调 → 事件字段折算 10）。既有 149 + 70 + 131 + 30 个用例未修改即通过（`CommandRouterTests` 仅路由入口的构造点加了事件替身参数），作为"新功能未回退既有行为"证据。
 - 只读集成检查与隔离 VM 验收政策、环境门控说明见 [testing-and-vm-acceptance.md](testing-and-vm-acceptance.md)。
 
 ## 文档事实来源
@@ -69,3 +70,4 @@
 | 进程枚举失败与"未找到"分态（ERR-01，2026-10-08） | `OperationStatus.EnumerationFailed` 表示"无法判定目标是否在运行"，经唯一呈现口径 `OperationStatus.IsFailure` 按失败呈现（UI 文案、`worker.log` 级别与汇总计数）；"跳过"保留给确认无事可做（未运行 / 仅绑核心 0 / 已取消）；逐目标记录语义不变——一个目标枚举失败不阻断其余目标，Worker 回调流程完成仍退出 `0` | [本轮执行计划 §4.2](engineering-review-execution-plan-2026-10-07.md)、[系统集成 · 回调行为](system-integration.md)、[AGENTS.md 踩坑清单](../AGENTS.md) |
 | 页面 ViewModel 的依赖不聚合（MAINT-03，2026-10-08） | `AutoOptimizeViewModel` 的 11 个注入维持逐项注入，**不引入页面级门面**：8 个系统用例里 6 个只有本页消费（门面即单消费方抽象），多步编排的聚合点本就在 Core（`OneClickOptimizationService`），订阅服务镜像对按本轮 §6 明确不合并；"职责集中单文件"由超长方法拆分解决（`RunOneClickAsync` 61 → 36 行 + 三个逐字上提的辅助方法），不改分层 | [本轮执行计划 §4.2](engineering-review-execution-plan-2026-10-07.md)、[AGENTS.md 架构约束](../AGENTS.md) |
 | Core 展示文案外提维持挂起（COPY-01，2026-10-08） | 触发条件经复核不成立（源码无 `.resx` / 附属程序集 / 资源管理器；四项功能候选其时未立项），**本轮不执行**。2026-10-08 同日四项候选已立项为该计划 §4.4 的 FEAT-01..04（未开工），**立项本身不建立触发判据**——判据是候选落地时需要程序化消费消息：FEAT-01 选择"解析既有中文日志行"即成立、选择"Worker 另写结构化事件"即不成立，FEAT-03 把导出格式对外固化则命中判据③。定案的实质是"立项第一步先分类而非先移动"——`KnownIdentifiers.PowerPlanName`（与旧版字节同形的冻结系统对象名）与 `DefaultSettings` 条目名（写入 `games.json` 的用户数据）不可作展示文案外提，`PriorityNames` 属本文件记录的 Core 职责；实测规模与三条再触发判据见 §4.3 | [本轮执行计划 §4.3](engineering-review-execution-plan-2026-10-07.md)、[§4.4 功能候选立项](engineering-review-execution-plan-2026-10-07.md)、[开放风险登记表条目 10](development/open-risks.md) |
+| 优化事件面板取形态 B（FEAT-01，2026-10-08） | Worker 回调在写 `worker.log` 之外**另写一份结构化事件记录**（`logs\optimize-events.jsonl`，字段只有时间 / 回调命令名 / 目标 / PID / `OperationStatus`），界面只读该文件——**不解析中文日志行**，故 COPY-01 判据①不成立、维持挂起。代价是新增一个机器级数据面：轮转与统一日志同口径（5 MB、`.1`/`.2`）、ACL 由目录的 `(OI)`/`ObjectInherit` 继承（无需逐文件加固）、卸载随"配置与日志"整体按用户选择保留或删除。两条推论一并定案：① 事件的"原因"只到 `OperationStatus` 粒度，逐条自由文本原因仍只在 `worker.log`（面板不消费用例文案）；② 结构性拒绝无逐目标条目，故记一条目标为空串的"回调整体"事件，否则界面无法区分"回调没跑"与"回调被环境拒绝"。写失败只记 Warning、不改退出码（事件文件是日志的镜像，日志才是权威记录） | [本轮执行计划 §4.4 与 §4.3 复核](engineering-review-execution-plan-2026-10-07.md)、[数据与迁移 · 优化事件记录](data-and-migrations.md#优化事件记录feat-01)、[开放风险登记表条目 10](development/open-risks.md) |
