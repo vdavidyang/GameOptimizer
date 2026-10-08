@@ -295,6 +295,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The three longest methods in the repository were split into single-purpose
+  units (engineering review MAINT-03, structural only — no behavior change).
+  `LoLPathProber.CollectCandidates` (149 lines of six-source probing) became six
+  `ProbeXxx` methods plus a 9-line composition that binds each source to its
+  merge parameter by name; every probe still returns a materialized list, so
+  with C#'s left-to-right argument evaluation the probing order, the registry
+  paths / value filters and each source's own failure containment are exactly
+  what they were. `JsonGameSettingsStore.Load` (101 lines mixing parsing, the
+  migration decision and warning collection) became a root-kind dispatch above
+  `ParseRootObject` (with `ReadSchemaVersion` / `ReadGames` / `ReadAntiCheat`),
+  and the legacy path split the same way — `LoadLegacyArray` keeps the migrate
+  decision, `ReadLegacyArrayEntries` parses without writing; the `try` scope,
+  the warning order, the unsupported-root fallback and the
+  `*.Legacy-*.bak` / `*.Invalid-*.bak` backup semantics are unchanged. In
+  `AutoOptimizeViewModel`, `RunOneClickAsync` (61 lines) handed request building,
+  step seeding and outcome rendering to three helpers. The dependency-grouping
+  evaluation for that ViewModel settled on *keeping* the 11 injections: five of
+  the eight system use cases it calls are consumed only by this page (a facade
+  would be single-consumer), the multi-step aggregation already exists in Core
+  (`OneClickOptimizationService`) and the subscription mirror pairs stay separate,
+  so the concern was method size, not layering — recorded as a settled decision in
+  [`docs/dev-spec.md`](docs/dev-spec.md). Behavior-unchanged evidence: the 19 + 13
+  + 19 pre-existing cases covering the probe helpers, the settings store and the
+  page pass unmodified, and 10 reverse-verification rounds re-broke the moved code
+  one piece at a time. Four new deterministic cases (Core.Tests 146 → 149,
+  App.Tests 69 → 70) close two gaps a reverse-verification round exposed as
+  previously silent: the one-click request wiring each subscription to its own
+  Worker callback command and its own process list, and the settings loader's
+  unsupported-root fallback plus the missing / newer `schemaVersion` warnings.
+  Registry / drive / file reads, the `games.json` format and every system-write
+  path are untouched, so no isolated-VM row is added; the six probes keep their
+  previous coverage level (the `GAMEOPTIMIZER_ITEST=1` gated probe smoke test),
+  since probing cannot be tested deterministically without a registry seam —
+  that gated read-only test was executed on a real machine and still resolves an
+  installed WeGame library end to end.
+
 - The ViewModel exclusive-execution template now has a single implementation
   (engineering review MAINT-02, closing the MAINT-01 orchestration
   observation): the `IsBusy` check → `UiBusyTracker.Begin()` → try/catch →

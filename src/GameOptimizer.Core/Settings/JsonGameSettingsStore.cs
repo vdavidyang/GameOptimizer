@@ -53,82 +53,111 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
                 CommentHandling = JsonCommentHandling.Skip,
                 AllowTrailingCommas = true,
             });
-            var root = document.RootElement;
 
-            if (root.ValueKind == JsonValueKind.Array)
+            return document.RootElement.ValueKind switch
             {
-                return LoadLegacyArray(root);
-            }
-
-            if (root.ValueKind != JsonValueKind.Object)
-            {
-                return Defaults("games.json 根节点不是对象（已回退内置默认列表）");
-            }
-
-            var warnings = new List<string>();
-
-            int schemaVersion = root.TryGetProperty("schemaVersion", out var versionElement)
-                && versionElement.TryGetInt32(out var parsedVersion)
-                ? parsedVersion
-                : 0;
-            if (schemaVersion != OptimizerSettings.CurrentSchemaVersion)
-            {
-                warnings.Add($"schemaVersion={schemaVersion} 非当前版本 {OptimizerSettings.CurrentSchemaVersion}，按当前规则解析");
-            }
-
-            var games = new List<GameDefinition>();
-            if (root.TryGetProperty("games", out var gamesElement) && gamesElement.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var item in gamesElement.EnumerateArray())
-                {
-                    if (MapGame(item) is { } game)
-                    {
-                        games.Add(game);
-                    }
-                    else
-                    {
-                        warnings.Add("games 段存在无效条目，已跳过（Name/Process 为空或优先级越界）");
-                    }
-                }
-            }
-
-            var antiCheat = new List<AntiCheatDefinition>();
-            if (root.TryGetProperty("antiCheat", out var antiCheatElement) && antiCheatElement.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var item in antiCheatElement.EnumerateArray())
-                {
-                    if (MapAntiCheat(item) is { } entry)
-                    {
-                        antiCheat.Add(entry);
-                    }
-                    else
-                    {
-                        warnings.Add("antiCheat 段存在无效条目，已跳过（Name/Process 为空或优先级越界）");
-                    }
-                }
-            }
-
-            if (games.Count == 0 && antiCheat.Count == 0)
-            {
-                return Defaults("games.json 解析后无有效条目（已回退内置默认列表）", warnings);
-            }
-
-            return new SettingsLoadResult
-            {
-                Settings = new OptimizerSettings
-                {
-                    SchemaVersion = OptimizerSettings.CurrentSchemaVersion,
-                    Games = games,
-                    AntiCheat = antiCheat,
-                },
-                Source = SettingsSource.File,
-                Warnings = warnings,
+                // 旧数组格式：解析并就地迁移（备份原文件后原子写入新格式）。
+                JsonValueKind.Array => LoadLegacyArray(document.RootElement),
+                // 当前根对象格式。
+                JsonValueKind.Object => ParseRootObject(document.RootElement),
+                // 其它根节点不受支持：如实回退，不进入对象解析（对象读取 API 对非对象节点会抛异常）。
+                _ => Defaults("games.json 根节点不是对象（已回退内置默认列表）"),
             };
         }
         catch (JsonException ex)
         {
             return LoadCorruptFile(ex);
         }
+    }
+
+    /// <summary>
+    /// 根对象格式解析：schemaVersion 兼容性警告 + games / antiCheat 两段逐条映射（无效条目跳过并警告），
+    /// 两段皆无有效条目时回退内置默认。
+    /// </summary>
+    private SettingsLoadResult ParseRootObject(JsonElement root)
+    {
+        var warnings = new List<string>();
+
+        var schemaVersion = ReadSchemaVersion(root);
+        if (schemaVersion != OptimizerSettings.CurrentSchemaVersion)
+        {
+            warnings.Add($"schemaVersion={schemaVersion} 非当前版本 {OptimizerSettings.CurrentSchemaVersion}，按当前规则解析");
+        }
+
+        var games = ReadGames(root, warnings);
+        var antiCheat = ReadAntiCheat(root, warnings);
+
+        if (games.Count == 0 && antiCheat.Count == 0)
+        {
+            return Defaults("games.json 解析后无有效条目（已回退内置默认列表）", warnings);
+        }
+
+        return new SettingsLoadResult
+        {
+            Settings = new OptimizerSettings
+            {
+                SchemaVersion = OptimizerSettings.CurrentSchemaVersion,
+                Games = games,
+                AntiCheat = antiCheat,
+            },
+            Source = SettingsSource.File,
+            Warnings = warnings,
+        };
+    }
+
+    /// <summary>读取 schemaVersion；属性缺失或不是整数时记为 0（即触发非当前版本警告）。</summary>
+    private static int ReadSchemaVersion(JsonElement root) =>
+        root.TryGetProperty("schemaVersion", out var versionElement)
+        && versionElement.TryGetInt32(out var parsedVersion)
+            ? parsedVersion
+            : 0;
+
+    /// <summary>games 段映射：缺失或非数组返回空列表，无效条目跳过并逐条警告。</summary>
+    private static List<GameDefinition> ReadGames(JsonElement root, List<string> warnings)
+    {
+        var games = new List<GameDefinition>();
+        if (!root.TryGetProperty("games", out var gamesElement) || gamesElement.ValueKind != JsonValueKind.Array)
+        {
+            return games;
+        }
+
+        foreach (var item in gamesElement.EnumerateArray())
+        {
+            if (MapGame(item) is { } game)
+            {
+                games.Add(game);
+            }
+            else
+            {
+                warnings.Add("games 段存在无效条目，已跳过（Name/Process 为空或优先级越界）");
+            }
+        }
+
+        return games;
+    }
+
+    /// <summary>antiCheat 段映射：缺失或非数组返回空列表，无效条目跳过并逐条警告。</summary>
+    private static List<AntiCheatDefinition> ReadAntiCheat(JsonElement root, List<string> warnings)
+    {
+        var antiCheat = new List<AntiCheatDefinition>();
+        if (!root.TryGetProperty("antiCheat", out var antiCheatElement) || antiCheatElement.ValueKind != JsonValueKind.Array)
+        {
+            return antiCheat;
+        }
+
+        foreach (var item in antiCheatElement.EnumerateArray())
+        {
+            if (MapAntiCheat(item) is { } entry)
+            {
+                antiCheat.Add(entry);
+            }
+            else
+            {
+                warnings.Add("antiCheat 段存在无效条目，已跳过（Name/Process 为空或优先级越界）");
+            }
+        }
+
+        return antiCheat;
     }
 
     public SettingsSaveResult Save(OptimizerSettings settings)
@@ -157,10 +186,52 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         }
     }
 
-    /// <summary>旧数组格式：解析后备份原文件并迁移为新根对象格式（写入失败仅警告，本次内存生效）。</summary>
+    /// <summary>旧数组格式的迁移路径：解析 → 无有效条目回退默认；否则备份原文件并原子写入新根对象格式（写入失败仅警告，本次内存生效）。</summary>
     private SettingsLoadResult LoadLegacyArray(JsonElement root)
     {
         var warnings = new List<string> { "games.json 为旧数组格式，已自动迁移为新格式（原文件已备份）" };
+        var (games, antiCheat) = ReadLegacyArrayEntries(root, warnings);
+
+        if (games.Count == 0 && antiCheat.Count == 0)
+        {
+            return Defaults("games.json 为旧数组格式且解析后无有效条目（已回退内置默认列表）", warnings);
+        }
+
+        // 迁移：备份原文件（尽力而为）后原子写入新格式；写入失败仅警告，本次解析结果仍然生效。
+        var backup = BackupFile("Legacy");
+        if (backup is null)
+        {
+            warnings.Add("迁移前备份 games.json 失败");
+        }
+
+        var migrated = new OptimizerSettings
+        {
+            SchemaVersion = OptimizerSettings.CurrentSchemaVersion,
+            Games = games,
+            AntiCheat = antiCheat,
+        };
+        var save = Save(migrated);
+        if (!save.Succeeded)
+        {
+            warnings.Add($"迁移后的 games.json 写入失败（保留原文件，本次仅内存生效）：{save.Error}");
+        }
+
+        return new SettingsLoadResult
+        {
+            Settings = migrated,
+            Source = SettingsSource.File,
+            Warnings = warnings,
+        };
+    }
+
+    /// <summary>
+    /// 旧数组格式解析（只解析、不写盘）：非对象条目与无效游戏 / AntiCheat 条目逐条跳过并警告，
+    /// 混合数组里末位的 AntiCheat 容器同样读入（旧版实现 Get-ValidAntiCheatEntries 语义）。
+    /// </summary>
+    private static (List<GameDefinition> Games, List<AntiCheatDefinition> AntiCheat) ReadLegacyArrayEntries(
+        JsonElement root,
+        List<string> warnings)
+    {
         var games = new List<GameDefinition>();
         var antiCheat = new List<AntiCheatDefinition>();
 
@@ -199,36 +270,7 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             }
         }
 
-        if (games.Count == 0 && antiCheat.Count == 0)
-        {
-            return Defaults("games.json 为旧数组格式且解析后无有效条目（已回退内置默认列表）", warnings);
-        }
-
-        // 迁移：备份原文件（尽力而为）后原子写入新格式；写入失败仅警告，本次解析结果仍然生效。
-        var backup = BackupFile("Legacy");
-        if (backup is null)
-        {
-            warnings.Add("迁移前备份 games.json 失败");
-        }
-
-        var migrated = new OptimizerSettings
-        {
-            SchemaVersion = OptimizerSettings.CurrentSchemaVersion,
-            Games = games,
-            AntiCheat = antiCheat,
-        };
-        var save = Save(migrated);
-        if (!save.Succeeded)
-        {
-            warnings.Add($"迁移后的 games.json 写入失败（保留原文件，本次仅内存生效）：{save.Error}");
-        }
-
-        return new SettingsLoadResult
-        {
-            Settings = migrated,
-            Source = SettingsSource.File,
-            Warnings = warnings,
-        };
+        return (games, antiCheat);
     }
 
     /// <summary>解析失败：备份为 .Invalid 并保持原文件逐字节不动，回退内置默认（不静默覆盖）。</summary>

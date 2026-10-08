@@ -309,6 +309,34 @@ public sealed class AutoOptimizeViewModelTests
         Assert.Equal(KnownIdentifiers.GamePowerPlanGuid, harness.PowerPlanAdapter.ActiveGuid);
     }
 
+    /// <summary>
+    /// 一键全开的请求装配（MAINT-03 拆分后新锁）：每条订阅取用自己的 Worker 回调命令与自己那一份
+    /// 进程列表——反作弊订阅不能拿到游戏名单，相关性订阅也不能拿到反作弊名单。
+    /// </summary>
+    [Fact]
+    public async Task OneClick_RequestWiresOwnCallbackAndOwnProcessListPerSubscription()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+
+        await vm.RunOneClickCommand.ExecuteAsync(null);
+
+        var antiCheat = Assert.Single(harness.WmiManager.CreateCalls, r => r.FilterName == KnownIdentifiers.AntiCheatWmiFilterName);
+        var affinity = Assert.Single(harness.WmiManager.CreateCalls, r => r.FilterName == KnownIdentifiers.GameAffinityWmiFilterName);
+
+        Assert.Equal(
+            $"\"{AppTestHarness.WorkerExePath}\" {KnownIdentifiers.WorkerCommandOptimizeAntiCheat}",
+            antiCheat.ConsumerCommandLineTemplate);
+        Assert.Equal(
+            $"\"{AppTestHarness.WorkerExePath}\" {KnownIdentifiers.WorkerCommandOptimizeGameAffinity}",
+            affinity.ConsumerCommandLineTemplate);
+
+        Assert.Contains("sguard.exe", antiCheat.Query);
+        Assert.DoesNotContain("game1.exe", antiCheat.Query);
+        Assert.Contains("game1.exe", affinity.Query);
+        Assert.DoesNotContain("sguard.exe", affinity.Query);
+    }
+
     [Fact]
     public async Task OneClick_StepFailure_ReportsFailuresAndKeepsRevertEntry()
     {

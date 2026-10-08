@@ -97,6 +97,61 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
         Assert.Equal(AntiCheatPriority.Normal, result.Settings.AntiCheat[1].Priority);
     }
 
+    /// <summary>
+    /// 根节点既非对象也非旧数组（此处为数字）：如实回退内置默认并说明原因（MAINT-03 把这三段
+    /// 拆成了 Load 的分派 + ParseRootObject / LoadLegacyArray / Defaults 三条路径）。
+    /// </summary>
+    [Fact]
+    public void Load_RootIsNotObject_FallsBackWithReason()
+    {
+        File.WriteAllText(_filePath, "42");
+        var store = new JsonGameSettingsStore(_filePath);
+
+        var result = store.Load();
+
+        Assert.Equal(SettingsSource.Defaults, result.Source);
+        Assert.Contains("根节点不是对象", result.FallbackReason);
+        Assert.Equal(12, result.Settings.Games.Count);
+    }
+
+    /// <summary>schemaVersion 缺失记为 0 并警告，条目仍按当前规则解析（不因此回退默认）。</summary>
+    [Fact]
+    public void Load_MissingSchemaVersion_WarnsAndStillParses()
+    {
+        File.WriteAllText(_filePath, """
+            { "games": [ { "Name": "合法项", "Process": "good.exe", "Cpu": 2, "Io": 1 } ], "antiCheat": [] }
+            """);
+        var store = new JsonGameSettingsStore(_filePath);
+
+        var result = store.Load();
+
+        Assert.Equal(SettingsSource.File, result.Source);
+        Assert.Null(result.FallbackReason);
+        var game = Assert.Single(result.Settings.Games);
+        Assert.Equal("good.exe", game.Process);
+        Assert.Equal(
+            $"schemaVersion=0 非当前版本 {OptimizerSettings.CurrentSchemaVersion}，按当前规则解析",
+            Assert.Single(result.Warnings));
+    }
+
+    /// <summary>更高 schemaVersion 不拒绝：警告后按当前规则解析（前向兼容口径）。</summary>
+    [Fact]
+    public void Load_NewerSchemaVersion_WarnsAndStillParses()
+    {
+        File.WriteAllText(_filePath, """
+            { "schemaVersion": 99, "games": [ { "Name": "合法项", "Process": "good.exe", "Cpu": 2, "Io": 1 } ], "antiCheat": [] }
+            """);
+        var store = new JsonGameSettingsStore(_filePath);
+
+        var result = store.Load();
+
+        Assert.Equal(SettingsSource.File, result.Source);
+        Assert.Single(result.Settings.Games);
+        Assert.Equal(
+            $"schemaVersion=99 非当前版本 {OptimizerSettings.CurrentSchemaVersion}，按当前规则解析",
+            Assert.Single(result.Warnings));
+    }
+
     [Fact]
     public void Load_CorruptJson_FallsBackWithoutThrowing()
     {
