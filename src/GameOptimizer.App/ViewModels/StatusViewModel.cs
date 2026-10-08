@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using GameOptimizer.Core.Domain;
-using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
 using Microsoft.Extensions.Logging;
 
@@ -103,12 +102,12 @@ public partial class StatusViewModel : ObservableObject
         var antiCheat = Items[0];
         antiCheat.StateLevel = MapLevel(status.AntiCheatWmi);
         antiCheat.StateText = MapText(status.AntiCheatWmi);
-        antiCheat.DetailText = Describe(status.AntiCheatWmi);
+        antiCheat.DetailText = ViewModelText.WmiSubscriptionDetail(status.AntiCheatWmi);
 
         var affinity = Items[1];
         affinity.StateLevel = MapLevel(status.GameAffinityWmi);
         affinity.StateText = MapText(status.GameAffinityWmi);
-        affinity.DetailText = Describe(status.GameAffinityWmi);
+        affinity.DetailText = ViewModelText.WmiSubscriptionDetail(status.GameAffinityWmi);
 
         var powerPlan = Items[2];
         if (!status.PowerPlan.QuerySucceeded)
@@ -132,18 +131,7 @@ public partial class StatusViewModel : ObservableObject
             Games.Add(BuildGameListItem(game, status.GamePriorities));
         }
 
-        var sourceText = status.SettingsSource == SettingsSource.File
-            ? $"来源：games.json（{status.GameListCount} 项）"
-            : $"来源：内置默认（{status.GameListCount} 项）";
-        if (!string.IsNullOrEmpty(status.SettingsFallbackReason))
-        {
-            sourceText += $"；{status.SettingsFallbackReason}";
-        }
-        if (status.SettingsWarnings.Count > 0)
-        {
-            sourceText += $"；{status.SettingsWarnings.Count} 条解析警告";
-        }
-        SettingsSummary = sourceText;
+        SettingsSummary = ViewModelText.SettingsSummary(status, "来源");
     }
 
     private static GameListItem BuildGameListItem(GameDefinition game, IReadOnlyList<GamePriorityStatus> priorities)
@@ -189,16 +177,4 @@ public partial class StatusViewModel : ObservableObject
     private static string MapLevel(WmiSubscriptionState state) => !state.QuerySucceeded ? "Error" : state.IsComplete ? "Normal" : "Caution";
 
     private static string MapText(WmiSubscriptionState state) => !state.QuerySucceeded ? "查询失败" : state.IsComplete ? "已开启" : "未开启";
-
-    private static string Describe(WmiSubscriptionState state)
-    {
-        if (!state.QuerySucceeded)
-        {
-            return state.Error ?? string.Empty;
-        }
-
-        return state.IsComplete
-            ? "filter / consumer / binding 三要素齐全"
-            : $"三要素缺失：filter={state.FilterExists}，consumer={state.ConsumerExists}，binding={state.BindingExists}";
-    }
 }

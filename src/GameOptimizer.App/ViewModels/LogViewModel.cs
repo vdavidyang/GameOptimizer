@@ -13,14 +13,14 @@ public partial class LogViewModel : ObservableObject
     public const int MaxLines = 400;
 
     private readonly IGameDataLocations _locations;
-    private readonly UiBusyTracker _tracker;
     private readonly ILogger<LogViewModel> _logger;
+    private readonly ExclusiveOperationRunner _runner;
 
     public LogViewModel(IGameDataLocations locations, UiBusyTracker tracker, ILogger<LogViewModel> logger)
     {
         _locations = locations;
-        _tracker = tracker;
         _logger = logger;
+        _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LogContent = message);
     }
 
     [ObservableProperty]
@@ -49,28 +49,11 @@ public partial class LogViewModel : ObservableObject
         var path = SelectedLogIndex == 1 ? _locations.WorkerLogPath : _locations.GuiLogPath;
         LogPathText = path;
 
-        if (IsBusy)
+        await _runner.RunAsync($"读取日志（{path}）", async () =>
         {
-            return;
-        }
-
-        IsBusy = true;
-        using (_tracker.Begin())
-        {
-            try
-            {
-                LogContent = await Task.Run(() => ReadTail(path, MaxLines));
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "读取日志失败：{Path}", path);
-                LogContent = $"读取日志失败：{ex.Message}";
-            }
-            finally
-            {
-                IsBusy = false;
-            }
-        }
+            LogContent = await Task.Run(() => ReadTail(path, MaxLines));
+            return null;
+        }, failureMessage: message => $"读取日志失败：{message}");
     }
 
     /// <summary>打开日志所在目录（资源管理器）。</summary>

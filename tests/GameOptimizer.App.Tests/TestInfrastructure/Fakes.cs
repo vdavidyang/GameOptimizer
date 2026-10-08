@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
@@ -512,4 +514,75 @@ internal sealed class FakeSystemInformation : ISystemInformation
     public int LogicalProcessorCount { get; set; } = 8;
 
     public int GetLogicalProcessorCount() => LogicalProcessorCount;
+}
+
+/// <summary>
+/// 内存版英雄联盟路径探测：结果由测试注入，注册表 / 磁盘枚举完全不发生；
+/// 可注入确定性门（保持忙碌状态）与探测异常（验证独占样板的异常折算）。</summary>
+internal sealed class FakeLoLPathProber : ILoLPathProber
+{
+    /// <summary>手动路径探测的返回值（null = 该目录下找不到 Cross 文件夹）。</summary>
+    public string? ManualRoot { get; set; }
+
+    /// <summary>多源自动探测的返回值（null = 未找到安装路径）。</summary>
+    public string? AutoRoot { get; set; }
+
+    /// <summary>最近一次收到的候选路径（验证界面侧的裁剪与传参）。</summary>
+    public string? LastCandidatePath { get; private set; }
+
+    public int Calls { get; private set; }
+
+    /// <summary>非 null 时在门上等待；等待有上限，避免测试死锁。</summary>
+    public ManualResetEventSlim? Gate { get; set; }
+
+    /// <summary>非 null 时抛出（模拟探测异常）。</summary>
+    public Exception? Throwing { get; set; }
+
+    public string? ResolveCrossFolderRoot(string? candidatePath) => Probe(candidatePath);
+
+    public string? FindInstallPathWithCross() => Probe(candidatePath: null);
+
+    private string? Probe(string? candidatePath)
+    {
+        LastCandidatePath = candidatePath;
+        Calls++;
+        Gate?.Wait(TimeSpan.FromSeconds(10));
+        if (Throwing is not null)
+        {
+            throw Throwing;
+        }
+
+        return candidatePath is null ? AutoRoot : ManualRoot;
+    }
+}
+
+/// <summary>内存版运行进程扫描：只返回注入的进程名，不枚举真实进程。</summary>
+internal sealed class FakeRunningProcessScanner : IRunningProcessScanner
+{
+    public List<string> Running { get; } = [];
+
+    public IReadOnlyList<string> FindRunning(IEnumerable<string> processNames) =>
+        processNames.Where(name => Running.Contains(name, StringComparer.OrdinalIgnoreCase)).Distinct().ToList();
+}
+
+/// <summary>内存版机器级数据目录：默认指向一次性的临时目录（不触碰 %ProgramData%），路径可按用例覆写。</summary>
+internal sealed class FakeGameDataLocations : IGameDataLocations
+{
+    public string DataDirectory { get; } = Path.Combine(Path.GetTempPath(), $"GameOptimizer.LogVmTests.{Guid.NewGuid():N}");
+
+    public string GamesJsonPath { get; set; }
+
+    public string LogsDirectory { get; set; }
+
+    public string GuiLogPath { get; set; }
+
+    public string WorkerLogPath { get; set; }
+
+    public FakeGameDataLocations()
+    {
+        LogsDirectory = Path.Combine(DataDirectory, "logs");
+        GamesJsonPath = Path.Combine(DataDirectory, "games.json");
+        GuiLogPath = Path.Combine(LogsDirectory, "gui.log");
+        WorkerLogPath = Path.Combine(LogsDirectory, "worker.log");
+    }
 }

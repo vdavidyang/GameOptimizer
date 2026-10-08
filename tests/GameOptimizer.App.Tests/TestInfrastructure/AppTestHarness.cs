@@ -1,5 +1,7 @@
 using GameOptimizer.App.ViewModels;
+using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
@@ -26,6 +28,8 @@ internal sealed class AppTestHarness
     public FakePowerPlanInspector PowerPlanInspector { get; }
     public FakeProcessController Processes { get; } = new();
     public FakeSystemInformation SystemInformation { get; } = new();
+    public FakeLoLPathProber Prober { get; } = new();
+    public FakeRunningProcessScanner Scanner { get; } = new();
 
     public GameSettingsService SettingsService { get; }
     public GamePriorityService Priorities { get; }
@@ -37,6 +41,7 @@ internal sealed class AppTestHarness
     public OneClickOptimizationService OneClick { get; }
     public GameAffinitySubscriptionRefresher AffinityRefresher { get; }
     public OptimizerStatusService StatusService { get; }
+    public CrossCacheService CrossCleaner { get; }
     public WorkerInstallation Worker { get; }
     public UiBusyTracker Tracker { get; } = new();
 
@@ -58,6 +63,7 @@ internal sealed class AppTestHarness
         OneClick = new OneClickOptimizationService(AntiCheatSubscriptions, GameAffinitySubscriptions, Priorities, PowerPlans, RuntimeOptimization);
         AffinityRefresher = new GameAffinitySubscriptionRefresher(WmiManager);
         StatusService = new OptimizerStatusService(WmiManager, PowerPlanInspector, PriorityStore, SettingsStore);
+        CrossCleaner = new CrossCacheService(Prober, Scanner);
         Worker = new WorkerInstallation(WorkerExePath);
     }
 
@@ -71,6 +77,12 @@ internal sealed class AppTestHarness
     public GamePriorityViewModel CreateGamePriorityViewModel() =>
         new(StatusService, SettingsService, Priorities, AffinityRefresher, Worker, Tracker,
             NullLogger<GamePriorityViewModel>.Instance);
+
+    public ToolsViewModel CreateToolsViewModel() =>
+        new(CrossCleaner, Tracker, NullLogger<ToolsViewModel>.Instance);
+
+    public LogViewModel CreateLogViewModel(IGameDataLocations locations) =>
+        new(locations, Tracker, NullLogger<LogViewModel>.Instance);
 
     /// <summary>默认布景数据：两个游戏 + 一个反作弊进程。</summary>
     public static OptimizerSettings TwoGamesAndOneAntiCheat() => new()

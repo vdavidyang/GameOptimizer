@@ -24,13 +24,14 @@
 | 测试项目 | 用例数 | 说明 |
 | --- | --- | --- |
 | `GameOptimizer.Core.Tests` | 146 | 纯 .NET 确定性单元测试，任何机器可运行 |
-| `GameOptimizer.App.Tests` | 47 | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统 |
+| `GameOptimizer.App.Tests` | 69 | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统；含独占执行样板与共享呈现文本的直接用例（MAINT-02） |
 | `GameOptimizer.Windows.Tests` | 131 | 解析 / 受控文件系统测试默认运行；另有 `GAMEOPTIMIZER_ITEST=1` 门控的只读集成检查（不计入本基线） |
 | `GameOptimizer.Worker.Tests` | 30 | Worker 命令路由与退出码矩阵：假 `IWorkerUseCases` 注入真实 `CommandRouter`，不触碰系统状态 |
 
 - 基线记录（2026-10-08，WORKER-01 后）：`dotnet test GameOptimizer.slnx -c Release` 全绿（142 + 46 + 131 + 28，零失败零跳过）；`dotnet build` Release 零警告零错误。
 - 基线记录（2026-10-08，CI-01 后）：计数不变；干净树（清空 `bin/` `obj/` 后全量还原 + 编译）以 `-warnaserror` 构建仍是 0 警告 0 错误，即零警告机控上线时无存量警告需要先清零。
 - 基线记录（2026-10-08，ERR-01 后）：`dotnet test GameOptimizer.slnx -c Release` 全绿（146 + 47 + 131 + 30，零失败零跳过）；`dotnet build` Release 零警告零错误（计数 +4 / +1 / 0 / +2）。
+- 基线记录（2026-10-08，MAINT-02 后）：`dotnet test GameOptimizer.slnx -c Release` 全绿（146 + 69 + 131 + 30，零失败零跳过）；`dotnet build` Release 零警告零错误（计数仅 App.Tests +22：新增独占执行样板 5、共享呈现文本 8、此前零覆盖的工具页 5 与日志页 4）。既有 47 个用例未修改即通过，作为"行为不变"证据。
 - 只读集成检查与隔离 VM 验收政策、环境门控说明见 [testing-and-vm-acceptance.md](testing-and-vm-acceptance.md)。
 
 ## 文档事实来源

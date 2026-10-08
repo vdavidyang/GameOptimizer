@@ -197,7 +197,7 @@ GameOptimizer/
 - **Composition root** (`App.xaml.cs`): `ServiceCollection` registers every Core use case and Windows adapter as DI singletons; startup failures raised before the main window exists surface a visible error MessageBox with the `gui.log` path and a non-zero exit (never a silent exit)
 - **Startup migration** is idempotent fail-safe (failures are logged, never thrown): 1) `LegacyUserSettingsImporter` synchronously before the window appears (import only when the machine-level store is absent) → 2) `WmiLegacySubscriptionMigrator` → 3) `AntiCheatSubscriptionRefresher` + `GameAffinitySubscriptionRefresher` — steps 2–3 run in the background at **every launch**; the refreshers reconcile against the current configuration and rebuild only on divergence
 - **MainWindow**: NavigationView shell hosting six DI-singleton pages — Status overview / Auto-optimize / Game priority (+ `GameEditDialog`) / Tools / Log / About; `UiBusyTracker` defers window close while operations are in flight
-- **MVVM**: one ViewModel per page (CommunityToolkit.Mvvm 8.4.2); every system operation runs via `Task.Run` under a per-page exclusive `IsBusy` gate; toggle backfill is guarded so programmatic state never counts as a user modification
+- **MVVM**: one ViewModel per page (CommunityToolkit.Mvvm 8.4.2); every system operation runs via `Task.Run` under a per-page exclusive `IsBusy` gate — the gate template (busy rejection, `UiBusyTracker` registration, exception folding into the page message, command requery) exists once as `ExclusiveOperationRunner`, and pages must not re-implement the try/catch/finally sequence; `IsBusy` / `LastMessage` stay observable properties on each ViewModel so XAML bindings never change, and text shared by two pages lives in `ViewModels/ViewModelText.cs`; toggle backfill is guarded so programmatic state never counts as a user modification
 - **Styling & layout**: shared styles (card surface, page / card titles, secondary text) live in `Styles/AppStyles.xaml`, merged app-wide in `App.xaml` — pages must not re-declare card theme attributes or opacity-based secondary text inline. List/table text columns are weighted star columns with ellipsis trimming while switches and row actions stay `Auto` (nothing clips at any window width or text scale); the navigation pane keeps its adaptive default `PaneDisplayMode`
 - **Packaging**: unpackaged (`WindowsPackageType=None`) + `WindowsAppSDKSelfContained`, `requireAdministrator` manifest, references the WinUI split package (`Microsoft.WindowsAppSDK.WinUI`) instead of the meta package to skip the AI/ML payload
 
@@ -249,7 +249,7 @@ Pre-commit checklist:
 
 ### UI Thread & Lifecycle
 
-- All system operations go through `Task.Run`; each page has an exclusive `IsBusy` gate (re-entrant operations are rejected).
+- All system operations go through `Task.Run`; each page has an exclusive `IsBusy` gate (re-entrant operations are rejected) implemented once — in the ViewModel's shared `ExclusiveOperationRunner` (pass the requery callback only where the page refreshed commands before, and an override message only where the page's own wording differs).
 - Toggle switches backfill from real system state; when a query result differs from the control, the change is suppressed and a forced INPC notification resets the control — programmatic backfill must never register as a user edit.
 - Window close is deferred by `UiBusyTracker` while operations are in flight (cancel + InfoBar notice, auto-close when done) so system writes are never cut in half.
 
