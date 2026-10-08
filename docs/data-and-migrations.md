@@ -33,7 +33,7 @@
 | `processId` | 整数 | 未定位到进程时为 `0` |
 | `status` | `OperationStatus` 成员名 | `Succeeded` / `Skipped` / `Failed` / `EnumerationFailed` |
 
-- **刻意不含中文消息**：Core 用例返回的 `Message` 只进 `worker.log`。事件文件因此不是界面本地化的障碍，也不构成对用例文案的程序化消费（见 [评审计划 §4.3 COPY-01](engineering-review-execution-plan-2026-10-07.md)）。呈现文案由 App 侧从结构化字段映射。
+- **刻意不含中文消息**：Core 用例返回的 `Message` 只进 `worker.log`。事件文件因此不是界面本地化的障碍，也不构成对用例文案的程序化消费（见 [COPY-01 任务档案](development/review-tasks/2026-10-07/COPY-01.md)）。呈现文案由 App 侧从结构化字段映射。
 - 大小上限与轮转备份与统一日志一致：5 MB、保留 `.1` / `.2`（同一个 Worker 在同一个目录里写两个文件，两套轮转语义必须相同）。
 - 读写都以 `FileShare.ReadWrite` 打开：回调追加与面板刷新可能同时发生。
 - 读取侧对不可解析的行（并发追加被切断的尾行、轮转中断的残行、不认识的 `status` 值）按"没有这条事件"处理，不猜结局；文件打不开则如实失败——"读不到"不等于"没有事件"（ERR-01 同一口径）。
