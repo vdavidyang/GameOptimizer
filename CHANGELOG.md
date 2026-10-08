@@ -295,6 +295,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The ViewModel exclusive-execution template now has a single implementation
+  (engineering review MAINT-02, closing the MAINT-01 orchestration
+  observation): the `IsBusy` check → `UiBusyTracker.Begin()` → try/catch →
+  `LastMessage` → `finally` reset → command-requery sequence was written out
+  five times (three near line-for-line copies in the Auto-optimize, Game
+  priority and Tools ViewModels plus two inline variants), and the
+  `GamePriorityViewModel` wrapper `_ = await RunExclusiveCoreAsync(...)` threw
+  away the error message that wrapper was specifically designed to return.
+  Both moved into the new internal `ExclusiveOperationRunner`
+  (`src/GameOptimizer.App/ExclusiveOperationRunner.cs`), which owns the busy
+  gate, the in-flight registration, the exception folding and the command
+  refresh; each ViewModel keeps its own observable `IsBusy` / `LastMessage`,
+  so no XAML binding changed, the requery callback is passed per call site
+  (the two places that never refreshed command availability still do not), and
+  page-specific failure wording is preserved through an override. The discarded
+  return value is gone — the toggle path fires the runner and reads the folded
+  message from `LastMessage`, while the game-save path returns it to the edit
+  dialog as before; the `CanModify_` underscore workaround for the
+  property/method name clash is now `CanModifyAll()`. Shared presentation text
+  also collapsed to one place (`ViewModels/ViewModelText.cs`): the WMI
+  three-part detail line existed twice (Auto-optimize and Status pages, with
+  divergent query-failure fallbacks that are unreachable under the
+  `WmiSubscriptionState` contract), the settings-source summary twice (with
+  each page's own prefix kept as a parameter), and the
+  `"<target>: <message>"` failure join twice. Net: the six ViewModels went
+  from 1361 to 1167 lines and the two new shared files add 111, so the source
+  is 83 lines smaller with one implementation where there were five. Visible
+  behavior and wording are unchanged — the 47 pre-existing App cases pass
+  unmodified; 22 new deterministic cases (App.Tests 47 → 69) cover the runner,
+  the shared formatters and the Tools / Log pages, which had no coverage at
+  all. The read-only Status-page refresh deliberately stays inline (it does
+  not register in-flight work, since the tracker exists to keep window close
+  from cutting a system *write* in half, and it folds exceptions into
+  per-card state rather than a message). UI-layer change only: no WMI / IFEO /
+  power-plan / process / file semantics touched, so no isolated-VM entry;
+  the app UI itself was not smoke-run on a desktop session. (2026-10-08)
+
 - Restructured the engineering review documentation to the per-round
   task-record layout: the closed 2026-10-06 round now stores each task's
   definition and execution record in its own file under

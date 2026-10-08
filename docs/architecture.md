@@ -55,7 +55,7 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 
 页面和 ViewModel 不包含注册表、WMI、`powercfg` 或进程控制代码。XAML 事件处理器只把控件事件交给 ViewModel；系统行为由用例和适配器接口负责。
 
-各页面对异步系统操作使用忙碌门控，并在 UI 线程外运行。操作期间 `UiBusyTracker` 阻止关闭窗口中断系统写入，操作结束后允许关闭。
+各页面对异步系统操作使用忙碌门控，并在 UI 线程外运行。门控样板（忙碌拒绝、在途登记、异常折算成用户提示、命令可用性刷新）只有一份实现 `ExclusiveOperationRunner`，`IsBusy` 与提示文本仍是各 ViewModel 的观察属性，因此 XAML 绑定不变；两页共用的呈现文本（WMI 三要素详情、设置来源汇总、批量失败摘要）集中在 `ViewModels/ViewModelText.cs`。操作期间 `UiBusyTracker` 阻止关闭窗口中断系统写入，操作结束后允许关闭；状态页的只读刷新不登记在途。
 
 ## 主要运行流程
 

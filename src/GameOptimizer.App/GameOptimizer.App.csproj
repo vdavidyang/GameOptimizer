@@ -47,6 +47,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 呈现层共享件（独占执行样板、页面文本格式化）为 internal，由 App 交互回归直接锁定（MAINT-02）。 -->
+    <InternalsVisibleTo Include="GameOptimizer.App.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\GameOptimizer.Core\GameOptimizer.Core.csproj" />
     <ProjectReference Include="..\GameOptimizer.Windows\GameOptimizer.Windows.csproj" />
   </ItemGroup>

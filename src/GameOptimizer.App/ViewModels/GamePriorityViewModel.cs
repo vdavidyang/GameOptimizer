@@ -39,7 +39,7 @@ public sealed partial class GamePriorityItem : ObservableObject
 /// 游戏优先级页 ViewModel（P5）：列表与每个游戏开关展示系统真实状态；
 /// 增删改经 GameSettingsService 统一校验（重名进程 / 空值 / 越界优先级返回明确错误并展示）；
 /// 保存后经 GameAffinitySubscriptionRefresher 刷新订阅所用配置（订阅开启时以新列表重建）。
-/// 全部耗时操作异步执行，操作期间登记在途（UiBusyTracker）。
+/// 全部耗时操作异步执行，忙碌门控与在途登记由 <see cref="ExclusiveOperationRunner"/> 单点负责。
 /// </summary>
 public partial class GamePriorityViewModel : ObservableObject
 {
@@ -48,8 +48,8 @@ public partial class GamePriorityViewModel : ObservableObject
     private readonly GamePriorityService _priorities;
     private readonly GameAffinitySubscriptionRefresher _subscriptionRefresher;
     private readonly WorkerInstallation _worker;
-    private readonly UiBusyTracker _tracker;
     private readonly ILogger<GamePriorityViewModel> _logger;
+    private readonly ExclusiveOperationRunner _runner;
 
     public GamePriorityViewModel(
         IOptimizerStatusService statusService,
@@ -65,8 +65,8 @@ public partial class GamePriorityViewModel : ObservableObject
         _priorities = priorities;
         _subscriptionRefresher = subscriptionRefresher;
         _worker = worker;
-        _tracker = tracker;
         _logger = logger;
+        _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LastMessage = message);
     }
 
     public ObservableCollection<GamePriorityItem> Games { get; } = [];
@@ -94,28 +94,11 @@ public partial class GamePriorityViewModel : ObservableObject
     [RelayCommand]
     private async Task ReloadAsync()
     {
-        if (IsBusy)
+        await _runner.RunAsync("游戏优先级页加载", async () =>
         {
-            return;
-        }
-
-        IsBusy = true;
-        using (_tracker.Begin())
-        {
-            try
-            {
-                await ReloadCoreAsync();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "游戏优先级页加载失败");
-                LastMessage = $"加载失败：{ex.Message}";
-            }
-            finally
-            {
-                IsBusy = false;
-            }
-        }
+            await ReloadCoreAsync();
+            return null;
+        }, failureMessage: message => $"加载失败：{message}");
     }
 
     private async Task ReloadCoreAsync()
@@ -134,18 +117,7 @@ public partial class GamePriorityViewModel : ObservableObject
                 Games.Add(item);
             }
 
-            var source = status.SettingsSource == SettingsSource.File
-                ? $"配置来源：games.json（{status.GameListCount} 项）"
-                : $"配置来源：内置默认（{status.GameListCount} 项）";
-            if (!string.IsNullOrEmpty(status.SettingsFallbackReason))
-            {
-                source += $"；{status.SettingsFallbackReason}";
-            }
-            if (status.SettingsWarnings.Count > 0)
-            {
-                source += $"；{status.SettingsWarnings.Count} 条解析警告";
-            }
-            SettingsSummary = source;
+            SettingsSummary = ViewModelText.SettingsSummary(status, "配置来源");
 
             _logger.LogInformation("游戏优先级页刷新完成：{Count} 项", status.GameListCount);
         }
@@ -185,7 +157,7 @@ public partial class GamePriorityViewModel : ObservableObject
             return;
         }
 
-        _ = RunExclusiveAsync($"{(enabled ? "写入" : "恢复")} {item.DisplayName} 的 IFEO 优先级", async () =>
+        _ = _runner.RunAsync($"{(enabled ? "写入" : "恢复")} {item.DisplayName} 的 IFEO 优先级", async () =>
         {
             if (enabled)
             {
@@ -207,7 +179,8 @@ public partial class GamePriorityViewModel : ObservableObject
 
             _logger.LogInformation("单游戏开关操作完成：{Message}", LastMessage);
             await ReloadCoreAsync();
-        });
+            return null;
+        }, NotifyBatchCommands);
     }
 
     // ---- 增删改（由页面输入对话框调用；返回错误消息供对话框展示，null = 成功） ----
@@ -246,14 +219,8 @@ public partial class GamePriorityViewModel : ObservableObject
     }
 
     /// <summary>统一保存流程：设置保存 →（成功后）刷新订阅所用配置 → 刷新页面状态。返回错误消息或 null。</summary>
-    private async Task<string?> SaveAsync(string operation, Func<SettingsSaveResult> save)
-    {
-        if (IsBusy)
-        {
-            return "已有操作进行中，请稍后重试";
-        }
-
-        var saveError = await RunExclusiveCoreAsync(operation, async () =>
+    private Task<string?> SaveAsync(string operation, Func<SettingsSaveResult> save) =>
+        _runner.RunAsync(operation, async () =>
         {
             var result = save();
             if (!result.Succeeded)
@@ -278,32 +245,30 @@ public partial class GamePriorityViewModel : ObservableObject
 
             await ReloadCoreAsync();
             return null;
-        });
-
-        return saveError;
-    }
+        }, NotifyBatchCommands);
 
     // ---- 全部写入 / 全部恢复 ----
 
-    [RelayCommand(CanExecute = nameof(CanModify_))]
+    [RelayCommand(CanExecute = nameof(CanModifyAll))]
     private async Task SetAllPrioritiesAsync()
     {
-        await RunExclusiveAsync("写入全部游戏优先级", async () =>
+        await _runner.RunAsync("写入全部游戏优先级", async () =>
         {
             var games = Games.Select(g => g.Definition).ToList();
             var batch = await Task.Run(() => _priorities.SetAll(games));
             LastMessage = batch.HasFailures
-                ? $"写入完成：成功 {batch.SucceededCount} 项，失败 {batch.FailedCount} 项（{string.Join("；", batch.Items.Where(i => i.Status == OperationStatus.Failed).Select(i => $"{i.Target}：{i.Message}"))}）"
+                ? $"写入完成：成功 {batch.SucceededCount} 项，失败 {batch.FailedCount} 项（{ViewModelText.FailureDetails(batch.Items)}）"
                 : $"写入完成：成功 {batch.SucceededCount} 项";
             _logger.LogInformation("全部写入完成：{Message}", LastMessage);
             await ReloadCoreAsync();
-        });
+            return null;
+        }, NotifyBatchCommands);
     }
 
-    [RelayCommand(CanExecute = nameof(CanModify_))]
+    [RelayCommand(CanExecute = nameof(CanModifyAll))]
     private async Task RemoveAllPrioritiesAsync()
     {
-        await RunExclusiveAsync("恢复全部游戏优先级", async () =>
+        await _runner.RunAsync("恢复全部游戏优先级", async () =>
         {
             var games = Games.Select(g => g.Definition).ToList();
             var batch = await Task.Run(() => _priorities.RemoveAll(games));
@@ -312,51 +277,15 @@ public partial class GamePriorityViewModel : ObservableObject
                 : $"恢复完成：成功 {batch.SucceededCount} 项，跳过 {batch.SkippedCount} 项（未写入项无需恢复）";
             _logger.LogInformation("全部恢复完成：{Message}", LastMessage);
             await ReloadCoreAsync();
-        });
+            return null;
+        }, NotifyBatchCommands);
     }
 
-    private bool CanModify_() => CanModify;
+    private bool CanModifyAll() => CanModify;
 
-    // ---- 公共辅助 ----
-
-    /// <summary>独占执行：忙碌期间返回错误；完成后刷新命令可用性。返回操作内部产生的错误消息或 null。</summary>
-    private async Task<string?> RunExclusiveCoreAsync(string operationName, Func<Task<string?>> operation)
+    private void NotifyBatchCommands()
     {
-        if (IsBusy)
-        {
-            _logger.LogWarning("操作 {Operation} 被拒绝：已有操作进行中", operationName);
-            return "已有操作进行中，请稍后重试";
-        }
-
-        IsBusy = true;
         SetAllPrioritiesCommand.NotifyCanExecuteChanged();
         RemoveAllPrioritiesCommand.NotifyCanExecuteChanged();
-        using (_tracker.Begin())
-        {
-            try
-            {
-                _logger.LogInformation("开始执行：{Operation}", operationName);
-                return await operation();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "操作 {Operation} 异常", operationName);
-                LastMessage = $"操作失败：{operationName} —— {ex.Message}";
-                return ex.Message;
-            }
-            finally
-            {
-                IsBusy = false;
-                SetAllPrioritiesCommand.NotifyCanExecuteChanged();
-                RemoveAllPrioritiesCommand.NotifyCanExecuteChanged();
-            }
-        }
     }
-
-    private async Task RunExclusiveAsync(string operationName, Func<Task> operation) =>
-        _ = await RunExclusiveCoreAsync(operationName, async () =>
-        {
-            await operation();
-            return null;
-        });
 }

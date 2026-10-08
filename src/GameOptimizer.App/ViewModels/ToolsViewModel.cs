@@ -12,8 +12,8 @@ namespace GameOptimizer.App.ViewModels;
 public partial class ToolsViewModel : ObservableObject
 {
     private readonly CrossCacheService _crossCleaner;
-    private readonly UiBusyTracker _tracker;
     private readonly ILogger<ToolsViewModel> _logger;
+    private readonly ExclusiveOperationRunner _runner;
 
     public ToolsViewModel(
         CrossCacheService crossCleaner,
@@ -21,8 +21,8 @@ public partial class ToolsViewModel : ObservableObject
         ILogger<ToolsViewModel> logger)
     {
         _crossCleaner = crossCleaner;
-        _tracker = tracker;
         _logger = logger;
+        _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LastMessage = message);
     }
 
     [ObservableProperty]
@@ -42,31 +42,37 @@ public partial class ToolsViewModel : ObservableObject
 
     /// <summary>Cross 清理（自动探测或使用手动路径）。</summary>
     [RelayCommand(CanExecute = nameof(CanRun))]
-    private async Task CleanCrossAsync()
-    {
-        await RunExclusiveAsync("清理英雄联盟 Cross 文件夹", async () =>
-        {
-            var manual = string.IsNullOrWhiteSpace(ManualPathInput) ? null : ManualPathInput.Trim();
-            var request = new CrossCleanRequest { ManualInstallPath = manual };
-            var result = await Task.Run(() => _crossCleaner.Clean(request));
-            ApplyCrossResult(result);
-        });
-    }
+    private async Task CleanCrossAsync() => await CleanCrossCoreAsync(ignoreRunningProcesses: false);
 
     /// <summary>忽略运行中的 League 进程并重试（仅在用户点击该按钮时置位 IgnoreRunningProcesses）。</summary>
     [RelayCommand(CanExecute = nameof(CanRun))]
-    private async Task CleanCrossIgnoreRunningAsync()
-    {
-        await RunExclusiveAsync("清理 Cross（忽略占用重试）", async () =>
-        {
-            var manual = string.IsNullOrWhiteSpace(ManualPathInput) ? null : ManualPathInput.Trim();
-            var request = new CrossCleanRequest { ManualInstallPath = manual, IgnoreRunningProcesses = true };
-            var result = await Task.Run(() => _crossCleaner.Clean(request));
-            ApplyCrossResult(result);
-        });
-    }
+    private async Task CleanCrossIgnoreRunningAsync() => await CleanCrossCoreAsync(ignoreRunningProcesses: true);
 
     private bool CanRun() => !IsBusy;
+
+    /// <summary>两个命令只差"是否忽略占用"这一项用户确认，请求装配与结果呈现共用一份实现。</summary>
+    private Task CleanCrossCoreAsync(bool ignoreRunningProcesses) =>
+        _runner.RunAsync(
+            ignoreRunningProcesses ? "清理 Cross（忽略占用重试）" : "清理英雄联盟 Cross 文件夹",
+            async () =>
+            {
+                var manual = string.IsNullOrWhiteSpace(ManualPathInput) ? null : ManualPathInput.Trim();
+                var request = new CrossCleanRequest
+                {
+                    ManualInstallPath = manual,
+                    IgnoreRunningProcesses = ignoreRunningProcesses,
+                };
+                var result = await Task.Run(() => _crossCleaner.Clean(request));
+                ApplyCrossResult(result);
+                return null;
+            },
+            NotifyCleanCommands);
+
+    private void NotifyCleanCommands()
+    {
+        CleanCrossCommand.NotifyCanExecuteChanged();
+        CleanCrossIgnoreRunningCommand.NotifyCanExecuteChanged();
+    }
 
     private void ApplyCrossResult(CrossCleanResult result)
     {
@@ -98,36 +104,5 @@ public partial class ToolsViewModel : ObservableObject
         }
 
         _logger.LogInformation("Cross 清理完成：{Message}", LastMessage);
-    }
-
-    private async Task RunExclusiveAsync(string operationName, Func<Task> operation)
-    {
-        if (IsBusy)
-        {
-            return;
-        }
-
-        IsBusy = true;
-        CleanCrossCommand.NotifyCanExecuteChanged();
-        CleanCrossIgnoreRunningCommand.NotifyCanExecuteChanged();
-        using (_tracker.Begin())
-        {
-            try
-            {
-                _logger.LogInformation("开始执行：{Operation}", operationName);
-                await operation();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "操作 {Operation} 异常", operationName);
-                LastMessage = $"操作失败：{operationName} —— {ex.Message}";
-            }
-            finally
-            {
-                IsBusy = false;
-                CleanCrossCommand.NotifyCanExecuteChanged();
-                CleanCrossIgnoreRunningCommand.NotifyCanExecuteChanged();
-            }
-        }
     }
 }

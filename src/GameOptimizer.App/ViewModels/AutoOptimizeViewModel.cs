@@ -40,8 +40,8 @@ public partial class AutoOptimizeViewModel : ObservableObject
     private readonly GameAffinityService _gameAffinity;
     private readonly OneClickOptimizationService _oneClick;
     private readonly WorkerInstallation _worker;
-    private readonly UiBusyTracker _tracker;
     private readonly ILogger<AutoOptimizeViewModel> _logger;
+    private readonly ExclusiveOperationRunner _runner;
 
     private CancellationTokenSource? _oneClickCancellation;
     private OneClickResult? _lastOneClick;
@@ -68,8 +68,8 @@ public partial class AutoOptimizeViewModel : ObservableObject
         _gameAffinity = gameAffinity;
         _oneClick = oneClick;
         _worker = worker;
-        _tracker = tracker;
         _logger = logger;
+        _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LastMessage = message);
     }
 
     // ---- 开关状态：加载中（StatesKnown=false）与系统实际状态分开呈现 ----
@@ -122,29 +122,12 @@ public partial class AutoOptimizeViewModel : ObservableObject
     [RelayCommand]
     private async Task RefreshStatesAsync()
     {
-        if (IsBusy)
+        await _runner.RunAsync("自动优化页状态刷新", async () =>
         {
-            return;
-        }
-
-        IsBusy = true;
-        using (_tracker.Begin())
-        {
-            try
-            {
-                await RefreshStatesCoreAsync();
-                _logger.LogInformation("自动优化页状态刷新完成");
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "自动优化页状态刷新失败");
-                LastMessage = $"状态刷新失败：{ex.Message}";
-            }
-            finally
-            {
-                IsBusy = false;
-            }
-        }
+            await RefreshStatesCoreAsync();
+            _logger.LogInformation("自动优化页状态刷新完成");
+            return null;
+        }, failureMessage: message => $"状态刷新失败：{message}");
     }
 
     /// <summary>从系统读取真实状态并回填（先回填开关值、最后置 StatesKnown，保证回填不触发修改）。</summary>
@@ -156,8 +139,8 @@ public partial class AutoOptimizeViewModel : ObservableObject
         GameAffinityOn = status.GameAffinityWmi.IsComplete;
         PowerPlanOn = status.PowerPlan.QuerySucceeded && status.PowerPlan.Exists && status.PowerPlan.IsActive == true;
 
-        AntiCheatDetail = DescribeWmi(status.AntiCheatWmi);
-        GameAffinityDetail = DescribeWmi(status.GameAffinityWmi);
+        AntiCheatDetail = ViewModelText.WmiSubscriptionDetail(status.AntiCheatWmi);
+        GameAffinityDetail = ViewModelText.WmiSubscriptionDetail(status.GameAffinityWmi);
         PowerPlanDetail = DescribePowerPlan(status.PowerPlan);
 
         StatesKnown = true;
@@ -284,8 +267,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
         var cancellation = _oneClickCancellation.Token;
         try
         {
-            IsBusy = true;
-            using (_tracker.Begin())
+            await _runner.RunAsync("一键全开", async () =>
             {
                 var result = await Task.Run(() => _oneClick.Enable(request, cancellation, progress));
                 _lastOneClick = result;
@@ -301,16 +283,11 @@ public partial class AutoOptimizeViewModel : ObservableObject
                     ? $"一键全开完成：{result.Steps.Count(s => s.Status == OperationStatus.Failed)} 个步骤失败；已成功应用的步骤可点击“撤销已应用步骤”恢复"
                     : "一键全开完成：全部步骤成功";
                 _logger.LogInformation("一键全开完成：{Summary}", string.Join("；", result.Steps.Select(s => $"{s.Name}={s.Status}")));
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "一键全开执行异常");
-            LastMessage = $"一键全开执行异常：{ex.Message}";
+                return null;
+            }, NotifyOneClickCommands, failureMessage: message => $"一键全开执行异常：{message}");
         }
         finally
         {
-            IsBusy = false;
             OneClickRunning = false;
             _oneClickCancellation?.Dispose();
             _oneClickCancellation = null;
@@ -347,7 +324,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
             var games = LoadSettings().Games;
             var result = await Task.Run(() => _oneClick.Revert(stepIds, games));
             LastMessage = $"撤销完成：成功 {result.SucceededCount} 项，失败 {result.FailedCount} 项"
-                + (result.HasFailures ? $"（{string.Join("；", result.Items.Where(i => i.Status == OperationStatus.Failed).Select(i => $"{i.Target}：{i.Message}"))}）" : string.Empty);
+                + (result.HasFailures ? $"（{ViewModelText.FailureDetails(result.Items)}）" : string.Empty);
             _logger.LogInformation("一键全开撤销完成：{Message}", LastMessage);
             _lastOneClick = null;
             HasRevertableSteps = false;
@@ -389,40 +366,18 @@ public partial class AutoOptimizeViewModel : ObservableObject
 
     // ---- 公共辅助 ----
 
-    /// <summary>独占执行一个操作：忙碌期间拒绝重入，操作期间登记在途（延迟窗口关闭），完成后刷新状态。</summary>
-    private async Task RunExclusiveAsync(string operationName, Func<Task> operation, bool refreshAfter = true)
-    {
-        if (IsBusy)
+    /// <summary>独占执行一个操作（忙碌门控、异常折算与命令刷新在 <see cref="ExclusiveOperationRunner"/>），完成后按需刷新状态。</summary>
+    private Task<string?> RunExclusiveAsync(string operationName, Func<Task> operation, bool refreshAfter = true) =>
+        _runner.RunAsync(operationName, async () =>
         {
-            _logger.LogWarning("操作 {Operation} 被拒绝：已有操作进行中", operationName);
-            return;
-        }
+            await operation();
+            if (refreshAfter)
+            {
+                await RefreshStatesCoreAsync();
+            }
 
-        IsBusy = true;
-        NotifyOneClickCommands();
-        using (_tracker.Begin())
-        {
-            try
-            {
-                _logger.LogInformation("开始执行：{Operation}", operationName);
-                await operation();
-                if (refreshAfter)
-                {
-                    await RefreshStatesCoreAsync();
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "操作 {Operation} 异常", operationName);
-                LastMessage = $"操作失败：{operationName} —— {ex.Message}";
-            }
-            finally
-            {
-                IsBusy = false;
-                NotifyOneClickCommands();
-            }
-        }
-    }
+            return null;
+        }, NotifyOneClickCommands);
 
     private OptimizerSettings LoadSettings() => _settingsService.Load().Settings;
 
@@ -433,18 +388,6 @@ public partial class AutoOptimizeViewModel : ObservableObject
     {
         LastMessage = succeeded ? $"{operation}成功" : $"{operation}失败：{detail}";
         _logger.LogInformation("{Operation}：{Outcome}", operation, LastMessage);
-    }
-
-    private static string DescribeWmi(WmiSubscriptionState state)
-    {
-        if (!state.QuerySucceeded)
-        {
-            return state.Error ?? "查询失败";
-        }
-
-        return state.IsComplete
-            ? "filter / consumer / binding 三要素齐全"
-            : $"三要素缺失：filter={state.FilterExists}，consumer={state.ConsumerExists}，binding={state.BindingExists}";
     }
 
     private static string DescribePowerPlan(PowerPlanStatus status)
