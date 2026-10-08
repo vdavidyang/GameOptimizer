@@ -191,7 +191,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Engineering review execution plan for the 2026-10-07 round
   (`docs/engineering-review-execution-plan-2026-10-07.md`, indexed as the
-  current plan in `docs/README.md`; the 2026-10-06 plan stays archived):
+  current plan in `docs/README.md` at the time; the 2026-10-06 plan stays
+  archived — note: this plan was itself archived on 2026-10-08 as
+  `docs/archive/engineering-review-execution-plan-2026-10-07.md` with its
+  task definitions split into `docs/development/review-tasks/2026-10-07/`):
   static-review findings registered as a problem/acceptance matrix — P1:
   CONC-01 (serialize concurrent access to the shared WMI subscription
   manager singleton), TEST-03 (unit-testable seams and coverage for the
