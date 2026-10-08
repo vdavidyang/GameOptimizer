@@ -240,27 +240,14 @@ public partial class AutoOptimizeViewModel : ObservableObject
             return;
         }
 
-        var settings = LoadSettings();
-        var request = new OneClickRequest
-        {
-            Games = settings.Games,
-            AntiCheat = settings.AntiCheat,
-            AntiCheatCallback = BuildCallback(KnownIdentifiers.WorkerCommandOptimizeAntiCheat),
-            GameAffinityCallback = BuildCallback(KnownIdentifiers.WorkerCommandOptimizeGameAffinity),
-        };
+        var request = BuildOneClickRequest(LoadSettings());
 
         _lastOneClick = null;
         HasRevertableSteps = false;
         OneClickRunning = true;
         _oneClickCancellation = new CancellationTokenSource();
         NotifyOneClickCommands();
-
-        // 先呈现全部计划步骤为"等待中…"，随执行进度逐个更新结局。
-        OneClickSteps.Clear();
-        foreach (var step in OneClickOptimizationService.PlannedSteps)
-        {
-            OneClickSteps.Add(new OneClickStepItem { Name = step.Name });
-        }
+        ResetOneClickSteps();
 
         // Progress<T> 在 UI 线程回调；Enable 在线程池执行，逐步上报。
         var progress = new Progress<OneClickStepResult>(ApplyStepResult);
@@ -271,18 +258,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
             {
                 var result = await Task.Run(() => _oneClick.Enable(request, cancellation, progress));
                 _lastOneClick = result;
-
-                // 统一按最终结果重绘（Progress 回调可能与返回次序交错）。
-                foreach (var step in result.Steps)
-                {
-                    ApplyStepResult(step);
-                }
-
-                HasRevertableSteps = result.AppliedRevertableSteps.Count > 0;
-                LastMessage = result.HasFailures
-                    ? $"一键全开完成：{result.Steps.Count(s => s.Status == OperationStatus.Failed)} 个步骤失败；已成功应用的步骤可点击“撤销已应用步骤”恢复"
-                    : "一键全开完成：全部步骤成功";
-                _logger.LogInformation("一键全开完成：{Summary}", string.Join("；", result.Steps.Select(s => $"{s.Name}={s.Status}")));
+                RenderOneClickOutcome(result);
                 return null;
             }, NotifyOneClickCommands, failureMessage: message => $"一键全开执行异常：{message}");
         }
@@ -293,6 +269,40 @@ public partial class AutoOptimizeViewModel : ObservableObject
             _oneClickCancellation = null;
             NotifyOneClickCommands();
         }
+    }
+
+    /// <summary>一键全开请求：游戏 / 反作弊列表取自当前配置，两条订阅回调指向本机 Worker。</summary>
+    private OneClickRequest BuildOneClickRequest(OptimizerSettings settings) => new()
+    {
+        Games = settings.Games,
+        AntiCheat = settings.AntiCheat,
+        AntiCheatCallback = BuildCallback(KnownIdentifiers.WorkerCommandOptimizeAntiCheat),
+        GameAffinityCallback = BuildCallback(KnownIdentifiers.WorkerCommandOptimizeGameAffinity),
+    };
+
+    /// <summary>把全部计划步骤先呈现为"等待中…"，随执行进度逐个更新结局。</summary>
+    private void ResetOneClickSteps()
+    {
+        OneClickSteps.Clear();
+        foreach (var step in OneClickOptimizationService.PlannedSteps)
+        {
+            OneClickSteps.Add(new OneClickStepItem { Name = step.Name });
+        }
+    }
+
+    /// <summary>按最终结果重绘步骤并给出汇总（Progress 回调可能与返回次序交错，故以最终结果为准）。</summary>
+    private void RenderOneClickOutcome(OneClickResult result)
+    {
+        foreach (var step in result.Steps)
+        {
+            ApplyStepResult(step);
+        }
+
+        HasRevertableSteps = result.AppliedRevertableSteps.Count > 0;
+        LastMessage = result.HasFailures
+            ? $"一键全开完成：{result.Steps.Count(s => s.Status == OperationStatus.Failed)} 个步骤失败；已成功应用的步骤可点击“撤销已应用步骤”恢复"
+            : "一键全开完成：全部步骤成功";
+        _logger.LogInformation("一键全开完成：{Summary}", string.Join("；", result.Steps.Select(s => $"{s.Name}={s.Status}")));
     }
 
     /// <summary>取消一键全开：令牌只在步骤之间检查，进行中步骤的内部系统写入会完整执行。</summary>
