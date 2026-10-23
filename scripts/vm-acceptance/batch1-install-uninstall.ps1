@@ -1,6 +1,6 @@
 # VM-01 批次1（修订版）：基线快照 + 全新安装验证 + Worker 自检 + 静默卸载（保留数据）
-# 修订：NSIS 为 32 位安装器 —— 文件系统/注册表受 WOW64 重定向，安装目录以 32 位视图
-# 注册表 InstallDir（或默认 $PROGRAMFILES=Program Files (x86)）为准，脚本动态探测。
+# 修订：NSIS 为 32 位安装器，但 InstallDir 使用 $PROGRAMFILES64 —— 全新安装默认落在
+# Program Files；注册表仍写入 32 位视图，脚本按 32 位视图 InstallDir 动态探测（并兼容 x86 旧目录）。
 $ErrorActionPreference = 'Continue'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $evd  = "$repo\temp\vmevidence"
@@ -65,7 +65,7 @@ Check '安装器退出码 = 0' ($p.ExitCode -eq 0) "ExitCode=$($p.ExitCode)"
 
 $inst = Get-InstalledDir
 Check '安装目录可定位' ($null -ne $inst) "实际安装目录：$inst"
-Write-Output "（NSIS 32 位安装器在 x64 系统上：若 32 位视图存在旧 InstallDir 则沿用，否则默认 \$PROGRAMFILES = Program Files (x86)）"
+Write-Output "（NSIS 32 位安装器在 x64 系统上：若 32 位视图存在旧 InstallDir 则沿用，否则默认 \$PROGRAMFILES64 = Program Files）"
 
 Section '2. 安装结果验证'
 Check 'GameOptimizer.App.exe 存在' (Test-Path "$inst\GameOptimizer.App.exe")

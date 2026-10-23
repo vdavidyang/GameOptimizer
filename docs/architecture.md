@@ -67,7 +67,7 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 1. `App.OnLaunched` 创建 DI 容器并供应 ProgramData 路径。
 2. 在显示窗口前尝试一次性导入旧用户配置。
 3. 解析并激活 `MainWindow`。
-4. 后台执行旧 WMI 迁移；若本次导入过配置，则按最终配置刷新已启用的订阅。
+4. 后台执行旧 WMI 迁移，并按最终配置核对已启用的订阅：每次启动都执行，一致时只读跳过，WQL 或回调命令行漂移时才幂等重建。
 
 升级时 NSIS 还会在删除旧入口文件前调用 `Worker.exe migrate-wmi`。安装期迁移与 App 首次启动顺序都属于当前实现的一部分；其与冻结迁移契约的关系见[数据与迁移](data-and-migrations.md)与 [MIG-01 任务档案](development/review-tasks/2026-10-06/MIG-01.md)。
 

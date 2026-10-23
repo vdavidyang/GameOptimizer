@@ -27,15 +27,16 @@
 git clone https://github.com/vdavidyang/GameOptimizer.git
 cd GameOptimizer
 
-dotnet build GameOptimizer.slnx -c Release        # 必须零警告零错误（CI 用 -warnaserror 机控，见下文）
-dotnet test  GameOptimizer.slnx -c Release        # Core / Windows / App / Worker 测试
-pwsh scripts/build-winui.ps1                     # build + test + publish + NSIS 全链路
+dotnet build GameOptimizer.slnx -c Release        # 提交门禁：必须零警告零错误（CI 用 -warnaserror 机控，见下文）
+dotnet test  GameOptimizer.slnx -c Release        # 提交门禁：Core / Windows / App / Worker 测试
 pwsh scripts/check-repo-hygiene.ps1              # 仓库卫生门禁
+pwsh scripts/check-doc-links.ps1                 # 文档链接 / 锚点 / 代码围栏门禁
+pwsh scripts/build-winui.ps1                     # 发版流水线：build + test + publish + NSIS（需 NSIS）
 ```
 
 零警告口径：本地命令保持宽松（`Directory.Build.props` 刻意不设 `TreatWarningsAsErrors`，警告只报告不失败），
 CI 的构建步骤单独带 `-warnaserror` 把警告折算为错误并以 `$LASTEXITCODE` 守卫退出——含警告的分支在流水线上变红。
-因此本地迭代时用上一条命令读警告，提交前按下面的检查清单自行确认清零。
+因此本地迭代时用 `dotnet build` 读警告，提交前按下面的检查清单自行确认清零；`scripts/build-winui.ps1` 只在发版前运行。
 
 ## 集成测试与隔离 VM
 
@@ -52,30 +53,13 @@ CI 的构建步骤单独带 `-warnaserror` 把警告折算为错误并以 `$LAST
 1. 从 `main` 拉出短生命周期分支（命名见下文）
 2. 阅读 `AGENTS.md`、相关文档和架构文档（入口见 [docs/README.md](docs/README.md)）
 3. 实现改动并补充 / 更新测试；系统级行为改动先在隔离 VM 验证
-4. 迭代期运行相关模块的聚焦测试；收尾时在最终代码状态上运行一次`scripts/build-winui.ps1`
-5. 同步文档更新 `AGENTS.md`、`README.md` 、`CHANGELOG.md`和相关分域文档
+4. 迭代期运行相关模块的聚焦测试；收尾时在最终代码状态上运行一次 `dotnet build` + `dotnet test`（Release，零警告零错误）。安装包与全链路（publish + NSIS）只在发版前用 `scripts/build-winui.ps1` 验证
+5. 同步文档更新 `AGENTS.md`、`README.md`、`CHANGELOG.md` 和相关分域文档
 6. 按 Conventional Commits 提交（提交信息使用英文），完成后合并回 `main` 并删除分支
 
 ## 文档地图
 
-- `docs/README.md`：技术文档导航、阅读顺序与历史报告索引
-- `README.md`：面向用户的产品说明与构建指引
-- `docs/使用指南.md`：面向用户的使用教程
-- `docs/architecture.md`：项目分层、入口和主要运行流程
-- `docs/system-integration.md`：权限、WMI、IFEO、电源计划、安装与卸载的系统边界
-- `docs/data-and-migrations.md`：配置格式、数据位置、旧版导入与备份语义
-- `docs/testing-and-vm-acceptance.md`：测试层级和隔离 VM 验收矩阵
-- `docs/dev-spec.md`：当前测试基线、文档事实来源归属与评审定案索引（会演进的事实单点维护处）
-- `docs/development/open-risks.md`：开放风险登记表（条件触发与已接受条目）
-- `docs/troubleshooting.md`：日志位置、只读诊断和问题处理
-- `DESIGN.md`：WinUI 界面设计规范（英文）
-- `docs/development/review-tasks/`：工程评审任务档案（任务定义与执行记录，按轮次索引；轮次路由见 `docs/development/review-tasks/README.md`）
-- `docs/archive/engineering-review-execution-plan-2026-10-07.md`：2026-10-07 轮评审计划（已收口归档，仅保留轮次骨架；任务档案见 `docs/development/review-tasks/2026-10-07/`）
-- `docs/archive/engineering-review-execution-plan-2026-10-06.md`：2026-10-06 轮评审计划（已收口归档，仅保留轮次骨架）
-- `AGENTS.md`：面向 AI / 新维护者的架构地图与踩坑约束（改动破坏性系统行为时必须更新）
-- `docs/archive/refactor-p0-baseline.md` ~ `docs/archive/refactor-p6-report.md`：重构各阶段报告（历史记录）
-- `docs/archive/refactor-execution-plan.md`：重构执行计划（历史存档，与 P0–P6 报告一同保留；文内路径为归档前布局）
-- `CHANGELOG.md`：Keep a Changelog 格式，新条目写入 `[Unreleased]`
+文档索引统一维护在 [docs/README.md](docs/README.md)（按目的查找 + 单张文档表，含每份文档的范围与状态）；本文不再复制文档地图，新增文档只改那一处。
 
 ## 分支规范
 

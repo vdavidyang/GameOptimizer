@@ -1,6 +1,6 @@
 # 鱼腥味的游戏优化工具箱
 
-![GitHub last commit](https://img.shields.io/github/last-commit/vdavidyang/GameOptimizer) ![GitHub license](https://img.shields.io/github/license/vdavidyang/GameOptimizer)
+![GitHub last commit](https://img.shields.io/github/last-commit/vdavidyang/GameOptimizer) ![GitHub release](https://img.shields.io/github/v/release/vdavidyang/GameOptimizer) ![GitHub license](https://img.shields.io/github/license/vdavidyang/GameOptimizer)
 
 一个用于优化游戏性能的 Windows 桌面工具（WinUI 3 / .NET 10），通过调整**游戏 / 反作弊进程**的 CPU 优先级与 I/O 优先级、绑定 CPU 亲和性、创建游戏专用电源计划，减少系统与后台进程对游戏资源的争抢，以缓解游戏卡顿、改善 LOW 帧表现。实际效果取决于硬件配置与游戏环境，详见[注意事项](#-注意事项)。
 
@@ -24,7 +24,7 @@
 - 🚀 **通用兼容**：支持多款热门游戏，可在界面中自由增删游戏列表
 - ⚡ **性能优化**：调整优先级与亲和性，减少后台与系统进程对游戏资源的争抢
 - 🔁 **自动优化**：通过 WMI 永久事件订阅，反作弊进程一启动即自动降优先级，免值守
-- 🧲 **游戏 CPU 相关性优化**：独立 WMI 永久订阅，游戏进程一启动即自动绑定"除 CPU 首核外的所有核心"，把游戏与系统/后台进程隔离到不同核心，减少资源争抢
+- 🧲 **游戏 CPU 相关性优化**：独立 WMI 永久订阅，游戏进程一启动即自动清除其当前 CPU 亲和性掩码中的 CPU 首核位（其余核心保持系统分配不变），减少游戏与首核上中断 / 后台工作的争抢
 - 🔒 **不动游戏本体**：不修改游戏内存与文件，仅调整系统调度规则（注册表 IFEO / WMI 订阅 / 电源计划），各项修改均可随时还原
 - 🔋 **游戏电源计划**：一键创建"游戏专用高性能"电源方案（关闭 USB 节能、锁定处理器状态），亦可随时删除还原
 - 🧹 **Cross 清理**：一键清理英雄联盟 Cross 文件夹缓存，缓解客户端异常
@@ -62,15 +62,15 @@
 ## 📥 快速开始
 
 1. 下载最新版本：[Release 页面](https://github.com/vdavidyang/GameOptimizer/releases)
-2. 下载 `GameOptimizer-<版本>-Setup.exe` 安装包：双击运行（管理员权限），安装到 `C:\Program Files\GameOptimizer`
+2. 下载 `GameOptimizer-<版本>-Setup.exe` 安装包：双击运行（管理员权限），全新安装的默认目录为 `C:\Program Files\GameOptimizer`（从旧版覆盖升级时沿用原安装目录）
 3. 从开始菜单或桌面快捷方式启动 **GameOptimizer**（首次启动会弹出 UAC 提权确认）
 4. 在界面中按需设置：
 
-> 图文逐步教程见 [使用指南](./docs/使用指南.md)。
+> 逐步操作教程见 [使用指南](./docs/使用指南.md)。
 
 ### 推荐设置（一次配置，长期生效）
 1. **自动优化**页 → 开启"反作弊进程自动优化"：之后反作弊进程一启动就被自动降优先级并绑定最后一个 CPU 核心
-2. **自动优化**页 → 开启"游戏进程 CPU 相关性自动优化"：游戏一启动就被自动绑定到除 CPU 首核外的核心
+2. **自动优化**页 → 开启"游戏进程 CPU 相关性自动优化"：游戏一启动就被自动清除 CPU 首核绑定（其余核心保持系统原本的分配）
 3. **游戏优先级**页 → "全部写入"：为游戏进程写入 IFEO 注册表优先级（系统级持久生效）
 4. **自动优化**页 → "一键全开"：顺序应用以上全部优化 + 立即优化 + 电源计划，适合快速部署
 
@@ -83,10 +83,10 @@
 
 | 页面 | 功能 |
 | --- | --- |
-| **状态总览** | 总开关状态、配置来源、日志摘要；一键刷新所有检测结果 |
+| **状态总览** | 三个开关的系统真实状态、配置来源与游戏优先级的 IFEO 写入状态；一键刷新所有检测结果 |
 | **自动优化** | 三个开关（反作弊订阅 / 游戏相关性订阅 / 游戏电源计划）+ "立即优化反作弊进程" / "立即优化游戏亲和性" + "一键全开"（含逐步进度与"撤销已应用步骤"） |
 | **优化事件** | 无人值守回调的最近结局（时间 / 操作 / 目标 / PID / 结果），最新在前；"隐藏 PID"开关就地脱敏。本页只读，不改动任何系统状态 |
-| **游戏优先级** | 游戏列表（增 / 删 / 改 / 从预设库批量添加，自动保存）、单游戏与全部写入 / 恢复 IFEO 优先级、配置导出 / 导入（先预览差异，确认后才写盘，导入前自动备份原配置） |
+| **游戏优先级** | 游戏列表（增 / 删 / 改 / 从预设库批量添加，自动保存）、单游戏与全部写入 / 恢复 IFEO 优先级、配置导出（先预览导出内容）/ 导入（先预览差异），两者都在确认后才写盘，导入前还会自动备份原配置 |
 | **其他工具** | 清理英雄联盟 Cross 缓存（自动探测或手动选择路径）；一键自检诊断报告（只读检查订阅 / IFEO 备份 / 电源计划 / Worker / 目录 ACL，生成可复制文本，可脱敏） |
 | **日志** | `gui.log` / `worker.log` 末尾内容，一键打开日志目录 |
 | **关于** | 作者信息、MIT 许可证、GitHub 主页与捐赠说明 |
@@ -130,7 +130,7 @@
 | --- | --- | --- |
 | 游戏进程优先级 | 通过注册表 IFEO 写入 `CpuPriorityClass`（高）+ `IoPriority`（高） | 减少系统资源争夺 |
 | 反作弊进程限制 | 由 WMI 永久订阅在进程启动后强制设为 `Idle` 优先级并绑定到 CPU 末核 | 反作弊进程一启动即自动优化，降低后台占用，避免与游戏抢资源 |
-| 游戏进程 CPU 相关性 | 由独立 WMI 永久订阅在游戏进程启动后强制设置 CPU 亲和性（排除 CPU 首核） | 将游戏进程与系统/后台进程分散到不同核心，降低上下文切换与缓存争抢 |
+| 游戏进程 CPU 相关性 | 由独立 WMI 永久订阅在游戏进程启动后清除其当前亲和性掩码的 CPU 首核位（其余核心保持系统分配） | 把游戏从首核移开，减少与首核上中断 / 后台工作的争抢 |
 | 游戏电源计划 | 新建"游戏专用高性能"方案：关闭 USB 选择性暂停 / USB3 链接节能、锁定最小/最大处理器状态、禁用节流与异类调度 | 减少节能降频与设备挂起导致的卡顿 |
 
 > 所有优化**仅调整系统调度规则与注册表**，不注入、不修改任何游戏内存或文件；上表"效果"描述的是调度行为本身，实际收益取决于硬件配置、游戏类型与当时的后台负载。
@@ -138,7 +138,7 @@
 ## ⚠️ 注意事项
 
 - IFEO 优先级需重启游戏（或系统）后才对已在运行的进程生效
-- 修改 `games.json` 后，相关 WMI 订阅会在下次保存/开关操作时按新列表重建；也可在自动优化页手动"关→开"
+- 修改 `games.json` 后：在"游戏优先级"页保存只会按新列表重建**相关性订阅**；**反作弊订阅**与"添加预设"新增的条目要等下次启动的核对，或在自动优化页手动"关→开"
 - 超过 64 个逻辑处理器的机器上，反作弊进程的"绑定末核"优化会被保守拒绝并如实提示（单一亲和性掩码无法跨处理器组）；游戏相关性优化仅清除 CPU 首核位
 - 优化效果取决于硬件配置、游戏类型与后台负载，本工具不承诺普适的帧率提升数字；使用前建议关闭其他优化工具避免冲突
 
@@ -166,13 +166,13 @@ dotnet test  GameOptimizer.slnx -c Release     # Core / Windows / App / Worker �
 
 # 一键全链路：build + test + publish（自包含 win-x64）+ NSIS 安装包
 pwsh scripts/build-winui.ps1
-# 产物：artifacts/publish/app、artifacts/publish/worker、GameOptimizer-<版本>-Setup.exe
+# 产物：artifacts/publish/app、artifacts/publish/worker、dist\GameOptimizer-<版本>-Setup.exe
 ```
 
 | 文件 | 作用 |
 | --- | --- |
 | `scripts/build-winui.ps1` | 构建 / 测试 / 发布 / 打包 NSIS（版本取 git tag，无 tag 回退 `1.0.0`） |
-| `src/Installer/GameOptimizer.nsi` | NSIS 安装脚本：安装到 `Program Files`、加固 `%ProgramData%` ACL、升级迁移与卸载清理 |
+| `src/Installer/GameOptimizer.nsi` | NSIS 安装脚本：安装到 `$PROGRAMFILES64`（即 `C:\Program Files\GameOptimizer`，旧版覆盖升级沿用原目录）、加固 `%ProgramData%` ACL、升级迁移与卸载清理 |
 | `scripts/check-repo-hygiene.ps1` | 仓库卫生门禁（禁止提交构建产物 / 临时日志） |
 | `tests/GameOptimizer.Core.Tests` | 纯 .NET 单元测试（任何机器可跑） |
 | `tests/GameOptimizer.App.Tests` | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统 |

@@ -61,7 +61,7 @@ Write-Output "实际安装目录：$inst"
 $data = "$env:ProgramData\GameOptimizer"
 $worker = "$inst\Worker\GameOptimizer.Worker.exe"
 $setup = Get-ChildItem "$repo\dist\GameOptimizer-*-Setup.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-$legacyPs = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\Program Files\GameOptimizer\SetAntiCheatOptimizer.ps1"'
+$legacyPs = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$inst\SetAntiCheatOptimizer.ps1`""
 
 Section '1. 重新预置旧版状态（当前订阅指向 Worker，需先移除再回置旧订阅）'
 $harness = "$PSScriptRoot\AcceptanceHarness\bin\Release\net10.0-windows10.0.19041.0\AcceptanceHarness.exe"

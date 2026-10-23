@@ -27,7 +27,7 @@ jobs:
         shell: pwsh
         run: ./scripts/check-repo-hygiene.ps1
 
-      - name: 文档链接检查（相对链接断链即失败）
+      - name: 文档检查（相对链接 / 锚点 / 代码围栏）
         shell: pwsh
         run: ./scripts/check-doc-links.ps1
 
