@@ -152,7 +152,10 @@ public sealed class DiagnosticsService : IDiagnosticsService
                 load.FallbackReason,
                 load.Warnings,
                 load.Settings.Games.Count,
-                load.Settings.AntiCheat.Count));
+                load.Settings.AntiCheat.Count)
+            {
+                Outcome = load.Outcome,
+            });
         }
         catch (Exception ex)
         {

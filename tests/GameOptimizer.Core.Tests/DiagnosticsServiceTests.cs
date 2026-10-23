@@ -194,6 +194,7 @@ public sealed class DiagnosticsServiceTests
             {
                 Settings = new OptimizerSettings { Games = [new GameDefinition { Name = "g", Process = "g.exe" }] },
                 Source = SettingsSource.Defaults,
+                Outcome = SettingsLoadOutcome.Missing,
                 FallbackReason = "配置文件缺失",
                 Warnings = ["第 3 项无效，已跳过"],
             },
@@ -203,6 +204,7 @@ public sealed class DiagnosticsServiceTests
 
         var section = report.Settings.Value!;
         Assert.Equal(SettingsSource.Defaults, section.Source);
+        Assert.Equal(SettingsLoadOutcome.Missing, section.Outcome);
         Assert.Equal("配置文件缺失", section.FallbackReason);
         Assert.Equal(["第 3 项无效，已跳过"], section.Warnings);
         Assert.Equal(1, section.GameCount);

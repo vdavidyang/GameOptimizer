@@ -338,6 +338,127 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
         Assert.Equal(corrupt, File.ReadAllText(_filePath));
         Assert.NotEmpty(Directory.GetFiles(_directory, "games.json.Invalid-*.bak"));
     }
+
+    // ---------- CFG-01：加载结局与"能否驱动系统写入" ----------
+
+    /// <summary>读到并解析成功是唯一"文件形态"的可写入结局。</summary>
+    [Fact]
+    public void Load_ValidFile_OutcomeIsOkAndApplicable()
+    {
+        File.WriteAllText(_filePath, """
+            { "schemaVersion": 1, "games": [ { "Name": "合法项", "Process": "good.exe", "Cpu": 2, "Io": 1 } ], "antiCheat": [] }
+            """);
+
+        var result = new JsonGameSettingsStore(_filePath).Load();
+
+        Assert.Equal(SettingsLoadOutcome.Ok, result.Outcome);
+        Assert.True(result.CanApplyToSystem);
+    }
+
+    /// <summary>文件不存在：内置默认列表就是本机基线，仍可作为系统写入依据（既有行为保持）。</summary>
+    [Fact]
+    public void Load_MissingFile_OutcomeIsMissingAndApplicable()
+    {
+        var result = new JsonGameSettingsStore(_filePath).Load();
+
+        Assert.Equal(SettingsLoadOutcome.Missing, result.Outcome);
+        Assert.True(result.CanApplyToSystem);
+        Assert.Equal(SettingsSource.Defaults, result.Source);
+    }
+
+    /// <summary>内容不可用（损坏 / 根节点不支持 / 无有效条目）不算可写入：内置默认只是兜底展示值。</summary>
+    [Theory]
+    [InlineData("{ not valid json !!!")]
+    [InlineData("42")]
+    [InlineData("""{ "schemaVersion": 1, "games": [], "antiCheat": [] }""")]
+    public void Load_UnusableContent_OutcomeIsCorruptAndNotApplicable(string content)
+    {
+        File.WriteAllText(_filePath, content);
+
+        var result = new JsonGameSettingsStore(_filePath).Load();
+
+        Assert.Equal(SettingsLoadOutcome.Corrupt, result.Outcome);
+        Assert.False(result.CanApplyToSystem);
+    }
+
+    /// <summary>
+    /// 文件被独占占用（杀软扫描 / 并发写）：有限重试后仍读不到 → Transient。
+    /// 没有上次成功读取的缓存时回退内置默认，但结局已标明它不能驱动系统写入。
+    /// </summary>
+    [Fact]
+    public void Load_FileLocked_ReturnsTransientWithoutSystemWritePermission()
+    {
+        File.WriteAllText(_filePath, """
+            { "schemaVersion": 1, "games": [ { "Name": "我的游戏", "Process": "mine.exe", "Cpu": 3, "Io": 3 } ], "antiCheat": [] }
+            """);
+        var store = new JsonGameSettingsStore(_filePath, TimeSpan.Zero);
+
+        using var lockHandle = new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.None);
+        var result = store.Load();
+
+        Assert.Equal(SettingsLoadOutcome.Transient, result.Outcome);
+        Assert.False(result.CanApplyToSystem);
+        Assert.Contains("读取 games.json 失败", result.FallbackReason);
+        Assert.Equal(SettingsSource.Defaults, result.Source);
+        // 磁盘上明明有一个游戏，但结果不能声称"用户配置为空"：默认列表只是兜底展示值。
+        Assert.DoesNotContain(result.Settings.Games, g => g.Process == "mine.exe");
+    }
+
+    /// <summary>
+    /// 同一进程内上次成功读取的配置用于兜底展示（界面不会突然变成 12 个内置游戏），
+    /// 但它同样不能把系统写入重新变成允许 —— 结局仍是 Transient。
+    /// </summary>
+    [Fact]
+    public void Load_FileBecomesUnreadable_AfterSuccess_ReturnsLastKnownGoodButStaysUnusable()
+    {
+        File.WriteAllText(_filePath, """
+            { "schemaVersion": 1, "games": [ { "Name": "我的游戏", "Process": "mine.exe", "Cpu": 3, "Io": 3 } ], "antiCheat": [] }
+            """);
+        var store = new JsonGameSettingsStore(_filePath, TimeSpan.Zero);
+        Assert.Equal(SettingsLoadOutcome.Ok, store.Load().Outcome);
+        // 磁盘内容已换成另一份配置，但本次读不到：应当返回上次成功读取的那份。
+        File.WriteAllText(_filePath, """
+            { "schemaVersion": 1, "games": [ { "Name": "新游戏", "Process": "new.exe", "Cpu": 2, "Io": 1 } ], "antiCheat": [] }
+            """);
+
+        using var lockHandle = new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.None);
+        var result = store.Load();
+
+        Assert.Equal(SettingsLoadOutcome.Transient, result.Outcome);
+        Assert.Equal(SettingsSource.LastKnownGood, result.Source);
+        Assert.False(result.CanApplyToSystem);
+        var game = Assert.Single(result.Settings.Games);
+        Assert.Equal("mine.exe", game.Process);
+    }
+
+    /// <summary>瞬时占用（扫描窗口）在重试内结束后必须恢复为正常读取，而不是降级成"不可用"。</summary>
+    [Fact]
+    public async Task Load_TransientLockReleasedWithinRetryWindow_Recovers()
+    {
+        File.WriteAllText(_filePath, """
+            { "schemaVersion": 1, "games": [ { "Name": "我的游戏", "Process": "mine.exe", "Cpu": 3, "Io": 3 } ], "antiCheat": [] }
+            """);
+        var store = new JsonGameSettingsStore(_filePath, TimeSpan.FromMilliseconds(50));
+        var lockHandle = new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.None);
+        try
+        {
+            var released = Task.Run(async () =>
+            {
+                await Task.Delay(20);
+                lockHandle.Dispose();
+            });
+
+            var result = store.Load();   // 首次失败，重试窗口内占用已释放
+            await released;
+
+            Assert.Equal(SettingsLoadOutcome.Ok, result.Outcome);
+            Assert.Equal("mine.exe", Assert.Single(result.Settings.Games).Process);
+        }
+        finally
+        {
+            lockHandle.Dispose();
+        }
+    }
 }
 
 public class DefaultSettingsTests

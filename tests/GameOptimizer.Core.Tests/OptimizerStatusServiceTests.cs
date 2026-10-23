@@ -23,9 +23,12 @@ public sealed class OptimizerStatusServiceTests
         public GamePriorityStatus GetPriorityState(string processName) => impl(processName);
     }
 
-    private sealed class FixedStore(OptimizerSettings settings, SettingsSource source = SettingsSource.File) : IGameSettingsStore
+    private sealed class FixedStore(
+        OptimizerSettings settings,
+        SettingsSource source = SettingsSource.File,
+        SettingsLoadOutcome outcome = SettingsLoadOutcome.Ok) : IGameSettingsStore
     {
-        public SettingsLoadResult Load() => new() { Settings = settings, Source = source };
+        public SettingsLoadResult Load() => new() { Settings = settings, Source = source, Outcome = outcome };
 
         public SettingsSaveResult Save(OptimizerSettings newSettings) => SettingsSaveResult.Ok;
     }
@@ -140,11 +143,13 @@ public sealed class OptimizerStatusServiceTests
             new FakeWmiInspector((f, c) => new WmiSubscriptionState { FilterName = f, ConsumerName = c }),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = false }),
             new FakePriorityInspector(_ => new GamePriorityStatus { Process = "?", On = false }),
-            new FixedStore(DefaultSettings.Create(), SettingsSource.Defaults));
+            new FixedStore(DefaultSettings.Create(), SettingsSource.Defaults, SettingsLoadOutcome.Missing));
 
         var status = service.GetStatus(StatusRequest.Default);
 
         Assert.Equal(SettingsSource.Defaults, status.SettingsSource);
+        // CFG-01：状态页需要加载结局才能区分"文件不存在"与"配置不可读"。
+        Assert.Equal(SettingsLoadOutcome.Missing, status.SettingsOutcome);
         // FixedStore 不带 reason；JsonGameSettingsStore 的回退原因在存储测试中覆盖
         Assert.Equal(12, status.GameListCount);
         Assert.Equal(12, status.Games.Count);

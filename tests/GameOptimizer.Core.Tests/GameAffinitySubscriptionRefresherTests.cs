@@ -1,5 +1,6 @@
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
 using Xunit;
 
@@ -20,10 +21,15 @@ public sealed class GameAffinitySubscriptionRefresherTests
         };
 
         public int CreateCalls { get; private set; }
+        public int InspectCalls { get; private set; }
         public WmiSubscriptionRequest? LastRequest { get; private set; }
         public Func<WmiSubscriptionRequest, WmiOperationResult> OnCreate { get; set; } = _ => WmiOperationResult.Ok;
 
-        public WmiSubscriptionState Inspect(string filterName, string consumerName) => InspectResult;
+        public WmiSubscriptionState Inspect(string filterName, string consumerName)
+        {
+            InspectCalls++;
+            return InspectResult;
+        }
 
         public WmiOperationResult Create(WmiSubscriptionRequest request)
         {
@@ -133,6 +139,56 @@ public sealed class GameAffinitySubscriptionRefresherTests
         Assert.False(result.Succeeded);
         Assert.Contains("WMI 连接失败", result.Error);
         Assert.Equal(0, manager.CreateCalls);
+    }
+
+    // ---------- CFG-01：配置不可用时不得按内置默认重建订阅 ----------
+
+    /// <summary>
+    /// 文件存在但读不到 / 损坏：连订阅状态都不必查，不写任何 WMI 对象，并如实失败
+    /// （按内置默认列表重建会把用户已删除的游戏重新监控起来）。
+    /// </summary>
+    [Theory]
+    [InlineData(SettingsLoadOutcome.Corrupt, "配置损坏")]
+    [InlineData(SettingsLoadOutcome.Transient, "配置读取失败")]
+    public void RefreshIfEnabled_UnavailableSettings_FailsWithoutTouchingWmi(SettingsLoadOutcome outcome, string outcomeText)
+    {
+        var manager = new FakeManager { InspectResult = CompleteState() };
+        var service = new GameAffinitySubscriptionRefresher(manager);
+        var load = new SettingsLoadResult
+        {
+            Settings = DefaultSettings.Create(),
+            Source = SettingsSource.Defaults,
+            Outcome = outcome,
+            FallbackReason = "注入的读取失败",
+        };
+
+        var result = service.RefreshIfEnabled(load, Callback());
+
+        Assert.False(result.Succeeded);
+        Assert.Contains($"配置不可作为系统写入依据（{outcomeText}：注入的读取失败）", result.Error);
+        Assert.Equal(0, manager.InspectCalls);
+        Assert.Equal(0, manager.CreateCalls);
+    }
+
+    /// <summary>文件不存在时内置默认是合法基线：核对照旧执行（既有 MIG-01 收敛语义保持）。</summary>
+    [Fact]
+    public void RefreshIfEnabled_MissingSettingsFile_StillReconciles()
+    {
+        var manager = new FakeManager { InspectResult = CompleteState() };
+        var service = new GameAffinitySubscriptionRefresher(manager);
+        var load = new SettingsLoadResult
+        {
+            Settings = DefaultSettings.Create(),
+            Source = SettingsSource.Defaults,
+            Outcome = SettingsLoadOutcome.Missing,
+            FallbackReason = "games.json 不存在（已回退内置默认列表）",
+        };
+
+        var result = service.RefreshIfEnabled(load, Callback());
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(1, manager.CreateCalls);
+        Assert.Contains("League of Legends.exe", manager.LastRequest!.Query);
     }
 
     [Fact]

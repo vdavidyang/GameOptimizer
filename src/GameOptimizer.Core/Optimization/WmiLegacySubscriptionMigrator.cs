@@ -44,6 +44,7 @@ public sealed record WmiMigrationResult(
 /// 2. 两条稳定命名订阅分别处理：引用旧脚本 → 以同名新建（manager 内部先精确清理旧对象）；
 ///    已指向 Worker → 幂等跳过；命令行归属不可判定 → 不动并记录。
 ///    创建失败时按迁移前快照（filter 查询 + 消费者命令行）恢复旧订阅并报告；
+///    配置存在但读不到 / 损坏时不用内置默认列表重建，保留旧订阅并如实失败（CFG-01）；
 /// 3. 精确清理仍引用旧脚本的残余订阅（绑定 → 消费者 → 已无引用的筛选器）；
 /// 4. 终验：无任何消费者再引用旧脚本（防一条进程事件执行两次），否则如实失败。
 /// </summary>
@@ -102,16 +103,23 @@ public sealed class WmiLegacySubscriptionMigrator
 
         var load = _settingsStore.Load();
         var notes = new List<string>(load.Warnings);
-        if (load.Source == SettingsSource.Defaults)
+        if (load.Outcome == SettingsLoadOutcome.Missing)
         {
+            // 全新安装：机器级配置尚不存在，内置默认是合法基线（MIG-01 允许的安全门迁移）。
             notes.Add($"设置回退内置默认：{load.FallbackReason}");
+        }
+        else if (!load.CanApplyToSystem)
+        {
+            // 配置存在但读不到 / 损坏：不用内置默认列表重建订阅（CFG-01）。
+            notes.Add($"配置不可作为系统写入依据（{load.Outcome.Describe()}）：{load.FallbackReason}；"
+                + "不会用内置默认列表重建订阅，旧订阅保持原样");
         }
 
         // 2. 两条稳定命名订阅逐一迁移。
         var items = new List<WmiMigrationItemResult>();
         foreach (var kind in Kinds)
         {
-            items.Add(MigrateKind(kind, worker, load.Settings));
+            items.Add(MigrateKind(kind, worker, load));
         }
 
         // 3. 精确清理仍指向旧脚本的残余订阅（含非稳定命名的散落副本）。
@@ -146,7 +154,7 @@ public sealed class WmiLegacySubscriptionMigrator
             StraysRemoved: straysRemoved);
     }
 
-    private WmiMigrationItemResult MigrateKind(KindSpec kind, WorkerInstallation worker, OptimizerSettings settings)
+    private WmiMigrationItemResult MigrateKind(KindSpec kind, WorkerInstallation worker, SettingsLoadResult load)
     {
         var state = _manager.Inspect(kind.FilterName, kind.ConsumerName);
         if (!state.QuerySucceeded)
@@ -170,12 +178,20 @@ public sealed class WmiLegacySubscriptionMigrator
                 "同名订阅的回调命令行非本工具管理，保持不动");
         }
 
+        // CFG-01：重建订阅需要进程列表 —— 配置不可作为系统写入依据时保留旧订阅（旧链路仍可用），
+        // 不拿内置默认列表拼一个会把用户已删除的条目重新监控起来的查询。
+        if (!load.CanApplyToSystem)
+        {
+            return new WmiMigrationItemResult(kind.Kind, WmiMigrationOutcome.Failed,
+                $"配置不可作为系统写入依据（{load.Outcome.Describe()}：{load.FallbackReason}），未重建订阅；旧订阅保留");
+        }
+
         // 迁移前快照：创建失败时按原查询与命令行恢复旧订阅。
         var snapshot = new Snapshot(kind.FilterName, kind.ConsumerName, state.FilterQuery, state.ConsumerCommandLine);
 
         var callback = WorkerCallbackCommand.Create(worker.ExePath, kind.WorkerCommand);
         var query = WmiQueryBuilder.BuildProcessCreationQuery(
-            kind.ProcessNames(settings).Select(WmiQueryBuilder.NormalizeProcessName));
+            kind.ProcessNames(load.Settings).Select(WmiQueryBuilder.NormalizeProcessName));
 
         var created = _manager.Create(new WmiSubscriptionRequest
         {

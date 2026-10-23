@@ -74,7 +74,14 @@ public sealed record SettingsDiagnostics(
     string? FallbackReason,
     IReadOnlyList<string> Warnings,
     int GameCount,
-    int AntiCheatCount);
+    int AntiCheatCount)
+{
+    /// <summary>
+    /// 加载结局（CFG-01）：<see cref="SettingsLoadOutcome.Corrupt"/> / <see cref="SettingsLoadOutcome.Transient"/>
+    /// 表示配置存在但不可用，自动优化与订阅核对已暂停 —— 报告必须能区分它与"文件不存在"。
+    /// </summary>
+    public SettingsLoadOutcome Outcome { get; init; } = SettingsLoadOutcome.Ok;
+}
 
 /// <summary>
 /// 数据目录 ACL 加固状态的只读判定：目录存在、继承关闭、SYSTEM / Administrators 完全控制、

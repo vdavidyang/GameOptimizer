@@ -25,8 +25,14 @@ public sealed class OptimizerStatus
     /// <summary>当前生效的游戏列表（含回退默认列表）。</summary>
     public IReadOnlyList<GameDefinition> Games { get; init; } = [];
 
-    /// <summary>游戏列表来源（文件 / 内置默认）。</summary>
+    /// <summary>游戏列表来源（文件 / 内置默认 / 本进程内上次成功读取的配置）。</summary>
     public SettingsSource SettingsSource { get; init; } = SettingsSource.File;
+
+    /// <summary>
+    /// 设置加载结局（CFG-01）：为 <see cref="SettingsLoadOutcome.Corrupt"/> /
+    /// <see cref="SettingsLoadOutcome.Transient"/> 时列表只是兜底展示值，自动优化已暂停。
+    /// </summary>
+    public SettingsLoadOutcome SettingsOutcome { get; init; } = SettingsLoadOutcome.Ok;
 
     /// <summary>设置加载回退原因（未回退时为 null）。</summary>
     public string? SettingsFallbackReason { get; init; }

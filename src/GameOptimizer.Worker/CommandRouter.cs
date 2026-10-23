@@ -61,7 +61,8 @@ internal interface IWorkerUseCases
 /// 只接受恰好一个固定命令：多参 / 无参 / 未知命令 → <see cref="WorkerExitCodes.Usage"/>；
 /// 命令语义经 Core 用例执行，用例如实失败 → <see cref="WorkerExitCodes.Failure"/>；流程完成 →
 /// <see cref="WorkerExitCodes.Success"/>。两个 WMI 回调命令共用同一结果折算
-/// （结构性拒绝 → 1；单进程失败逐条记录但流程完成 → 0，即回调与进程启动的天然竞态常态）。
+/// （结构性拒绝 → 1；单进程失败逐条记录但流程完成 → 0，即回调与进程启动的天然竞态常态），
+/// 并在调用优化用例之前先用配置加载结局把关（配置不可读 → 1，且不触碰任何进程，CFG-01）。
 /// </summary>
 internal sealed class CommandRouter
 {
@@ -136,12 +137,10 @@ internal sealed class CommandRouter
                 return WorkerExitCodes.Success;
 
             case KnownIdentifiers.WorkerCommandOptimizeAntiCheat:
-                return RunOptimization(CallbackKind.AntiCheat,
-                    _useCases.OptimizeAntiCheat(LoadSettingsAndLog().AntiCheat));
+                return RunCallback(CallbackKind.AntiCheat);
 
             case KnownIdentifiers.WorkerCommandOptimizeGameAffinity:
-                return RunOptimization(CallbackKind.GameAffinity,
-                    _useCases.OptimizeGameAffinity(LoadSettingsAndLog().Games));
+                return RunCallback(CallbackKind.GameAffinity);
 
             case CommandMigrateWmi:
                 return RunMigrateWmi();
@@ -154,6 +153,31 @@ internal sealed class CommandRouter
                     args[0], string.Join("、", AllowedCommands));
                 return WorkerExitCodes.Usage;
         }
+    }
+
+    /// <summary>
+    /// 两个回调命令的共同入口（CFG-01）：先确认配置可以作为系统写入依据 —— 文件不存在时内置默认
+    /// 就是本机基线；文件存在但读不到 / 损坏时本次回调不触碰任何进程，如实失败并留痕。
+    /// 否则一次瞬时读取失败就会让用户已删除的游戏按内置默认重新被优化，界面上"删除"等于没生效。
+    /// </summary>
+    private int RunCallback(CallbackKind kind)
+    {
+        var load = _useCases.LoadSettings();
+        LogSettingsLoad(load);
+
+        if (!load.CanApplyToSystem)
+        {
+            _logger.LogError(
+                "{Operation}未执行：配置不可作为系统写入依据（{Outcome}：{Reason}）。本次回调未触碰任何进程；"
+                + "请检查 {Path} 后重新保存配置，下一次回调会重新收敛",
+                kind.LogOperation, load.Outcome.Describe(), load.FallbackReason, _locations.GamesJsonPath);
+            RecordCallbackFailure(kind.EventOperation);
+            return WorkerExitCodes.Failure;
+        }
+
+        return kind == CallbackKind.AntiCheat
+            ? RunOptimization(kind, _useCases.OptimizeAntiCheat(load.Settings.AntiCheat))
+            : RunOptimization(kind, _useCases.OptimizeGameAffinity(load.Settings.Games));
     }
 
     /// <summary>
@@ -206,6 +230,18 @@ internal sealed class CommandRouter
             entries.Add(new OptimizationEvent(DateTimeOffset.Now, callbackCommand, string.Empty, 0, OperationStatus.Failed));
         }
 
+        AppendEvents(entries);
+    }
+
+    /// <summary>
+    /// 回调在触碰任何进程之前被跳过（CFG-01 配置不可用）时记一条"回调整体"失败事件：
+    /// 与结构性拒绝同形（目标为空、PID 为 0），面板据此能把"回调没跑"与"回调跑了但没动任何进程"分开。
+    /// </summary>
+    private void RecordCallbackFailure(string callbackCommand) =>
+        AppendEvents([new OptimizationEvent(DateTimeOffset.Now, callbackCommand, string.Empty, 0, OperationStatus.Failed)]);
+
+    private void AppendEvents(IReadOnlyList<OptimizationEvent> entries)
+    {
         var append = _events.Append(entries);
         if (!append.Succeeded)
         {
@@ -303,8 +339,20 @@ internal sealed class CommandRouter
         if (report.Settings is { QuerySucceeded: true, Value: { } settings })
         {
             _logger.LogInformation("selfcheck[配置]：来源 {Source}（游戏 {Games} 项，反作弊 {AntiCheat} 项）",
-                settings.Source == SettingsSource.File ? "games.json" : "内置默认",
+                settings.Source switch
+                {
+                    SettingsSource.File => "games.json",
+                    SettingsSource.LastKnownGood => "上次读取成功的配置",
+                    _ => "内置默认",
+                },
                 settings.GameCount, settings.AntiCheatCount);
+
+            if (!settings.Outcome.CanApplyToSystem())
+            {
+                _logger.LogWarning(
+                    "selfcheck[配置]：{Outcome}，自动优化已暂停（未按配置执行任何系统写入）",
+                    settings.Outcome.Describe());
+            }
 
             if (settings.FallbackReason is not null)
             {
@@ -394,11 +442,14 @@ internal sealed class CommandRouter
         return result.Succeeded ? WorkerExitCodes.Success : WorkerExitCodes.Failure;
     }
 
-    /// <summary>加载配置并把回退与逐项警告如实写入日志（沿用原 <c>Program.LoadSettings</c> 语义）。</summary>
-    private OptimizerSettings LoadSettingsAndLog()
+    /// <summary>
+    /// 把配置回退与逐项警告如实写入日志（沿用原 <c>Program.LoadSettings</c> 语义）。
+    /// "文件不存在 → 内置默认"按警告留痕；"存在但读不到 / 损坏"的结局由调用方的拒绝日志说明，
+    /// 避免同一件事写成两条互相矛盾的结论。
+    /// </summary>
+    private void LogSettingsLoad(SettingsLoadResult load)
     {
-        var load = _useCases.LoadSettings();
-        if (load.Source == SettingsSource.Defaults)
+        if (load.Outcome == SettingsLoadOutcome.Missing)
         {
             _logger.LogWarning("设置加载回退内置默认：{Reason}", load.FallbackReason);
         }
@@ -407,8 +458,6 @@ internal sealed class CommandRouter
         {
             _logger.LogWarning("设置警告：{Warning}", warning);
         }
-
-        return load.Settings;
     }
 
     private static void LogOptimizationItems(

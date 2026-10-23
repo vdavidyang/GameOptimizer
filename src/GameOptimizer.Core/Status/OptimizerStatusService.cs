@@ -52,6 +52,7 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
             GameListCount = settingsResult.Settings.Games.Count,
             Games = settingsResult.Settings.Games,
             SettingsSource = settingsResult.Source,
+            SettingsOutcome = settingsResult.Outcome,
             SettingsFallbackReason = settingsResult.FallbackReason,
             SettingsWarnings = settingsResult.Warnings,
             GamePriorities = priorities,
