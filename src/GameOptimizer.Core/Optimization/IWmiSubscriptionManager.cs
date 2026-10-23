@@ -28,17 +28,20 @@ public sealed record WmiOperationResult(bool Succeeded, string? Error = null)
 
 /// <summary>
 /// WMI 永久事件订阅管理器（创建 / 查询 / 精确移除），实现位于 GameOptimizer.Windows。
-/// 所有权边界（P1 定稿语义）：
-/// 创建前先按精确名称清理本工具旧订阅；绑定创建失败仅在"已存在精确引用本工具 filter/consumer
-/// 的绑定"时视为幂等成功，其余冲突回滚已建对象；移除只匹配精确名称与精确引用（__RELPATH 后缀），
-/// 不做子串清理；移除/创建后均以三要素完整组合验证。
+/// 所有权边界（P1 定稿语义 + WMI-01 事务化）：
+/// 创建是一次事务替换 —— 快照现网三要素 → 内容与绑定都已一致时零写入返回 → 在临时命名下预创建
+/// 校验新内容能被 WMI 接受（此时旧订阅仍在线）→ 精确删除旧三要素 → 按已验证内容重建 →
+/// 三要素组合验证；任一步失败按快照恢复旧订阅，并把"恢复成功 / 恢复失败（需人工处理）"
+/// 写进失败结果，绝不以"创建调用没抛异常"代替验证。
+/// 移除只匹配精确名称与精确引用（__RELPATH 后缀），不做子串清理，并独立验证 binding 已消失；
+/// 移除 / 创建后均以三要素完整组合验证。
 /// </summary>
 public interface IWmiSubscriptionManager
 {
     /// <summary>查询订阅三要素（filter / consumer / binding）完整组合状态。</summary>
     WmiSubscriptionState Inspect(string filterName, string consumerName);
 
-    /// <summary>创建整套订阅（先清理旧订阅；失败回滚已创建对象并说明步骤）。</summary>
+    /// <summary>事务式替换整套订阅（内容已一致时零写入；失败按快照恢复旧订阅并说明结果）。</summary>
     WmiOperationResult Create(WmiSubscriptionRequest request);
 
     /// <summary>精确移除整套订阅（幂等：本就不存在也返回成功）。</summary>

@@ -41,9 +41,11 @@ public sealed record WmiMigrationResult(
 /// KnownIdentifiers.LegacyPowerShellScriptName（旧订阅与新版共用稳定命名，散落副本按脚本引用识别）。
 /// 流程：
 /// 1. 验证 Worker 可执行文件存在 —— 失败则不做任何修改并如实报告（旧订阅原样保留，优化链路不断）；
-/// 2. 两条稳定命名订阅分别处理：引用旧脚本 → 以同名新建（manager 内部先精确清理旧对象）；
+/// 2. 两条稳定命名订阅分别处理：引用旧脚本 → 以同名新建（manager 内部以事务替换，WMI-01）；
 ///    已指向 Worker → 幂等跳过；命令行归属不可判定 → 不动并记录。
-///    创建失败时按迁移前快照（filter 查询 + 消费者命令行）恢复旧订阅并报告；
+///    创建失败时由 manager 的订阅事务按快照恢复旧订阅，"恢复成功 / 恢复失败"随
+///    <see cref="WmiOperationResult.Error"/> 透传到 Detail —— 本用例不再自行重建旧订阅
+///    （重复的删除 + 重建会再次打断刚恢复的订阅，且丢掉消费者工作目录快照）；
 ///    配置存在但读不到 / 损坏时不用内置默认列表重建，保留旧订阅并如实失败（CFG-01）；
 /// 3. 精确清理仍引用旧脚本的残余订阅（绑定 → 消费者 → 已无引用的筛选器）；
 /// 4. 终验：无任何消费者再引用旧脚本（防一条进程事件执行两次），否则如实失败。
@@ -56,8 +58,6 @@ public sealed class WmiLegacySubscriptionMigrator
         string ConsumerName,
         string WorkerCommand,
         Func<OptimizerSettings, IEnumerable<string>> ProcessNames);
-
-    private sealed record Snapshot(string FilterName, string ConsumerName, string? Query, string? ConsumerCommandLine);
 
     private static readonly KindSpec[] Kinds =
     [
@@ -186,9 +186,8 @@ public sealed class WmiLegacySubscriptionMigrator
                 $"配置不可作为系统写入依据（{load.Outcome.Describe()}：{load.FallbackReason}），未重建订阅；旧订阅保留");
         }
 
-        // 迁移前快照：创建失败时按原查询与命令行恢复旧订阅。
-        var snapshot = new Snapshot(kind.FilterName, kind.ConsumerName, state.FilterQuery, state.ConsumerCommandLine);
-
+        // 迁移前快照由 manager 的事务在创建失败时恢复（WMI-01）：本用例只透传
+        // "恢复成功 / 恢复失败（链路已断开，需人工处理）"的结论文本。
         var callback = WorkerCallbackCommand.Create(worker.ExePath, kind.WorkerCommand);
         var query = WmiQueryBuilder.BuildProcessCreationQuery(
             kind.ProcessNames(load.Settings).Select(WmiQueryBuilder.NormalizeProcessName));
@@ -205,27 +204,7 @@ public sealed class WmiLegacySubscriptionMigrator
         return created.Succeeded
             ? new WmiMigrationItemResult(kind.Kind, WmiMigrationOutcome.Migrated, "已替换为指向 Worker 的新订阅")
             : new WmiMigrationItemResult(kind.Kind, WmiMigrationOutcome.Failed,
-                $"创建新订阅失败：{created.Error}；{RestoreSnapshot(snapshot)}");
-    }
-
-    private string RestoreSnapshot(Snapshot snapshot)
-    {
-        if (string.IsNullOrEmpty(snapshot.Query) || string.IsNullOrEmpty(snapshot.ConsumerCommandLine))
-        {
-            return "旧订阅缺少筛选器查询或回调命令行（原订阅不完整），无法恢复";
-        }
-
-        var restored = _manager.Create(new WmiSubscriptionRequest
-        {
-            FilterName = snapshot.FilterName,
-            ConsumerName = snapshot.ConsumerName,
-            Query = snapshot.Query,
-            ConsumerCommandLineTemplate = snapshot.ConsumerCommandLine,
-        });
-
-        return restored.Succeeded
-            ? "旧订阅已按快照恢复"
-            : $"旧订阅恢复失败：{restored.Error}（自动优化链路已断开，需人工处理）";
+                $"创建新订阅失败：{created.Error}");
     }
 
     private int CleanResidual(List<WmiMigrationItemResult> items)
