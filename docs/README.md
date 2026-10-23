@@ -31,6 +31,7 @@
 | [任务档案 2026-10-07](development/review-tasks/2026-10-07/INDEX.md) | 该轮任务与状态（P1 / P2 全部完成，COPY-01 维持挂起） | 历史记录 |
 | [任务档案 2026-10-06](development/review-tasks/2026-10-06/INDEX.md) | 该轮任务与状态（10 项；VM-01 验收见验收记录） | 历史记录 |
 | [开放风险登记表](development/open-risks.md) | 条件触发与已接受风险的统一检索面 | 现行 |
+| [工程评审执行计划 2026-10-24](engineering-review-execution-plan-2026-10-24.md) | 本轮 P0/P1/P2 问题、执行顺序与三项功能候选 | 现行 |
 | [工程评审执行计划 2026-10-07](archive/engineering-review-execution-plan-2026-10-07.md) | 评审结论、优先级矩阵、执行顺序与剩余风险（轮次骨架） | 已归档 |
 | [工程评审执行计划 2026-10-06](archive/engineering-review-execution-plan-2026-10-06.md) | 评审结论、优先级矩阵、候选功能与剩余风险（轮次骨架） | 已归档 |
 | [重构执行计划](archive/refactor-execution-plan.md) | P0–P6 的重构方案与阶段划分（文内路径为归档前布局） | 已归档 |
