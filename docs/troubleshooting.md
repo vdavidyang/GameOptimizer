@@ -60,7 +60,7 @@ Get-CimInstance -Namespace $ns -ClassName CommandLineEventConsumer |
 Get-CimInstance -Namespace $ns -ClassName __FilterToConsumerBinding
 ```
 
-确认 Filter、Consumer 和 Binding 都存在；检查 `Query` 指向预期进程，Consumer 命令指向 Worker 绝对路径和固定命令。不要按子串或通配符删除对象；附近可能有其他工具拥有的订阅。
+确认 Filter、Consumer 和 Binding 都存在；检查 `Query` 指向预期进程，Consumer 命令指向 Worker 绝对路径和固定命令。不要按子串或通配符删除对象；附近可能有其他工具拥有的订阅。只存在一部分（链路不完整）时不需要手工拼装：下次启动 App 的核对会按当前配置补齐，结局（已补齐 / 已重建 / 已禁用 / 失败）写入 `gui.log`；列表为空时订阅按设计被禁用。
 
 ### 检查电源计划
 

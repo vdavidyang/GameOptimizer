@@ -21,7 +21,7 @@ internal static class ViewModelText
 
         return state.IsComplete
             ? "filter / consumer / binding 三要素齐全"
-            : $"三要素缺失：filter={state.FilterExists}，consumer={state.ConsumerExists}，binding={state.BindingExists}";
+            : $"三要素缺失：{state.DescribeParts()}";
     }
 
     /// <summary>设置来源汇总：来源与条目数，附"配置不可读"提示、回退原因与解析警告条数。

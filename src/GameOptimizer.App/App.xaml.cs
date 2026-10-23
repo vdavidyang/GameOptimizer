@@ -163,22 +163,34 @@ public partial class App : Application
                 .RefreshIfEnabled(
                     settings,
                     WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat));
-            logger?.LogInformation("反作弊订阅与当前配置核对：{Outcome}{Detail}",
-                antiCheat.Succeeded ? "完成" : "失败",
-                antiCheat.Error is null ? string.Empty : $" —— {antiCheat.Error}");
+            LogSubscriptionRefresh(logger, "反作弊订阅", antiCheat);
 
             var gameAffinity = services.GetRequiredService<GameAffinitySubscriptionRefresher>()
                 .RefreshIfEnabled(
                     settings,
                     WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity));
-            logger?.LogInformation("相关性订阅与当前配置核对：{Outcome}{Detail}",
-                gameAffinity.Succeeded ? "完成" : "失败",
-                gameAffinity.Error is null ? string.Empty : $" —— {gameAffinity.Error}");
+            LogSubscriptionRefresh(logger, "相关性订阅", gameAffinity);
         }
         catch (Exception ex)
         {
             logger?.LogError(ex, "按当前配置核对订阅未执行（订阅保持原样，可在自动优化页手动重开）");
         }
+    }
+
+    /// <summary>核对结局留痕（WMI-02）：零写入 / 修复 / 重建 / 按空列表禁用 / 失败都要能区分。</summary>
+    private static void LogSubscriptionRefresh(ILogger? logger, string subject, WmiSubscriptionRefreshResult result)
+    {
+        var outcome = result.Outcome switch
+        {
+            WmiSubscriptionRefreshOutcome.Unchanged => "完成（未修改）",
+            WmiSubscriptionRefreshOutcome.Repaired => "完成（已修复不完整订阅）",
+            WmiSubscriptionRefreshOutcome.Rebuilt => "完成（已按当前配置重建）",
+            WmiSubscriptionRefreshOutcome.Disabled => "完成（列表为空，已禁用）",
+            _ => "失败",
+        };
+        var detail = result.Succeeded ? result.Message : result.Error;
+        logger?.LogInformation("{Subject}与当前配置核对：{Outcome}{Detail}",
+            subject, outcome, string.IsNullOrEmpty(detail) ? string.Empty : $" —— {detail}");
     }
 
     private IServiceProvider BuildServices()

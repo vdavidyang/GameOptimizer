@@ -31,6 +31,15 @@ Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造�
 - 删除顺序是先 binding，再 filter 和 consumer。Binding 依据被引用对象的 `__RELPATH` 精确匹配；禁止按子串广泛清理。
 - 移除**独立验证 binding 已消失**：绑定删除在真实实现里走"精确引用扫描 + 逐条删除"，单条失败会被吞掉，因此残留时重试一次，仍残留即报失败（旧实现只看 filter / consumer）。
 - 部分创建或删除必须报告失败。“filter 存在”不能用来证明订阅已启用。
+- **现网状态按完整度分类，不再只有"开启 / 未开启"（WMI-02 定案）**：`WmiSubscriptionState.Completeness` 给出
+  `Absent`（三要素都不存在）/ `Partial`（只存在一部分）/ `Complete`（齐全；查询失败为 `Unknown`），
+  `Classify` 再与当前配置生成的期望值比对，齐全但 WQL 或回调命令行不一致记为 `Foreign`（旧版本 / 旧脚本 / 其他工具写入）。
+  核对按此分派：`Absent` 零写入（核对不负责启用）、`Complete` 零写入、**`Partial` 按当前配置补齐并报告缺失项**、
+  `Foreign` 按 MIG-01 重建；任一步失败如实报失败，不把"没做修改"报成"已修复"。
+- **目标列表为空时订阅必须被禁用（WMI-02 定案）**：空列表拼不出合法 WQL（`WmiQueryBuilder` 对空集合直接抛异常，
+  不再生成永不触发的 `AND ()`），因此 `Enable` 对空列表返回结构化的"应禁用"结局（`DisableRequired`，**不写系统**），
+  由调用方改走禁用：核对路径在列表为空且现网仍有对象时精确移除订阅并报告"已禁用"，本来就没有订阅时零写入；
+  删除最后一个游戏后的保存、导入与下次启动核对都走这条路径，界面同时给出提示。
 - 串行化只在进程内（`WmiSubscriptionManager` 的 `SemaphoreSlim`）；安装器 `migrate-wmi` / `uninstall` 与 App 并发写同一订阅仍无跨进程互斥，见 [LIFECYCLE-01](engineering-review-execution-plan-2026-10-24.md)。
 - 旧版迁移按 Consumer 命令中引用的 `SetAntiCheatOptimizer.ps1` 识别旧订阅。该文件名和当前稳定标识属于升级兼容契约，未经迁移不得改名。
 

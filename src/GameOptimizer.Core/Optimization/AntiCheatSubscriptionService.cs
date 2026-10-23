@@ -9,28 +9,35 @@ namespace GameOptimizer.Core.Optimization;
 /// </summary>
 public sealed class AntiCheatSubscriptionService
 {
+    /// <summary>空列表时"应禁用"的说明文案（结构化结局见 <see cref="WmiSubscriptionEnableResult"/>）。</summary>
+    internal const string EmptyTargetListMessage = "反作弊进程列表为空：没有需要监控的进程，订阅应保持禁用";
+
     private readonly IWmiSubscriptionManager _manager;
 
     public AntiCheatSubscriptionService(IWmiSubscriptionManager manager) => _manager = manager;
 
     /// <summary>
     /// 由反作弊列表构造监控查询（纯函数）：<see cref="Enable"/> 与刷新核对共用同一构造，
-    /// 保证"比对用的期望查询"与"实际创建的查询"不会漂移。
+    /// 保证"比对用的期望查询"与"实际创建的查询"不会漂移。列表为空时抛出（空列表不能生成合法 WQL）。
     /// </summary>
     public static string BuildQuery(IReadOnlyList<AntiCheatDefinition> targets) =>
         WmiQueryBuilder.BuildProcessCreationQuery(
             targets.Select(t => WmiQueryBuilder.NormalizeProcessName(t.Process)));
 
-    /// <summary>创建（或幂等重建）反作弊进程自动优化订阅。</summary>
-    public WmiOperationResult Enable(IReadOnlyList<AntiCheatDefinition> targets, WorkerCallbackCommand callback)
+    /// <summary>
+    /// 创建（或幂等重建）反作弊进程自动优化订阅。列表为空时返回
+    /// <see cref="WmiSubscriptionEnableOutcome.DisableRequired"/> 且**不写系统** —— 调用方应改为禁用
+    /// （WMI-02：空列表既不能生成查询，也不该留下监控已删除条目的陈旧订阅）。
+    /// </summary>
+    public WmiSubscriptionEnableResult Enable(IReadOnlyList<AntiCheatDefinition> targets, WorkerCallbackCommand callback)
     {
         if (targets.Count == 0)
         {
-            return WmiOperationResult.Fail("反作弊进程列表为空，无法生成监控查询");
+            return WmiSubscriptionEnableResult.DisableRequired(EmptyTargetListMessage);
         }
 
         var query = BuildQuery(targets);
-        return _manager.Create(new WmiSubscriptionRequest
+        var created = _manager.Create(new WmiSubscriptionRequest
         {
             FilterName = KnownIdentifiers.AntiCheatWmiFilterName,
             ConsumerName = KnownIdentifiers.AntiCheatWmiConsumerName,
@@ -38,6 +45,10 @@ public sealed class AntiCheatSubscriptionService
             ConsumerCommandLineTemplate = callback.CommandLine,
             WorkingDirectory = callback.WorkingDirectory,
         });
+
+        return created.Succeeded
+            ? WmiSubscriptionEnableResult.Success()
+            : WmiSubscriptionEnableResult.Fail(created.Error ?? "创建订阅失败");
     }
 
     /// <summary>精确移除反作弊进程自动优化订阅（幂等）。</summary>

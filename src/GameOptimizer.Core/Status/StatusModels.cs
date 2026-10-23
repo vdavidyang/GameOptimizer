@@ -1,6 +1,28 @@
 namespace GameOptimizer.Core.Status;
 
 /// <summary>
+/// 一套 WMI 永久事件订阅的完整度 / 归属分类（WMI-02 定案）：把"只存在一部分"和
+/// "齐全但内容不是当前配置写的"从布尔组合里显式拆出来，避免把两种情况都当成"未开启"。
+/// </summary>
+public enum WmiSubscriptionCompleteness
+{
+    /// <summary>状态查询失败：各项 Exists 不可信，任何写入判断都必须先当作"不知道"。</summary>
+    Unknown,
+
+    /// <summary>三要素都不存在：订阅未开启（没有可核对的对象）。</summary>
+    Absent,
+
+    /// <summary>只存在一部分：链路不完整，回调不会触发，需要按当前配置补齐。</summary>
+    Partial,
+
+    /// <summary>三要素齐全，且内容（WQL / 回调命令行）与当前配置生成的期望值一致。</summary>
+    Complete,
+
+    /// <summary>三要素齐全，但内容不是当前配置写入的（旧版本、旧脚本或其他工具）：需要按当前配置重建。</summary>
+    Foreign,
+}
+
+/// <summary>
 /// 一套 WMI 永久事件订阅的完整组合状态：filter、consumer、binding 三要素缺一不可
 /// （对齐 旧版实现 Test-WmiSubscriptionExists 的 P1 语义）。
 /// </summary>
@@ -20,6 +42,38 @@ public sealed class WmiSubscriptionState
     public string? ConsumerCommandLine { get; init; }
 
     public bool IsComplete => FilterExists && ConsumerExists && BindingExists;
+
+    /// <summary>
+    /// 结构化完整度（不含"内容是否属于当前配置"的比对）：查询失败为 <see cref="WmiSubscriptionCompleteness.Unknown"/>，
+    /// 三要素全无 <see cref="WmiSubscriptionCompleteness.Absent"/>，只存在一部分 <see cref="WmiSubscriptionCompleteness.Partial"/>，
+    /// 齐全 <see cref="WmiSubscriptionCompleteness.Complete"/>。
+    /// </summary>
+    public WmiSubscriptionCompleteness Completeness =>
+        !QuerySucceeded ? WmiSubscriptionCompleteness.Unknown
+        : IsComplete ? WmiSubscriptionCompleteness.Complete
+        : FilterExists || ConsumerExists || BindingExists ? WmiSubscriptionCompleteness.Partial
+        : WmiSubscriptionCompleteness.Absent;
+
+    /// <summary>
+    /// 与当前配置生成的期望内容比对后的分类：结构不完整保持 <see cref="WmiSubscriptionCompleteness.Partial"/>；
+    /// 三要素齐全但 WQL 或回调命令行与期望不一致（旧版本 / 旧脚本 / 其他工具写入）为
+    /// <see cref="WmiSubscriptionCompleteness.Foreign"/>；一致才是 <see cref="WmiSubscriptionCompleteness.Complete"/>。
+    /// </summary>
+    public WmiSubscriptionCompleteness Classify(string expectedQuery, string expectedCommandLine)
+    {
+        if (Completeness != WmiSubscriptionCompleteness.Complete)
+        {
+            return Completeness;
+        }
+
+        return string.Equals(FilterQuery, expectedQuery, StringComparison.Ordinal)
+            && string.Equals(ConsumerCommandLine, expectedCommandLine, StringComparison.Ordinal)
+            ? WmiSubscriptionCompleteness.Complete
+            : WmiSubscriptionCompleteness.Foreign;
+    }
+
+    /// <summary>三要素存在性摘要（<c>filter=True，consumer=True，binding=False</c>），供修复 / 失败文案使用。</summary>
+    public string DescribeParts() => $"filter={FilterExists}，consumer={ConsumerExists}，binding={BindingExists}";
 
     /// <summary>查询是否成功执行；为 false 时各项 Exists 值不可信。</summary>
     public bool QuerySucceeded { get; init; } = true;

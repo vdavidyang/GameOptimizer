@@ -9,6 +9,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Incomplete WMI subscriptions are repaired and an empty target list disables
+  the subscription (engineering review WMI-02)**: both subscription refreshers
+  used to answer `!state.IsComplete` with success, so a half-deleted chain (only
+  the filter, only the consumer, a missing binding) was classified as "off" and
+  never repaired — the status page kept saying "parts missing" while every
+  reconciliation wrote nothing. Conversely, when the user deleted the last game
+  the expected query no longer matched the live one, the rebuild was refused
+  because `Enable` rejects an empty list, and the old subscription happily kept
+  monitoring deleted entries — with `WmiQueryBuilder` producing a literal
+  `AND ()` for an empty collection if a caller ever got that far. Live state is
+  now classified as `Absent` (no part exists → zero writes, reconciliation does
+  not enable anything), `Partial` (some parts exist → **repaired** against the
+  current configuration, with the missing parts reported), `Complete` (matches
+  the current configuration → zero writes) or `Foreign` (complete but written by
+  a previous version / the legacy script / another tool → rebuilt, as the
+  MIG-01 convergence promise requires); a failed query is `Unknown` and never
+  drives a write. `WmiQueryBuilder` rejects an empty collection instead of
+  emitting an event query that can never fire, `Enable` returns a structured
+  `DisableRequired` outcome without touching the system, and the reconciliation
+  disables the subscription when the target list is empty (zero writes when
+  nothing exists), so saving after deleting the last game removes the stale
+  subscription and says so on the page. One-click "enable all" maps the empty
+  list to *skipped* rather than a failure (an empty list is a valid
+  configuration, not an error), and an import only adds a note when it actually
+  disabled something. Covered by 37 net new deterministic cases (Core 35:
+  completeness model incl. `Classify` drift, the shared reconciliation rules with
+  every failure path, both refreshers' partial-repair / empty-list-disable
+  wiring, the structured `Enable` outcome, the empty-collection rejection;
+  App 2: the save message after deleting the last game, and the toggle refusing
+  to "enable" an empty list). 15 of the refresher / rule cases failed against the
+  previous algorithm. Real-WMI behaviour of the repair and disable sequences and
+  "the callback really stops firing after the subscription is disabled" still
+  need the isolated VM (open-risk item 16). (2026-10-24)
+
 - **Rebuilding a WMI subscription is a guarded transaction, not a blind
   delete-then-create (engineering review WMI-01)**: creating a subscription used
   to delete this tool's live filter, consumer and binding first and then rebuild
