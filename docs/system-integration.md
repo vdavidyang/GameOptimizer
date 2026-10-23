@@ -40,7 +40,8 @@ Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造�
   不再生成永不触发的 `AND ()`），因此 `Enable` 对空列表返回结构化的"应禁用"结局（`DisableRequired`，**不写系统**），
   由调用方改走禁用：核对路径在列表为空且现网仍有对象时精确移除订阅并报告"已禁用"，本来就没有订阅时零写入；
   删除最后一个游戏后的保存、导入与下次启动核对都走这条路径，界面同时给出提示。
-- 串行化只在进程内（`WmiSubscriptionManager` 的 `SemaphoreSlim`）；安装器 `migrate-wmi` / `uninstall` 与 App 并发写同一订阅仍无跨进程互斥，见 [LIFECYCLE-01](engineering-review-execution-plan-2026-10-24.md)。
+- **写入是两层锁、单方向的（LIFECYCLE-01 定案）**：进程内 `SemaphoreSlim` 保护 `System.Management` 对象与替换事务，跨进程命名互斥量 `Global\GameOptimizer.SystemState` 只包住 `Create` / `Remove`。App、Worker（Session 0 回调与安装器调用的 `migrate-wmi` / `uninstall`）共用同一锁名，因此两个进程不会把对方"已删旧、未建新"的中间状态当成现网快照。拿不到锁（30 秒超时 / 打不开）即返回带原因的失败且**一次也不写系统**；只读的 `Inspect` 不取全局锁——写者持锁期间状态页仍可读取现网。旧订阅散落清理（`LegacyWmiSubscriptionFinder.Remove`）绕过管理器，也取同一把锁。锁顺序只有一个方向（进程内门闩 → 全局锁），没有反向持有的路径。详见 [LIFECYCLE-01 任务档案](development/review-tasks/2026-10-24/LIFECYCLE-01.md)。
+- App 侧另有单实例互斥量 `Global\GameOptimizer.App`（第二个实例提示后退出）与"启动维护在途时延迟关窗"；两者都不覆盖被强行结束的进程，那种情况下由上面的快照恢复与下次启动的核对收敛。
 - 旧版迁移按 Consumer 命令中引用的 `SetAntiCheatOptimizer.ps1` 识别旧订阅。该文件名和当前稳定标识属于升级兼容契约，未经迁移不得改名。
 
 ### 回调行为
@@ -100,7 +101,7 @@ Worker 每次只接收一个固定命令：
 | `selfcheck` | 只读诊断：版本 / 运行身份 / 系统能力（含 >64 判定）/ 两类订阅三要素 / IFEO 备份 / 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源与警告，逐节写入 `worker.log`（FEAT-04：经 `IWorkerUseCases` 与 App 生成报告共用同一只读聚合用例；报告产出即退出码 0，分节失败只在日志如实留痕） |
 | `--version` | 输出 Worker 版本 |
 
-退出码：`0` 成功、`1` 执行失败、`2` 用法错误。回调命令与工作目录显式设置；不得改为通过 PATH 查找 Worker。
+退出码：`0` 成功、`1` 执行失败、`2` 用法错误。回调命令与工作目录显式设置；不得改为通过 PATH 查找 Worker。`migrate-wmi` / `uninstall` 的 WMI 写入要取跨进程锁，拿不到锁（30 秒超时）按执行失败退出 `1`：安装器的删除门因此保留旧脚本与旧订阅，而不是在"不知道另一进程在写什么"的情况下继续。
 
 两条回调命令共用同一退出码折算（`CommandRouter`，WORKER-01 定案）：环境结构性拒绝（反作弊末核绑定在超过 64 逻辑处理器时被保守拒绝，本次未触碰任何进程）→ `1` 并把原因写入 `worker.log`；单个进程已退出或权限拒绝 → 逐条记录后流程仍算完成 → `0`（WMI 事件与进程启动的天然竞态是常态）。WMI `CommandLineEventConsumer` 不读退出码，因此这套折算只用于诊断；`migrate-wmi` 的退出码仍是安装器的删除门（见下节），不受本次对称化影响。六命令 × 分支的矩阵由 `tests/GameOptimizer.Worker.Tests` 以假接缝确定性锁定。
 

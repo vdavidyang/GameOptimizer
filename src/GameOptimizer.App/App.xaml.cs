@@ -30,6 +30,15 @@ public partial class App : Application
 {
     private MainWindow? _mainWindow;
 
+    /// <summary>
+    /// 单实例互斥量的持有者（LIFECYCLE-01）。必须保持引用到进程退出：句柄一旦被回收，
+    /// 第二个实例就会认为自己才是唯一实例（托管对象被 GC 时同样会释放句柄）。
+    /// </summary>
+    private SingleInstanceGuard? _singleInstance;
+
+    /// <summary>单实例互斥量不可用时的原因（无单实例保证，须在日志里留痕）。</summary>
+    private string? _singleInstanceFailure;
+
     public IServiceProvider Services { get; private set; } = default!;
 
     public App()
@@ -41,37 +50,89 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // 单实例必须是第一件事（LIFECYCLE-01）：此后的一切都会经由同一份 games.json 与同一批
+        // WMI 订阅写机器级状态，第二个实例没有可以安全降级的形态。
+        if (!TryBecomeSingleInstance())
+        {
+            return;
+        }
+
         Services = BuildServices();
 
         // 旧配置导入在窗口出现前同步完成（只读旧文件 + 一次原子写入，耗时毫秒级）：
         // 否则"页面读到的列表"可能与"稍后写入的导入结果"竞争，用户抢先编辑会把旧列表覆盖掉。
         var logger = Services.GetService<ILoggerFactory>()?.CreateLogger("GameOptimizer.App");
+        if (_singleInstanceFailure is not null)
+        {
+            logger?.LogWarning("单实例保护未生效，本次运行可能与另一实例并发写系统状态：{Reason}",
+                _singleInstanceFailure);
+        }
+
         ImportLegacyUserSettings(Services, logger);
 
         _mainWindow = Services.GetRequiredService<MainWindow>();
         _mainWindow.Activate();
 
-        // WMI 迁移与订阅核对涉及系统查询，放后台执行，不阻塞窗口显示。
-        RunUpgradeMigrationInBackground();
+        // WMI 迁移与订阅核对涉及系统查询，放后台执行，不阻塞窗口显示；但必须先登记在途，
+        // 让"启动后立刻关窗"延迟到维护结束而不是把 WMI 替换截断在中间（LIFECYCLE-01）。
+        RunStartupMaintenanceInBackground();
     }
 
     /// <summary>
-    /// WMI 部分的后台升级迁移（计划 §3 P4 / P6；MIG-01 定案）：迁移指向旧 PowerShell 脚本的
-    /// WMI 订阅，并按当前配置核对已启用订阅 —— 安装期 migrate-wmi 是安全门迁移（其查询可能
-    /// 基于内置默认），此处每次启动以机器级最终配置核对收敛：一致则只读跳过，漂移才重建。
-    /// 两步都是幂等空操作直到发现旧数据 / 差异；失败只记录、不修改系统。结果写入 gui.log。
+    /// 取得（或确认拿不到）单实例权。<see cref="SingleInstanceStatus.AlreadyRunning"/> 时提示并退出：
+    /// 两个实例会各自持有 <c>games.json.tmp</c> 的原子写入路径、各跑一次启动维护并并发替换同一批
+    /// WMI 订阅。互斥量不可用（权限 / 内核对象异常）时不阻断用户 —— 但要留痕，不能假装有保护。
     /// </summary>
-    private void RunUpgradeMigrationInBackground()
+    private bool TryBecomeSingleInstance()
+    {
+        _singleInstance = SingleInstanceGuard.TryAcquire(
+            KnownIdentifiers.AppSingleInstanceMutexName, TimeSpan.FromSeconds(3));
+
+        switch (_singleInstance.Status)
+        {
+            case SingleInstanceStatus.Primary:
+                return true;
+
+            case SingleInstanceStatus.AlreadyRunning:
+                MessageBoxW(
+                    IntPtr.Zero,
+                    "GameOptimizer 已在运行。请在已打开的窗口中操作（同一台机器只允许一个实例，"
+                    + "以免两次启动同时改写系统状态）。",
+                    "GameOptimizer",
+                    MbIconInformation | MbSystemModal);
+                // 没有窗口的 WinUI 进程不能靠 return 退出：显式结束，避免留下一个无界面的空进程。
+                Environment.Exit(0);
+                return false;
+
+            default:
+                _singleInstanceFailure = _singleInstance.Reason;
+                return true;
+        }
+    }
+
+    /// <summary>
+    /// 启动维护（LIFECYCLE-01）：旧配置导入之后的 WMI 迁移与订阅核对按 MIG-01 的冻结顺序
+    /// "迁移 → 核对"在后台执行，并**先**登记为在途工作 —— 窗口关闭会被
+    /// <see cref="UiBusyTracker"/> 延迟到维护结束。两步都是幂等空操作直到发现旧数据 / 差异；
+    /// 失败只记录、不修改系统。结果写入 gui.log。
+    /// </summary>
+    private void RunStartupMaintenanceInBackground()
     {
         // 捕获到局部量供后台任务使用
         // （避免对 Services 混用 ?. 与直接访问触发可空流分析警告）。
         var services = Services;
         var logger = services.GetService<ILoggerFactory>()?.CreateLogger("GameOptimizer.App");
-        _ = Task.Run(() =>
-        {
-            MigrateLegacyWmiSubscriptions(services, logger);
-            RefreshSubscriptionsFromCurrentSettings(services, logger);
-        });
+        var tracker = services.GetRequiredService<UiBusyTracker>();
+
+        _ = TrackedBackgroundWork.Run(
+            tracker,
+            "启动维护（旧 WMI 订阅迁移 + 按当前配置核对）",
+            () =>
+            {
+                MigrateLegacyWmiSubscriptions(services, logger);
+                RefreshSubscriptionsFromCurrentSettings(services, logger);
+            },
+            logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
     }
 
     private static void ImportLegacyUserSettings(IServiceProvider services, ILogger? logger)
@@ -311,8 +372,9 @@ public partial class App : Application
         Environment.Exit(1);
     }
 
-    private const uint MbIconError = 0x10;     // MB_ICONERROR
-    private const uint MbSystemModal = 0x1000; // MB_SYSTEMMODAL：置顶显示，避免被其他窗口遮挡而再次"看不到报错"
+    private const uint MbIconError = 0x10;       // MB_ICONERROR
+    private const uint MbIconInformation = 0x40; // MB_ICONINFORMATION（"已在运行"提示）
+    private const uint MbSystemModal = 0x1000;   // MB_SYSTEMMODAL：置顶显示，避免被其他窗口遮挡而再次"看不到报错"
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);

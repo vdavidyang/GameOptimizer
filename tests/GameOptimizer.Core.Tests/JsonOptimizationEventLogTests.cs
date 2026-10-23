@@ -188,11 +188,80 @@ public sealed class JsonOptimizationEventLogTests : IDisposable
         var log = new JsonOptimizationEventLog(_filePath);
         log.Append([Event()]);
 
-        // 面板刷新与回调可能同时打开同一个文件：双方都必须用 FileShare.ReadWrite，否则写方或读方会被挤掉。
+        // 面板刷新与回调可能同时打开同一个文件：写方以 FileShare.Read 打开，读方用 FileShare.ReadWrite，
+        // 两者互不挤掉（写方的跨进程追加锁只拒绝第二个写者，不拒绝读者）。
         using var reader = new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         Assert.True(log.Append([Event(offset: 1)]).Succeeded);
 
         Assert.Equal(2, File.ReadAllLines(_filePath).Length);
+    }
+
+    [Fact]
+    public void Append_WhileAnotherWriterHoldsTheFile_FailsHonestlyWithoutTouchingContent()
+    {
+        // LIFECYCLE-01：另一个写者（另一条进程 / 另一条句柄）持有写权时，追加必须等有限次后如实失败，
+        // 绝不插进去写出半行或截断既有内容。
+        var log = new JsonOptimizationEventLog(_filePath, appendAttempts: 3, appendRetryDelay: TimeSpan.FromMilliseconds(10));
+        Assert.True(log.Append([Event()]).Succeeded);
+        var before = File.ReadAllText(_filePath);
+
+        // 竞争者按"不配合的旧写者"打开（FileShare.ReadWrite）：这正是旧实现的形态，
+        // 我们自己的 FileShare.Read 必须挡住它 —— 若写方改成 FileShare.ReadWrite，本用例立刻失败。
+        var competitor = new FileStream(_filePath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+        try
+        {
+            var result = log.Append([Event(offset: 1)]);
+
+            Assert.False(result.Succeeded);
+            Assert.False(string.IsNullOrWhiteSpace(result.Error));
+        }
+        finally
+        {
+            competitor.Dispose();
+        }
+
+        // 未写入任何内容：既没有半行也没有截断。
+        Assert.Equal(before, File.ReadAllText(_filePath));
+
+        // 竞争者退出后同一个实例仍然可用（重试耗尽不是永久损坏）。
+        Assert.True(log.Append([Event(offset: 2)]).Succeeded);
+        Assert.Equal(2, File.ReadAllLines(_filePath).Length);
+    }
+
+    [Fact]
+    public async Task Append_WaitsForACompetingWriterThatFinishesInTime()
+    {
+        var log = new JsonOptimizationEventLog(_filePath, appendAttempts: 100, appendRetryDelay: TimeSpan.FromMilliseconds(20));
+        Assert.True(log.Append([Event()]).Succeeded);
+
+        using var blocker = new FileStream(_filePath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+        var pending = Task.Run(() => log.Append([Event(offset: 1)]));
+
+        await Task.Delay(80);
+        Assert.False(pending.IsCompleted, "竞争者仍持有写权时追加不应提前完成");
+
+        blocker.Dispose(); // 释放写权，重试窗口内的下一次尝试应当成功
+        var result = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(2, File.ReadAllLines(_filePath).Length);
+    }
+
+    [Fact]
+    public async Task Append_TwoInstancesConcurrently_KeepsEveryLineIntact()
+    {
+        // 两条回调命令可能同时触发（两个 Worker 进程各持一个实例）：既不能丢事件，也不能写出半行。
+        var first = new JsonOptimizationEventLog(_filePath, appendAttempts: 200, appendRetryDelay: TimeSpan.FromMilliseconds(10));
+        var second = new JsonOptimizationEventLog(_filePath, appendAttempts: 200, appendRetryDelay: TimeSpan.FromMilliseconds(10));
+
+        var a = Task.Run(() => Enumerable.Range(0, 40).Select(i => first.Append([Event(i)]).Succeeded).ToList());
+        var b = Task.Run(() => Enumerable.Range(100, 40).Select(i => second.Append([Event(i)]).Succeeded).ToList());
+
+        var results = await Task.WhenAll(a, b).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.All(results.SelectMany(perCall => perCall), Assert.True);
+
+        Assert.Equal(80, File.ReadAllLines(_filePath).Length);
+        Assert.Equal(80, first.ReadRecent(200).Count); // 每一行都是可解析的完整事件
     }
 
     [Fact]

@@ -9,6 +9,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **One instance, one writer, and a close that cannot truncate a write
+  (engineering review LIFECYCLE-01)**: nothing serialized machine-level state
+  across processes — two App launches each ran the startup import and
+  reconciliation against the same `games.json` (sharing the `games.json.tmp`
+  atomic-replace path), the installer's `migrate-wmi` / `uninstall` could
+  interleave a subscription replace with the App's, and the startup maintenance
+  was fire-and-forget, so closing the window right after launch killed the
+  process in the middle of a WMI replace (the `UiBusyTracker` close guard only
+  covered ViewModel operations). Three layers now exist. **Single instance**: the
+  App takes `Global\GameOptimizer.App` before it builds the container; a second
+  instance shows "already running" and exits, and an unavailable mutex is logged
+  as a warning and does not lock the user out (no protection is never pretended).
+  **Cross-process write lock**: every `root\subscription` write — the
+  transactional replace *and* the legacy-stray cleanup that bypasses the manager
+  — runs under `Global\GameOptimizer.SystemState`, shared with the Worker, so no
+  process can treat another's half-replaced state as the live snapshot; a write
+  that cannot take the lock returns a failure carrying the reason and touches
+  nothing (`migrate-wmi` therefore exits `1`, and the installer keeps the old
+  scripts and subscriptions). Lock order is fixed (in-process gate → global
+  mutex) with no reverse path, and the read-only `Inspect` deliberately takes
+  only the in-process gate so the status page keeps working while another process
+  writes. **Close protection**: startup maintenance registers with
+  `UiBusyTracker` before its task starts, so the existing "defer the close" path
+  now covers it. Deliberately out of this lock: IFEO values (single-value,
+  snapshotted, idempotent), `games.json` (atomic replace; single instance
+  removes the shared temp path), power plans (compensation is PWR-01) and
+  `powercfg` process handling (PWR-02) — pushing 22 `powercfg` launches inside
+  the global lock would only widen the timeout surface. WMI scopes now carry a
+  30 s operation timeout (`WmiNamespaces.OpenSubscription`), so a stopped WMI
+  service no longer hangs the startup maintenance or the installer command. The
+  optimization-event log serializes appends across processes through the write
+  handle's sharing mode (writer `FileShare.Read`, bounded retry ≈ 500 ms, reads
+  stay `FileShare.ReadWrite`) instead of a named mutex, keeping Core free of
+  Windows-only APIs. Covered by 16 net new deterministic cases (Core 3: another
+  writer blocks the append and leaves the file byte-identical, a competitor that
+  finishes within the retry window still lands, two instances appending
+  concurrently keep all 80 lines; Windows 11: lock denied while another thread
+  holds it and reacquirable after release, the given timeout is respected, an
+  abandoned mutex from a crashed holder is acquired, the second instance is
+  rejected and reacquirable, and — through the manager seam — an unavailable
+  lock fails `Create` / `Remove` while calling the write implementation **zero**
+  times, with `Inspect` never touching the global lock; App 2: the in-flight
+  registration exists before the task starts and drops on completion or on a
+  thrown work item). Two reverse-verification rounds are recorded in the task
+  record: restoring the old `FileShare.ReadWrite` writer fails the two append
+  cases, and letting the manager write without the lock fails both lock cases.
+  A forcibly killed process is still outside the guard — the WMI transaction's
+  snapshot restore plus the next launch's reconciliation are what converge it.
+  Real concurrency timing and the `Global\` mutex ACL between the App and the
+  SYSTEM Worker still need the isolated VM (open-risk item 17). (2026-10-24)
+
 - **Incomplete WMI subscriptions are repaired and an empty target list disables
   the subscription (engineering review WMI-02)**: both subscription refreshers
   used to answer `!state.IsComplete` with success, so a half-deleted chain (only

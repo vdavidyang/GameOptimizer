@@ -38,4 +38,18 @@ public static class KnownIdentifiers
 
     /// <summary>Worker 回调命令：游戏进程 CPU 相关性优化（对齐旧版 -GameAffinity -Silent 回调）。</summary>
     public const string WorkerCommandOptimizeGameAffinity = "optimize-game-affinity";
+
+    /// <summary>
+    /// App 单实例互斥量（LIFECYCLE-01）：<c>Global\</c> 命名空间，同一台机器上只允许一个交互式实例。
+    /// 两个实例会各自持有 <c>games.json.tmp</c> 的原子写入路径、各跑一次启动核对并并发写同一批 WMI
+    /// 订阅，因此互斥在进程入口处就要建立（UI 侧不做"第二个实例"的降级形态）。
+    /// </summary>
+    public const string AppSingleInstanceMutexName = @"Global\GameOptimizer.App";
+
+    /// <summary>
+    /// 机器级系统状态写入的跨进程互斥量（LIFECYCLE-01）：App、Worker（Session 0 回调与安装器调用的
+    /// <c>migrate-wmi</c> / <c>uninstall</c>）共用同一个名字，串行化 WMI 订阅这类多步写入。
+    /// 名字含 <c>Global\</c> 而非 <c>Local\</c>：Session 0 的 Worker 与交互式会话不在同一个命名空间。
+    /// </summary>
+    public const string SystemStateMutexName = @"Global\GameOptimizer.SystemState";
 }
