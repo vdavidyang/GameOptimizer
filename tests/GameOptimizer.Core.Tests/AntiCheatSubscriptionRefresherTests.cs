@@ -7,9 +7,9 @@ using Xunit;
 namespace GameOptimizer.Core.Tests;
 
 /// <summary>
-/// 反作弊订阅与当前配置核对用例（P6 升级迁移；MIG-01 定案核对语义）：
-/// 一致时只读跳过，WQL / 回调命令行漂移才重建，未开启时不动，查询失败如实报告 ——
-/// 语义与相关性订阅核对对称。
+/// 反作弊订阅与当前配置核对用例（P6 升级迁移；MIG-01 定案核对语义 + WMI-02 定案完整度分派）：
+/// 一致时只读跳过，WQL / 回调命令行漂移才重建，结构不完整先补齐，列表为空时禁用订阅，
+/// 未开启时不动，查询失败如实报告 —— 语义与相关性订阅核对对称。
 /// </summary>
 public sealed class AntiCheatSubscriptionRefresherTests
 {
@@ -23,8 +23,10 @@ public sealed class AntiCheatSubscriptionRefresherTests
 
         public int CreateCalls { get; private set; }
         public int InspectCalls { get; private set; }
+        public List<(string FilterName, string ConsumerName)> RemoveCalls { get; } = [];
         public WmiSubscriptionRequest? LastRequest { get; private set; }
         public Func<WmiSubscriptionRequest, WmiOperationResult> OnCreate { get; set; } = _ => WmiOperationResult.Ok;
+        public Func<WmiOperationResult> OnRemove { get; set; } = () => WmiOperationResult.Ok;
 
         public WmiSubscriptionState Inspect(string filterName, string consumerName)
         {
@@ -39,7 +41,11 @@ public sealed class AntiCheatSubscriptionRefresherTests
             return OnCreate(request);
         }
 
-        public WmiOperationResult Remove(string filterName, string consumerName) => WmiOperationResult.Ok;
+        public WmiOperationResult Remove(string filterName, string consumerName)
+        {
+            RemoveCalls.Add((filterName, consumerName));
+            return OnRemove();
+        }
     }
 
     private static readonly AntiCheatDefinition[] Targets =
@@ -64,7 +70,7 @@ public sealed class AntiCheatSubscriptionRefresherTests
 
         var result = service.RefreshIfEnabled(Targets, Callback());
 
-        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Rebuilt, result.Outcome);
         Assert.Equal(1, manager.CreateCalls);
         Assert.Equal(KnownIdentifiers.AntiCheatWmiFilterName, manager.LastRequest!.FilterName);
         Assert.Contains("SGuard64.exe", manager.LastRequest.Query);
@@ -79,8 +85,9 @@ public sealed class AntiCheatSubscriptionRefresherTests
 
         var result = service.RefreshIfEnabled(Targets, Callback());
 
-        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Unchanged, result.Outcome);
         Assert.Equal(0, manager.CreateCalls);
+        Assert.Empty(manager.RemoveCalls);
     }
 
     [Fact]
@@ -93,7 +100,7 @@ public sealed class AntiCheatSubscriptionRefresherTests
 
         var result = service.RefreshIfEnabled(Targets, Callback());
 
-        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Rebuilt, result.Outcome);
         Assert.Equal(1, manager.CreateCalls);
         Assert.Equal(ExpectedQuery, manager.LastRequest!.Query);
     }
@@ -110,8 +117,33 @@ public sealed class AntiCheatSubscriptionRefresherTests
 
         var result = service.RefreshIfEnabled(Targets, Callback());
 
-        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Rebuilt, result.Outcome);
         Assert.Equal(1, manager.CreateCalls);
+    }
+
+    /// <summary>WMI-02：partial 过去直接返回 Ok、永不修复；现在必须补齐并报告缺失项。</summary>
+    [Fact]
+    public void RefreshIfEnabled_PartialSubscription_RepairsAndReports()
+    {
+        var manager = new FakeManager
+        {
+            InspectResult = new WmiSubscriptionState
+            {
+                FilterName = KnownIdentifiers.AntiCheatWmiFilterName,
+                ConsumerName = KnownIdentifiers.AntiCheatWmiConsumerName,
+                FilterExists = true,
+                ConsumerExists = true,
+                BindingExists = false,
+            },
+        };
+        var service = new AntiCheatSubscriptionRefresher(manager);
+
+        var result = service.RefreshIfEnabled(Targets, Callback());
+
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Repaired, result.Outcome);
+        Assert.Equal(1, manager.CreateCalls);
+        Assert.Contains("结构不完整", result.Message);
+        Assert.Contains("binding=False", result.Message);
     }
 
     [Fact]
@@ -122,7 +154,39 @@ public sealed class AntiCheatSubscriptionRefresherTests
 
         var result = service.RefreshIfEnabled(Targets, Callback());
 
-        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Unchanged, result.Outcome);
+        Assert.Equal(0, manager.CreateCalls);
+        Assert.Empty(manager.RemoveCalls);
+    }
+
+    /// <summary>WMI-02：目标列表为空时订阅不应继续监控已删除的条目 —— 禁用并报告。</summary>
+    [Fact]
+    public void RefreshIfEnabled_EmptyTargetList_DisablesExistingSubscription()
+    {
+        var manager = new FakeManager { InspectResult = CompleteState(ExpectedQuery, Callback().CommandLine) };
+        var service = new AntiCheatSubscriptionRefresher(manager);
+
+        var result = service.RefreshIfEnabled([], Callback());
+
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Disabled, result.Outcome);
+        Assert.True(result.ChangedSystem);
+        Assert.Equal(0, manager.CreateCalls);
+        Assert.Equal(
+            [(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName)],
+            manager.RemoveCalls);
+        Assert.Contains("已禁用", result.Message);
+    }
+
+    [Fact]
+    public void RefreshIfEnabled_EmptyTargetListAndNoSubscription_WritesNothing()
+    {
+        var manager = new FakeManager();
+        var service = new AntiCheatSubscriptionRefresher(manager);
+
+        var result = service.RefreshIfEnabled([], Callback());
+
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Unchanged, result.Outcome);
+        Assert.Empty(manager.RemoveCalls);
         Assert.Equal(0, manager.CreateCalls);
     }
 
@@ -158,7 +222,8 @@ public sealed class AntiCheatSubscriptionRefresherTests
         var result = service.RefreshIfEnabled(Targets, Callback());
 
         Assert.False(result.Succeeded);
-        Assert.Equal("创建绑定失败", result.Error);
+        Assert.Contains("重建失败", result.Error);
+        Assert.Contains("创建绑定失败", result.Error);
     }
 
     // ---------- CFG-01：配置不可用时不得按内置默认重建订阅 ----------
@@ -188,6 +253,7 @@ public sealed class AntiCheatSubscriptionRefresherTests
         Assert.Contains($"配置不可作为系统写入依据（{outcomeText}：注入的读取失败）", result.Error);
         Assert.Equal(0, manager.InspectCalls);
         Assert.Equal(0, manager.CreateCalls);
+        Assert.Empty(manager.RemoveCalls);
     }
 
     /// <summary>文件不存在时内置默认是合法基线：核对照旧执行（既有 MIG-01 收敛语义保持）。</summary>

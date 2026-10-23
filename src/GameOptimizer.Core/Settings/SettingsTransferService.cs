@@ -434,6 +434,12 @@ public sealed class SettingsTransferService
             {
                 notes.Add($"导入后反作弊订阅未完成按新列表的核对：{antiCheat.Error}（下次启动会再次核对）");
             }
+            else if (antiCheat.Outcome == WmiSubscriptionRefreshOutcome.Disabled)
+            {
+                // 导入的列表为空 → 订阅被禁用（自动优化不再运行）：这是用户需要知道的结果（WMI-02）。
+                // 修复 / 重建属正常收敛，不写备注（与"导入成功不产生噪音"的既有语义一致）。
+                notes.Add($"导入后{antiCheat.Message}");
+            }
         }
         catch (Exception ex)
         {
@@ -448,6 +454,10 @@ public sealed class SettingsTransferService
             if (!affinity.Succeeded)
             {
                 notes.Add($"导入后相关性订阅未完成按新列表的核对：{affinity.Error}（下次启动会再次核对）");
+            }
+            else if (affinity.Outcome == WmiSubscriptionRefreshOutcome.Disabled)
+            {
+                notes.Add($"导入后{affinity.Message}");
             }
         }
         catch (Exception ex)

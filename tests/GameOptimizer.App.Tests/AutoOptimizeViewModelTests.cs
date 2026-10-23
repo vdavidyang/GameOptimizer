@@ -111,6 +111,29 @@ public sealed class AutoOptimizeViewModelTests
         Assert.True(vm.AntiCheatOn);
     }
 
+    /// <summary>
+    /// WMI-02：列表为空时"开启订阅"不应谎报成功 —— 空列表拼不出合法 WQL，订阅不应存在，
+    /// 页面改为禁用（收敛可能残留的旧订阅）并说明原因。
+    /// </summary>
+    [Fact]
+    public async Task Toggle_EnableWithEmptyGameList_DisablesInsteadOfCreating()
+    {
+        var harness = new AppTestHarness(new OptimizerSettings());
+        var vm = harness.CreateAutoOptimizeViewModel();
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        vm.ApplyGameAffinityToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "空列表开关操作收敛");
+
+        Assert.Empty(harness.WmiManager.CreateCalls);
+        Assert.Equal(
+            [(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName)],
+            harness.WmiManager.RemoveCalls);
+        Assert.Contains("列表为空", vm.LastMessage);
+        Assert.Contains("已禁用", vm.LastMessage);
+        Assert.False(vm.GameAffinityOn);
+    }
+
     [Fact]
     public async Task Toggle_EnableFails_ReportsFailureAndStaysOff()
     {

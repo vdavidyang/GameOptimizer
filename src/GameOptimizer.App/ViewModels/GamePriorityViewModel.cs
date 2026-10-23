@@ -243,6 +243,12 @@ public partial class GamePriorityViewModel : ObservableObject
                 _logger.LogError("保存后刷新相关性订阅失败：{Error}", refresh.Error);
                 LastMessage = $"游戏列表已保存，但刷新相关性订阅失败：{refresh.Error}";
             }
+            else if (refresh.ChangedSystem)
+            {
+                // WMI-02：修复不完整订阅、按新列表重建、列表清空后禁用订阅都要明确告诉用户（含删除最后一个游戏）。
+                _logger.LogInformation("保存后已调整相关性订阅：{Message}", refresh.Message);
+                LastMessage = $"游戏列表已保存；{refresh.Message}";
+            }
             else
             {
                 _logger.LogInformation("保存后已确认相关性订阅配置为最新（订阅未开启时为无操作）");

@@ -9,28 +9,35 @@ namespace GameOptimizer.Core.Optimization;
 /// </summary>
 public sealed class GameAffinitySubscriptionService
 {
+    /// <summary>空列表时"应禁用"的说明文案（结构化结局见 <see cref="WmiSubscriptionEnableResult"/>）。</summary>
+    internal const string EmptyTargetListMessage = "游戏列表为空：没有需要监控的进程，订阅应保持禁用";
+
     private readonly IWmiSubscriptionManager _manager;
 
     public GameAffinitySubscriptionService(IWmiSubscriptionManager manager) => _manager = manager;
 
     /// <summary>
     /// 由游戏列表构造监控查询（纯函数）：<see cref="Enable"/> 与刷新核对共用同一构造，
-    /// 保证"比对用的期望查询"与"实际创建的查询"不会漂移。
+    /// 保证"比对用的期望查询"与"实际创建的查询"不会漂移。列表为空时抛出（空列表不能生成合法 WQL）。
     /// </summary>
     public static string BuildQuery(IReadOnlyList<GameDefinition> games) =>
         WmiQueryBuilder.BuildProcessCreationQuery(
             games.Select(g => WmiQueryBuilder.NormalizeProcessName(g.Process)));
 
-    /// <summary>创建（或幂等重建）游戏进程 CPU 相关性订阅。</summary>
-    public WmiOperationResult Enable(IReadOnlyList<GameDefinition> games, WorkerCallbackCommand callback)
+    /// <summary>
+    /// 创建（或幂等重建）游戏进程 CPU 相关性订阅。列表为空时返回
+    /// <see cref="WmiSubscriptionEnableOutcome.DisableRequired"/> 且**不写系统** —— 调用方应改为禁用
+    /// （WMI-02：空列表既不能生成查询，也不该留下监控已删除条目的陈旧订阅）。
+    /// </summary>
+    public WmiSubscriptionEnableResult Enable(IReadOnlyList<GameDefinition> games, WorkerCallbackCommand callback)
     {
         if (games.Count == 0)
         {
-            return WmiOperationResult.Fail("游戏列表为空，无法生成监控查询");
+            return WmiSubscriptionEnableResult.DisableRequired(EmptyTargetListMessage);
         }
 
         var query = BuildQuery(games);
-        return _manager.Create(new WmiSubscriptionRequest
+        var created = _manager.Create(new WmiSubscriptionRequest
         {
             FilterName = KnownIdentifiers.GameAffinityWmiFilterName,
             ConsumerName = KnownIdentifiers.GameAffinityWmiConsumerName,
@@ -38,6 +45,10 @@ public sealed class GameAffinitySubscriptionService
             ConsumerCommandLineTemplate = callback.CommandLine,
             WorkingDirectory = callback.WorkingDirectory,
         });
+
+        return created.Succeeded
+            ? WmiSubscriptionEnableResult.Success()
+            : WmiSubscriptionEnableResult.Fail(created.Error ?? "创建订阅失败");
     }
 
     /// <summary>精确移除游戏进程 CPU 相关性订阅（幂等）。</summary>

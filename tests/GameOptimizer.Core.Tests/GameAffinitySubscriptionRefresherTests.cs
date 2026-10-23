@@ -7,8 +7,9 @@ using Xunit;
 namespace GameOptimizer.Core.Tests;
 
 /// <summary>
-/// 游戏相关性订阅与当前配置核对用例（P5；MIG-01 定案核对语义）：
-/// 一致时只读跳过，WQL / 回调命令行漂移才重建，未开启时不动，查询失败如实报告。
+/// 游戏相关性订阅与当前配置核对用例（P5；MIG-01 定案核对语义 + WMI-02 定案完整度分派）：
+/// 一致时只读跳过，WQL / 回调命令行漂移才重建，结构不完整先补齐，游戏列表为空时禁用订阅，
+/// 未开启时不动，查询失败如实报告。
 /// </summary>
 public sealed class GameAffinitySubscriptionRefresherTests
 {
@@ -22,8 +23,10 @@ public sealed class GameAffinitySubscriptionRefresherTests
 
         public int CreateCalls { get; private set; }
         public int InspectCalls { get; private set; }
+        public List<(string FilterName, string ConsumerName)> RemoveCalls { get; } = [];
         public WmiSubscriptionRequest? LastRequest { get; private set; }
         public Func<WmiSubscriptionRequest, WmiOperationResult> OnCreate { get; set; } = _ => WmiOperationResult.Ok;
+        public Func<WmiOperationResult> OnRemove { get; set; } = () => WmiOperationResult.Ok;
 
         public WmiSubscriptionState Inspect(string filterName, string consumerName)
         {
@@ -38,7 +41,11 @@ public sealed class GameAffinitySubscriptionRefresherTests
             return OnCreate(request);
         }
 
-        public WmiOperationResult Remove(string filterName, string consumerName) => WmiOperationResult.Ok;
+        public WmiOperationResult Remove(string filterName, string consumerName)
+        {
+            RemoveCalls.Add((filterName, consumerName));
+            return OnRemove();
+        }
     }
 
     private static readonly GameDefinition[] Games =
@@ -55,27 +62,18 @@ public sealed class GameAffinitySubscriptionRefresherTests
     private static WorkerCallbackCommand Callback() =>
         WorkerCallbackCommand.Create(@"C:\App\Worker\GameOptimizer.Worker.exe", KnownIdentifiers.WorkerCommandOptimizeGameAffinity);
 
-    [Fact]
-    public void RefreshIfEnabled_SubscriptionComplete_RebuildsWithNewGames()
-    {
-        var manager = new FakeManager { InspectResult = CompleteState() };
-        var service = new GameAffinitySubscriptionRefresher(manager);
-
-        var result = service.RefreshIfEnabled(Games, Callback());
-
-        Assert.True(result.Succeeded, result.Error);
-        Assert.Equal(1, manager.CreateCalls);
-    }
+    // ---------- 一致 / 漂移 ----------
 
     [Fact]
-    public void RefreshIfEnabled_SubscriptionConsistent_SkipsCreate()
+    public void RefreshIfEnabled_SubscriptionConsistent_IsZeroWrite()
     {
         var manager = new FakeManager { InspectResult = CompleteState(ExpectedQuery, Callback().CommandLine) };
         var service = new GameAffinitySubscriptionRefresher(manager);
 
         var result = service.RefreshIfEnabled(Games, Callback());
 
-        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Unchanged, result.Outcome);
+        Assert.False(result.ChangedSystem);
         Assert.Equal(0, manager.CreateCalls);
     }
 
@@ -89,9 +87,11 @@ public sealed class GameAffinitySubscriptionRefresherTests
 
         var result = service.RefreshIfEnabled(Games, Callback());
 
-        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Rebuilt, result.Outcome);
+        Assert.True(result.ChangedSystem);
         Assert.Equal(1, manager.CreateCalls);
         Assert.Equal(ExpectedQuery, manager.LastRequest!.Query);
+        Assert.Contains("已按当前配置重建", result.Message);
     }
 
     [Fact]
@@ -106,21 +106,127 @@ public sealed class GameAffinitySubscriptionRefresherTests
 
         var result = service.RefreshIfEnabled(Games, Callback());
 
-        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Rebuilt, result.Outcome);
         Assert.Equal(1, manager.CreateCalls);
     }
 
+    // ---------- WMI-02：结构不完整不再被当成"未开启" ----------
+
+    /// <summary>partial（只剩 filter）过去直接返回 Ok、永不修复；现在必须按当前配置补齐并报告缺失项。</summary>
     [Fact]
-    public void RefreshIfEnabled_SubscriptionAbsent_NoModification()
+    public void RefreshIfEnabled_PartialSubscription_RepairsAndReports()
+    {
+        var manager = new FakeManager
+        {
+            InspectResult = new WmiSubscriptionState
+            {
+                FilterName = KnownIdentifiers.GameAffinityWmiFilterName,
+                ConsumerName = KnownIdentifiers.GameAffinityWmiConsumerName,
+                FilterExists = true,
+                FilterQuery = ExpectedQuery,
+            },
+        };
+        var service = new GameAffinitySubscriptionRefresher(manager);
+
+        var result = service.RefreshIfEnabled(Games, Callback());
+
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Repaired, result.Outcome);
+        Assert.True(result.ChangedSystem);
+        Assert.Equal(1, manager.CreateCalls);
+        Assert.Equal(ExpectedQuery, manager.LastRequest!.Query);
+        Assert.Contains("结构不完整", result.Message);
+        Assert.Contains("consumer=False", result.Message);
+    }
+
+    [Fact]
+    public void RefreshIfEnabled_AbsentSubscription_NoModification()
     {
         var manager = new FakeManager();
         var service = new GameAffinitySubscriptionRefresher(manager);
 
         var result = service.RefreshIfEnabled(Games, Callback());
 
-        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Unchanged, result.Outcome);
+        Assert.Equal(0, manager.CreateCalls);
+        Assert.Empty(manager.RemoveCalls);
+    }
+
+    // ---------- WMI-02：目标列表为空 → 禁用订阅（不留陈旧 WQL） ----------
+
+    /// <summary>删除最后一个游戏后订阅仍有对象：必须禁用，而不是"查询与配置不同但重建失败"地继续监控已删条目。</summary>
+    [Fact]
+    public void RefreshIfEnabled_EmptyGameList_DisablesExistingSubscription()
+    {
+        var manager = new FakeManager { InspectResult = CompleteState(ExpectedQuery, Callback().CommandLine) };
+        var service = new GameAffinitySubscriptionRefresher(manager);
+
+        var result = service.RefreshIfEnabled([], Callback());
+
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Disabled, result.Outcome);
+        Assert.True(result.ChangedSystem);
+        Assert.Equal(0, manager.CreateCalls);
+        Assert.Equal(
+            [(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName)],
+            manager.RemoveCalls);
+        Assert.Contains("列表为空", result.Message);
+        Assert.Contains("已禁用", result.Message);
+    }
+
+    /// <summary>partial 残留 + 空列表同样要收敛：残留对象不能靠"残缺所以跳过"留下来。</summary>
+    [Fact]
+    public void RefreshIfEnabled_EmptyGameListWithPartialSubscription_Disables()
+    {
+        var manager = new FakeManager
+        {
+            InspectResult = new WmiSubscriptionState
+            {
+                FilterName = KnownIdentifiers.GameAffinityWmiFilterName,
+                ConsumerName = KnownIdentifiers.GameAffinityWmiConsumerName,
+                ConsumerExists = true,
+            },
+        };
+        var service = new GameAffinitySubscriptionRefresher(manager);
+
+        var result = service.RefreshIfEnabled([], Callback());
+
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Disabled, result.Outcome);
+        Assert.Single(manager.RemoveCalls);
         Assert.Equal(0, manager.CreateCalls);
     }
+
+    [Fact]
+    public void RefreshIfEnabled_EmptyGameListAndNoSubscription_WritesNothing()
+    {
+        var manager = new FakeManager();
+        var service = new GameAffinitySubscriptionRefresher(manager);
+
+        var result = service.RefreshIfEnabled([], Callback());
+
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Unchanged, result.Outcome);
+        Assert.Empty(manager.RemoveCalls);
+        Assert.Equal(0, manager.CreateCalls);
+        Assert.Contains("订阅未开启", result.Message);
+    }
+
+    [Fact]
+    public void RefreshIfEnabled_EmptyGameListDisableFails_ReportsFailure()
+    {
+        var manager = new FakeManager
+        {
+            InspectResult = CompleteState(ExpectedQuery, Callback().CommandLine),
+            OnRemove = () => WmiOperationResult.Fail("绑定删除被拒绝"),
+        };
+        var service = new GameAffinitySubscriptionRefresher(manager);
+
+        var result = service.RefreshIfEnabled([], Callback());
+
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Failed, result.Outcome);
+        Assert.False(result.Succeeded);
+        Assert.Contains("禁用订阅失败", result.Error);
+        Assert.Contains("绑定删除被拒绝", result.Error);
+    }
+
+    // ---------- 查询失败 / 写入失败 ----------
 
     [Fact]
     public void RefreshIfEnabled_InspectionFails_ReportsFailureWithoutCreate()
@@ -139,6 +245,19 @@ public sealed class GameAffinitySubscriptionRefresherTests
         Assert.False(result.Succeeded);
         Assert.Contains("WMI 连接失败", result.Error);
         Assert.Equal(0, manager.CreateCalls);
+    }
+
+    [Fact]
+    public void RefreshIfEnabled_RebuildFails_Propagates()
+    {
+        var manager = new FakeManager { InspectResult = CompleteState(), OnCreate = _ => WmiOperationResult.Fail("创建绑定失败") };
+        var service = new GameAffinitySubscriptionRefresher(manager);
+
+        var result = service.RefreshIfEnabled(Games, Callback());
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("重建失败", result.Error);
+        Assert.Contains("创建绑定失败", result.Error);
     }
 
     // ---------- CFG-01：配置不可用时不得按内置默认重建订阅 ----------
@@ -168,6 +287,7 @@ public sealed class GameAffinitySubscriptionRefresherTests
         Assert.Contains($"配置不可作为系统写入依据（{outcomeText}：注入的读取失败）", result.Error);
         Assert.Equal(0, manager.InspectCalls);
         Assert.Equal(0, manager.CreateCalls);
+        Assert.Empty(manager.RemoveCalls);
     }
 
     /// <summary>文件不存在时内置默认是合法基线：核对照旧执行（既有 MIG-01 收敛语义保持）。</summary>
@@ -189,18 +309,6 @@ public sealed class GameAffinitySubscriptionRefresherTests
         Assert.True(result.Succeeded, result.Error);
         Assert.Equal(1, manager.CreateCalls);
         Assert.Contains("League of Legends.exe", manager.LastRequest!.Query);
-    }
-
-    [Fact]
-    public void RefreshIfEnabled_RebuildFails_Propagates()
-    {
-        var manager = new FakeManager { InspectResult = CompleteState(), OnCreate = _ => WmiOperationResult.Fail("创建绑定失败") };
-        var service = new GameAffinitySubscriptionRefresher(manager);
-
-        var result = service.RefreshIfEnabled(Games, Callback());
-
-        Assert.False(result.Succeeded);
-        Assert.Equal("创建绑定失败", result.Error);
     }
 
     private static WmiSubscriptionState CompleteState(string? query = null, string? commandLine = null) => new()

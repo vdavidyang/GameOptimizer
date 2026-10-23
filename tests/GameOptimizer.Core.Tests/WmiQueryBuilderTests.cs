@@ -36,6 +36,19 @@ public sealed class WmiQueryBuilderTests
         Assert.Contains("TargetInstance.Name = 'game.exe'", query);
     }
 
+    /// <summary>
+    /// WMI-02：空集合过去会生成 <c>AND ()</c> —— 一条"看起来已启用、实际永不触发"的订阅。
+    /// 目标为空时应禁用订阅，构造器必须明确拒绝而不是拼一个空查询。
+    /// </summary>
+    [Fact]
+    public void Build_EmptyCollection_ThrowsWithoutQuery()
+    {
+        var error = Assert.Throws<ArgumentException>(() => WmiQueryBuilder.BuildProcessCreationQuery([]));
+
+        Assert.Contains("进程列表为空", error.Message);
+        Assert.DoesNotContain("AND (", error.Message);
+    }
+
     /// <summary>反作弊配置的进程名不带 .exe（如 "SGuard"），生成 WQL 前补齐（对齐旧版 PS 行为）。</summary>
     [Fact]
     public void Normalize_MissingExeSuffix_Appended()

@@ -270,6 +270,29 @@ public sealed class OneClickOptimizationServiceTests
         Assert.Equal(Games.Length, store.SetCalls.Count);
     }
 
+    /// <summary>
+    /// WMI-02：目标列表为空是合法配置而不是失败 —— 订阅步骤记为跳过（空列表拼不出合法 WQL，
+    /// 也不创建监控空集合的订阅），不阻断后续步骤，也不计入失败。
+    /// </summary>
+    [Fact]
+    public void Enable_EmptyTargetLists_SubscriptionStepsSkippedWithoutCreate()
+    {
+        var manager = new FakeWmiManager();
+        var service = CreateService(manager);
+        var request = Request() with { Games = [], AntiCheat = [] };
+
+        var result = service.Enable(request);
+
+        Assert.False(result.HasFailures);
+        Assert.Empty(manager.CreatedFilters);
+        var affinity = result.Steps.Single(s => s.Id == OneClickStepIds.GameAffinitySubscription);
+        Assert.Equal(OperationStatus.Skipped, affinity.Status);
+        Assert.Contains("列表为空", affinity.Detail);
+        var antiCheat = result.Steps.Single(s => s.Id == OneClickStepIds.AntiCheatSubscription);
+        Assert.Equal(OperationStatus.Skipped, antiCheat.Status);
+        Assert.Contains("列表为空", antiCheat.Detail);
+    }
+
     [Fact]
     public void Enable_PartialPriorityFailure_StepFailedWithPerGameDetail()
     {

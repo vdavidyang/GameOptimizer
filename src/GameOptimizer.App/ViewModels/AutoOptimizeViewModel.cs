@@ -177,20 +177,57 @@ public partial class AutoOptimizeViewModel : ObservableObject
 
     private async Task ToggleAntiCheatCoreAsync(bool enable)
     {
-        var result = enable
-            ? await Task.Run(() => _antiCheatSubscriptions.Enable(LoadSettings().AntiCheat, BuildCallback(KnownIdentifiers.WorkerCommandOptimizeAntiCheat)))
-            : await Task.Run(() => _antiCheatSubscriptions.Disable());
-        SetOutcome(enable ? "开启反作弊自动优化订阅" : "关闭反作弊自动优化订阅",
-            result.Succeeded, result.Error ?? "订阅三要素已确认完整");
+        if (!enable)
+        {
+            var disabled = await Task.Run(() => _antiCheatSubscriptions.Disable());
+            SetOutcome("关闭反作弊自动优化订阅", disabled.Succeeded, disabled.Error ?? "订阅已移除");
+            return;
+        }
+
+        var result = await Task.Run(() => _antiCheatSubscriptions.Enable(
+            LoadSettings().AntiCheat, BuildCallback(KnownIdentifiers.WorkerCommandOptimizeAntiCheat)));
+        if (result.RequiresDisable)
+        {
+            await DisableEmptyTargetSubscriptionAsync("反作弊自动优化订阅", result, () => _antiCheatSubscriptions.Disable());
+            return;
+        }
+
+        SetOutcome("开启反作弊自动优化订阅", result.Succeeded, result.Error ?? "订阅三要素已确认完整");
     }
 
     private async Task ToggleGameAffinityCoreAsync(bool enable)
     {
-        var result = enable
-            ? await Task.Run(() => _gameAffinitySubscriptions.Enable(LoadSettings().Games, BuildCallback(KnownIdentifiers.WorkerCommandOptimizeGameAffinity)))
-            : await Task.Run(() => _gameAffinitySubscriptions.Disable());
-        SetOutcome(enable ? "开启游戏相关性自动优化订阅" : "关闭游戏相关性自动优化订阅",
-            result.Succeeded, result.Error ?? "订阅三要素已确认完整");
+        if (!enable)
+        {
+            var disabled = await Task.Run(() => _gameAffinitySubscriptions.Disable());
+            SetOutcome("关闭游戏相关性自动优化订阅", disabled.Succeeded, disabled.Error ?? "订阅已移除");
+            return;
+        }
+
+        var result = await Task.Run(() => _gameAffinitySubscriptions.Enable(
+            LoadSettings().Games, BuildCallback(KnownIdentifiers.WorkerCommandOptimizeGameAffinity)));
+        if (result.RequiresDisable)
+        {
+            await DisableEmptyTargetSubscriptionAsync("游戏相关性自动优化订阅", result, () => _gameAffinitySubscriptions.Disable());
+            return;
+        }
+
+        SetOutcome("开启游戏相关性自动优化订阅", result.Succeeded, result.Error ?? "订阅三要素已确认完整");
+    }
+
+    /// <summary>
+    /// 目标列表为空时的开启请求（WMI-02）：空列表拼不出合法查询，订阅不应存在 ——
+    /// 顺手收敛掉可能残留的旧订阅并如实提示，不谎报"已开启"。
+    /// </summary>
+    private async Task DisableEmptyTargetSubscriptionAsync(
+        string displayName, WmiSubscriptionEnableResult enable, Func<WmiOperationResult> disable)
+    {
+        var removed = await Task.Run(disable);
+        var reason = enable.Message ?? $"{displayName}的目标列表为空";
+        LastMessage = removed.Succeeded
+            ? $"{reason}（已禁用{displayName}）"
+            : $"{reason}（禁用{displayName}失败：{removed.Error}）";
+        _logger.LogInformation("开启{DisplayName}被拒绝（目标列表为空）：{Message}", displayName, LastMessage);
     }
 
     private async Task TogglePowerPlanCoreAsync(bool enable)

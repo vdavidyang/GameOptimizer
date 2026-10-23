@@ -240,6 +240,35 @@ public sealed class GamePriorityViewModelTests
         Assert.Equal(1, harness.SettingsStore.SaveCalls);
     }
 
+    /// <summary>
+    /// WMI-02：删掉最后一个游戏后订阅不能继续监控已删除的条目 —— 保存后的核对必须禁用订阅，
+    /// 并在页面上明确说明（旧实现在空列表上重建失败，旧订阅原样继续监控）。
+    /// </summary>
+    [Fact]
+    public async Task RemoveLastGame_DisablesAffinitySubscriptionAndReportsIt()
+    {
+        var harness = new AppTestHarness(new OptimizerSettings
+        {
+            Games = [new() { Name = "游戏一", Process = "game1.exe", Cpu = CpuPriority.High, Io = IoPriority.High }],
+            AntiCheat = AppTestHarness.TwoGamesAndOneAntiCheat().AntiCheat,
+        });
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        harness.GameAffinitySubscriptions.Enable(harness.SettingsService.Load().Settings.Games, AffinityCallback());
+        harness.WmiManager.CreateCalls.Clear();
+
+        var error = await vm.RemoveGameAsync("game1.exe");
+
+        Assert.Null(error);
+        Assert.Empty(vm.Games);
+        Assert.Empty(harness.WmiManager.CreateCalls);
+        Assert.Equal(
+            [(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName)],
+            harness.WmiManager.RemoveCalls);
+        Assert.Contains("列表为空", vm.LastMessage);
+        Assert.Contains("已禁用", vm.LastMessage);
+    }
+
     [Fact]
     public async Task RemoveGame_TargetNotFound_ReturnsError()
     {

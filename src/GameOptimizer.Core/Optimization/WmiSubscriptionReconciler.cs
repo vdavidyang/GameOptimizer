@@ -1,0 +1,87 @@
+using GameOptimizer.Core.Status;
+
+namespace GameOptimizer.Core.Optimization;
+
+/// <summary>
+/// 两条订阅共用的核对规则（WMI-02 定案）：把现网状态按
+/// <see cref="WmiSubscriptionCompleteness.Absent"/> / <see cref="WmiSubscriptionCompleteness.Partial"/> /
+/// <see cref="WmiSubscriptionCompleteness.Complete"/> / <see cref="WmiSubscriptionCompleteness.Foreign"/>
+/// 分派到"零写入 / 补齐 / 重建 / 按空列表禁用"，每一种结局都如实报告。
+/// <para>规则：</para>
+/// <list type="bullet">
+/// <item>目标列表为空时订阅不应存在：现网还有对象就禁用并报告，本来就没有对象则零写入
+/// （空列表不能拼出合法 WQL，也不能留下继续监控已删除条目的陈旧订阅）。</item>
+/// <item>结构不完整（Partial）不再被当成"未开启"跳过：按当前配置补齐并报告补了什么。</item>
+/// <item>内容与当前配置不一致（Foreign）按 MIG-01 的核对语义重建（最终 WQL 与最终配置一致）。</item>
+/// <item>未开启（Absent）时不做任何修改：核对不负责启用自动优化。</item>
+/// </list>
+/// </summary>
+internal static class WmiSubscriptionReconciler
+{
+    /// <summary>
+    /// 计算一次核对应做的动作并执行。<paramref name="expectedQuery"/> 在
+    /// <paramref name="targetCount"/> 为 0 时不参与判定（空列表没有合法查询）。
+    /// </summary>
+    public static WmiSubscriptionRefreshResult Reconcile(
+        WmiSubscriptionState state,
+        int targetCount,
+        string expectedQuery,
+        string expectedCommandLine,
+        string subject,
+        Func<WmiSubscriptionEnableResult> enable,
+        Func<WmiOperationResult> disable)
+    {
+        if (targetCount == 0)
+        {
+            return DisableForEmptyTargets(state, subject, disable);
+        }
+
+        switch (state.Classify(expectedQuery, expectedCommandLine))
+        {
+            case WmiSubscriptionCompleteness.Complete:
+                return WmiSubscriptionRefreshResult.Unchanged($"{subject}订阅已与当前配置一致");
+
+            case WmiSubscriptionCompleteness.Absent:
+                return WmiSubscriptionRefreshResult.Unchanged($"{subject}订阅未开启（未做修改）");
+
+            case WmiSubscriptionCompleteness.Partial:
+                var repaired = enable();
+                return repaired.Succeeded
+                    ? WmiSubscriptionRefreshResult.Repaired(
+                        $"{subject}订阅结构不完整（{state.DescribeParts()}），已按当前配置补齐")
+                    : WmiSubscriptionRefreshResult.Fail(
+                        $"{subject}订阅结构不完整（{state.DescribeParts()}），补齐失败：{repaired.Error}");
+
+            case WmiSubscriptionCompleteness.Foreign:
+                var rebuilt = enable();
+                return rebuilt.Succeeded
+                    ? WmiSubscriptionRefreshResult.Rebuilt(
+                        $"{subject}订阅内容与当前配置不一致，已按当前配置重建")
+                    : WmiSubscriptionRefreshResult.Fail(
+                        $"{subject}订阅内容与当前配置不一致，重建失败：{rebuilt.Error}");
+
+            default:
+                // 查询失败由调用方在 Inspect 之后先行返回；这里是防御性兜底，不猜状态也不写系统。
+                return WmiSubscriptionRefreshResult.Fail(
+                    $"无法判定{subject}订阅状态（{state.Error}），未刷新");
+        }
+    }
+
+    /// <summary>目标列表为空：现网有残留对象就禁用（并报告禁用结果），本来就没有对象则零写入。</summary>
+    private static WmiSubscriptionRefreshResult DisableForEmptyTargets(
+        WmiSubscriptionState state,
+        string subject,
+        Func<WmiOperationResult> disable)
+    {
+        if (state.Completeness == WmiSubscriptionCompleteness.Absent)
+        {
+            return WmiSubscriptionRefreshResult.Unchanged($"{subject}列表为空且订阅未开启（未做修改）");
+        }
+
+        var removed = disable();
+        return removed.Succeeded
+            ? WmiSubscriptionRefreshResult.Disabled($"{subject}列表为空，已禁用订阅（不再监控任何进程）")
+            : WmiSubscriptionRefreshResult.Fail(
+                $"{subject}列表为空，但禁用订阅失败（{state.DescribeParts()}）：{removed.Error}");
+    }
+}

@@ -108,9 +108,7 @@ public sealed class OneClickOptimizationService
         steps.Add(RunStep(OneClickStepIds.AntiCheatSubscription, StepName(OneClickStepIds.AntiCheatSubscription), cancellation, () =>
         {
             var result = _antiCheatSubscriptions.Enable(request.AntiCheat, request.AntiCheatCallback);
-            return result.Succeeded
-                ? OperationItemResult.Success(OneClickStepIds.AntiCheatSubscription)
-                : OperationItemResult.Failure(OneClickStepIds.AntiCheatSubscription, result.Error ?? "创建订阅失败");
+            return ToStepItem(OneClickStepIds.AntiCheatSubscription, result);
         }));
         progress?.Report(steps[^1]);
 
@@ -161,9 +159,7 @@ public sealed class OneClickOptimizationService
         steps.Add(RunStep(OneClickStepIds.GameAffinitySubscription, StepName(OneClickStepIds.GameAffinitySubscription), cancellation, () =>
         {
             var result = _gameAffinitySubscriptions.Enable(request.Games, request.GameAffinityCallback);
-            return result.Succeeded
-                ? OperationItemResult.Success(OneClickStepIds.GameAffinitySubscription)
-                : OperationItemResult.Failure(OneClickStepIds.GameAffinitySubscription, result.Error ?? "创建订阅失败");
+            return ToStepItem(OneClickStepIds.GameAffinitySubscription, result);
         }));
         progress?.Report(steps[^1]);
 
@@ -229,6 +225,16 @@ public sealed class OneClickOptimizationService
             ? OperationItemResult.Success(displayName)
             : OperationItemResult.Failure(displayName, result.Error ?? "操作失败");
 
+    /// <summary>
+    /// 订阅启用步骤的结局折算（WMI-02）：目标列表为空是合法配置，不是失败 ——
+    /// 记为跳过并说明"没有可监控的条目"，不创建空查询订阅。
+    /// </summary>
+    private static OperationItemResult ToStepItem(string stepId, WmiSubscriptionEnableResult result) =>
+        result.RequiresDisable
+            ? OperationItemResult.Skipped(stepId, result.Message ?? "目标列表为空：无需开启订阅")
+            : result.Succeeded
+                ? OperationItemResult.Success(stepId)
+                : OperationItemResult.Failure(stepId, result.Error ?? "创建订阅失败");
 
     private static string StepName(string id) =>
         PlannedSteps.FirstOrDefault(s => s.Id == id)?.Name ?? id;

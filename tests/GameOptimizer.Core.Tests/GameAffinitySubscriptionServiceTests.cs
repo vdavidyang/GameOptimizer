@@ -79,15 +79,22 @@ public sealed class GameAffinitySubscriptionServiceTests
         Assert.Contains("TargetInstance.Name = 'game.exe'", manager.LastRequest!.Query);
     }
 
+    /// <summary>
+    /// WMI-02：空列表不能生成合法 WQL，也不该留下监控空集合的订阅 —— 返回结构化的"应禁用"结局，
+    /// 且不写系统（调用方据此禁用而不是谎报已开启）。
+    /// </summary>
     [Fact]
-    public void Enable_EmptyGameList_FailsWithoutCreate()
+    public void Enable_EmptyGameList_RequiresDisableWithoutCreate()
     {
         var manager = new FakeManager();
         var service = new GameAffinitySubscriptionService(manager);
 
         var result = service.Enable([], Callback());
 
+        Assert.Equal(WmiSubscriptionEnableOutcome.DisableRequired, result.Outcome);
+        Assert.True(result.RequiresDisable);
         Assert.False(result.Succeeded);
+        Assert.Contains("游戏列表为空", result.Message);
         Assert.Null(manager.LastRequest);
     }
 

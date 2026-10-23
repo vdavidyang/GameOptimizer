@@ -65,15 +65,19 @@ public sealed class AntiCheatSubscriptionServiceTests
         Assert.Equal(@"C:\Program Files\GameOptimizer\Worker", manager.LastRequest.WorkingDirectory);
     }
 
+    /// <summary>WMI-02：空列表返回结构化的"应禁用"结局，且不写系统。</summary>
     [Fact]
-    public void Enable_EmptyTargetList_FailsWithoutCreate()
+    public void Enable_EmptyTargetList_RequiresDisableWithoutCreate()
     {
         var manager = new FakeManager();
         var service = new AntiCheatSubscriptionService(manager);
 
         var result = service.Enable([], Callback());
 
+        Assert.Equal(WmiSubscriptionEnableOutcome.DisableRequired, result.Outcome);
+        Assert.True(result.RequiresDisable);
         Assert.False(result.Succeeded);
+        Assert.Contains("反作弊进程列表为空", result.Message);
         Assert.Null(manager.LastRequest);
     }
 
