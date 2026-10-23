@@ -9,6 +9,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Rebuilding a WMI subscription is a guarded transaction, not a blind
+  delete-then-create (engineering review WMI-01)**: creating a subscription used
+  to delete this tool's live filter, consumer and binding first and then rebuild
+  them; when any later step failed, only the objects created in that attempt were
+  rolled back — the working subscription was simply gone, and since the Worker
+  callback chain lives in those objects, auto-optimization stopped silently
+  (a UI toggle, a settings import, a startup reconciliation or a one-click
+  "enable all" could all hit it). Creation now runs as a transaction: snapshot
+  the live three-part set (a failed read fails the operation instead of writing
+  on top of an unknown state) → return with **zero writes** when the live WQL,
+  callback command line, working directory and binding already match → pre-create
+  the new filter and consumer under temporary names (`<name>.staging`) to prove
+  the new content is accepted by WMI while the live subscription is still running
+  → delete only this tool's exact-named objects → rebuild from the validated
+  content → re-read and verify the complete combination → reclaim the staging
+  objects. Any failure restores the snapshot (touching only the elements that
+  actually diverge) and the failure text says whether that restore succeeded, so
+  a broken chain is never reported as success. Removal now verifies that the
+  binding is gone too — it used to report success while a dangling
+  `__FilterToConsumerBinding` remained — and retries the binding deletion once
+  before failing. Because the transaction owns restore, `migrate-wmi` no longer
+  rebuilds the legacy subscription itself after a failed migration (the second
+  delete-and-create aborted the subscription the transaction had just restored
+  and dropped the consumer's working directory); it passes the transaction's
+  verdict through. Serialization is still in-process only; cross-process writes
+  remain LIFECYCLE-01. Covered by 19 net new deterministic cases against an
+  in-memory `IWmiSubscriptionStore` (per-step failure injection, zero-write
+  idempotency, partial repair, restore failure reported honestly, binding
+  leftover reported); 14 of them failed against the previous algorithm. Real-WMI
+  behaviour of the staged replace and "the subscription still fires after a
+  failed refresh" still need the isolated VM (open-risk item 15). (2026-10-24)
+
 - **A configuration that cannot be read no longer acts as an empty one (engineering
   review CFG-01)**: `JsonGameSettingsStore.Load` used to answer *any* failure —
   a sharing violation, an antivirus lock, a truncated file — with the built-in

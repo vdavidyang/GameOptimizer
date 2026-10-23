@@ -1,0 +1,327 @@
+using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.Status;
+
+namespace GameOptimizer.Windows.SystemInterop;
+
+/// <summary>
+/// 单条 WMI 永久事件订阅的替换事务（WMI-01 定案）。创建步骤固定为：
+/// 读现网快照 → 内容与绑定都已一致则零写入返回 → 在临时命名下预创建新 filter / consumer
+/// （验证新 WQL 与回调命令行能被 WMI 接受，此阶段旧订阅仍在线）→ 精确删除旧三要素
+/// （binding → filter → consumer）→ 按已验证内容重建 canonical 三要素 → 三要素组合验证 →
+/// 回收预创建对象。任一步失败都按快照把旧订阅恢复到原样，并把"恢复成功 / 恢复失败"写进错误文本
+/// （恢复失败明确提示需人工处理，不谎报成功、不静默留空）。
+/// 移除独立验证 binding 是否消失：绑定删除在真实实现里走"精确引用扫描 + 逐条删除"，
+/// 单条失败会被吞掉，因此这里重试后仍残留即报失败。
+/// 边界：只触碰精确命名的对象（不做子串清理）；跨进程串行化不在本类（见 LIFECYCLE-01）。
+/// </summary>
+internal sealed class WmiSubscriptionTransaction
+{
+    /// <summary>预创建对象的名字后缀：由本工具稳定名称派生，下一次创建 / 移除可按精确名称回收。</summary>
+    internal const string StagingSuffix = ".staging";
+
+    private readonly IWmiSubscriptionStore _store;
+
+    public WmiSubscriptionTransaction(IWmiSubscriptionStore store) => _store = store;
+
+    internal static string StagingName(string name) => name + StagingSuffix;
+
+    public WmiOperationResult Create(WmiSubscriptionRequest request)
+    {
+        WmiSubscriptionSnapshot snapshot;
+        try
+        {
+            snapshot = _store.Read(request.FilterName, request.ConsumerName);
+        }
+        catch (Exception ex)
+        {
+            // 读不到现网状态就无法保证可恢复：宁可失败，也不在"旧状态未知"的前提上先删后建。
+            return WmiOperationResult.Fail($"无法读取现网订阅快照（未做任何修改）：{ex.Message}");
+        }
+
+        if (Matches(snapshot, request))
+        {
+            // 内容与绑定都已一致：幂等返回，不为"重建"而打断一个正在工作的订阅。
+            CleanupStaging(request.FilterName, request.ConsumerName);
+            return WmiOperationResult.Ok;
+        }
+
+        // 步骤 1：临时命名下预创建，验证新内容可被 WMI 接受；失败时旧订阅一个对象都没动过。
+        if (!TryCreateStaging(request, out var stagingError))
+        {
+            return WmiOperationResult.Fail($"预创建校验失败（旧订阅保持原样）：{stagingError}");
+        }
+
+        // 步骤 2：精确删除旧三要素，再按已验证的内容重建 canonical 三要素。
+        var step = "删除旧订阅";
+        try
+        {
+            DeleteCanonical(request.FilterName, request.ConsumerName);
+            step = "创建筛选器";
+            _store.CreateFilter(new WmiFilterDefinition(
+                request.FilterName,
+                WmiSubscriptionDefaults.EventNamespace,
+                WmiSubscriptionDefaults.QueryLanguage,
+                request.Query));
+            step = "创建消费者";
+            _store.CreateConsumer(new WmiConsumerDefinition(
+                request.ConsumerName,
+                request.ConsumerCommandLineTemplate,
+                request.WorkingDirectory));
+            step = "创建绑定";
+            _store.CreateBinding(request.FilterName, request.ConsumerName);
+        }
+        catch (Exception ex)
+        {
+            return WmiOperationResult.Fail(
+                $"{step}失败：{ex.Message}；{RestoreSnapshot(snapshot, request.FilterName, request.ConsumerName)}");
+        }
+
+        // 步骤 3：组合验证（必须重新读取，不以"创建调用没抛异常"代替验证）。
+        WmiSubscriptionSnapshot verified;
+        try
+        {
+            verified = _store.Read(request.FilterName, request.ConsumerName);
+        }
+        catch (Exception ex)
+        {
+            return WmiOperationResult.Fail(
+                $"订阅创建后无法复核：{ex.Message}；{RestoreSnapshot(snapshot, request.FilterName, request.ConsumerName)}");
+        }
+
+        if (!Matches(verified, request))
+        {
+            return WmiOperationResult.Fail(
+                $"订阅创建验证失败：filter={verified.Filter is not null}，"
+                + $"consumer={verified.Consumer is not null}，binding={verified.BindingExists}；"
+                + RestoreSnapshot(snapshot, request.FilterName, request.ConsumerName));
+        }
+
+        // 步骤 4：回收预创建对象（失败不改变结论：订阅已完整，残留可由下次创建精确回收）。
+        CleanupStaging(request.FilterName, request.ConsumerName);
+        return WmiOperationResult.Ok;
+    }
+
+    public WmiOperationResult Remove(string filterName, string consumerName)
+    {
+        try
+        {
+            DeleteCanonical(filterName, consumerName);
+            CleanupStaging(filterName, consumerName);
+
+            var left = _store.Read(filterName, consumerName);
+            if (left.IsEmpty)
+            {
+                return WmiOperationResult.Ok;
+            }
+
+            if (left.BindingExists)
+            {
+                // 绑定删除失败会被逐条删除逻辑吞掉：重试一次再判定，不把一次瞬时失败报成永久残留，
+                // 也不把残留报成成功（旧实现只检查 filter / consumer）。
+                _store.DeleteBinding(filterName, consumerName);
+                left = _store.Read(filterName, consumerName);
+                if (left.IsEmpty)
+                {
+                    return WmiOperationResult.Ok;
+                }
+            }
+
+            return WmiOperationResult.Fail(
+                $"移除后仍残留对象：filter={left.Filter is not null}，"
+                + $"consumer={left.Consumer is not null}，binding={left.BindingExists}");
+        }
+        catch (Exception ex)
+        {
+            return WmiOperationResult.Fail($"移除订阅失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>删除绑定 → filter → consumer；绑定仅按 __RELPATH 后缀精确引用匹配（P1 纪律）。</summary>
+    private void DeleteCanonical(string filterName, string consumerName)
+    {
+        _store.DeleteBinding(filterName, consumerName);
+        _store.DeleteFilter(filterName);
+        _store.DeleteConsumer(consumerName);
+    }
+
+    /// <summary>回收临时命名的预创建对象（异常只可能来自删除本身，不改变"订阅是否完整"的结论）。</summary>
+    private void CleanupStaging(string filterName, string consumerName)
+    {
+        var stagedFilter = StagingName(filterName);
+        var stagedConsumer = StagingName(consumerName);
+        TryIgnore(() => _store.DeleteBinding(stagedFilter, stagedConsumer));
+        TryIgnore(() => _store.DeleteFilter(stagedFilter));
+        TryIgnore(() => _store.DeleteConsumer(stagedConsumer));
+    }
+
+    /// <summary>临时命名下预创建新 filter / consumer：只验证"内容能被 WMI 接受"，不建立绑定（不会触发回调）。</summary>
+    private bool TryCreateStaging(WmiSubscriptionRequest request, out string? error)
+    {
+        error = null;
+        var step = "筛选器";
+        try
+        {
+            // 上次中断（进程被杀 / WMI 瞬时失败）可能留下同名残留：先精确回收再预创建。
+            CleanupStaging(request.FilterName, request.ConsumerName);
+            _store.CreateFilter(new WmiFilterDefinition(
+                StagingName(request.FilterName),
+                WmiSubscriptionDefaults.EventNamespace,
+                WmiSubscriptionDefaults.QueryLanguage,
+                request.Query));
+            step = "消费者";
+            _store.CreateConsumer(new WmiConsumerDefinition(
+                StagingName(request.ConsumerName),
+                request.ConsumerCommandLineTemplate,
+                request.WorkingDirectory));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = $"{step}预创建失败：{ex.Message}";
+            CleanupStaging(request.FilterName, request.ConsumerName);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 按快照恢复旧订阅：先读当前状态，只修正与快照不一致的要素（不做无谓重写），
+    /// 最后重新读取复核；任何一步失败或复核不一致都如实返回失败文本。
+    /// </summary>
+    private string RestoreSnapshot(WmiSubscriptionSnapshot snapshot, string filterName, string consumerName)
+    {
+        WmiSubscriptionSnapshot current;
+        try
+        {
+            current = _store.Read(filterName, consumerName);
+        }
+        catch (Exception ex)
+        {
+            return $"旧订阅恢复失败：无法读取当前状态（{ex.Message}）（自动优化链路可能已断开，需人工处理）";
+        }
+
+        var failures = new List<string>();
+
+        if (snapshot.Filter is null)
+        {
+            if (current.Filter is not null)
+            {
+                TryStep(() => _store.DeleteFilter(filterName), failures, "删除多余筛选器");
+            }
+        }
+        else if (!FilterEquals(current.Filter, snapshot.Filter))
+        {
+            TryStep(() => _store.CreateFilter(snapshot.Filter), failures, "恢复筛选器");
+        }
+
+        if (snapshot.Consumer is null)
+        {
+            if (current.Consumer is not null)
+            {
+                TryStep(() => _store.DeleteConsumer(consumerName), failures, "删除多余消费者");
+            }
+        }
+        else if (!ConsumerEquals(current.Consumer, snapshot.Consumer))
+        {
+            TryStep(() => _store.CreateConsumer(snapshot.Consumer), failures, "恢复消费者");
+        }
+
+        if (failures.Count == 0)
+        {
+            var bothPresent = snapshot.Filter is not null && snapshot.Consumer is not null;
+            if (snapshot.BindingExists && bothPresent && !current.BindingExists)
+            {
+                TryStep(() => _store.CreateBinding(filterName, consumerName), failures, "恢复绑定");
+            }
+            else if (!snapshot.BindingExists && current.BindingExists)
+            {
+                TryStep(() => _store.DeleteBinding(filterName, consumerName), failures, "移除多余绑定");
+            }
+        }
+
+        if (failures.Count > 0)
+        {
+            return $"旧订阅恢复失败：{string.Join("；", failures)}（自动优化链路可能已断开，需人工处理）";
+        }
+
+        try
+        {
+            var restored = _store.Read(filterName, consumerName);
+            if (!SnapshotEquals(restored, snapshot))
+            {
+                return "旧订阅恢复后复核不一致（自动优化链路可能已断开，需人工处理）";
+            }
+
+            return snapshot.IsEmpty ? "旧订阅原本不存在（已清理本次创建的对象）" : "旧订阅已按快照恢复";
+        }
+        catch (Exception ex)
+        {
+            return $"旧订阅已重建但无法复核：{ex.Message}（请人工确认订阅状态）";
+        }
+    }
+
+    private static void TryStep(Action step, List<string> failures, string description)
+    {
+        try
+        {
+            step();
+        }
+        catch (Exception ex)
+        {
+            failures.Add($"{description}时出错：{ex.Message}");
+        }
+    }
+
+    private static void TryIgnore(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception)
+        {
+            // 回收预创建对象失败不影响"订阅是否完整"的结论，残留由下一次创建 / 移除精确回收。
+        }
+    }
+
+    /// <summary>请求所描述的三要素是否已完整落在现网（幂等判定，含工作目录）。</summary>
+    private static bool Matches(WmiSubscriptionSnapshot snapshot, WmiSubscriptionRequest request) =>
+        snapshot.BindingExists
+        && snapshot.Filter is not null
+        && string.Equals(snapshot.Filter.Query, request.Query, StringComparison.Ordinal)
+        && snapshot.Consumer is not null
+        && string.Equals(snapshot.Consumer.CommandLineTemplate, request.ConsumerCommandLineTemplate, StringComparison.Ordinal)
+        && string.Equals(
+            snapshot.Consumer.WorkingDirectory ?? string.Empty,
+            request.WorkingDirectory ?? string.Empty,
+            StringComparison.Ordinal);
+
+    private static bool SnapshotEquals(WmiSubscriptionSnapshot actual, WmiSubscriptionSnapshot expected) =>
+        FilterEquals(actual.Filter, expected.Filter)
+        && ConsumerEquals(actual.Consumer, expected.Consumer)
+        && actual.BindingExists == expected.BindingExists;
+
+    private static bool FilterEquals(WmiFilterDefinition? actual, WmiFilterDefinition? expected)
+    {
+        if (expected is null)
+        {
+            return actual is null;
+        }
+
+        return actual is not null && string.Equals(actual.Query, expected.Query, StringComparison.Ordinal);
+    }
+
+    private static bool ConsumerEquals(WmiConsumerDefinition? actual, WmiConsumerDefinition? expected)
+    {
+        if (expected is null)
+        {
+            return actual is null;
+        }
+
+        return actual is not null
+            && string.Equals(actual.CommandLineTemplate, expected.CommandLineTemplate, StringComparison.Ordinal)
+            && string.Equals(
+                actual.WorkingDirectory ?? string.Empty,
+                expected.WorkingDirectory ?? string.Empty,
+                StringComparison.Ordinal);
+    }
+}

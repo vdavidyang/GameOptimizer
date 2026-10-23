@@ -297,7 +297,7 @@ public sealed class WmiLegacySubscriptionMigratorTests
     }
 
     [Fact]
-    public void Migrate_CreateFails_RestoresLegacySubscriptionFromSnapshot()
+    public void Migrate_CreateFails_ReportsRestoreOutcomeWithoutRebuildingAgain()
     {
         var (migrator, manager, finder, _) = CreateMigrator();
         var worker = CreateWorkerFile();
@@ -305,9 +305,10 @@ public sealed class WmiLegacySubscriptionMigratorTests
             CompleteState(LegacyCommandLine, "OLD-AC-QUERY");
         manager.States[(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName)] =
             CompleteState($"\"{worker.ExePath}\" optimize-game-affinity");
-        // 调用序列：[0] 反作弊新订阅失败 → [1] 反作弊旧订阅恢复成功 → [2] 游戏新订阅成功。
-        var calls = 0;
-        manager.OnCreate = _ => ++calls == 1 ? WmiOperationResult.Fail("创建消费者失败") : WmiOperationResult.Ok;
+
+        // 订阅事务（WMI-01）在创建失败时已按快照恢复旧订阅，并把结论写进自己的错误文本；
+        // 迁移用例只透传该结论，不再自行重建旧订阅（重复的删除 + 重建会二次打断刚恢复的订阅）。
+        manager.OnCreate = _ => WmiOperationResult.Fail("创建消费者失败；旧订阅已按快照恢复");
         finder.Results.Enqueue([]);
         finder.Results.Enqueue([]);
         try
@@ -317,14 +318,11 @@ public sealed class WmiLegacySubscriptionMigratorTests
             Assert.False(result.Succeeded);
             Assert.Equal(WmiMigrationOutcome.Failed, result.Items[0].Outcome);
             Assert.Contains("旧订阅已按快照恢复", result.Items[0].Detail);
-            // 恢复调用使用旧查询与旧命令行（不含工作目录，保持原状）。
-            var restore = manager.CreatedRequests[1];
-            Assert.Equal("OLD-AC-QUERY", restore.Query);
-            Assert.Equal(LegacyCommandLine, restore.ConsumerCommandLineTemplate);
-            Assert.Null(restore.WorkingDirectory);
+            // 只有一次创建调用（反作弊新订阅），没有额外的恢复重建。
+            var created = Assert.Single(manager.CreatedRequests);
+            Assert.Equal(KnownIdentifiers.AntiCheatWmiFilterName, created.FilterName);
             // 失败不影响另一条订阅继续迁移。
             Assert.Equal(WmiMigrationOutcome.AlreadyCurrent, result.Items[1].Outcome);
-            Assert.Equal(2, manager.CreatedRequests.Count);
         }
         finally
         {
