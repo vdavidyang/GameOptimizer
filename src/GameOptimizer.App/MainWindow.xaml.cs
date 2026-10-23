@@ -13,7 +13,12 @@ public sealed partial class MainWindow : Window
     private readonly ILogger<MainWindow> _logger;
     private readonly UiBusyTracker _tracker;
     private readonly Dictionary<string, Page> _pages;
-    private bool _pendingClose;
+
+    /// <summary>
+    /// 已登记"待关闭"。volatile：启动维护在后台线程结束时释放最后一个在途计数并触发
+    /// <see cref="UiBusyTracker.Changed"/>，本字段会被 UI 线程之外读到（LIFECYCLE-01）。
+    /// </summary>
+    private volatile bool _pendingClose;
 
     public MainWindow(
         StatusPage statusPage,
@@ -85,7 +90,11 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>存在在途操作时取消本次关闭并登记"待关闭"，操作全部完成后再自动关闭。</summary>
+    /// <summary>
+    /// 存在在途操作时取消本次关闭并登记"待关闭"，操作全部完成后再自动关闭。
+    /// 覆盖范围包括启动维护（旧 WMI 迁移 + 订阅核对，LIFECYCLE-01）：它在窗口出现前就登记在途，
+    /// 因此"双击启动后立刻关窗"会延迟到维护结束，而不是把 WMI 替换截断在中间。
+    /// </summary>
     private void OnAppWindowClosing(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs args)
     {
         if (!_tracker.IsBusy)

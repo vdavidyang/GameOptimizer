@@ -60,7 +60,7 @@ internal static class WmiSubscriptionDefaults
 /// <summary>真实 WMI 实现（internal；事务用例经 <see cref="IWmiSubscriptionStore"/> 接缝替换，不触真实 WMI）。</summary>
 internal sealed class WmiSubscriptionStore : IWmiSubscriptionStore
 {
-    private readonly ManagementScope _scope = new(WmiNamespaces.Subscription);
+    private readonly ManagementScope _scope = WmiNamespaces.OpenSubscription();
 
     public WmiSubscriptionSnapshot Read(string filterName, string consumerName)
     {

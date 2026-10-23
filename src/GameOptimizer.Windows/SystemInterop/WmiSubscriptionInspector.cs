@@ -26,7 +26,7 @@ public sealed class WmiSubscriptionInspector : IWmiSubscriptionInspector
 
     private static WmiSubscriptionState InspectCore(string filterName, string consumerName)
     {
-        var scope = new ManagementScope(WmiNamespaces.Subscription);
+        var scope = WmiNamespaces.OpenSubscription();
 
         var filter = GetSingleInstance(scope, WmiClasses.EventFilter, filterName);
         var consumer = GetSingleInstance(scope, WmiClasses.CommandLineEventConsumer, consumerName);
@@ -98,6 +98,20 @@ public sealed class WmiSubscriptionInspector : IWmiSubscriptionInspector
 internal static class WmiNamespaces
 {
     public const string Subscription = @"root\subscription";
+
+    /// <summary>
+    /// 单次 WMI 操作的等待上限（LIFECYCLE-01）：WMI 服务停止、提供程序挂起时不允许无限等待 ——
+    /// 那会把启动核对与安装器命令一起卡死。超时由各调用点的既有异常处理如实报告。
+    /// </summary>
+    public static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>订阅命名空间的统一打开方式（所有 WMI 入口都必须带超时，不各自 new ManagementScope）。</summary>
+    public static ManagementScope OpenSubscription()
+    {
+        var scope = new ManagementScope(Subscription);
+        scope.Options.Timeout = OperationTimeout;
+        return scope;
+    }
 }
 
 internal static class WmiClasses

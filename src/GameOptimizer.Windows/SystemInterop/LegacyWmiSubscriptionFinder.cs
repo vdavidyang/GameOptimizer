@@ -1,4 +1,5 @@
 using System.Management;
+using GameOptimizer.Core.Concurrency;
 using GameOptimizer.Core.Optimization;
 
 namespace GameOptimizer.Windows.SystemInterop;
@@ -13,9 +14,19 @@ namespace GameOptimizer.Windows.SystemInterop;
 /// </summary>
 public sealed class LegacyWmiSubscriptionFinder : ILegacyWmiSubscriptionFinder, ILegacyWmiSubscriptionRemover
 {
+    private readonly ISystemStateLock _stateLock;
+
+    public LegacyWmiSubscriptionFinder()
+        : this(new GlobalSystemStateLock())
+    {
+    }
+
+    /// <summary>测试接缝：注入可替换的跨进程锁（真实路径不触 WMI 的用例只有锁语义）。</summary>
+    internal LegacyWmiSubscriptionFinder(ISystemStateLock stateLock) => _stateLock = stateLock;
+
     public IReadOnlyList<LegacyWmiSubscriptionInfo> FindReferencing(string scriptFileName)
     {
-        var scope = new ManagementScope(WmiNamespaces.Subscription);
+        var scope = WmiNamespaces.OpenSubscription();
         var results = new List<LegacyWmiSubscriptionInfo>();
 
         using (var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {WmiClasses.CommandLineEventConsumer}")))
@@ -39,11 +50,22 @@ public sealed class LegacyWmiSubscriptionFinder : ILegacyWmiSubscriptionFinder, 
         return results;
     }
 
+    /// <summary>
+    /// 精确移除一条旧消费者及其绑定。与 <see cref="WmiSubscriptionManager"/> 共用同一把跨进程锁
+    /// （LIFECYCLE-01）：这条路径由 <c>migrate-wmi</c> 的散落副本清理直接调用，绕过管理器，
+    /// 若不加锁会与 App 的订阅替换并发删改同一命名空间。拿不到锁即如实失败、不做任何删除。
+    /// </summary>
     public WmiOperationResult Remove(LegacyWmiSubscriptionInfo subscription)
     {
+        using var lease = _stateLock.TryEnter(SystemStateLockDefaults.WaitTimeout);
+        if (!lease.IsAcquired)
+        {
+            return WmiOperationResult.Fail($"移除旧订阅未执行：{lease.Error}");
+        }
+
         try
         {
-            var scope = new ManagementScope(WmiNamespaces.Subscription);
+            var scope = WmiNamespaces.OpenSubscription();
             var consumer = (ManagementObject?)WmiSubscriptionInspector.GetSingleInstance(
                 scope, WmiClasses.CommandLineEventConsumer, subscription.ConsumerName);
             if (consumer is null)
