@@ -33,12 +33,20 @@ public sealed class ViewModelTextTests
         SettingsSource source = SettingsSource.File,
         int gameCount = 2,
         string? fallbackReason = null,
-        params string[] warnings) => new()
+        params string[] warnings) => Status(source, SettingsLoadOutcome.Ok, gameCount, fallbackReason, warnings);
+
+    private static OptimizerStatus Status(
+        SettingsSource source,
+        SettingsLoadOutcome outcome,
+        int gameCount,
+        string? fallbackReason,
+        string[] warnings) => new()
     {
         AntiCheatWmi = Wmi(),
         GameAffinityWmi = Wmi(querySucceeded: false, filter: false, consumer: false, binding: false),
         PowerPlan = new PowerPlanStatus(),
         SettingsSource = source,
+        SettingsOutcome = outcome,
         GameListCount = gameCount,
         SettingsFallbackReason = fallbackReason,
         SettingsWarnings = warnings,
@@ -84,6 +92,25 @@ public sealed class ViewModelTextTests
             ViewModelText.SettingsSummary(
                 Status(source: SettingsSource.Defaults, fallbackReason: "配置文件缺失", warnings: ["第 3 项无效，已跳过"]),
                 "配置来源"));
+
+    /// <summary>
+    /// CFG-01：配置存在但读不到 / 损坏时，列表只是兜底展示值 —— 汇总必须写明来源与"自动优化已暂停"，
+    /// 否则"来源：内置默认"会被用户读成"我没有配置过游戏"。
+    /// </summary>
+    [Fact]
+    public void SettingsSummary_UnreadableConfig_ReportsLastKnownGoodAndPausedAutomation() =>
+        Assert.Equal("来源：上次读取成功的配置（2 项）；配置不可读，自动优化已暂停；读取 games.json 失败",
+            ViewModelText.SettingsSummary(
+                Status(SettingsSource.LastKnownGood, SettingsLoadOutcome.Transient, 2, "读取 games.json 失败", []),
+                "来源"));
+
+    /// <summary>文件不存在（Missing）仍按既有口径显示"内置默认"，不额外提示暂停。</summary>
+    [Fact]
+    public void SettingsSummary_MissingConfig_KeepsDefaultsWording() =>
+        Assert.Equal("来源：内置默认（2 项）",
+            ViewModelText.SettingsSummary(
+                Status(SettingsSource.Defaults, SettingsLoadOutcome.Missing, 2, null, []),
+                "来源"));
 
     [Fact]
     public void FailureDetails_JoinsFailedTargetsWithTheirMessageAndSkipsTheRest()

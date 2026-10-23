@@ -24,11 +24,22 @@ internal static class ViewModelText
             : $"三要素缺失：filter={state.FilterExists}，consumer={state.ConsumerExists}，binding={state.BindingExists}";
     }
 
-    /// <summary>设置来源汇总：来源与条目数，附回退原因与解析警告条数。<paramref name="sourceLabel"/> 为各页前缀文案。</summary>
+    /// <summary>设置来源汇总：来源与条目数，附"配置不可读"提示、回退原因与解析警告条数。
+    /// <paramref name="sourceLabel"/> 为各页前缀文案。</summary>
     public static string SettingsSummary(OptimizerStatus status, string sourceLabel)
     {
-        var source = status.SettingsSource == SettingsSource.File ? "games.json" : "内置默认";
+        var source = status.SettingsSource switch
+        {
+            SettingsSource.File => "games.json",
+            SettingsSource.LastKnownGood => "上次读取成功的配置",
+            _ => "内置默认",
+        };
         var text = $"{sourceLabel}：{source}（{status.GameListCount} 项）";
+        if (!status.SettingsOutcome.CanApplyToSystem())
+        {
+            text += "；配置不可读，自动优化已暂停";
+        }
+
         if (!string.IsNullOrEmpty(status.SettingsFallbackReason))
         {
             text += $"；{status.SettingsFallbackReason}";

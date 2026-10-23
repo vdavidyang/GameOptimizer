@@ -130,6 +130,30 @@ public sealed class DiagnosticsReportTextTests
         Assert.Contains("警告：第 3 项无效，已跳过", text);
     }
 
+    /// <summary>
+    /// CFG-01：配置存在但读不到 / 损坏时报告必须写明自动优化已暂停，
+    /// 否则"来源：内置默认"会被读成"用户没有配置"。
+    /// </summary>
+    [Fact]
+    public void Build_UnreadableSettings_StatesThatAutomationIsPaused()
+    {
+        var report = DiagnosticsReportFixtures.Report(settings: DiagnosticsSection<SettingsDiagnostics>.Ok(
+            new SettingsDiagnostics(
+                SettingsSource.Defaults,
+                "games.json 解析失败：注入的损坏内容",
+                [],
+                12,
+                3)
+            {
+                Outcome = SettingsLoadOutcome.Corrupt,
+            }));
+
+        var text = DiagnosticsReportText.Build(report, mask: false);
+
+        Assert.Contains("读取结果：配置文件损坏，自动优化已暂停（未执行任何系统写入）", text);
+        Assert.Contains("回退原因：games.json 解析失败：注入的损坏内容", text);
+    }
+
     [Fact]
     public void Build_WorkerStates_CoverExistsMissingAndUnresolved()
     {

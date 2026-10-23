@@ -149,7 +149,8 @@ public partial class App : Application
     /// 尚不存在（查询或基于内置默认生成），导入旧配置后的列表与之不同；核对发现 WQL 或回调命令行
     /// 与当前配置不一致时幂等重建，保证"订阅监控的进程"与"配置页展示的列表"一致。
     /// 每次启动都执行：一致时只读跳过（无 WMI 写入），上次启动核对失败也会在本次重试收敛。
-    /// 未开启的订阅保持现状。
+    /// 未开启的订阅保持现状。配置存在但读不到 / 损坏时（CFG-01）核对在 Core 侧直接失败、
+    /// 不按内置默认重建 —— 订阅保持原样，日志里给出结局与原因。
     /// </summary>
     private static void RefreshSubscriptionsFromCurrentSettings(IServiceProvider services, ILogger? logger)
     {
@@ -160,7 +161,7 @@ public partial class App : Application
 
             var antiCheat = services.GetRequiredService<AntiCheatSubscriptionRefresher>()
                 .RefreshIfEnabled(
-                    settings.Settings.AntiCheat,
+                    settings,
                     WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat));
             logger?.LogInformation("反作弊订阅与当前配置核对：{Outcome}{Detail}",
                 antiCheat.Succeeded ? "完成" : "失败",
@@ -168,7 +169,7 @@ public partial class App : Application
 
             var gameAffinity = services.GetRequiredService<GameAffinitySubscriptionRefresher>()
                 .RefreshIfEnabled(
-                    settings.Settings.Games,
+                    settings,
                     WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity));
             logger?.LogInformation("相关性订阅与当前配置核对：{Outcome}{Detail}",
                 gameAffinity.Succeeded ? "完成" : "失败",

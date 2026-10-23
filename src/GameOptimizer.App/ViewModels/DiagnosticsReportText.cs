@@ -82,9 +82,20 @@ internal static class DiagnosticsReportText
 
     private static string DescribeSettings(SettingsDiagnostics settings)
     {
-        var text = settings.Source == SettingsSource.File
-            ? $"来源：games.json（游戏 {settings.GameCount} 项，反作弊 {settings.AntiCheatCount} 项）"
-            : $"来源：内置默认（游戏 {settings.GameCount} 项，反作弊 {settings.AntiCheatCount} 项）";
+        var source = settings.Source switch
+        {
+            SettingsSource.File => "games.json",
+            SettingsSource.LastKnownGood => "上次读取成功的配置",
+            _ => "内置默认",
+        };
+        var text = $"来源：{source}（游戏 {settings.GameCount} 项，反作弊 {settings.AntiCheatCount} 项）";
+
+        // CFG-01：文件存在但读不到 / 损坏时，列表只是兜底展示值 —— 报告必须写明自动优化已暂停，
+        // 否则"来源：内置默认"会被读成"用户没有配置"。
+        if (!settings.Outcome.CanApplyToSystem())
+        {
+            text += $"{Environment.NewLine}读取结果：{DescribeOutcome(settings.Outcome)}，自动优化已暂停（未执行任何系统写入）";
+        }
 
         if (!string.IsNullOrEmpty(settings.FallbackReason))
         {
@@ -98,6 +109,15 @@ internal static class DiagnosticsReportText
 
         return text;
     }
+
+    /// <summary>加载结局的界面文案（呈现层映射，Core 只给枚举）。</summary>
+    private static string DescribeOutcome(SettingsLoadOutcome outcome) => outcome switch
+    {
+        SettingsLoadOutcome.Corrupt => "配置文件损坏",
+        SettingsLoadOutcome.Transient => "配置文件读取失败",
+        SettingsLoadOutcome.Missing => "配置文件不存在",
+        _ => "读取成功",
+    };
 
     private static string YesNo(bool value) => value ? "是" : "否";
 }

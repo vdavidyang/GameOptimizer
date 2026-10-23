@@ -64,10 +64,11 @@ public sealed class LegacyUserSettingsImporter
         foreach (var candidate in ordered)
         {
             // 加载即迁移（P3 语义）：旧数组格式在此转为新格式；解析失败时 Load 会备份为 .Invalid 并回退默认。
+            // CFG-01：只有真正读到文件内容（Ok）才可用作导入来源，损坏 / 读取失败的候选一律跳过。
             var load = new JsonGameSettingsStore(candidate.FilePath).Load();
-            if (load.Source != SettingsSource.File)
+            if (load.Outcome != SettingsLoadOutcome.Ok)
             {
-                notes.Add($"跳过旧配置 {candidate.FilePath}：{load.FallbackReason}");
+                notes.Add($"跳过旧配置 {candidate.FilePath}（{load.Outcome.Describe()}）：{load.FallbackReason}");
                 continue;
             }
 

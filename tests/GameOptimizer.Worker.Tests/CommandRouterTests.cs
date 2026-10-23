@@ -261,12 +261,14 @@ public sealed class CommandRouterTests
     [Fact]
     public void CallbackCommand_SettingsFallbackToDefaults_StillRunsOptimization()
     {
+        // CFG-01：文件不存在（Missing）时内置默认就是本机基线，优化照旧执行。
         var useCases = new FakeWorkerUseCases
         {
             SettingsResult = new SettingsLoadResult
             {
                 Settings = FakeWorkerUseCases.SampleSettings,
                 Source = SettingsSource.Defaults,
+                Outcome = SettingsLoadOutcome.Missing,
                 FallbackReason = "games.json 不存在",
                 Warnings = ["条目校验跳过：缺少进程名"],
             },
@@ -279,6 +281,48 @@ public sealed class CommandRouterTests
         // 回退与逐项警告不得静默。
         Assert.True(logger.Has(LogLevel.Warning, "设置加载回退内置默认：games.json 不存在"));
         Assert.True(logger.Has(LogLevel.Warning, "设置警告：条目校验跳过：缺少进程名"));
+    }
+
+    /// <summary>
+    /// CFG-01：配置存在但读不到 / 损坏时回调不触碰任何进程 —— 否则一次瞬时读取失败就会让
+    /// 用户已删除的条目按内置默认重新被优化。如实失败（退出码 1）并留一条"回调整体"失败事件。
+    /// </summary>
+    [Theory]
+    [InlineData(AntiCheatCommand, SettingsLoadOutcome.Corrupt, "配置损坏")]
+    [InlineData(GameAffinityCommand, SettingsLoadOutcome.Transient, "配置读取失败")]
+    public void CallbackCommand_UnusableSettings_SkipsOptimizationAndFails(
+        string command, SettingsLoadOutcome outcome, string outcomeText)
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            SettingsResult = new SettingsLoadResult
+            {
+                Settings = FakeWorkerUseCases.SampleSettings,
+                Source = SettingsSource.Defaults,
+                Outcome = outcome,
+                FallbackReason = "注入的配置读取失败",
+            },
+        };
+        var events = new FakeOptimizationEventLog();
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Failure, Run(logger, useCases, events, command));
+
+        // 只加载过配置：两条回调路径都没有进入优化用例，即没有触碰任何进程。
+        Assert.Equal([nameof(FakeWorkerUseCases.LoadSettings)], useCases.Calls);
+        Assert.Null(useCases.ReceivedAntiCheatTargets);
+        Assert.Null(useCases.ReceivedGames);
+
+        var label = command == AntiCheatCommand ? "反作弊优化" : "游戏相关性";
+        Assert.True(
+            logger.Has(LogLevel.Error, $"{label}未执行：配置不可作为系统写入依据（{outcomeText}：注入的配置读取失败）"),
+            string.Join(" | ", logger.Entries));
+
+        var entry = Assert.Single(events.Appended);
+        Assert.Equal(command, entry.Operation);
+        Assert.Equal(string.Empty, entry.Target);
+        Assert.Equal(0, entry.ProcessId);
+        Assert.Equal(OperationStatus.Failed, entry.Status);
     }
 
     [Fact]

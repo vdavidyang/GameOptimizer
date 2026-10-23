@@ -7,7 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-(Nothing yet.)
+### Fixed
+
+- **A configuration that cannot be read no longer acts as an empty one (engineering
+  review CFG-01)**: `JsonGameSettingsStore.Load` used to answer *any* failure —
+  a sharing violation, an antivirus lock, a truncated file — with the built-in
+  default list, and both the Worker callbacks and the App's startup
+  reconciliation consumed that answer as if it were the user's configuration. A
+  single transient IO failure could therefore keep optimizing games the user had
+  deleted and rebuild the live WMI subscriptions against the 12 built-in
+  entries. Every load now carries a `SettingsLoadOutcome`: `Ok` (read and
+  parsed), `Missing` (no file — the built-in list *is* the machine baseline),
+  `Corrupt` (file present but malformed / unsupported root / no valid entries)
+  and `Transient` (file present but unreadable). `CanApplyToSystem` is the single
+  gate and is true only for `Ok` / `Missing`; consumers no longer read
+  `Settings` directly when they are about to write system state. Read failures
+  are retried three times (40 ms apart) to ride out scanner / atomic-replace
+  windows, and a still-unreadable file falls back to the in-process
+  last-known-good snapshot so the UI keeps showing the user's real list instead
+  of jumping to the built-in one — flagged `Source=LastKnownGood` and still
+  blocked from system writes. Refusals are explicit on every path: the Worker
+  callback logs the outcome and reason, writes one callback-wide `Failed` event
+  and exits `1` without calling the optimization use case; the two subscription
+  refreshers fail before even inspecting WMI (their `SettingsLoadResult`
+  overloads are the gate, used by the App's startup reconciliation);
+  `migrate-wmi` keeps the legacy subscription instead of building a query from
+  defaults; `LegacyUserSettingsImporter` only accepts candidates it actually
+  read. The status page and the diagnostic report say "configuration unreadable,
+  automation paused" and distinguish `LastKnownGood` from the built-in list, so
+  "source: built-in defaults" can no longer be read as "the user configured
+  nothing". Covered by 20 net new deterministic cases (Core 15: outcome matrix,
+  corrupt/missing/transient, locked-file injection, last-known-good, retry
+  recovery, both refreshers' gate at zero WMI calls, migrator keeping the legacy
+  subscription, status/diagnostics pass-through; Worker 2: both callback
+  commands refuse without touching a process and record one failure event; App 3:
+  summary and report wording for an unreadable configuration). No new system
+  write was introduced, so no isolated-VM row applies; the user-visible wording
+  still needs one manual pass on an interactive session (open-risk item 14).
+  (2026-10-24)
 
 ## [1.0.0] - 2026-10-24
 

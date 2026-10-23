@@ -11,42 +11,58 @@ namespace GameOptimizer.Core.Settings;
 /// 旧数组格式在加载时自动迁移（P3）：备份原文件（*.Legacy-时间戳.bak）后原子写入新格式；
 /// 解析失败时备份为 *.Invalid-时间戳.bak 并保持原文件不动，回退内置默认。
 /// 保存为先写临时文件再原子替换，UTF-8 无 BOM；非 ASCII 字符不转义（与既有 games.json 一致，便于用户手编）。
+/// 加载结果带结局分档（CFG-01）：读取失败做有限重试，仍失败时可用本进程内上次成功的配置（last-known-good）
+/// 兜底展示，但只有"读取成功"与"文件不存在"两种结局允许调用方把结果写进系统。
 /// </summary>
 public sealed class JsonGameSettingsStore : IGameSettingsStore
 {
+    /// <summary>读取尝试次数（瞬时共享冲突 / 杀软扫描窗口通常在一次重试内结束）。</summary>
+    private const int ReadAttempts = 3;
+
     private static readonly JsonWriterOptions WriterOptions = new()
     {
         Indented = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        ReadCommentHandling = JsonCommentHandling.Skip,
-        AllowTrailingCommas = true,
-    };
-
     private readonly string _filePath;
+    private readonly TimeSpan _readRetryDelay;
 
-    public JsonGameSettingsStore(string filePath) => _filePath = filePath;
+    /// <summary>本进程内上一次成功读取的配置（只在读取失败时投递，不参与任何写盘）。</summary>
+    private OptimizerSettings? _lastKnownGood;
+
+    public JsonGameSettingsStore(string filePath)
+        : this(filePath, TimeSpan.FromMilliseconds(40))
+    {
+    }
+
+    /// <summary>测试接缝：可把重试间隔压到零，避免用例为注入的读取失败等待。</summary>
+    internal JsonGameSettingsStore(string filePath, TimeSpan readRetryDelay)
+    {
+        _filePath = filePath;
+        _readRetryDelay = readRetryDelay;
+    }
 
     public SettingsLoadResult Load()
     {
         if (!File.Exists(_filePath))
         {
-            return Defaults("games.json 不存在（已回退内置默认列表）");
+            return Defaults("games.json 不存在（已回退内置默认列表）", SettingsLoadOutcome.Missing);
         }
 
-        string raw;
-        try
+        var (raw, readError) = ReadWithRetry();
+        if (raw is null)
         {
-            raw = File.ReadAllText(_filePath);
-        }
-        catch (Exception ex)
-        {
-            return Defaults($"读取 games.json 失败：{ex.Message}");
+            // 文件在重试期间被删除：非"读不到"，按缺失处理（默认列表是合法基线）。
+            if (!File.Exists(_filePath))
+            {
+                return Defaults("games.json 不存在（已回退内置默认列表）", SettingsLoadOutcome.Missing);
+            }
+
+            return Unreadable($"读取 games.json 失败：{readError}");
         }
 
+        SettingsLoadResult result;
         try
         {
             using var document = JsonDocument.Parse(raw, new JsonDocumentOptions
@@ -55,25 +71,67 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
                 AllowTrailingCommas = true,
             });
 
-            return document.RootElement.ValueKind switch
+            result = document.RootElement.ValueKind switch
             {
                 // 旧数组格式：解析并就地迁移（备份原文件后原子写入新格式）。
                 JsonValueKind.Array => LoadLegacyArray(document.RootElement),
                 // 当前根对象格式。
                 JsonValueKind.Object => ParseRootObject(document.RootElement),
                 // 其它根节点不受支持：如实回退，不进入对象解析（对象读取 API 对非对象节点会抛异常）。
-                _ => Defaults("games.json 根节点不是对象（已回退内置默认列表）"),
+                _ => Defaults("games.json 根节点不是对象（已回退内置默认列表）", SettingsLoadOutcome.Corrupt),
             };
         }
         catch (JsonException ex)
         {
             return LoadCorruptFile(ex);
         }
+
+        if (result.Outcome == SettingsLoadOutcome.Ok)
+        {
+            _lastKnownGood = result.Settings;
+        }
+
+        return result;
     }
 
     /// <summary>
+    /// 读取文件并做有限重试：杀软扫描、并发原子替换、临时锁都可能让一次读取瞬时失败，
+    /// 重试能跨过这些窗口而不必把结果降级成"不可用"。文件在重试期间消失由调用方按缺失处理。
+    /// </summary>
+    private (string? Text, string? Error) ReadWithRetry()
+    {
+        string? lastError = null;
+        for (var attempt = 1; attempt <= ReadAttempts; attempt++)
+        {
+            try
+            {
+                return (File.ReadAllText(_filePath), null);
+            }
+            catch (Exception ex) when (IsRetryable(ex))
+            {
+                lastError = ex.Message;
+                if (attempt < ReadAttempts && _readRetryDelay > TimeSpan.Zero)
+                {
+                    Thread.Sleep(_readRetryDelay);
+                }
+            }
+            catch (Exception ex)
+            {
+                lastError = ex.Message;
+                break;
+            }
+        }
+
+        return (null, lastError);
+    }
+
+    /// <summary>可重试的读取异常：共享冲突 / 文件系统抖动 / 瞬时权限（其余异常直接定性为读取失败）。</summary>
+    private static bool IsRetryable(Exception ex) =>
+        ex is IOException or UnauthorizedAccessException or System.Security.SecurityException;
+
+    /// <summary>
     /// 根对象格式解析：schemaVersion 兼容性警告 + games / antiCheat 两段逐条映射（无效条目跳过并警告），
-    /// 两段皆无有效条目时回退内置默认。
+    /// 两段皆无有效条目时回退内置默认并记为"内容不可用"（文件在，但按它不是用户配置）。
     /// </summary>
     private SettingsLoadResult ParseRootObject(JsonElement root)
     {
@@ -90,7 +148,7 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
 
         if (games.Count == 0 && antiCheat.Count == 0)
         {
-            return Defaults("games.json 解析后无有效条目（已回退内置默认列表）", warnings);
+            return Defaults("games.json 解析后无有效条目（已回退内置默认列表）", SettingsLoadOutcome.Corrupt, warnings);
         }
 
         return new SettingsLoadResult
@@ -102,6 +160,7 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
                 AntiCheat = antiCheat,
             },
             Source = SettingsSource.File,
+            Outcome = SettingsLoadOutcome.Ok,
             Warnings = warnings,
         };
     }
@@ -195,7 +254,7 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
 
         if (games.Count == 0 && antiCheat.Count == 0)
         {
-            return Defaults("games.json 为旧数组格式且解析后无有效条目（已回退内置默认列表）", warnings);
+            return Defaults("games.json 为旧数组格式且解析后无有效条目（已回退内置默认列表）", SettingsLoadOutcome.Corrupt, warnings);
         }
 
         // 迁移：备份原文件（尽力而为）后原子写入新格式；写入失败仅警告，本次解析结果仍然生效。
@@ -221,6 +280,7 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         {
             Settings = migrated,
             Source = SettingsSource.File,
+            Outcome = SettingsLoadOutcome.Ok,
             Warnings = warnings,
         };
     }
@@ -285,7 +345,32 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
 
         return Defaults(
             $"games.json 解析失败：{ex.Message}（已备份原文件并回退内置默认列表）",
+            SettingsLoadOutcome.Corrupt,
             warnings);
+    }
+
+    /// <summary>
+    /// 文件存在但本次读不到（CFG-01）：优先用本进程内上次成功读取的配置兜底展示，
+    /// 没有缓存时回退内置默认；两种情形都标记为 <see cref="SettingsLoadOutcome.Transient"/>，
+    /// 调用方据此跳过一切系统写入。
+    /// </summary>
+    private SettingsLoadResult Unreadable(string reason)
+    {
+        var lastKnownGood = _lastKnownGood;
+        if (lastKnownGood is not null)
+        {
+            return new SettingsLoadResult
+            {
+                Settings = lastKnownGood,
+                Source = SettingsSource.LastKnownGood,
+                Outcome = SettingsLoadOutcome.Transient,
+                FallbackReason = $"{reason}（本次使用本进程内上次读取成功的配置；未按配置执行任何系统写入）",
+            };
+        }
+
+        return Defaults(
+            $"{reason}（未按配置执行任何系统写入）",
+            SettingsLoadOutcome.Transient);
     }
 
     /// <summary>备份原文件为 games.json.&lt;reason&gt;-时间戳.bak；失败返回 null（不影响主流程）。</summary>
@@ -354,10 +439,14 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         writer.WriteEndObject();
     }
 
-    private static SettingsLoadResult Defaults(string reason, IReadOnlyList<string>? warnings = null) => new()
+    private static SettingsLoadResult Defaults(
+        string reason,
+        SettingsLoadOutcome outcome,
+        IReadOnlyList<string>? warnings = null) => new()
     {
         Settings = DefaultSettings.Create(),
         Source = SettingsSource.Defaults,
+        Outcome = outcome,
         FallbackReason = reason,
         Warnings = warnings ?? [],
     };
