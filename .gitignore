@@ -41,9 +41,10 @@ coverage*.xml
 # ---------------------------------------------------------------------------
 *.log
 
-# Images are ignored by default; documentation assets under docs/images/ are
-# versioned. The two `!` rules must stay below this block — a `*.png` after
-# them would win by last-match and silently re-ignore the exception.
+# Images are ignored by default; documentation assets under docs/assets/ are
+# versioned (screenshots, donation QR codes). The two `!` rules must stay below
+# this block — a `*.png` after them would win by last-match and silently
+# re-ignore the exception.
 *.png
 *.jpg
 *.jpeg
@@ -52,8 +53,8 @@ coverage*.xml
 *.ico
 *.svg
 *.webp
-!docs/images/**
-!**/docs/images/**
+!docs/assets/**
+!**/docs/assets/**
 # App icon — required by csproj <ApplicationIcon> and NSIS MUI_ICON/MUI_UNICON
 !src/GameOptimizer.App/Assets/AppIcon.ico
 

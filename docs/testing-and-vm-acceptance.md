@@ -41,9 +41,11 @@ pwsh scripts/build-winui.ps1
 # 已跟踪文件卫生检查
 pwsh scripts/check-repo-hygiene.ps1
 
-# 文档相对链接检查（CI 同步执行）
+# 文档链接 / 锚点 / 代码围栏检查（CI 同步执行）
 pwsh scripts/check-doc-links.ps1
 ```
+
+该门禁同时校验页内与跨文件锚点（按 GitHub slug 规则：小写、去标点与 emoji、空格转 `-`）、HTML `id` / `name` 显式锚点、代码围栏配平、每份文档唯一 H1 与标题层级不跳级；`{#id}` 不是 GitHub 锚点语法，会被判为断链。脚本还会扫描尚未 `git add` 的新文档。
 
 `scripts/build-winui.ps1` 会构建、运行四个测试项目、自包含发布 App 和 Worker 的 `win-x64` 目录，并在未跳过时调用 NSIS。CI 也会执行构建、测试、发布和安装包打包。门禁规则见 [AGENTS.md](../AGENTS.md)，开发流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 
@@ -59,7 +61,7 @@ pwsh scripts/check-doc-links.ps1
 
 日期为 2026-10-06 的 P6 报告记录：Release 构建零警告 / 零错误，Core 135/135、Windows 22/22 通过，构建 / 测试 / 发布 / NSIS 全链路通过。报告同时注明环境门控集成检查未运行，隔离 VM 验收仍待完成。这些是 P6 文档中的历史结果，不是本次文档更新重新运行的结果。
 
-2026-10-07 的 VM-01 全链路验收在开发机执行（用户明确授权以本机替代一次性隔离 VM）：验收矩阵 13 行中 10 行通过、2 行部分通过（App 交互控件由 `App.Tests` 确定性锁定；重启后持久性未执行）、1 行未执行（DPI / 无障碍），期间发现并修复电源计划解析（Win10 zh-CN 真实输出格式）与 WMI 检查异常逃逸两个缺陷，新增 2 个解析回归测试（Windows 64/64）。完整记录见 [vm-acceptance-2026-10-07.md](vm-acceptance-2026-10-07.md)，未执行项与一次性隔离 VM 复跑建议同记录。
+2026-10-07 的 VM-01 全链路验收在开发机执行（用户明确授权以本机替代一次性隔离 VM）：验收矩阵 13 行中 11 行通过、1 行部分通过（App 交互控件由 `App.Tests` 确定性锁定）、1 行未执行（DPI / 无障碍）；"Worker 会话行为"的重启后持久性亦未执行（该行按通过计），期间发现并修复电源计划解析（Win10 zh-CN 真实输出格式）与 WMI 检查异常逃逸两个缺陷，新增 2 个解析回归测试（Windows 64/64）。完整记录见 [vm-acceptance-2026-10-07.md](vm-acceptance-2026-10-07.md)，未执行项与一次性隔离 VM 复跑建议同记录。
 
 ## 隔离 VM 准备
 
@@ -73,7 +75,7 @@ pwsh scripts/check-doc-links.ps1
 
 | 场景 | 操作 | 验收证据 |
 | --- | --- | --- |
-| 全新安装 | 干净快照安装，接受 UAC，使用默认安装目录并启动 App | 程序位于 Program Files；七个页面正常；ProgramData 路径存在；ACL 为 SYSTEM/Admin 完全控制、Users 只读 / 执行、关闭继承；快捷方式仅指向 App |
+| 全新安装 | 干净快照安装，接受 UAC，使用默认安装目录并启动 App | 程序位于 `$PROGRAMFILES64`（即 `C:\Program Files\GameOptimizer`）；七个页面正常；ProgramData 路径存在；ACL 为 SYSTEM/Admin 完全控制、Users 只读 / 执行、关闭继承；快捷方式仅指向 App |
 | 旧版升级成功 | 安装旧版；自定义游戏与反作弊列表并启用旧订阅；覆盖安装新版 | `migrate-wmi` 成功；新 Consumer 指向 Worker；旧入口只在成功后删除；分别记录安装器执行后与首次启动后的 Filter.Query / Consumer 命令 / Binding；首次启动后旧配置导入并保留备份；最终 WQL 和配置一致（MIG-01 定案：安装期查询允许暂时基于内置默认，由 App 启动核对收敛）；日志记录冲突 |
 | 旧版升级失败 | 通过受控故障注入让安装期 `migrate-wmi` 失败 | 安装器保留旧脚本、旧订阅和旧快捷方式；日志说明原因；旧版回调目标仍在 |
 | 订阅完整性 | 启用 / 关闭两类订阅，检查修改前后的三个 WMI 对象 | 启用时 filter、consumer、binding 齐全；关闭只删精确属于本工具的对象和引用；其他订阅不变 |

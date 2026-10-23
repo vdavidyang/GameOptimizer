@@ -14,7 +14,8 @@ The section structure is informed by [VoltAgent/awesome-design-md](https://githu
 
 ## Current UI Baseline
 
-- The WinUI 3 shell uses a left `NavigationView` with six pages: Status, Auto-optimize, Game priority, Tools, Logs, and About.
+- The WinUI 3 shell uses a left `NavigationView` with seven pages: Status, Auto-optimize, Optimization events, Game priority, Tools, Logs, and About.
+- The Optimization-events page is read-only: it renders the machine-level callback record (time / operation / target / PID / outcome) newest-first and can hide PIDs in place; the app never writes that record.
 - The default client area is 1040 × 720. Pages commonly use 20 px horizontal and 16 px vertical padding; cards currently use a 6 px corner radius.
 - A project-level style dictionary (`src/GameOptimizer.App/Styles/AppStyles.xaml`, merged in `App.xaml`) defines the shared card surface, page / card title, and secondary-text styles; pages reference these styles instead of re-declaring card theme attributes or opacity-based secondary text inline.
 - List and table text columns are weighted star columns that shrink and ellipsize, while switches and row actions are `Auto` so they never clip at any window width or text scale; the navigation pane keeps the adaptive default `PaneDisplayMode` (expanded above its threshold, compact icon pane below).
@@ -50,7 +51,7 @@ Do not hard-code red, green, or orange values for the light theme. Never communi
 
 - Base spacing scale: 4, 8, 12, 16, 20, 24, 32, and 40 px. Use 8–12 px between related controls and 16–24 px between groups.
 - Use about 20 px horizontal and 16 px vertical page padding. Constrain reading-oriented settings pages; let tables and logs use the available width.
-- Use a single border and 12–16 px padding for a card. Keep card styling consistent within a page. A card should express one clear group; do not wrap every field in its own card.
+- Use a single border and 8–16 px padding for a card (current cards use 12–14 px horizontal and 8–10 px vertical). Keep card styling consistent within a page. A card should express one clear group; do not wrap every field in its own card.
 - Put primary actions beside the content they affect. Place page-level refresh near the page title; separate broad or destructive actions from routine actions.
 - Prefer natural content flow and scrolling. Avoid fixed heights that clip text. Long process names and paths may be elided, but users must have a way to inspect the full value.
 - Use tables only when users need to compare repeated data across rows. At narrower widths, collapse secondary columns or switch to vertical rows; never crop switches, edit, or delete actions to fit.

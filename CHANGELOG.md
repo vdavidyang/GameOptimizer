@@ -7,8 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+(Nothing yet.)
+
+## [1.0.0] - 2026-10-24
+
+> First release after the WinUI 3 / .NET 10 rewrite. Entries are newest-first
+> (older entries appear further down); engineering detail (acceptance evidence,
+> test counts, defect localisation) lives in the task records under
+> `docs/development/review-tasks/` and `docs/archive/`.
+
 ### Added
 
+- **Documentation single-source cleanup and a stricter docs gate (2026-10-24)**:
+  `docs/README.md` is now the only documentation map (`AGENTS.md` and
+  `CONTRIBUTING.md` link to it instead of keeping their own copies), the
+  per-change test baseline history moved to
+  `docs/development/test-baseline-history.md`, and `scripts/check-doc-links.ps1`
+  additionally validates `#fragment` anchors against GitHub heading slugs and
+  HTML ids, balanced code fences, one H1 per document, and heading levels.
+  `.gitignore` now whitelists `docs/assets/**` so documentation screenshots and
+  donation QR codes can be committed.
 - **One-click self-check diagnostic report (engineering review FEAT-04)**: the
   tools page gains a "generate report" action that runs one read-only health
   check and renders the result as copyable text — version, run identity,
@@ -33,12 +51,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `FullControl`) carry the `Synchronize` bit, which had misjudged icacls's
   standard read-only entry ("ReadAndExecute, Synchronize") as writable — caught
   by a test that aligns the evaluation directly with `CreateHardenedSecurity`.
-  Covered by 31 new deterministic cases (Core 11 fault isolation / >64
+  Covered by 31 net new deterministic cases (Core 11 fault isolation / >64
   verdict / read-only boundary, Windows 6 ACL evaluation aligned with the
-  hardening baseline, Worker 2 selfcheck seam + per-section logging, App 13
-  rendering / masking / gating / zero system writes); one pre-existing
-  Events-panel test had a wait race (it used the synchronously-set `IsBusy`
-  as its synchronization point) that the added parallel load exposed — fixed
+  hardening baseline, Worker 2 selfcheck cases added in place of 1 seam-less
+  case (+1 net), App 13 rendering / masking / gating / zero system writes);
+  one pre-existing Events-panel test had a wait race (it used the
+  synchronously-set `IsBusy` as its synchronization point) that the added
+  parallel load exposed — fixed
   by waiting on the read having started, per the flaky policy, not by
   re-running to green. The report's content still needs one manual real-machine
   verification against live subscriptions / backups / DACLs, registered as
@@ -691,8 +710,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   clears core 0, pending SYS-01). The user guide title now carries the full
   product name (鱼腥味的游戏优化工具箱).
 - Added `scripts/check-doc-links.ps1` and a CI step that runs it right after
-  the hygiene gate: every relative Markdown link in tracked docs must resolve
-  (anchors are stripped, not validated).
+  the hygiene gate: every relative Markdown link in tracked docs must resolve,
+  every `#fragment` must match a GitHub heading slug or an HTML `id`/`name`
+  (`{#id}` is rejected), and fenced code blocks must balance.
 - `scripts/check-repo-hygiene.ps1` now also flags tracked `artifacts/`, `out/`
   and `scratch/` paths, so the CI gate covers everything the pre-commit
   checklist documents; self-test samples updated accordingly.
@@ -836,21 +856,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/` or the repo root, one or two `../` levels deeper than written,
   so `scripts/check-doc-links.ps1` failed on `main`; all links now resolve
   and the gate is green. (2026-10-07)
-- Worker 1.0.0: `WmiSubscriptionInspector.Inspect` escaped raw exceptions when the WMI
+- Worker: `WmiSubscriptionInspector.Inspect` escaped raw exceptions when the WMI
   infrastructure was unavailable (service stopped, access denied), so `migrate-wmi` crashed
   without writing worker.log and the installer's migration gate lost its failure record.
   Inspect now folds infrastructure failures into a `Failed` state; the migrator reports the
   failure honestly in worker.log and leaves legacy subscriptions untouched (old scripts and
   shortcuts stay in place, so the previous version remains usable). Found by the VM-01
   acceptance failure-injection batch. (2026-10-07)
-- Power plan 1.0.0: `PowerPlanInspector.ParseSchemes` kept the parenthesized display name and
+- Power plan: `PowerPlanInspector.ParseSchemes` kept the parenthesized display name and
   the active-scheme marker from `powercfg /list` output ("(游戏专用高性能) *" on Win10 zh-CN,
   asterisk inside the parentheses on Win11), so strict name matching failed — re-enabling the
   game power plan misjudged it as absent and disabling could not find the plan it created
   (delete path broken). The parser now strips the active asterisk and the wrapping parentheses;
   two regression tests lock both real output formats captured during VM-01 acceptance.
   (2026-10-07)
-- App 1.0.0: fresh installs could not launch — the navigation items in
+- App: fresh installs could not launch — the navigation items in
   `MainWindow.xaml` used the UWP-style string shorthand `Icon="Info"`,
   which the XAML compiler does not check; at runtime the parser threw
   `XamlParseException` ("Failed to create a 'IconElement' from the text
@@ -858,7 +878,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was never created and the process exited silently ("double-click does
   nothing"). The icons are now explicit, compile-checked
   `SymbolIcon`/`FontIcon` elements. (2026-10-06)
-- App 1.0.0: unhandled UI exceptions raised before the main window exists
+- App: unhandled UI exceptions raised before the main window exists
   are no longer swallowed silently (which presents as "double-click does
   nothing"); the app now shows a visible error MessageBox with the gui.log
   path and exits with a non-zero code. (2026-10-06)

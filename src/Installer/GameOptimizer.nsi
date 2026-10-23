@@ -7,8 +7,9 @@
 ; Worker 安装到 $INSTDIR\Worker 子目录：P4 的 WMI CommandLineEventConsumer 将以绝对路径引用它。
 ; 机器级数据目录：%ProgramData%\GameOptimizer（SYSTEM / Administrators 完全控制，Users 只读）。
 ;
-; 升级路径（P6）：旧版 WPF 安装包与本脚本使用同一 $INSTDIR 与同一卸载注册表键
-; Software\GameOptimizer，因此旧版安装可直接被本安装包覆盖升级；安装段在 migrate-wmi 成功后
+; 升级路径（P6）：全新安装默认使用 64 位程序目录 $PROGRAMFILES64；旧版安装通过同一
+; InstallDir 注册表键（Software\GameOptimizer）被 InstallDirRegKey 沿用，因此覆盖升级
+; 落在原目录、不会强制搬迁。安装段在 migrate-wmi 成功后
 ; 清理旧版 PowerShell / WPF 入口文件（见下），失败则原样保留以便回退。
 
 Unicode true ; 以 UTF-8 处理含中文的脚本（避免 Bad text encoding）
@@ -43,7 +44,9 @@ Var DataDir ; %ProgramData% 路径（安装/卸载段共用）
 ; ----------------------------- 基本信息 -----------------------------
 Name "GameOptimizer ${VERSION}"
 OutFile "${OUTFILE}"
-InstallDir "$PROGRAMFILES\GameOptimizer"
+; 全新安装进入 64 位程序目录；从旧版覆盖升级时 InstallDirRegKey 会沿用旧的 InstallDir，
+; 因此旧版本安装目录保持不变，不会被强制搬迁。
+InstallDir "$PROGRAMFILES64\GameOptimizer"
 InstallDirRegKey HKLM "Software\GameOptimizer" "InstallDir"
 RequestExecutionLevel admin ; 写入 Program Files / HKLM / ProgramData ACL 需要管理员
 SetCompressor /SOLID lzma

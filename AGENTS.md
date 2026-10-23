@@ -65,7 +65,7 @@ dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -
 
 # Full pipeline: build + test + publish (self-contained win-x64) + NSIS installer
 pwsh scripts/build-winui.ps1
-# Artifacts: artifacts/publish/app, artifacts/publish/worker, GameOptimizer-<version>-Setup.exe
+# Artifacts: artifacts/publish/app, artifacts/publish/worker, dist\GameOptimizer-<version>-Setup.exe
 
 # Repository hygiene gate (same script CI runs)
 pwsh scripts/check-repo-hygiene.ps1
@@ -152,7 +152,7 @@ GameOptimizer/
 ├── scripts/
 │   ├── build-winui.ps1                # build + test + publish + NSIS full pipeline
 │   ├── check-repo-hygiene.ps1         # Repository hygiene gate (forbidden tracked files)
-│   ├── check-doc-links.ps1            # Docs gate: relative Markdown links must resolve
+│   ├── check-doc-links.ps1            # Docs gate: relative links + #anchors resolve, fences balanced
 │   └── vm-acceptance/                 # VM-01 acceptance harness + matrix batch scripts (see scripts/vm-acceptance/README.md)
 └── docs/                              # 使用指南.md (user guide), engineering docs (architecture /
                                         #   system-integration / data-and-migrations / testing-and-vm-acceptance /
@@ -174,8 +174,8 @@ GameOptimizer/
 | `Directory.Packages.props` | Central NuGet versions (MAINT-01): introduce a package by adding a `PackageVersion` here; csproj `PackageReference` entries carry ids only, and version bumps must be reviewed explicitly (no accidental upgrades) |
 | `scripts/build-winui.ps1` | Version defaults to the latest `v*` git tag, falling back to `1.0.0`; finds `makensis.exe` on PATH or `D:\NSIS\` |
 | `scripts/check-repo-hygiene.ps1` | CI gate scanning `git ls-files` for tracked build outputs / logs / publish dirs (mirrors `.gitignore`) |
-| `scripts/check-doc-links.ps1` | CI + local gate verifying that relative Markdown links in tracked docs resolve |
-| `src/Installer/GameOptimizer.nsi` | Installs to `$PROGRAMFILES\GameOptimizer`, Worker into `$INSTDIR\Worker\`, hardens `%ProgramData%` ACLs, runs `migrate-wmi`, defines uninstall cleanup |
+| `scripts/check-doc-links.ps1` | CI + local gate: relative Markdown links resolve, `#fragment`s match GitHub heading slugs / HTML ids, fences balanced, one H1 per doc, no heading-level jumps (scans tracked + not-yet-added docs) |
+| `src/Installer/GameOptimizer.nsi` | Installs to `$PROGRAMFILES64\GameOptimizer`, Worker into `$INSTDIR\Worker\`, hardens `%ProgramData%` ACLs, runs `migrate-wmi`, defines uninstall cleanup |
 | `src/GameOptimizer.App/Assets/AppIcon.ico` | exe file icon + window icon (loaded by absolute path) |
 | `docs/archive/refactor-p0-baseline.md` … `refactor-p6-report.md` | Tracked refactor phase reports (history) |
 | `docs/archive/refactor-execution-plan.md` | Refactor plan (tracked historical archive alongside the P0–P6 reports) |
@@ -306,25 +306,7 @@ These names are byte-for-byte identical to the legacy PowerShell implementation 
 
 ## Key Documentation
 
-| Doc | Coverage |
-| --- | --- |
-| [`README.md`](README.md) | User-facing product intro, features, FAQ (Chinese) |
-| [`docs/使用指南.md`](docs/使用指南.md) | Step-by-step user guide (Chinese) |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Branch / commit / PR conventions |
-| [`CHANGELOG.md`](CHANGELOG.md) | Keep a Changelog; new entries go under `[Unreleased]` |
-| [`docs/README.md`](docs/README.md) | Technical documentation index and reading paths |
-| [`docs/architecture.md`](docs/architecture.md) | Project boundaries, entry points, and runtime flows |
-| [`docs/system-integration.md`](docs/system-integration.md) | WMI, IFEO, process, power-plan, install, and uninstall behavior |
-| [`docs/data-and-migrations.md`](docs/data-and-migrations.md) | Machine settings, schema, legacy import, and backups |
-| [`docs/testing-and-vm-acceptance.md`](docs/testing-and-vm-acceptance.md) | Test layers and isolated Windows VM acceptance |
-| [`docs/dev-spec.md`](docs/dev-spec.md) | Developer fact maintenance: current test baseline, documentation source-of-truth map, settled review decisions |
-| [`docs/troubleshooting.md`](docs/troubleshooting.md) | Logs and read-only diagnostics |
-| [`DESIGN.md`](DESIGN.md) | WinUI visual and interaction guidelines (English) |
-| [`docs/development/review-tasks/`](docs/development/review-tasks/README.md) + archived round plans: [`2026-10-07`](docs/archive/engineering-review-execution-plan-2026-10-07.md) / [`2026-10-06`](docs/archive/engineering-review-execution-plan-2026-10-06.md) | Engineering review task records by round; both rounds are closed — task definitions and execution records live in `docs/development/review-tasks/<round>/`, the plans are archived as round skeletons |
-| [`docs/development/open-risks.md`](docs/development/open-risks.md) | Open-risk registry: condition-triggered items and accepted risks, one entry per open thread with its task-record link |
-| [`docs/archive/refactor-p0-baseline.md`](docs/archive/refactor-p0-baseline.md) … [`refactor-p6-report.md`](docs/archive/refactor-p6-report.md) | Refactor phase reports (tracked history, includes the VM acceptance process in P0 §9) |
-| [`docs/archive/refactor-execution-plan.md`](docs/archive/refactor-execution-plan.md) | Refactor plan (tracked historical archive; may describe layouts that predate the archive move) |
-| [`CLAUDE.md`](CLAUDE.md) | Pointer to this file |
+[`docs/README.md`](docs/README.md) is the single documentation map — reading paths plus one table listing every document, its scope, and its status. Add new documents there; do not duplicate the index in this file.
 
 ## Worker Quick Reference
 

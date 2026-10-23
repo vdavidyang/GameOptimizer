@@ -21,7 +21,12 @@ Add-Type -Namespace W3 -Name U3 -MemberDefinition @'
 
 $setup = Get-ChildItem "$repo\dist\GameOptimizer-*-Setup.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 $data = "$env:ProgramData\GameOptimizer"
-$inst = "${env:ProgramFiles(x86)}\GameOptimizer"
+$inst = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\GameOptimizer' -ErrorAction SilentlyContinue).InstallDir
+if (-not $inst -or -not (Test-Path "$inst\GameOptimizer.App.exe")) {
+    foreach ($c in @("$env:ProgramFiles\GameOptimizer", "${env:ProgramFiles(x86)}\GameOptimizer")) {
+        if (Test-Path "$c\GameOptimizer.App.exe") { $inst = $c; break }
+    }
+}
 
 Section '1. 重装 + selfcheck'
 $p = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru

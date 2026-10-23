@@ -4,7 +4,7 @@
 
 ## 权限与进程模型
 
-- 安装器要求管理员权限，以便安装到 Program Files、写入机器级注册表、设置 ProgramData ACL 并注册 WMI 订阅。
+- 安装器要求管理员权限，以便安装到 64 位程序目录（NSIS 的 `$PROGRAMFILES64`，即 `C:\Program Files\GameOptimizer`）、写入机器级注册表、设置 ProgramData ACL 并注册 WMI 订阅。
 - App 清单要求管理员权限。UI 通过 Core 用例操作；Windows 适配器负责系统访问。
 - 永久 WMI 命令行消费者在非交互式系统上下文（Session 0）启动 `GameOptimizer.Worker.exe`。WMI 回调不依赖 GUI 常驻。
 - Worker 是内部 WinExe；不要为它增加普通用户快捷方式、启动项、交互输入或控制台 UI。
@@ -70,6 +70,7 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<
 %ProgramData%\GameOptimizer\games.json
 %ProgramData%\GameOptimizer\logs\gui.log
 %ProgramData%\GameOptimizer\logs\worker.log
+%ProgramData%\GameOptimizer\logs\optimize-events.jsonl
 ```
 
 NSIS 使用 SID 设置 ACL：SYSTEM 和 Administrators 完全控制，Users 只读 / 执行，关闭继承。若目录不存在，`DataDirectoryProvisioner` 会建立相同基线；若目录已存在，它不会重写 ACL。因此正常安装的 ACL 加固路径是安装器。数据格式与导入规则见[数据与迁移](data-and-migrations.md)。

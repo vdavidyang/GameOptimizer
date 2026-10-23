@@ -40,9 +40,9 @@ function Dump-Wmi([string]$tag) {
     }
 }
 
-# 安装目标目录预测：NSIS 沿用 32 位视图 InstallDir（如旧版遗留），否则默认 $PROGRAMFILES（x64 上为 Program Files (x86)）
+# 安装目标目录预测：NSIS 沿用 32 位视图 InstallDir（如旧版遗留），否则默认 $PROGRAMFILES64（= Program Files）
 $inst = (Get-Reg32 'SOFTWARE\GameOptimizer')?.GetValue('InstallDir')
-if (-not $inst) { $inst = "${env:ProgramFiles(x86)}\GameOptimizer" }
+if (-not $inst) { $inst = "$env:ProgramFiles\GameOptimizer" }
 Write-Output "预测安装目录（预置旧版状态于此）：$inst"
 $data = "$env:ProgramData\GameOptimizer"
 $setup = Get-ChildItem "$repo\dist\GameOptimizer-*-Setup.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
@@ -83,7 +83,7 @@ function New-LegacySub([string]$filterName, [string]$consumerName, [string]$quer
         $bObj.Put()
     }
 }
-$legacyPs = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\Program Files\GameOptimizer\SetAntiCheatOptimizer.ps1"'
+$legacyPs = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$inst\SetAntiCheatOptimizer.ps1`""
 New-LegacySub 'SGuardProcessCreated' 'SGuardOptimizerConsumer' `
     "SELECT * FROM __InstanceCreationEvent WITHIN 5 WHERE TargetInstance ISA 'Win32_Process' AND TargetInstance.Name = 'goacc-legacy-ac.exe'" `
     "$legacyPs -Silent" $true
