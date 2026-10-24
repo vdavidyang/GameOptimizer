@@ -335,7 +335,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
             ApplyStepResult(step);
         }
 
-        HasRevertableSteps = result.AppliedRevertableSteps.Count > 0;
+        HasRevertableSteps = result.RevertPlan is not null;
         LastMessage = result.HasFailures
             ? $"一键全开完成：{result.Steps.Count(s => s.Status == OperationStatus.Failed)} 个步骤失败；已成功应用的步骤可点击“撤销已应用步骤”恢复"
             : "一键全开完成：全部步骤成功";
@@ -351,25 +351,19 @@ public partial class AutoOptimizeViewModel : ObservableObject
         LastMessage = "已请求取消：当前步骤完成后停止，剩余步骤记为跳过。";
     }
 
-    /// <summary>恢复入口：撤销一键全开中已成功应用（改动系统状态）的步骤。</summary>
+    /// <summary>恢复入口：撤销一键全开中本次真正创建的步骤（OC-01 撤销计划：一键前已开启的订阅 / 已存在的计划不在其中）。</summary>
     [RelayCommand(CanExecute = nameof(CanRevertOneClick))]
     private async Task RevertOneClickAsync()
     {
-        if (_lastOneClick is null)
-        {
-            return;
-        }
-
-        var stepIds = _lastOneClick.AppliedRevertableSteps;
-        if (stepIds.Count == 0)
+        if (_lastOneClick?.RevertPlan is not { } plan)
         {
             return;
         }
 
         await RunExclusiveAsync("撤销一键全开已应用步骤", async () =>
         {
-            var games = LoadSettings().Games;
-            var result = await Task.Run(() => _oneClick.Revert(stepIds, games));
+            // 撤销只消费一键时捕获的计划：不重新读当前配置，一键后新增的游戏不在恢复范围（OC-01）。
+            var result = await Task.Run(() => _oneClick.Revert(plan));
             LastMessage = $"撤销完成：成功 {result.SucceededCount} 项，失败 {result.FailedCount} 项"
                 + (result.HasFailures ? $"（{ViewModelText.FailureDetails(result.Items)}）" : string.Empty);
             _logger.LogInformation("一键全开撤销完成：{Message}", LastMessage);

@@ -466,4 +466,66 @@ public sealed class AutoOptimizeViewModelTests
         Assert.Null(harness.PowerPlanAdapter.ListSchemes().FindByName(KnownIdentifiers.PowerPlanName));
         Assert.Equal(KnownIdentifiers.BalancedPowerPlanGuid, harness.PowerPlanAdapter.ActiveGuid);
     }
+
+    /// <summary>
+    /// OC-01 验收：一键前已开启的订阅不随撤销关闭 —— 撤销只回滚本次创建的对象，
+    /// 订阅三要素在撤销后仍完整，页面撤销入口按剩余步骤收口。
+    /// </summary>
+    [Fact]
+    public async Task OneClick_PreExistingSubscription_RevertKeepsItRunning()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.AntiCheatSubscriptions.Enable(harness.SettingsService.Load().Settings.AntiCheat, Callback(KnownIdentifiers.WorkerCommandOptimizeAntiCheat));
+
+        await vm.RunOneClickCommand.ExecuteAsync(null);
+        await vm.RevertOneClickCommand.ExecuteAsync(null);
+
+        Assert.True(harness.WmiManager.Inspect(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName).IsComplete);
+        Assert.DoesNotContain(
+            (KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName),
+            harness.WmiManager.RemoveCalls);
+        Assert.Equal("撤销完成：成功 3 项，失败 0 项", vm.LastMessage);
+    }
+
+    /// <summary>OC-01 验收：一键前已存在的电源计划不随撤销删除（即使一键把它重新激活）。</summary>
+    [Fact]
+    public async Task OneClick_PreExistingPowerPlan_RevertKeepsIt()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.PowerPlans.CreateOrUpdate();
+        harness.PowerPlanAdapter.ActiveGuid = KnownIdentifiers.BalancedPowerPlanGuid;
+
+        await vm.RunOneClickCommand.ExecuteAsync(null);
+        await vm.RevertOneClickCommand.ExecuteAsync(null);
+
+        Assert.NotNull(harness.PowerPlanAdapter.ListSchemes().FindByGuid(KnownIdentifiers.GamePowerPlanGuid));
+        Assert.DoesNotContain(KnownIdentifiers.GamePowerPlanGuid, harness.PowerPlanAdapter.DeleteCalls);
+        Assert.Equal(KnownIdentifiers.GamePowerPlanGuid, harness.PowerPlanAdapter.ActiveGuid);
+    }
+
+    /// <summary>
+    /// OC-01 验收：撤销按一键时捕获的游戏列表执行 —— 一键之后新增的游戏不在恢复范围，
+    /// 页面不再读取"当前配置"来决定恢复哪些 IFEO 项。
+    /// </summary>
+    [Fact]
+    public async Task OneClick_Revert_UsesEnableTimeGameList()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        await vm.RunOneClickCommand.ExecuteAsync(null);
+
+        var settings = harness.SettingsService.Load().Settings;
+        harness.SettingsStore.Current = new OptimizerSettings
+        {
+            Games = [.. settings.Games, new GameDefinition { Name = "后加游戏", Process = "later-game.exe" }],
+            AntiCheat = settings.AntiCheat,
+        };
+
+        await vm.RevertOneClickCommand.ExecuteAsync(null);
+
+        Assert.DoesNotContain("later-game.exe", harness.PriorityStore.RemoveCalls);
+        Assert.Equal(["game1.exe", "game2.exe"], harness.PriorityStore.RemoveCalls);
+    }
 }

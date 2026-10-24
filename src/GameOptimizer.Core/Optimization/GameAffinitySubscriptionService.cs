@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Status;
 
 namespace GameOptimizer.Core.Optimization;
 
@@ -54,4 +55,8 @@ public sealed class GameAffinitySubscriptionService
     /// <summary>精确移除游戏进程 CPU 相关性订阅（幂等）。</summary>
     public WmiOperationResult Disable() =>
         _manager.Remove(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName);
+
+    /// <summary>读取该订阅的现网三要素状态（只读；一键全开用它判定"一键前是否已开启"，OC-01）。</summary>
+    public WmiSubscriptionState Inspect() =>
+        _manager.Inspect(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName);
 }

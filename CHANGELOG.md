@@ -9,6 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **One-click revert now restores only what the one-click run itself created
+  (engineering review OC-01)**: the revertable-step list collected every
+  succeeded step, so reverting disabled WMI subscriptions and deleted the game
+  power plan that had *already* been enabled before the run, and `Revert` took
+  the *current* game list, making the restore scope depend on the configuration
+  at revert time rather than at one-click time. `Enable` now reads each
+  object's pre-state first (subscription three-part chain via a read-only
+  `Inspect` on both subscription use cases, power-plan existence by the fixed
+  GUID via `PowerPlanService.GamePlanExists`) and classifies each step as
+  `Changed` or `AlreadyApplied`: an already-complete subscription or an
+  already-existing plan stays out of the revert set (rebuilding drifted content
+  toward the current configuration and re-activating an existing plan are
+  convergence, not creation — restoring foreign/old content would be
+  re-converged by the next startup reconciliation anyway). A failed pre-state
+  query counts as "possibly pre-existing" and is never reverted (better to
+  under-revert, which the toggle can still do, than to disable the user's
+  existing automation), and failed/skipped steps never enter the revert set.
+  The result carries a captured `OneClickRevertPlan` (revertable steps plus a
+  snapshot of the Enable-time game list), `Revert` accepts only that plan, and
+  the page no longer re-reads settings at revert time — games added after the
+  run are outside the restore scope by construction; per-value IFEO snapshots
+  (full "back to pre-one-click" state) remain with the snapshot/restore feature
+  candidate. Covered by 7 net new deterministic cases (Core: pre-existing
+  subscriptions / plan not reverted including foreign content and unknown
+  pre-state, failed/skipped steps excluded, plan carries the Enable-time list;
+  App: revert keeps a pre-existing subscription and plan, games added after the
+  run are not restored). No system-write path changed, so real-WMI /
+  real-power-plan revert evidence rides the next isolated-VM batch (open-risk
+  item 25). The same batch also widened the retry window of one load-retry
+  timing test (CFG-01) that intermittently mis-reported under full-suite load —
+  first-fail-then-recover semantics unchanged. (2026-10-24)
 - **IFEO priority status no longer confuses "a value exists" with "this tool wrote
   it" (engineering review IFEO-01)**: the per-game status returned `On=true`
   whenever either `CpuPriorityClass` or `IoPriority` existed — including values
