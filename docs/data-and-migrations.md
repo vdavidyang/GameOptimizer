@@ -10,7 +10,7 @@
 | GUI 日志 | `%ProgramData%\GameOptimizer\logs\gui.log` | GUI 进程 |
 | Worker 日志 | `%ProgramData%\GameOptimizer\logs\worker.log` | WMI Worker 与维护命令 |
 | 优化事件记录 | `%ProgramData%\GameOptimizer\logs\optimize-events.jsonl` | Worker 回调追加；GUI 只读（FEAT-01） |
-| IFEO 快照 | `HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup` | Windows 适配器用于恢复本工具写入的值 |
+| IFEO 快照 | `HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup`（64 位视图） | Windows 适配器用于恢复本工具写入的值；安装器的 `InstallDir` / 卸载项同在此视图（INS-01），旧版 32 位 `WOW6432Node` 键在安装 / 卸载时按精确名清理 |
 | 原活动电源方案 | 由 `PowerPlanStateStore` 保存 | 删除本工具方案时用于还原 |
 
 `ProgramDataLocations` 为 App 和 Worker 提供统一路径。安装器将 ACL 设置为 SYSTEM / Administrators 完全控制、Users 只读 / 执行，并关闭继承。首次运行供应器仅在创建目录时应用此 ACL，不会修复已存在目录的 ACL。安装器的 `icacls` 与供应器的 `CreateHardenedSecurity` 都**声明**继承适用于容器与子对象（`(OI)(CI)` / `ObjectInherit`），按该声明，后来才首次写入 `logs\` 的文件（如优化事件记录）应取得同一加固口径、无需逐文件设置；这条继承关系本身尚未在真机取证，取证点见 [开放风险登记表条目 11](development/open-risks.md)。
@@ -169,7 +169,8 @@ sequenceDiagram
 
 - IFEO 快照保存 `CpuPriorityClass`、`IoPriority` 的原始存在状态、值和注册表类型。还原只改这两个值；没有本工具备份时不视为本工具拥有。
 - 电源计划服务在激活本工具方案前保存当前活动方案；移除时优先恢复仍然存在的原方案，否则按实现规则回退“平衡”。若无法读取当前活动方案，则取消删除。
-- 删除二进制前，Worker 卸载用例先精确删除本工具 WMI 订阅、还原 IFEO 快照并删除本工具电源方案。
-- 随后安装器询问是否删除 ProgramData 配置和日志。选择“否”会保留，以便重装沿用配置。
+- 删除二进制前，Worker 卸载用例先精确删除本工具 WMI 订阅、还原 IFEO 快照并删除本工具电源方案，最后**再读一次现网**确认两条订阅都不存在（残留或查询失败都算失败）。
+- 清理任一步失败时，安装器**保留全部程序文件与 Worker**、卸载注册表项和快捷方式并以退出码 `1` 中止（避免残留订阅指向已删除的回调程序），修好原因后重跑卸载即可；只有显式 `/FORCE` 才强行删除。
+- 清理成功后安装器删除程序文件与 32 / 64 位两个注册表视图中的本工具键，随后询问是否删除 ProgramData 配置和日志。选择“否”会保留，以便重装沿用配置。
 
 系统对象的所有权规则见[Windows 系统集成](system-integration.md)；恢复排查见[故障排查](troubleshooting.md)。

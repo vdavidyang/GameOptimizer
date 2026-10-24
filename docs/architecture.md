@@ -110,7 +110,7 @@ sequenceDiagram
 - App 与 Worker 共享同一配置；Worker 不依赖交互用户配置文件。
 - 系统写入范围为 IFEO `PerfOptions`、WMI 永久订阅、进程调度 / 亲和性和电源计划。
 - 产品不读写游戏内存。Cross 缓存清理是用户主动发起、受目标路径校验保护的文件操作；不得扩大为游戏安装目录或配置目录清理。
-- 卸载用例清理本工具订阅、还原本工具拥有的 IFEO 值、删除本工具电源计划；配置和日志由安装器按用户选择保留或删除。
+- 卸载用例清理本工具订阅、还原本工具拥有的 IFEO 值、删除本工具电源计划，并复核两条订阅确实已移除（残留或查不清即失败，安装器据此保留 Worker）；配置和日志由安装器按用户选择保留或删除。
 
 ## 入口与关键配置
 
@@ -132,7 +132,7 @@ sequenceDiagram
 | `src/GameOptimizer.Windows/IO/DataDirectoryAclInspector.cs` | 数据目录 ACL 只读检查（FEAT-04）：读 DACL 判定与安装器 `icacls` 同基线的加固口径，ACE 判定为 internal 纯函数（确定性测试对齐 `DataDirectoryProvisioner.CreateHardenedSecurity`） |
 | `src/GameOptimizer.App/Pages/SettingsExportDialog.xaml(.cs)` / `SettingsImportDialog.xaml(.cs)` | 导出内容预览 / 导入差异预览对话框（确认前不写盘；文件位置选择由 `GamePriorityPage` 的 WinUI 选择器完成） |
 | `src/GameOptimizer.Core/Domain/KnownIdentifiers.cs` | 稳定 WMI / 电源计划标识；升级兼容名称不得随意改动 |
-| `src/Installer/GameOptimizer.nsi` | 安装、升级、ACL、快捷方式和卸载流程 |
+| `src/Installer/GameOptimizer.nsi` | 安装、升级、运行中程序门禁、ACL、快捷方式、注册表双视图和卸载流程 |
 | `scripts/build-winui.ps1` | Release 构建、测试、发布和可选 NSIS 打包 |
 | `.github/workflows/build-release.yml` | CI 构建与 tag Release 打包 |
 | `global.json` | .NET SDK 基线（10.0.400 及配置的 roll-forward） |

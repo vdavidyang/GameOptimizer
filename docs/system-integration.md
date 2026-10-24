@@ -102,7 +102,7 @@ Worker 每次只接收一个固定命令：
 | `optimize-anticheat` | WMI 回调；设置反作弊进程优先级并绑定末核 |
 | `optimize-game-affinity` | WMI 回调；从进程当前亲和性掩码清除核心 0 |
 | `migrate-wmi` | NSIS 升级路径；把旧脚本订阅迁移为 Worker 回调 |
-| `uninstall` | NSIS 卸载路径；移除本工具 WMI 订阅、还原 IFEO 值、删除本工具电源计划 |
+| `uninstall` | NSIS 卸载路径；移除本工具 WMI 订阅、还原 IFEO 值、删除本工具电源计划，并在收尾复核两条订阅确实已不存在（任一步失败即退出 `1`，安装器据此保留 Worker） |
 | `selfcheck` | 只读诊断：版本 / 运行身份 / 系统能力（含 >64 判定）/ 两类订阅三要素 / IFEO 备份 / 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源与警告，逐节写入 `worker.log`（FEAT-04：经 `IWorkerUseCases` 与 App 生成报告共用同一只读聚合用例；报告产出即退出码 0，分节失败只在日志如实留痕） |
 | `--version` | 输出 Worker 版本 |
 
@@ -116,7 +116,14 @@ Worker 每次只接收一个固定命令：
 
 App 启动时，程序在窗口显示前导入旧用户设置（仅当机器级配置不存在），随后后台执行旧 WMI 迁移，并按最终配置核对已启用订阅 —— WQL 与回调命令行一致时只读跳过，不一致时重建；每次启动都执行（MIG-01 定案）。因此 WMI 迁移分两层：安装器执行的是**安全门迁移**（查询可能基于内置默认，仅用于保住回调链路并门控旧入口文件删除），App 启动按导入 → 迁移 → 核对的冻结顺序收敛，保证最终 WQL 与最终配置一致。契约详见[数据与迁移](data-and-migrations.md)。
 
-删除安装文件前，NSIS 调用 `Worker.exe uninstall`。Worker 先移除本工具两条订阅、还原本工具拥有的 IFEO 值并删除本工具电源计划；安装器再删除程序并询问是否删除 ProgramData 配置与日志。用户选择保留时数据保留。
+删除安装文件前，NSIS 调用 `Worker.exe uninstall`。Worker 先移除本工具两条订阅、还原本工具拥有的 IFEO 值并删除本工具电源计划，最后**独立复核**两条订阅都不存在于 `root\subscription`（`UninstallCleanupService` 的收尾步骤，INS-01 定案）：移除调用报成功不等于现网干净，残留或查询失败（"无法确认"）都计入失败。全部步骤成功才退出 `0`；安装器再删除程序并询问是否删除 ProgramData 配置与日志，用户选择保留时数据保留。
+
+### 安装器与卸载器的门禁（INS-01 定案）
+
+- **运行中的程序先关闭**：安装、升级、卸载都会先检测 `GameOptimizer.App.exe` / `GameOptimizer.Worker.exe`（`tasklist` 按映像名过滤 + `findstr` 精确匹配，判定与显示语言无关）。交互模式弹"请关闭后重试"（`MB_RETRYCANCEL`，10 次上限）；静默模式请求 App 正常退出（`taskkill` 不带 `/F`，因此 App 自己的关闭保护仍然生效——正在进行的启动维护会先完成）并最多等待 30 秒。等不到即中止并返回退出码 `3`：不覆盖运行中的文件，也不强制结束用户程序。Worker 是无界面的短命回调进程，只等待、不关闭。
+- **清理失败不删 Worker**：`Worker.exe uninstall` 退出码非 0 时，安装器**保留全部程序文件（含 Worker）、卸载注册表项与快捷方式**，给出日志路径、常见原因与重跑说明后以退出码 `1` 中止。理由：删掉 Worker 会让残留订阅的回调永久断链，用户失去自动优化且没有修复入口（App 已不在）。清理步骤幂等，修好原因后重跑卸载即可；确认要放弃残留订阅的修复能力时才用 `Uninstall.exe /FORCE`（此时如实说明后果）。静默模式不弹窗，只留日志与退出码。
+- **注册表视图统一为 64 位**：`InstallDir` 与卸载项写在 `HKLM\SOFTWARE\GameOptimizer` / `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer` 的 64 位视图，与 App / Worker 写的 `PerfOptionsBackup` / `PowerPlan` 同一处。覆盖升级仍兼容旧版 32 位安装器：`.onInit` 先读 64 位视图、再读 `WOW6432Node`，安装成功后按精确名清理旧键（`DeleteRegValue` + `DeleteRegKey /ifempty`），卸载时两个视图各清一次，因此 32 / 64 位都不会留下空壳（开放风险 5 由此关闭）。
+- **不依赖 PowerShell**：安装器只用系统自带命令（`icacls` / `tasklist` / `findstr` / `taskkill`）与 Worker 的退出码，WMI 相关判断全部留在 Worker 侧。
 
 ## Cross 缓存清理
 

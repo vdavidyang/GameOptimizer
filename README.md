@@ -120,11 +120,12 @@
 > 旧 `optimizer.log` 留在原位不迁移；新日志一律写入 `%ProgramData%\GameOptimizer\logs`。
 
 ### 卸载
-从"设置 → 应用"或开始菜单卸载快捷方式执行，卸载过程会：
+从"设置 → 应用"或开始菜单卸载快捷方式执行（执行前请先关闭工具本身；安装 / 升级 / 卸载都会检测运行中的程序，交互模式提示关闭后重试，不会在运行中覆盖文件），卸载过程会：
 
-1. **清理系统状态**（删除文件前，由 Worker 完成）：移除本工具创建的两条 WMI 订阅、按备份精确还原 IFEO 优先级、删除游戏专用电源计划并恢复原活动方案；失败会如实提示，详见 `worker.log`
-2. 删除安装目录、快捷方式、卸载注册表项，并清理旧版遗留的用户级环境变量 `GameOptimizerDataDir`
-3. **询问是否删除用户数据**：`%ProgramData%\GameOptimizer`（游戏列表、日志）默认保留，选"是"才删除
+1. **清理系统状态**（删除文件前，由 Worker 完成）：移除本工具创建的两条 WMI 订阅、按备份精确还原 IFEO 优先级、删除游戏专用电源计划并恢复原活动方案，最后再核对一次两条订阅确实已不存在
+2. **清理失败则保留全部程序文件**（含后台 Worker）与卸载入口，并给出日志路径与重试说明——避免残留订阅指向一个已被删除的程序；修好原因后重跑卸载即可（清理步骤幂等）。确认要放弃修复能力才用 `"<安装目录>\Uninstall.exe" /FORCE`
+3. 清理成功后删除安装目录、快捷方式、卸载注册表项（32 / 64 位视图都清），并清理旧版遗留的用户级环境变量 `GameOptimizerDataDir`
+4. **询问是否删除用户数据**：`%ProgramData%\GameOptimizer`（游戏列表、日志）默认保留，选"是"才删除
 
 ## 🔧 优化原理
 
@@ -175,7 +176,7 @@ pwsh scripts/build-winui.ps1
 | 文件 | 作用 |
 | --- | --- |
 | `scripts/build-winui.ps1` | 构建 / 测试 / 发布 / 打包 NSIS（版本取 git tag，无 tag 回退 `1.0.0`） |
-| `src/Installer/GameOptimizer.nsi` | NSIS 安装脚本：安装到 `$PROGRAMFILES64`（即 `C:\Program Files\GameOptimizer`，旧版覆盖升级沿用原目录）、加固 `%ProgramData%` ACL、升级迁移与卸载清理 |
+| `src/Installer/GameOptimizer.nsi` | NSIS 安装脚本：安装到 `$PROGRAMFILES64`（即 `C:\Program Files\GameOptimizer`，旧版覆盖升级沿用原目录）、加固 `%ProgramData%` ACL、运行中程序门禁、双视图注册表清理、升级迁移与卸载清理 |
 | `scripts/check-repo-hygiene.ps1` | 仓库卫生门禁（禁止提交构建产物 / 临时日志） |
 | `tests/GameOptimizer.Core.Tests` | 纯 .NET 单元测试（任何机器可跑） |
 | `tests/GameOptimizer.App.Tests` | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统 |

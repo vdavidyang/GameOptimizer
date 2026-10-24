@@ -8,15 +8,29 @@
 ; 机器级数据目录：%ProgramData%\GameOptimizer（SYSTEM / Administrators 完全控制，Users 只读）。
 ;
 ; 升级路径（P6）：全新安装默认使用 64 位程序目录 $PROGRAMFILES64；旧版安装通过同一
-; InstallDir 注册表键（Software\GameOptimizer）被 InstallDirRegKey 沿用，因此覆盖升级
+; InstallDir 注册表键（Software\GameOptimizer）被沿用，因此覆盖升级
 ; 落在原目录、不会强制搬迁。安装段在 migrate-wmi 成功后
 ; 清理旧版 PowerShell / WPF 入口文件（见下），失败则原样保留以便回退。
+;
+; 归属与门禁（INS-01 定案）：
+;   1) 注册表视图统一为 64 位（SetRegView 64）：InstallDir 与卸载项与 App / Worker 写的
+;      PerfOptionsBackup / PowerPlan 同在 HKLM\SOFTWARE\GameOptimizer 的 64 位视图，不再分裂成
+;      WOW6432Node 与 64 位两处；旧版 32 位安装器写的键在安装 / 卸载时按精确名清理（开放风险 5 闭环）。
+;   2) 安装 / 升级 / 卸载前检测本工具的程序是否在运行：交互模式提示用户关闭并重试，
+;      静默模式请求正常退出后有限等待；仍不退出则中止并返回退出码 3（不覆盖运行中的文件）。
+;   3) 卸载清理失败时**保留安装文件与 Worker** 并给出恢复指引：删掉 Worker 会让残留的 WMI 订阅
+;      指向不存在的回调目标（永久断链、自动优化失效且没有修复入口）。显式 "/FORCE" 才强制删除。
+;   4) 卸载前由 Worker 复核两条订阅确已不存在（Core 用例的收尾校验），失败即走第 3 条。
 
 Unicode true ; 以 UTF-8 处理含中文的脚本（避免 Bad text encoding）
 
 !ifndef VERSION
   !define VERSION "1.0.0"
 !endif
+
+; 安装器 / 卸载器退出码（唯一出口值，供无人值守安装与验收脚本判定）
+!define EXIT_CLEANUP_FAILED 1   ; 卸载清理未完成，已保留安装文件（未删除任何程序文件）
+!define EXIT_INSTANCE_RUNNING 3 ; 检测到本工具的程序仍在运行，安装 / 升级 / 卸载未开始
 
 ; 项目根目录：优先使用命令行传入的 /DROOT（build-winui.ps1 / CI 提供绝对路径），
 ; 否则回退当前工作目录（需从仓库根运行 makensis）。
@@ -37,17 +51,18 @@ Unicode true ; 以 UTF-8 处理含中文的脚本（避免 Bad text encoding）
 
 ; ----------------------------- 头文件 -----------------------------
 !include "MUI2.nsh"
-!include "LogicLib.nsh" ; ${If} 判断 icacls 退出码
+!include "LogicLib.nsh" ; ${If} 判断 icacls 退出码与卸载清理结局
 
-Var DataDir ; %ProgramData% 路径（安装/卸载段共用）
+Var DataDir      ; %ProgramData% 路径（安装/卸载段共用）
+Var ForceMode    ; "1" = 显式 /FORCE（卸载清理失败也强制删除安装文件）
+Var RunningImage ; 检测阶段发现的运行中映像名（空 = 本工具没有程序在运行）
 
 ; ----------------------------- 基本信息 -----------------------------
 Name "GameOptimizer ${VERSION}"
 OutFile "${OUTFILE}"
-; 全新安装进入 64 位程序目录；从旧版覆盖升级时 InstallDirRegKey 会沿用旧的 InstallDir，
+; 全新安装进入 64 位程序目录；覆盖升级沿用注册表里的原安装目录（由 .onInit 双视图解析），
 ; 因此旧版本安装目录保持不变，不会被强制搬迁。
 InstallDir "$PROGRAMFILES64\GameOptimizer"
-InstallDirRegKey HKLM "Software\GameOptimizer" "InstallDir"
 RequestExecutionLevel admin ; 写入 Program Files / HKLM / ProgramData ACL 需要管理员
 SetCompressor /SOLID lzma
 
@@ -67,8 +82,186 @@ SetCompressor /SOLID lzma
 
 !insertmacro MUI_LANGUAGE "SimpChinese"
 
+; ----------------------------- 初始化 -----------------------------
+Function .onInit
+  ; 注册表视图统一为 64 位（INS-01）：本工具的系统状态（IFEO 备份 PerfOptionsBackup、电源计划记录
+  ; PowerPlan）由 64 位的 App / Worker 写在 HKLM\SOFTWARE\GameOptimizer 的 64 位视图；InstallDir 与
+  ; 卸载项也放同一视图，避免同名键分裂成 WOW6432Node 与 64 位两处（旧版 32 位安装器的后果：
+  ; 卸载后 64 位视图残留空壳，见开放风险 5）。
+  SetRegView 64
+
+  ; 覆盖升级沿用原安装目录：先认本版本的 64 位视图，再认旧版的 32 位视图；都没有（全新安装）时
+  ; 保留 InstallDir 的默认值 $PROGRAMFILES64\GameOptimizer。不用 InstallDirRegKey —— 它在
+  ; .onInit 之前执行，读不到这里设定的视图，旧版目录会因此丢失。
+  ReadRegStr $0 HKLM "Software\GameOptimizer" "InstallDir"
+  SetRegView 32
+  ReadRegStr $1 HKLM "Software\GameOptimizer" "InstallDir"
+  SetRegView 64
+  StrCmp $0 "" 0 onInit_use_64
+  StrCmp $1 "" onInit_done
+  StrCpy $INSTDIR $1
+  Goto onInit_done
+onInit_use_64:
+  StrCpy $INSTDIR $0
+onInit_done:
+
+  ; 显式 /FORCE：卸载清理失败时也删除安装文件（放弃残留订阅的修复能力，只由用户主动要求）。
+  Call ParseForceSwitch
+FunctionEnd
+
+; ----------------------------- 运行中程序检测 -----------------------------
+; 安装 / 升级 / 卸载前确认本工具没有程序在运行（INS-01）。覆盖运行中的 exe 会失败或留下半更新；
+; 在订阅仍存在时删除 Worker 会让 WMI 回调永久断链。安装器与卸载器是两个可执行文件，
+; 函数必须各编译一份，因此用宏写一遍、按前缀展开两次。
+!macro WriteInstanceGuardFunctions FUNCTION_PREFIX LABEL_PREFIX
+  ; 解析命令行里的 "/FORCE"（大小写不敏感，只认独立的 /FORCE 开关），输出 $ForceMode = "1" / "0"。
+  ; 不用 FileFunc 的 ${GetOptions}：它靠"人造函数"实现，卸载器需要 un. 版本的同一段逻辑，
+  ; 手写一遍更可控，也不额外依赖头文件。
+  Function ${FUNCTION_PREFIX}ParseForceSwitch
+    Push $R1
+    Push $R2
+    Push $R3
+    Push $R4
+    StrCpy $ForceMode 0
+    StrCpy $R1 $CMDLINE
+    StrCpy $R2 ""  ; 当前按空格切出的 token
+    StrCpy $R3 0   ; 字符索引
+  ${LABEL_PREFIX}parse_loop:
+    StrCpy $R4 $R1 1 $R3
+    StrCmp $R4 "" ${LABEL_PREFIX}parse_last
+    StrCmp $R4 " " ${LABEL_PREFIX}parse_flush
+    StrCpy $R2 "$R2$R4"
+    IntOp $R3 $R3 + 1
+    Goto ${LABEL_PREFIX}parse_loop
+  ${LABEL_PREFIX}parse_flush:
+    StrCmp $R2 "/FORCE" 0 ${LABEL_PREFIX}parse_next
+    StrCpy $ForceMode 1
+    Goto ${LABEL_PREFIX}parse_done
+  ${LABEL_PREFIX}parse_next:
+    StrCpy $R2 ""
+    IntOp $R3 $R3 + 1
+    Goto ${LABEL_PREFIX}parse_loop
+  ${LABEL_PREFIX}parse_last:
+    StrCmp $R2 "/FORCE" 0 ${LABEL_PREFIX}parse_done
+    StrCpy $ForceMode 1
+  ${LABEL_PREFIX}parse_done:
+    Pop $R4
+    Pop $R3
+    Pop $R2
+    Pop $R1
+  FunctionEnd
+
+  ; 输入 $R0 = 映像名；输出 $R0 = "1" 正在运行 / "0" 未运行。
+  ; 判定语言无关：tasklist 按映像名过滤，findstr 精确匹配（本地化的"没有运行的任务"提示不含映像名）。
+  Function ${FUNCTION_PREFIX}IsProcessRunning
+    Push $R1
+    Push $R2
+    Push $R3
+    StrCpy $R3 $R0 ; 待查映像名（$R0 之后要放返回值）
+    nsExec::ExecToStack 'cmd /c tasklist /FI "IMAGENAME eq $R3" /NH | findstr /I /C:"$R3"'
+    Pop $R1 ; nsExec 退出码 = findstr 退出码（0 命中 / 1 未命中 / 其它 = 无法判定，按未运行继续）
+    Pop $R2 ; stdout（不使用）
+    StrCpy $R0 0
+    StrCmp $R1 "0" 0 ${LABEL_PREFIX}check_negative
+    StrCpy $R0 1
+    Goto ${LABEL_PREFIX}probe_done
+  ${LABEL_PREFIX}check_negative:
+    StrCmp $R1 "1" ${LABEL_PREFIX}probe_done 0
+    DetailPrint "警告：无法确认 $R3 是否在运行（tasklist / findstr 退出码 $R1），按未运行继续。"
+  ${LABEL_PREFIX}probe_done:
+    Pop $R3
+    Pop $R2
+    Pop $R1
+  FunctionEnd
+
+  ; 输出 $RunningImage（空 = 没有本工具的程序在运行；App 优先于 Worker，提示文案更有指向性）。
+  Function ${FUNCTION_PREFIX}FindRunningInstance
+    StrCpy $RunningImage ""
+    StrCpy $R0 "GameOptimizer.App.exe"
+    Call ${FUNCTION_PREFIX}IsProcessRunning
+    StrCmp $R0 "1" ${LABEL_PREFIX}app_running
+    StrCpy $R0 "GameOptimizer.Worker.exe"
+    Call ${FUNCTION_PREFIX}IsProcessRunning
+    StrCmp $R0 "1" ${LABEL_PREFIX}worker_running
+    Return
+  ${LABEL_PREFIX}app_running:
+    StrCpy $RunningImage "GameOptimizer.App.exe"
+    Return
+  ${LABEL_PREFIX}worker_running:
+    StrCpy $RunningImage "GameOptimizer.Worker.exe"
+  FunctionEnd
+
+  ; 请求 App 正常退出（taskkill 不带 /F = 发送 WM_CLOSE，走应用自己的关闭保护）。
+  ; Worker 是无界面的短命回调进程，没有可关闭的窗口，只能等待其自然结束。
+  Function ${FUNCTION_PREFIX}RequestGracefulClose
+    Push $R1
+    Push $R2
+    nsExec::ExecToStack 'cmd /c taskkill /IM GameOptimizer.App.exe'
+    Pop $R1
+    Pop $R2
+    DetailPrint "已请求正在运行的 App 正常退出（taskkill 退出码 $R1）。"
+    Pop $R2
+    Pop $R1
+  FunctionEnd
+
+  ; 保证没有本工具的程序在运行；做不到就带着退出码中止（不覆盖、不删除运行中的文件）。
+  Function ${FUNCTION_PREFIX}EnsureInstancesClosed
+    Call ${FUNCTION_PREFIX}FindRunningInstance
+    StrCmp $RunningImage "" ${LABEL_PREFIX}instances_ok
+
+    IfSilent ${LABEL_PREFIX}silent 0
+
+    ; 交互模式：明确提示 + 用户重试；10 次仍不退出即中止（不让无人值守的脚本无限等待）。
+    StrCpy $0 0
+  ${LABEL_PREFIX}prompt:
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION|MB_SETFOREGROUND "检测到 GameOptimizer 正在运行：$\r$\n$\r$\n    $RunningImage$\r$\n$\r$\n安装 / 升级 / 卸载需要替换该程序的文件，运行中继续会留下半更新或断链的 WMI 回调。请先关闭它，再点击「重试」继续；点「取消」将中止本操作（不会改动任何文件）。" /SD IDCANCEL IDRETRY ${LABEL_PREFIX}retry
+    DetailPrint "已取消：$RunningImage 仍在运行，本次操作未开始。"
+    SetErrorLevel ${EXIT_INSTANCE_RUNNING}
+    Quit
+  ${LABEL_PREFIX}retry:
+    Call ${FUNCTION_PREFIX}RequestGracefulClose
+    Sleep 1000
+    Call ${FUNCTION_PREFIX}FindRunningInstance
+    StrCmp $RunningImage "" ${LABEL_PREFIX}instances_ok
+    IntOp $0 $0 + 1
+    IntCmp $0 10 ${LABEL_PREFIX}give_up ${LABEL_PREFIX}prompt ${LABEL_PREFIX}prompt
+  ${LABEL_PREFIX}give_up:
+    DetailPrint "已中止：多次请求后 $RunningImage 仍在运行。"
+    SetErrorLevel ${EXIT_INSTANCE_RUNNING}
+    Quit
+
+    ; 静默模式无法交互：请求正常退出并有限等待，仍不退出则中止（绝不强制结束用户程序）。
+  ${LABEL_PREFIX}silent:
+    DetailPrint "检测到 $RunningImage 正在运行：已请求其退出，最多等待 30 秒。"
+    Call ${FUNCTION_PREFIX}RequestGracefulClose
+    StrCpy $0 0
+  ${LABEL_PREFIX}wait:
+    Sleep 1000
+    Call ${FUNCTION_PREFIX}FindRunningInstance
+    StrCmp $RunningImage "" ${LABEL_PREFIX}instances_ok
+    IntOp $0 $0 + 1
+    IntCmp $0 30 ${LABEL_PREFIX}silent_give_up ${LABEL_PREFIX}wait ${LABEL_PREFIX}wait
+  ${LABEL_PREFIX}silent_give_up:
+    DetailPrint "已中止：$RunningImage 仍在运行（静默模式不会强制结束用户程序）。请关闭 GameOptimizer 后重新运行。"
+    SetErrorLevel ${EXIT_INSTANCE_RUNNING}
+    Quit
+
+  ${LABEL_PREFIX}instances_ok:
+    Return
+  FunctionEnd
+!macroend
+
+!insertmacro WriteInstanceGuardFunctions "" ""
+!insertmacro WriteInstanceGuardFunctions "un." "un_"
+
 ; ----------------------------- 安装段 -----------------------------
 Section "Main" SEC01
+  ; 注册表视图：与 .onInit 一致（InstallDir / 卸载项 / 状态键都在 64 位视图）
+  SetRegView 64
+
+  ; 覆盖安装 / 升级前确认没有程序在运行（INS-01）：运行中的 exe 无法被替换。
+  Call EnsureInstancesClosed
+
   SetOutPath "$INSTDIR"
   ; GUI（WinUI 3）自包含发布产物（含 Windows App SDK Runtime，无需另装组件）
   File /r "${APP_PUBLISH}\*.*"
@@ -86,6 +279,16 @@ Section "Main" SEC01
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "NoModify" 1
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "NoRepair" 1
   WriteUninstaller "$INSTDIR\Uninstall.exe"
+
+  ; 旧版 32 位安装器把 InstallDir 与卸载项写在 WOW6432Node；本版本统一写 64 位视图（见 .onInit）。
+  ; 只清理旧位置的本工具精确键 / 值，且放在新键写入之后 —— 中途失败时旧注册信息仍然有效。
+  ; 键本身只在为空时删除：PerfOptionsBackup / PowerPlan 在 64 位视图，不受影响。
+  ; 不清理的话，"程序和功能"会出现两条同名记录，卸载后 32 位视图还会留一层空壳。
+  SetRegView 32
+  DeleteRegValue HKLM "Software\GameOptimizer" "InstallDir"
+  DeleteRegKey /ifempty HKLM "Software\GameOptimizer"
+  DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer"
+  SetRegView 64
 
   ; 机器级数据目录：SYSTEM / Administrators 完全控制，Users 只读，禁用继承。
   ; 使用 SID 写法（*S-1-5-18 等），跨语言环境一致。GUI（管理员）与 Worker（SYSTEM）可写，
@@ -141,15 +344,39 @@ SectionEnd
 
 ; ----------------------------- 卸载段 -----------------------------
 Section "Uninstall"
+  SetRegView 64
+  ExpandEnvStrings $DataDir "%ProgramData%"
+
+  ; 显式 /FORCE（卸载器是独立可执行文件，必须自己解析一次命令行）
+  Call un.ParseForceSwitch
+
+  ; 卸载前确认 App / Worker 不在运行（INS-01）：既要能删除文件，也要避免 App 在本段的
+  ; 订阅清理之后把订阅按配置重新建回来。
+  Call un.EnsureInstancesClosed
+
   ; P4 卸载策略：删除文件前先清理本工具创建的系统级状态（此时 Worker 仍在磁盘上）：
   ;   1) 两条稳定命名 WMI 订阅 —— 回调指向将被删除的 Worker，必须移除，否则永久断链；
   ;   2) 恢复本工具写入的 IFEO 优先级（按备份精确还原原始值/类型）；
-  ;   3) 删除游戏专用电源计划并优先恢复记录的原活动方案。
-  ; 清理失败不阻塞卸载，但如实提示（详见数据目录 logs\worker.log）。
+  ;   3) 删除游戏专用电源计划并优先恢复记录的原活动方案；
+  ;   4) 收尾再读一次现网，确认两条订阅确已不存在（INS-01 定案的卸载后校验）。
+  ; 任一步失败都按"清理未完成"处理（见下面的分支）。
   DetailPrint "正在清理 WMI 订阅、IFEO 优先级与游戏电源计划..."
   ExecWait '"$INSTDIR\Worker\GameOptimizer.Worker.exe" uninstall' $0
   ${If} $0 != 0
-    DetailPrint "警告：系统状态清理未全部完成（退出码 $0），可能残留 WMI 订阅，请查看数据目录 logs\worker.log。"
+    ${If} $ForceMode == 1
+      ; 用户显式要求强制删除：如实说明后果，不再保留文件。
+      DetailPrint "已指定 /FORCE：忽略清理失败（退出码 $0）继续卸载。"
+      DetailPrint "警告：残留的 WMI 订阅将指向已删除的 Worker，自动优化会失效且没有界面入口；手工清理方式见 docs/troubleshooting.md。"
+    ${Else}
+      ; 默认保留安装文件（含 Worker）：删掉 Worker 会让残留订阅的回调永久断链，
+      ; 用户失去自动优化且没有修复入口。保留后可直接重跑卸载重试（清理步骤幂等）。
+      DetailPrint "卸载中止：系统状态清理未全部完成（退出码 $0），已保留安装文件与 Worker。"
+      ${IfNot} ${Silent}
+        MessageBox MB_ICONSTOP|MB_OK "系统状态清理未全部完成，卸载已中止。$\r$\n$\r$\n为避免 WMI 订阅指向已删除的 Worker（自动优化会永久失效且没有修复入口），本次没有删除任何程序文件：$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\n处理步骤：$\r$\n1. 查看日志：$DataDir\GameOptimizer\logs\worker.log$\r$\n2. 解决其中记录的失败原因（常见：WMI 服务被停用、权限不足、电源计划无法读取）$\r$\n3. 重新运行卸载 —— 本操作幂等，已清理的部分不会重复$\r$\n$\r$\n确认要强制删除（放弃残留订阅的修复能力）：$\r$\n$\"$INSTDIR\Uninstall.exe$\" /FORCE"
+      ${EndIf}
+      SetErrorLevel ${EXIT_CLEANUP_FAILED}
+      Quit
+    ${EndIf}
   ${EndIf}
 
   ; 删除安装目录（含 Worker）
@@ -163,9 +390,17 @@ Section "Uninstall"
   Delete "$DESKTOP\GameOptimizer.lnk"
   Delete "$DESKTOP\鱼腥味的游戏优化工具箱.lnk"
 
-  ; 删除卸载注册表项
+  ; 删除卸载注册表项（64 位视图：本版本与 App / Worker 的状态键同视图）
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer"
   DeleteRegKey HKLM "Software\GameOptimizer"
+
+  ; 再清一次旧版 32 位安装器写在 WOW6432Node 的同名键（覆盖升级后可能残留），
+  ; 使 32 / 64 位两个视图都不留空壳（开放风险 5）。
+  SetRegView 32
+  DeleteRegValue HKLM "Software\GameOptimizer" "InstallDir"
+  DeleteRegKey /ifempty HKLM "Software\GameOptimizer"
+  DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer"
+  SetRegView 64
 
   ; 清理旧版（PowerShell 版）安装时写入的用户级数据目录环境变量（HKCU\Environment）。
   ; 新栈不再读取它（数据目录固定为 %ProgramData%\GameOptimizer）；该变量按用户存储，
@@ -174,7 +409,6 @@ Section "Uninstall"
   SendMessage ${MY_HWND_BROADCAST} ${MY_WM_WININICHANGE} 0 "STR:Environment" /TIMEOUT=5000
 
   ; 用户数据（%ProgramData%\GameOptimizer 的配置与日志）默认保留；由用户选择是否删除。
-  ExpandEnvStrings $DataDir "%ProgramData%"
   MessageBox MB_YESNO|MB_DEFBUTTON2 "是否同时删除用户配置与日志？$\r$\n$\r$\n$DataDir\GameOptimizer$\r$\n$\r$\n选「否」保留数据（推荐：重装时可沿用游戏列表配置）。" IDYES deleteData
   Goto afterData
 deleteData:

@@ -1,6 +1,7 @@
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.PowerPlan;
+using GameOptimizer.Core.Status;
 
 namespace GameOptimizer.Core.Maintenance;
 
@@ -18,6 +19,8 @@ public sealed record UninstallResult(bool Succeeded, IReadOnlyList<UninstallStep
 /// - 电源计划：删除游戏专用方案并优先恢复记录的原活动方案（PowerPlanService.Remove）；
 /// - 用户数据（games.json、日志）不在本用例处理范围 —— 由安装程序按用户选择保留或删除。
 /// 全部步骤幂等：对象不存在视为成功。
+/// **收尾校验（INS-01）**：移除之后再读一次现网状态，确认两条订阅都不存在；残留或查询失败即
+/// 整体失败 —— 安装器据此保留 Worker，不让"回调指向已删除的程序"这种永久断链被当成卸载成功。
 /// </summary>
 public sealed class UninstallCleanupService
 {
@@ -31,6 +34,13 @@ public sealed class UninstallCleanupService
         _ifeo = ifeo;
         _powerPlan = powerPlan;
     }
+
+    /// <summary>本工具拥有的两条订阅（呈现名 + filter / consumer 精确名称）。</summary>
+    private static readonly (string Label, string FilterName, string ConsumerName)[] OwnedSubscriptions =
+    [
+        ("反作弊自动优化", KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName),
+        ("游戏 CPU 相关性", KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName),
+    ];
 
     public UninstallResult Run()
     {
@@ -47,7 +57,38 @@ public sealed class UninstallCleanupService
         var powerPlan = _powerPlan.Remove();
         steps.Add(new UninstallStepResult("删除游戏电源计划并恢复原活动方案", powerPlan.Succeeded, powerPlan.Error ?? powerPlan.Message));
 
+        steps.Add(VerifySubscriptionsRemoved());
+
         return new UninstallResult(steps.All(s => s.Succeeded), steps);
+    }
+
+    /// <summary>
+    /// 卸载后校验：两条订阅都不应再存在（INS-01）。
+    /// 移除调用"报告成功"不等于现网真的干净 —— 这里独立再读一次现网状态：
+    /// 仍存在（含只剩一部分）或查询失败（无法确认）都按失败上报，安装器因此保留 Worker 而不是
+    /// 删除回调目标、留下一条指向空路径的永久订阅。
+    /// </summary>
+    private UninstallStepResult VerifySubscriptionsRemoved()
+    {
+        const string Step = "校验两条 WMI 订阅已移除";
+        var problems = new List<string>();
+
+        foreach (var (label, filterName, consumerName) in OwnedSubscriptions)
+        {
+            var state = _subscriptions.Inspect(filterName, consumerName);
+            if (!state.QuerySucceeded)
+            {
+                problems.Add($"{label}：无法确认（{state.Error}）");
+            }
+            else if (state.Completeness != WmiSubscriptionCompleteness.Absent)
+            {
+                problems.Add($"{label}：仍然存在（{state.DescribeParts()}）");
+            }
+        }
+
+        return problems.Count == 0
+            ? new UninstallStepResult(Step, true, "两条订阅均不存在")
+            : new UninstallStepResult(Step, false, string.Join("；", problems));
     }
 
     private UninstallStepResult RestoreIfeoPriorities()
