@@ -23,6 +23,8 @@
     <EnableMsixTooling>true</EnableMsixTooling>
     <!-- x64 唯一发布架构；同时让解决方案级 AnyCPU 构建通过 WinAppSDK 架构检查 -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <!-- SEC-04：LibraryImport 源生成封送需要 unsafe（SYSLIB1062）；仅 P/Invoke 桩使用，无自有 unsafe 代码。 -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

@@ -8,6 +8,8 @@
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <RootNamespace>GameOptimizer.Windows</RootNamespace>
+    <!-- SEC-04：LibraryImport 源生成封送需要 unsafe（SYSLIB1062）；仅 P/Invoke 桩使用，无自有 unsafe 代码。 -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
