@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Diagnostics;
+using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Status;
 
 namespace GameOptimizer.Core.Repair;
@@ -90,14 +91,27 @@ public sealed class SystemChangePlan
     public required IReadOnlyList<SystemHealthFinding> Findings { get; init; }
 }
 
-/// <summary>单个修复项的执行结局：Succeeded 如实反映"目标已收敛"；失败时 Message 携带原因。</summary>
-public sealed record SystemRepairItemResult(string Id, SystemChangeKind Kind, bool Succeeded, string? Message = null)
+/// <summary>
+/// 单个修复项的执行结局：Succeeded 如实反映"目标已收敛"；失败时 Message 携带原因。
+/// 订阅项失败时 <see cref="RestoreOutcome"/> 并行携带旧订阅快照恢复的结构化结局（WMI-04），
+/// 消费方不必解析 Message 中的中文即可判定链路是否可能已断开；非订阅项为 null。
+/// </summary>
+public sealed record SystemRepairItemResult(
+    string Id,
+    SystemChangeKind Kind,
+    bool Succeeded,
+    string? Message = null,
+    WmiSubscriptionRestoreOutcome? RestoreOutcome = null)
 {
     public static SystemRepairItemResult Success(string id, SystemChangeKind kind, string? message = null) =>
         new(id, kind, true, message);
 
-    public static SystemRepairItemResult Fail(string id, SystemChangeKind kind, string message) =>
-        new(id, kind, false, message);
+    public static SystemRepairItemResult Fail(
+        string id,
+        SystemChangeKind kind,
+        string message,
+        WmiSubscriptionRestoreOutcome? restoreOutcome = null) =>
+        new(id, kind, false, message, restoreOutcome);
 }
 
 /// <summary>一次修复执行的结果：只包含被选中执行的条目，逐项结局（一项失败不阻断其余条目）。</summary>

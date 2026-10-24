@@ -1,4 +1,5 @@
 using System.Text;
+using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Repair;
 using GameOptimizer.Core.Status;
 
@@ -72,7 +73,7 @@ internal static class RepairPlanText
         var builder = new StringBuilder();
         builder.Append(failed == 0
             ? $"修复完成：{succeeded} 项全部成功。已自动复检，最新状态见上方诊断报告。"
-            : $"修复完成：成功 {succeeded} 项，失败 {failed} 项。失败项的目标保持原样；已自动复检，最新状态见上方诊断报告。");
+            : $"修复完成：成功 {succeeded} 项，失败 {failed} 项。{DescribeFailureState(result)}已自动复检，最新状态见上方诊断报告。");
         foreach (var item in result.Items)
         {
             builder.AppendLine();
@@ -81,6 +82,17 @@ internal static class RepairPlanText
 
         return builder.ToString();
     }
+
+    /// <summary>
+    /// 失败项的保底结论按结构化恢复结局（WMI-04）呈现，不解析失败文本：
+    /// 旧订阅恢复未确认时不能笼统宣称"目标保持原样"（链路可能已断开）。
+    /// </summary>
+    private static string DescribeFailureState(SystemRepairExecutionResult result) =>
+        result.Items.Any(i => !i.Succeeded
+            && i.RestoreOutcome is WmiSubscriptionRestoreOutcome.RestoreFailed
+                or WmiSubscriptionRestoreOutcome.VerifyMismatch)
+            ? "部分失败项的旧订阅恢复未确认（自动优化链路可能已断开，需人工处理）；"
+            : "失败项的目标保持原样；";
 
     private static string Subject(SystemChangeKind kind) => kind switch
     {

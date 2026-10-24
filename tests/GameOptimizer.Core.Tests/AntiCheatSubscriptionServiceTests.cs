@@ -84,13 +84,36 @@ public sealed class AntiCheatSubscriptionServiceTests
     [Fact]
     public void Enable_ManagerFailure_Propagates()
     {
-        var manager = new FakeManager { OnCreate = _ => WmiOperationResult.Fail("创建绑定失败") };
+        var manager = new FakeManager
+        {
+            OnCreate = _ => WmiOperationResult.Fail(
+                "创建绑定失败；旧订阅恢复失败（需人工处理）",
+                WmiSubscriptionRestoreOutcome.RestoreFailed),
+        };
         var service = new AntiCheatSubscriptionService(manager);
 
         var result = service.Enable(Targets, Callback());
 
         Assert.False(result.Succeeded);
-        Assert.Equal("创建绑定失败", result.Error);
+        Assert.Equal("创建绑定失败；旧订阅恢复失败（需人工处理）", result.Error);
+        // WMI-04：结构化恢复结局随结果透传，消费方不必解析中文。
+        Assert.Equal(WmiSubscriptionRestoreOutcome.RestoreFailed, result.RestoreOutcome);
+    }
+
+    [Theory]
+    [InlineData(WmiSubscriptionRestoreOutcome.NotAttempted)]
+    [InlineData(WmiSubscriptionRestoreOutcome.Restored)]
+    [InlineData(WmiSubscriptionRestoreOutcome.RestoreFailed)]
+    [InlineData(WmiSubscriptionRestoreOutcome.VerifyMismatch)]
+    public void Enable_ManagerFailure_PropagatesRestoreOutcome(WmiSubscriptionRestoreOutcome outcome)
+    {
+        var manager = new FakeManager { OnCreate = _ => WmiOperationResult.Fail("创建订阅失败", outcome) };
+        var service = new AntiCheatSubscriptionService(manager);
+
+        var result = service.Enable(Targets, Callback());
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(outcome, result.RestoreOutcome);
     }
 
     [Fact]

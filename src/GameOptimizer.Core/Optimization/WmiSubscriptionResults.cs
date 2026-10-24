@@ -1,5 +1,25 @@
 namespace GameOptimizer.Core.Optimization;
 
+/// <summary>
+/// 订阅替换事务失败时"旧订阅快照恢复"的结构化结局（WMI-04）。
+/// 中文失败文本继续按 WMI-01 的要求说明恢复结果；本枚举与文本并行携带，
+/// 让诊断 / 修复计划 / 日志分析不必解析本地化文本即可判定自动优化链路是否可能已断开。
+/// </summary>
+public enum WmiSubscriptionRestoreOutcome
+{
+    /// <summary>失败发生在删除 / 重建之前（或移除路径不涉及恢复）：旧订阅未被动过，无需恢复。</summary>
+    NotAttempted,
+
+    /// <summary>旧订阅已按快照恢复并复核一致；快照原本为空时表示已清理本次创建的对象。</summary>
+    Restored,
+
+    /// <summary>恢复步骤失败，或恢复后无法复核 —— 无法证明链路完好，需人工处理。</summary>
+    RestoreFailed,
+
+    /// <summary>恢复步骤执行完毕，但复核结果与快照不一致 —— 链路可能已断开，需人工处理。</summary>
+    VerifyMismatch,
+}
+
 /// <summary>订阅启用请求的结构化结局（WMI-02 定案）。</summary>
 public enum WmiSubscriptionEnableOutcome
 {
@@ -21,6 +41,9 @@ public enum WmiSubscriptionEnableOutcome
 /// </summary>
 public sealed record WmiSubscriptionEnableResult(WmiSubscriptionEnableOutcome Outcome, string? Message = null, string? Error = null)
 {
+    /// <summary>写入失败时旧订阅快照恢复的结构化结局（WMI-04）；非失败或未进入替换阶段为 NotAttempted。</summary>
+    public WmiSubscriptionRestoreOutcome RestoreOutcome { get; init; } = WmiSubscriptionRestoreOutcome.NotAttempted;
+
     /// <summary>三要素已按请求落地（含幂等零写入）。"应禁用"不算成功：调用的意图是开启。</summary>
     public bool Succeeded => Outcome == WmiSubscriptionEnableOutcome.Enabled;
 
@@ -35,6 +58,10 @@ public sealed record WmiSubscriptionEnableResult(WmiSubscriptionEnableOutcome Ou
 
     public static WmiSubscriptionEnableResult Fail(string error) =>
         new(WmiSubscriptionEnableOutcome.Failed, Error: error);
+
+    /// <summary>带结构化恢复结局的失败结果（WMI-04）：中文错误文本与枚举并存。</summary>
+    public static WmiSubscriptionEnableResult Fail(string error, WmiSubscriptionRestoreOutcome restoreOutcome) =>
+        new(WmiSubscriptionEnableOutcome.Failed, Error: error) { RestoreOutcome = restoreOutcome };
 }
 
 /// <summary>订阅核对（与当前配置收敛）的结构化结局（WMI-02 定案）。</summary>
@@ -61,6 +88,9 @@ public enum WmiSubscriptionRefreshOutcome
 /// </summary>
 public sealed record WmiSubscriptionRefreshResult(WmiSubscriptionRefreshOutcome Outcome, string? Message = null, string? Error = null)
 {
+    /// <summary>写入失败时旧订阅快照恢复的结构化结局（WMI-04）；零写入或禁用路径为 NotAttempted。</summary>
+    public WmiSubscriptionRestoreOutcome RestoreOutcome { get; init; } = WmiSubscriptionRestoreOutcome.NotAttempted;
+
     /// <summary>核对过程没有失败（未开启 / 一致 / 修复 / 重建 / 按空列表禁用都算完成）。</summary>
     public bool Succeeded => Outcome != WmiSubscriptionRefreshOutcome.Failed;
 
@@ -83,4 +113,8 @@ public sealed record WmiSubscriptionRefreshResult(WmiSubscriptionRefreshOutcome 
 
     public static WmiSubscriptionRefreshResult Fail(string error) =>
         new(WmiSubscriptionRefreshOutcome.Failed, Error: error);
+
+    /// <summary>带结构化恢复结局的失败结果（WMI-04）：中文错误文本与枚举并存。</summary>
+    public static WmiSubscriptionRefreshResult Fail(string error, WmiSubscriptionRestoreOutcome restoreOutcome) =>
+        new(WmiSubscriptionRefreshOutcome.Failed, Error: error) { RestoreOutcome = restoreOutcome };
 }

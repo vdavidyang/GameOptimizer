@@ -123,6 +123,7 @@ public sealed class WmiSubscriptionTransactionTests
 
         Assert.False(result.Succeeded);
         Assert.Contains("未做任何修改", result.Error);
+        Assert.Equal(WmiSubscriptionRestoreOutcome.NotAttempted, result.RestoreOutcome);
         AssertOldSubscriptionIntact(store);
         Assert.Equal(["read"], store.Journal);
     }
@@ -140,6 +141,7 @@ public sealed class WmiSubscriptionTransactionTests
 
         Assert.False(result.Succeeded);
         Assert.Contains("旧订阅保持原样", result.Error);
+        Assert.Equal(WmiSubscriptionRestoreOutcome.NotAttempted, result.RestoreOutcome);
         AssertOldSubscriptionIntact(store);
         Assert.DoesNotContain(StagedFilterName, store.Filters.Keys);
         Assert.DoesNotContain(StagedConsumerName, store.Consumers.Keys);
@@ -164,7 +166,29 @@ public sealed class WmiSubscriptionTransactionTests
 
         Assert.False(result.Succeeded);
         Assert.Contains("旧订阅已按快照恢复", result.Error);
+        Assert.Equal(WmiSubscriptionRestoreOutcome.Restored, result.RestoreOutcome);
         AssertOldSubscriptionIntact(store);
+    }
+
+    /// <summary>
+    /// 旧订阅原本不存在时的失败：恢复动作就是清理本次创建的对象，同样算"已恢复"，
+    /// 文本与结构化结局并存（WMI-04）。
+    /// </summary>
+    [Fact]
+    public void Create_NoOldSubscriptionAndBindingFails_ReportsCleanRestore()
+    {
+        var store = new FakeStore();
+        store.FailFrom("create-binding");
+
+        var result = new WmiSubscriptionTransaction(store).Create(Request());
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("旧订阅原本不存在", result.Error);
+        Assert.Equal(WmiSubscriptionRestoreOutcome.Restored, result.RestoreOutcome);
+        // canonical 对象已清理；预创建残留由下一次创建 / 移除按精确名称回收（WMI-01 既有语义）。
+        Assert.DoesNotContain(FilterName, store.Filters.Keys);
+        Assert.DoesNotContain(ConsumerName, store.Consumers.Keys);
+        Assert.Empty(store.Bindings);
     }
 
     /// <summary>绑定始终建不起来时旧订阅无法恢复 —— 必须如实报"恢复失败"，不得谎报成功或静默留空。</summary>
@@ -179,6 +203,44 @@ public sealed class WmiSubscriptionTransactionTests
         Assert.False(result.Succeeded);
         Assert.Contains("恢复失败", result.Error);
         Assert.Contains("需人工处理", result.Error);
+        Assert.Equal(WmiSubscriptionRestoreOutcome.RestoreFailed, result.RestoreOutcome);
+        Assert.DoesNotContain((FilterName, ConsumerName), store.Bindings);
+    }
+
+    /// <summary>
+    /// 恢复动作完成但复核读不到：无法证明链路完好 → 结构化记为恢复失败（WMI-04）。
+    /// 读取注入落在第 3 次（快照 / 恢复前读取之后的复核读取）。
+    /// </summary>
+    [Fact]
+    public void Create_RestoreUnverifiable_ReportsRestoreFailed()
+    {
+        var store = SeededStore();
+        store.FailOnly("delete-filter", 1);
+        store.FailOnly("read", 3);
+
+        var result = new WmiSubscriptionTransaction(store).Create(Request());
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("已重建但无法复核", result.Error);
+        Assert.Equal(WmiSubscriptionRestoreOutcome.RestoreFailed, result.RestoreOutcome);
+    }
+
+    /// <summary>
+    /// 恢复动作完成但复核与快照不一致：必须区分于"恢复步骤失败"，
+    /// 结构化记为 VerifyMismatch，文本仍说明需人工处理（WMI-04）。
+    /// </summary>
+    [Fact]
+    public void Create_RestoreVerificationMismatch_ReportsVerifyMismatch()
+    {
+        var store = SeededStore();
+        store.IgnoreBindingCreationAlways = true;
+
+        var result = new WmiSubscriptionTransaction(store).Create(Request());
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("恢复后复核不一致", result.Error);
+        Assert.Contains("需人工处理", result.Error);
+        Assert.Equal(WmiSubscriptionRestoreOutcome.VerifyMismatch, result.RestoreOutcome);
         Assert.DoesNotContain((FilterName, ConsumerName), store.Bindings);
     }
 
@@ -194,6 +256,7 @@ public sealed class WmiSubscriptionTransactionTests
         Assert.False(result.Succeeded);
         Assert.Contains("验证失败", result.Error);
         Assert.Contains("旧订阅已按快照恢复", result.Error);
+        Assert.Equal(WmiSubscriptionRestoreOutcome.Restored, result.RestoreOutcome);
         AssertOldSubscriptionIntact(store);
     }
 
@@ -257,6 +320,7 @@ public sealed class WmiSubscriptionTransactionTests
 
         Assert.False(result.Succeeded);
         Assert.Contains("移除后仍残留对象", result.Error);
+        Assert.Equal(WmiSubscriptionRestoreOutcome.NotAttempted, result.RestoreOutcome);
         Assert.Contains("binding=True", result.Error);
         Assert.Contains((FilterName, ConsumerName), store.Bindings);
         Assert.True(
@@ -310,6 +374,9 @@ public sealed class WmiSubscriptionTransactionTests
 
         /// <summary>模拟"绑定创建被吞掉一次"：调用不报错但没有产生绑定（用于走组合验证分支）。</summary>
         public bool IgnoreBindingCreationOnce { get; set; }
+
+        /// <summary>模拟"绑定创建始终被吞掉"：调用不报错但从不产生绑定（用于恢复复核不一致分支）。</summary>
+        public bool IgnoreBindingCreationAlways { get; set; }
 
         public void Seed(string filterName, string consumerName, string query, string commandLine, string? workingDirectory)
         {
@@ -373,6 +440,11 @@ public sealed class WmiSubscriptionTransactionTests
             if (IgnoreBindingCreationOnce)
             {
                 IgnoreBindingCreationOnce = false;
+                return;
+            }
+
+            if (IgnoreBindingCreationAlways)
+            {
                 return;
             }
 

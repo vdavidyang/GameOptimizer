@@ -265,8 +265,14 @@ public sealed class HealthRepairServiceTests
     [Fact]
     public void Execute_FailedSubscriptionRepair_ReportsFailureAndStillRunsAcl()
     {
-        // 失败保留旧状态由 WMI-01 的快照恢复承担；本层锁定：失败如实上报、不阻断其余条目。
-        var manager = new FakeManager { OnCreate = _ => WmiOperationResult.Fail("WMI 写入失败") };
+        // 失败保留旧状态由 WMI-01 的快照恢复承担；本层锁定：失败如实上报、不阻断其余条目，
+        // 且恢复结局以结构化字段透传（WMI-04，消费方不必解析中文）。
+        var manager = new FakeManager
+        {
+            OnCreate = _ => WmiOperationResult.Fail(
+                "WMI 写入失败；旧订阅恢复失败（需人工处理）",
+                WmiSubscriptionRestoreOutcome.RestoreFailed),
+        };
         manager.Seed(ReportParts.PartialAntiCheat());
         var acl = new FakeAclRepairer();
         var service = CreateService(manager, aclRepairer: acl);
@@ -279,6 +285,7 @@ public sealed class HealthRepairServiceTests
         var antiCheat = result.Items.Single(i => i.Id == HealthRepairService.AntiCheatWmiItemId);
         Assert.False(antiCheat.Succeeded);
         Assert.Contains("WMI 写入失败", antiCheat.Message);
+        Assert.Equal(WmiSubscriptionRestoreOutcome.RestoreFailed, antiCheat.RestoreOutcome);
         Assert.Equal(1, acl.Calls);
     }
 

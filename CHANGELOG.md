@@ -120,6 +120,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   + 10 skipped → 850 passed + 10 skipped (Windows +4). WMI-write integration
   cases still require an elevated isolated-VM run (open-risks entry 26).
 
+- **A structured restore outcome, not just localized failure text (engineering
+  review WMI-04)**: a failed subscription replace already said in Chinese
+  whether the snapshot was restored, but programmatic consumers had no way to
+  tell an intact chain from a broken one without parsing that text. Every
+  failure now also carries `WmiSubscriptionRestoreOutcome` —
+  `NotAttempted` (nothing was mutated, including the removal path),
+  `Restored` (snapshot re-applied and verified, or this create's objects
+  cleaned when there was no old subscription), `RestoreFailed` (restore step
+  failed, or the rebuilt chain could not be re-read) and `VerifyMismatch`
+  (restore completed but the re-read differs) — through `WmiOperationResult`,
+  both enable / refresh results and `SystemRepairItemResult`. The Chinese texts
+  are unchanged; the App's failed-repair summary consumes the enum instead of
+  claiming "targets stayed as they were" when the restore is unconfirmed.
+  Existing WMI-01 injection cases gained outcome assertions without changing
+  any text assertion; 3 new Windows cases pin the empty-snapshot restore,
+  the unverifiable restore and the restore-verification mismatch, and a
+  4-value Core theory pins propagation. Suite 850 passed + 10 skipped → 857
+  passed + 10 skipped (Core +4, Windows +3); the 8 read-only real-system
+  integration checks pass. WMI-write integration cases still require an
+  elevated isolated-VM run (open-risks entries 15 / 26).
+
 ### Fixed
 
 - **ACL repair keeps every Deny ACE; one hardened-baseline source (engineering
