@@ -91,7 +91,7 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<
 %ProgramData%\GameOptimizer\logs\optimize-events.jsonl
 ```
 
-NSIS 使用 SID 设置 ACL：SYSTEM 和 Administrators 完全控制，Users 只读 / 执行，关闭继承。若目录不存在，`DataDirectoryProvisioner` 会建立相同基线；若目录已存在，它不会重写 ACL。因此正常安装的 ACL 加固路径是安装器。数据格式与导入规则见[数据与迁移](data-and-migrations.md)。
+NSIS 使用 SID 设置 ACL：SYSTEM 和 Administrators 完全控制，Users 只读 / 执行，关闭继承。`DataDirectoryProvisioner` 在 App 与 Worker **每次启动**时校验同一基线并修复漂移（ACL-01）：目录缺失时以安全描述符一步创建（不留下"先创建、后收权"的窗口）；已存在时读取 DACL 与基线比对，不一致就按基线重写并复核——基线之外的 Allow 授权（例如后来添加的 Everyone 写 ACE）与缺失的基线授权都会被纠正，修复动作与修复前的漂移项写入日志，修完仍不达标按 Error 留痕、绝不静默。关键配置文件 `games.json` 一并检查：它必须仍然继承数据目录（没有受保护 / 独立的 DACL 与显式授权），否则恢复继承。修复只收敛到基线（仅收紧不放开），显式 Deny 规则原样保留——删除 Deny 等于放开权限。ACL 未达标不阻断回调，但诊断报告与 selfcheck 会如实标注。数据格式与导入规则见[数据与迁移](data-and-migrations.md)。
 
 ## Worker 命令契约
 

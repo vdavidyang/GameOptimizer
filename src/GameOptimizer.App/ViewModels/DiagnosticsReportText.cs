@@ -80,17 +80,52 @@ internal static class DiagnosticsReportText
         return notes.Length == 0 ? text : $"{text}（{notes}）";
     }
 
-    private static string DescribeAcl(DataDirectoryAclStatus acl) => !acl.QuerySucceeded
-        ? $"查询失败：{acl.Error}"
-        : !acl.DirectoryExists
-            ? "目录不存在"
-            : acl.Hardened
+    /// <summary>
+    /// 数据目录 ACL 分节（ACL-01）：目录四项基线 + 基线外授权 + 关键文件三行，
+    /// 只报布尔无法说明"后来加的 Everyone 写 ACE"或"games.json 被设了独立 ACL"。
+    /// </summary>
+    private static string DescribeAcl(DataDirectoryAclStatus acl)
+    {
+        if (!acl.QuerySucceeded)
+        {
+            return $"查询失败：{acl.Error}";
+        }
+
+        if (!acl.DirectoryExists)
+        {
+            return "目录不存在";
+        }
+
+        var baselineOk = acl.InheritanceDisabled && acl.SystemFullControl
+            && acl.AdministratorsFullControl && acl.UsersReadOnly;
+        var text = !baselineOk
+            ? "未加固："
+              + $"继承{(acl.InheritanceDisabled ? "已关闭" : "未关闭")}"
+              + $"，SYSTEM 完全控制={YesNo(acl.SystemFullControl)}"
+              + $"，Administrators 完全控制={YesNo(acl.AdministratorsFullControl)}"
+              + $"，Users 只读={YesNo(acl.UsersReadOnly)}"
+            : acl.UnexpectedGrants.Count == 0
                 ? "已加固：SYSTEM / Administrators 完全控制，Users 只读，继承已关闭"
-                : "未加固："
-                    + $"继承{(acl.InheritanceDisabled ? "已关闭" : "未关闭")}"
-                    + $"，SYSTEM 完全控制={YesNo(acl.SystemFullControl)}"
-                    + $"，Administrators 完全控制={YesNo(acl.AdministratorsFullControl)}"
-                    + $"，Users 只读={YesNo(acl.UsersReadOnly)}";
+                : "目录基线达标，但存在基线之外的授权";
+
+        if (acl.UnexpectedGrants.Count > 0)
+        {
+            text += $"{Environment.NewLine}基线之外的授权：{string.Join("、", acl.UnexpectedGrants)}";
+        }
+
+        text += $"{Environment.NewLine}games.json：{DescribeFileAcl(acl.GamesJson)}";
+        return text;
+    }
+
+    private static string DescribeFileAcl(DataFileAclStatus file) => !file.QuerySucceeded
+        ? $"查询失败：{file.Error}"
+        : !file.Exists
+            ? "不存在（尚未生成）"
+            : file.Hardened
+                ? "继承数据目录（已加固）"
+                : file.InheritsFromDirectory
+                    ? $"漂移：显式授权 {string.Join("、", file.UnexpectedGrants)}"
+                    : "漂移：ACL 未继承数据目录";
 
     private static string DescribeSettings(SettingsDiagnostics settings)
     {

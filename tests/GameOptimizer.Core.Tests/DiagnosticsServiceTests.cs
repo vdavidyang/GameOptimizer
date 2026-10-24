@@ -375,7 +375,7 @@ public sealed class DiagnosticsServiceTests
     {
         public Exception? Throwing { get; set; }
 
-        public DataDirectoryAclStatus Inspect(string dataDirectory)
+        public DataDirectoryAclStatus Inspect(IGameDataLocations locations)
         {
             if (Throwing is not null)
             {

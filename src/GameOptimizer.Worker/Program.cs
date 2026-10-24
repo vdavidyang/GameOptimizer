@@ -19,7 +19,7 @@ internal static class Program
     {
         var locations = new ProgramDataLocations();
 
-        // 先供应数据目录（受 ACL 保护），日志才能写入受保护位置。
+        // 先供应数据目录（受 ACL 保护，ACL-01：每次都校验并修复），日志才能写入受保护位置。
         var provisioning = new DataDirectoryProvisioner().EnsureDataDirectory(locations);
 
         using var loggerFactory = LoggerFactory.Create(builder =>
@@ -29,10 +29,12 @@ internal static class Program
         });
         var logger = loggerFactory.CreateLogger("GameOptimizer.Worker");
 
+        // 修复动作与"修完仍不达标"都在这里留痕；ACL 未达标不阻断命令（回调仍按配置执行），
+        // 但绝不静默 —— 目录不可用才失败退出。
+        DataDirectoryProvisioner.LogResult(logger, provisioning, locations);
         if (!provisioning.Succeeded)
         {
             // 数据目录创建失败时日志多半也写不进去；如实记录并失败退出。
-            logger.LogError("数据目录供应失败：{Error}", provisioning.Error);
             return WorkerExitCodes.Failure;
         }
 

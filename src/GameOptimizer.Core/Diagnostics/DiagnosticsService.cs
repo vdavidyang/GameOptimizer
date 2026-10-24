@@ -134,7 +134,7 @@ public sealed class DiagnosticsService : IDiagnosticsService
     {
         try
         {
-            return _aclInspector.Inspect(_locations.DataDirectory);
+            return _aclInspector.Inspect(_locations);
         }
         catch (Exception ex)
         {

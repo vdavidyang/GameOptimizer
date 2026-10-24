@@ -298,7 +298,9 @@ Section "Main" SEC01
   nsExec::ExecToLog 'icacls "$DataDir\GameOptimizer" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX"'
   Pop $0
   ${If} $0 != 0
-    DetailPrint "警告：数据目录 ACL 加固失败（icacls 退出码 $0），应用首次运行时会重试。"
+    ; ACL-01：这条提示不再是空头承诺 —— App / Worker 每次启动都会校验并修复数据目录 ACL
+    ; （含已存在的目录与 games.json 的独立 ACL），修复动作写入 gui.log / worker.log。
+    DetailPrint "警告：数据目录 ACL 加固失败（icacls 退出码 $0），应用启动时会校验并修复；修复结果见 %ProgramData%\GameOptimizer\logs。"
   ${EndIf}
 
   ; P4 / MIG-01：旧版（PowerShell）WMI 订阅迁移 —— 本步骤是"安全门"而非权威迁移：

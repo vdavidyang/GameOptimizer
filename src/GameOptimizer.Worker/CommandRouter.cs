@@ -317,18 +317,48 @@ internal sealed class CommandRouter
             {
                 _logger.LogWarning("selfcheck[数据目录 ACL]：目录不存在：{DataDir}", report.DataDirectory);
             }
-            else if (report.DataDirectoryAcl.Hardened)
-            {
-                _logger.LogInformation("selfcheck[数据目录 ACL]：已加固（SYSTEM / Administrators 完全控制，Users 只读，继承已关闭）");
-            }
             else
             {
-                _logger.LogWarning(
-                    "selfcheck[数据目录 ACL]：未加固：继承{Inheritance}，SYSTEM 完全控制={System}，Administrators 完全控制={Admins}，Users 只读={Users}",
-                    report.DataDirectoryAcl.InheritanceDisabled ? "已关闭" : "未关闭",
-                    report.DataDirectoryAcl.SystemFullControl,
-                    report.DataDirectoryAcl.AdministratorsFullControl,
-                    report.DataDirectoryAcl.UsersReadOnly);
+                if (report.DataDirectoryAcl.DirectoryHardened)
+                {
+                    _logger.LogInformation("selfcheck[数据目录 ACL]：已加固（SYSTEM / Administrators 完全控制，Users 只读，继承已关闭）");
+                }
+                else if (!report.DataDirectoryAcl.InheritanceDisabled
+                    || !report.DataDirectoryAcl.SystemFullControl
+                    || !report.DataDirectoryAcl.AdministratorsFullControl
+                    || !report.DataDirectoryAcl.UsersReadOnly)
+                {
+                    _logger.LogWarning(
+                        "selfcheck[数据目录 ACL]：未加固：继承{Inheritance}，SYSTEM 完全控制={System}，Administrators 完全控制={Admins}，Users 只读={Users}",
+                        report.DataDirectoryAcl.InheritanceDisabled ? "已关闭" : "未关闭",
+                        report.DataDirectoryAcl.SystemFullControl,
+                        report.DataDirectoryAcl.AdministratorsFullControl,
+                        report.DataDirectoryAcl.UsersReadOnly);
+                }
+
+                // ACL-01：基线之外的授权项与关键文件的 ACL 都要单独留痕 —— 只报"四个布尔"无法
+                // 说明"后来加的 Everyone 写 ACE"或"games.json 被设了独立 ACL"。
+                if (report.DataDirectoryAcl.UnexpectedGrants.Count > 0)
+                {
+                    _logger.LogWarning("selfcheck[数据目录 ACL]：基线之外的授权：{Grants}",
+                        string.Join("；", report.DataDirectoryAcl.UnexpectedGrants));
+                }
+
+                if (report.DataDirectoryAcl.GamesJson is { Exists: true } gamesJson)
+                {
+                    if (!gamesJson.Hardened)
+                    {
+                        _logger.LogWarning("selfcheck[数据目录 ACL]：games.json 文件 ACL 漂移：{Reason}",
+                            gamesJson.InheritsFromDirectory
+                                ? "显式授权：" + string.Join("；", gamesJson.UnexpectedGrants)
+                                : "未继承数据目录");
+                    }
+                }
+                else if (!report.DataDirectoryAcl.GamesJson.QuerySucceeded)
+                {
+                    _logger.LogError("selfcheck[数据目录 ACL]：games.json 查询失败：{Error}",
+                        report.DataDirectoryAcl.GamesJson.Error);
+                }
             }
         }
         else
