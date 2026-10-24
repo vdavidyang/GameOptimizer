@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Status;
 
 namespace GameOptimizer.Core.Optimization;
 
@@ -54,4 +55,8 @@ public sealed class AntiCheatSubscriptionService
     /// <summary>精确移除反作弊进程自动优化订阅（幂等）。</summary>
     public WmiOperationResult Disable() =>
         _manager.Remove(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName);
+
+    /// <summary>读取该订阅的现网三要素状态（只读；一键全开用它判定"一键前是否已开启"，OC-01）。</summary>
+    public WmiSubscriptionState Inspect() =>
+        _manager.Inspect(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName);
 }

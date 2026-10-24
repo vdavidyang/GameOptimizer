@@ -97,6 +97,16 @@ public sealed class PowerPlanService
         return CreateNew();
     }
 
+    /// <summary>
+    /// 查询游戏电源计划现网是否存在（按固定 GUID；一键全开用它判定"一键前是否已存在"，OC-01）。
+    /// 枚举失败按"已存在"保守处理：无法证明计划是本次创建的，撤销不得删除它。
+    /// </summary>
+    public bool GamePlanExists()
+    {
+        var list = _adapter.ListSchemes();
+        return !list.Succeeded || list.FindByGuid(KnownIdentifiers.GamePowerPlanGuid) is not null;
+    }
+
     /// <summary>删除游戏电源计划；不存在视为成功（幂等）。激活中先恢复记录的原活动方案再删除。</summary>
     public PowerPlanOperationResult Remove()
     {

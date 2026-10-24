@@ -1,6 +1,7 @@
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.PowerPlan;
+using GameOptimizer.Core.Status;
 
 namespace GameOptimizer.Core.Operations;
 
@@ -23,23 +24,44 @@ public static class OneClickStepIds
     public const string PowerPlan = "PowerPlan";
 }
 
-/// <summary>单个步骤的结局：成功 / 失败 / 跳过（跳过不是失败，不算谎报成功）。</summary>
-public sealed record OneClickStepResult(string Id, string Name, OperationStatus Status, string? Detail = null)
+/// <summary>
+/// 步骤对持久系统状态的改动分类（OC-01）：撤销集只收 <see cref="OneClickStepChange.Changed"/> ——
+/// 撤销的语义是"回到一键前"，一键前就已处于目标状态的对象（订阅已开启 / 电源计划已存在）不能被撤销掉。
+/// </summary>
+public enum OneClickStepChange
+{
+    /// <summary>本次一键真正创建了持久状态（订阅创建、IFEO 写入、电源计划创建）：撤销时回滚。</summary>
+    Changed,
+
+    /// <summary>一键前该对象已处于目标状态，本次零写入或只是向当前配置收敛既有对象：撤销时保持不动。</summary>
+    AlreadyApplied,
+
+    /// <summary>该步骤没有产生需要撤销的持久状态（立即优化、跳过、失败）。</summary>
+    None,
+}
+
+/// <summary>单个步骤的结局：成功 / 失败 / 跳过（跳过不是失败，不算谎报成功）+ 改动分类（OC-01）。</summary>
+public sealed record OneClickStepResult(string Id, string Name, OperationStatus Status, string? Detail = null, OneClickStepChange Change = OneClickStepChange.None)
 {
     public bool Succeeded => Status == OperationStatus.Succeeded;
 }
+
+/// <summary>
+/// 撤销计划（OC-01）：一键开启时捕获的"本次真正创建的步骤"与"一键当时的游戏列表"快照。
+/// 撤销只消费这份计划 —— 不重新读当前配置，一键之后新增的游戏不在恢复范围内。
+/// </summary>
+public sealed record OneClickRevertPlan(IReadOnlyList<string> StepIds, IReadOnlyList<GameDefinition> Games);
 
 /// <summary>一键全开整体结果：逐步骤结局 + 汇总（供 UI 展示进度与恢复入口）。</summary>
 public sealed record OneClickResult(IReadOnlyList<OneClickStepResult> Steps)
 {
     public bool HasFailures => Steps.Any(s => s.Status == OperationStatus.Failed);
 
-    /// <summary>已成功应用且可撤销的步骤（撤销入口只针对真正改动了系统状态的步骤）。</summary>
-    public IReadOnlyList<string> AppliedRevertableSteps =>
-        Steps
-            .Where(s => s.Succeeded && s.Id != OneClickStepIds.AntiCheatImmediate)
-            .Select(s => s.Id)
-            .ToList();
+    /// <summary>
+    /// 撤销计划（OC-01）：只含一键前不存在、由本次一键创建的步骤（<see cref="OneClickStepChange.Changed"/>）；
+    /// 没有可撤销步骤时为 null。
+    /// </summary>
+    public OneClickRevertPlan? RevertPlan { get; init; }
 }
 
 /// <summary>一键全开的执行输入（游戏与反作弊配置 + 两条订阅各自的 Worker 回调命令）。</summary>
@@ -100,6 +122,8 @@ public sealed class OneClickOptimizationService
     /// <summary>
     /// 依次执行全部步骤；返回逐步骤结果（失败不阻断后续步骤）。
     /// <paramref name="progress"/> 在每个步骤完成后收到该步骤结果（供 UI 逐步展示进度）。
+    /// 每个持久步骤先读取 pre-state（OC-01）：一键前已开启的订阅 / 已存在的电源计划归类为
+    /// 已应用，不进撤销集；撤销计划同时快照一键当时的游戏列表。
     /// </summary>
     public OneClickResult Enable(OneClickRequest request, CancellationToken cancellation = default, IProgress<OneClickStepResult>? progress = null)
     {
@@ -107,8 +131,11 @@ public sealed class OneClickOptimizationService
 
         steps.Add(RunStep(OneClickStepIds.AntiCheatSubscription, StepName(OneClickStepIds.AntiCheatSubscription), cancellation, () =>
         {
+            var preState = _antiCheatSubscriptions.Inspect();
             var result = _antiCheatSubscriptions.Enable(request.AntiCheat, request.AntiCheatCallback);
-            return ToStepItem(OneClickStepIds.AntiCheatSubscription, result);
+            return new StepOutcome(
+                ToStepItem(OneClickStepIds.AntiCheatSubscription, result),
+                ClassifySubscriptionChange(preState));
         }));
         progress?.Report(steps[^1]);
 
@@ -117,12 +144,12 @@ public sealed class OneClickOptimizationService
             var result = _runtimeOptimization.OptimizeAntiCheat(request.AntiCheat);
             if (!result.EnvironmentSupported)
             {
-                return OperationItemResult.Failure(OneClickStepIds.AntiCheatImmediate, result.UnsupportedReason ?? "环境不支持");
+                return new StepOutcome(OperationItemResult.Failure(OneClickStepIds.AntiCheatImmediate, result.UnsupportedReason ?? "环境不支持"));
             }
 
             if (result.AppliedCount > 0)
             {
-                return OperationItemResult.Success(OneClickStepIds.AntiCheatImmediate, $"已优化 {result.AppliedCount} 个进程");
+                return new StepOutcome(OperationItemResult.Success(OneClickStepIds.AntiCheatImmediate, $"已优化 {result.AppliedCount} 个进程"));
             }
 
             var enumerationErrors = result.Items
@@ -132,11 +159,11 @@ public sealed class OneClickOptimizationService
             if (enumerationErrors.Count > 0)
             {
                 // 枚举失败时"无运行中的反作弊进程"无从判定，不能折算为跳过（ERR-01）。
-                return OperationItemResult.Failure(OneClickStepIds.AntiCheatImmediate,
-                    $"进程枚举失败 {enumerationErrors.Count} 项，无法判定是否在运行：{string.Join("；", enumerationErrors)}");
+                return new StepOutcome(OperationItemResult.Failure(OneClickStepIds.AntiCheatImmediate,
+                    $"进程枚举失败 {enumerationErrors.Count} 项，无法判定是否在运行：{string.Join("；", enumerationErrors)}"));
             }
 
-            return OperationItemResult.Skipped(OneClickStepIds.AntiCheatImmediate, "当前无运行中的反作弊进程");
+            return new StepOutcome(OperationItemResult.Skipped(OneClickStepIds.AntiCheatImmediate, "当前无运行中的反作弊进程"));
         }));
         progress?.Report(steps[^1]);
 
@@ -144,47 +171,64 @@ public sealed class OneClickOptimizationService
         {
             if (request.Games.Count == 0)
             {
-                return OperationItemResult.Skipped(OneClickStepIds.GamePriority, "游戏列表为空");
+                return new StepOutcome(OperationItemResult.Skipped(OneClickStepIds.GamePriority, "游戏列表为空"));
             }
 
             var batch = _gamePriorities.SetAll(request.Games);
             return !batch.HasFailures
-                ? OperationItemResult.Success(OneClickStepIds.GamePriority, $"已写入 {batch.SucceededCount} 项")
-                : OperationItemResult.Failure(
+                ? new StepOutcome(
+                    OperationItemResult.Success(OneClickStepIds.GamePriority, $"已写入 {batch.SucceededCount} 项"),
+                    OneClickStepChange.Changed)
+                : new StepOutcome(OperationItemResult.Failure(
                     OneClickStepIds.GamePriority,
-                    $"成功 {batch.SucceededCount} 项，失败 {batch.FailedCount} 项：{string.Join("；", batch.Items.Where(i => i.Status == OperationStatus.Failed).Select(i => $"{i.Target}：{i.Message}"))}");
+                    $"成功 {batch.SucceededCount} 项，失败 {batch.FailedCount} 项：{string.Join("；", batch.Items.Where(i => i.Status == OperationStatus.Failed).Select(i => $"{i.Target}：{i.Message}"))}"));
         }));
         progress?.Report(steps[^1]);
 
         steps.Add(RunStep(OneClickStepIds.GameAffinitySubscription, StepName(OneClickStepIds.GameAffinitySubscription), cancellation, () =>
         {
+            var preState = _gameAffinitySubscriptions.Inspect();
             var result = _gameAffinitySubscriptions.Enable(request.Games, request.GameAffinityCallback);
-            return ToStepItem(OneClickStepIds.GameAffinitySubscription, result);
+            return new StepOutcome(
+                ToStepItem(OneClickStepIds.GameAffinitySubscription, result),
+                ClassifySubscriptionChange(preState));
         }));
         progress?.Report(steps[^1]);
 
         steps.Add(RunStep(OneClickStepIds.PowerPlan, StepName(OneClickStepIds.PowerPlan), cancellation, () =>
         {
+            var existedBefore = _powerPlans.GamePlanExists();
             var result = _powerPlans.CreateOrUpdate();
             return result.Succeeded
-                ? OperationItemResult.Success(OneClickStepIds.PowerPlan, result.Message)
-                : OperationItemResult.Failure(OneClickStepIds.PowerPlan, result.Error ?? "电源计划操作失败");
+                ? new StepOutcome(
+                    OperationItemResult.Success(OneClickStepIds.PowerPlan, result.Message),
+                    existedBefore ? OneClickStepChange.AlreadyApplied : OneClickStepChange.Changed)
+                : new StepOutcome(OperationItemResult.Failure(OneClickStepIds.PowerPlan, result.Error ?? "电源计划操作失败"));
         }));
         progress?.Report(steps[^1]);
 
-        return new OneClickResult(steps);
+        var revertableSteps = steps
+            .Where(s => s.Succeeded && s.Change == OneClickStepChange.Changed)
+            .Select(s => s.Id)
+            .ToList();
+        return new OneClickResult(steps)
+        {
+            // 快照一键当时的游戏列表：撤销不得看到一键之后新增的条目（OC-01）。
+            RevertPlan = revertableSteps.Count > 0 ? new OneClickRevertPlan(revertableSteps, request.Games.ToList()) : null,
+        };
     }
 
     /// <summary>
-    /// 撤销一键全开中已应用的步骤（UI 恢复入口）：关闭已开启的订阅、恢复 IFEO 优先级、
-    /// 删除电源计划并恢复原活动方案。不可撤销 / 未知的步骤 ID 记为跳过；撤销失败如实报告。
+    /// 撤销一键全开中本次真正创建的步骤（UI 恢复入口，OC-01）：只回滚
+    /// <see cref="OneClickRevertPlan.StepIds"/> —— 一键前已开启的订阅 / 已存在的电源计划不在其中；
+    /// IFEO 按一键当时的游戏列表恢复。不可撤销 / 未知的步骤 ID 记为跳过；撤销失败如实报告。
     /// </summary>
-    public BatchOperationResult Revert(IReadOnlyList<string> stepIds, IReadOnlyList<GameDefinition> games)
+    public BatchOperationResult Revert(OneClickRevertPlan plan)
     {
         var items = new List<OperationItemResult>();
-        foreach (var id in stepIds.Distinct())
+        foreach (var id in plan.StepIds.Distinct())
         {
-            items.Add(RevertStep(id, games));
+            items.Add(RevertStep(id, plan.Games));
         }
 
         return new BatchOperationResult(items);
@@ -226,6 +270,17 @@ public sealed class OneClickOptimizationService
             : OperationItemResult.Failure(displayName, result.Error ?? "操作失败");
 
     /// <summary>
+    /// 订阅步骤的改动归类（OC-01）：一键前三要素齐全的订阅不进撤销集 —— 它一键前就已开启，
+    /// 撤销不得关闭；内容与当前配置不一致时 Enable 的重建是向当前配置的收敛（每次启动的核对
+    /// 同样会做），不改变"已开启"这一事实。查询失败（Unknown，各项存在性不可信）按"可能已开启"
+    /// 保守处理：无法证明是本次创建的订阅，撤销不得关闭它。
+    /// </summary>
+    private static OneClickStepChange ClassifySubscriptionChange(WmiSubscriptionState preState) =>
+        !preState.QuerySucceeded || preState.IsComplete
+            ? OneClickStepChange.AlreadyApplied
+            : OneClickStepChange.Changed;
+
+    /// <summary>
     /// 订阅启用步骤的结局折算（WMI-02）：目标列表为空是合法配置，不是失败 ——
     /// 记为跳过并说明"没有可监控的条目"，不创建空查询订阅。
     /// </summary>
@@ -239,7 +294,10 @@ public sealed class OneClickOptimizationService
     private static string StepName(string id) =>
         PlannedSteps.FirstOrDefault(s => s.Id == id)?.Name ?? id;
 
-    private OneClickStepResult RunStep(string id, string name, CancellationToken cancellation, Func<OperationItemResult> action)
+    /// <summary>步骤动作的产出：条目结局 + 对持久系统状态的改动分类（撤销集只收 Changed，OC-01）。</summary>
+    private sealed record StepOutcome(OperationItemResult Item, OneClickStepChange Change = OneClickStepChange.None);
+
+    private OneClickStepResult RunStep(string id, string name, CancellationToken cancellation, Func<StepOutcome> action)
     {
         if (cancellation.IsCancellationRequested)
         {
@@ -248,8 +306,8 @@ public sealed class OneClickOptimizationService
 
         try
         {
-            var item = action();
-            return new OneClickStepResult(id, name, item.Status, item.Message);
+            var outcome = action();
+            return new OneClickStepResult(id, name, outcome.Item.Status, outcome.Item.Message, outcome.Change);
         }
         catch (Exception ex)
         {

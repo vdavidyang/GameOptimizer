@@ -19,11 +19,17 @@ public sealed class OneClickOptimizationServiceTests
         public List<string> CreatedFilters { get; } = [];
         public List<string> RemovedFilters { get; } = [];
         public Dictionary<string, WmiSubscriptionRequest> CreatedByFilter { get; } = [];
+
+        /// <summary>按 filter 名预置的现网三要素状态（缺省为"全不存在"）；OC-01 pre-state 判定用。</summary>
+        public Dictionary<string, WmiSubscriptionState> SeededStates { get; } = [];
+
         public Func<WmiSubscriptionRequest, WmiOperationResult> OnCreate { get; set; } = _ => WmiOperationResult.Ok;
         public Func<string, string, WmiOperationResult> OnRemove { get; set; } = (_, _) => WmiOperationResult.Ok;
 
         public WmiSubscriptionState Inspect(string filterName, string consumerName) =>
-            new() { FilterName = filterName, ConsumerName = consumerName };
+            SeededStates.TryGetValue(filterName, out var seeded)
+                ? seeded
+                : new() { FilterName = filterName, ConsumerName = consumerName };
 
         public WmiOperationResult Create(WmiSubscriptionRequest request)
         {
@@ -66,6 +72,9 @@ public sealed class OneClickOptimizationServiceTests
     {
         public Func<PowerPlanListResult> OnList { get; set; } = () => new PowerPlanListResult(true, null, []);
 
+        /// <summary>删除调用记录（OC-01：撤销不得删除一键前已存在的计划）。</summary>
+        public List<string> DeletedGuids { get; } = [];
+
         public PowerPlanListResult ListSchemes() => OnList();
 
         public PowerPlanGuidResult GetActiveScheme() => new(true, 0, KnownIdentifiers.BalancedPowerPlanGuid);
@@ -77,7 +86,11 @@ public sealed class OneClickOptimizationServiceTests
 
         public PowerPlanStepResult SetActiveScheme(string schemeGuid) => PowerPlanStepResult.Ok;
 
-        public PowerPlanStepResult DeleteScheme(string schemeGuid) => PowerPlanStepResult.Ok;
+        public PowerPlanStepResult DeleteScheme(string schemeGuid)
+        {
+            DeletedGuids.Add(schemeGuid);
+            return PowerPlanStepResult.Ok;
+        }
 
         public PowerPlanSettingsApplyResult ApplyOptimizationSettings(string schemeGuid) => PowerPlanSettingsApplyResult.Ok;
     }
@@ -316,23 +329,141 @@ public sealed class OneClickOptimizationServiceTests
 
         Assert.All(result.Steps, s => Assert.Equal(OperationStatus.Skipped, s.Status));
         Assert.False(result.HasFailures);
-        Assert.Empty(result.AppliedRevertableSteps);
+        Assert.Null(result.RevertPlan);
     }
 
+    /// <summary>
+    /// OC-01：撤销计划只收"本次真正创建"的步骤 —— 跳过（立即优化 / 已取消）与失败步骤都不进；
+    /// 计划携带一键当时的游戏列表，撤销不得看到之后的配置变化。
+    /// </summary>
     [Fact]
-    public void AppliedRevertableSteps_ExcludesImmediateAndFailedSteps()
+    public void Enable_FailedAndSkippedSteps_NotInRevertPlan()
     {
         var manager = new FakeWmiManager { OnCreate = r =>
             r.FilterName == KnownIdentifiers.GameAffinityWmiFilterName
                 ? WmiOperationResult.Fail("失败")
                 : WmiOperationResult.Ok };
         var service = CreateService(manager);
+        var request = Request();
+
+        var result = service.Enable(request);
+
+        var plan = result.RevertPlan;
+        Assert.NotNull(plan);
+        Assert.Equal(
+            [OneClickStepIds.AntiCheatSubscription, OneClickStepIds.GamePriority, OneClickStepIds.PowerPlan],
+            plan.StepIds);
+        Assert.Equal(request.Games, plan.Games);
+    }
+
+    /// <summary>
+    /// OC-01 验收：一键前已开启的订阅不进撤销集 —— 撤销只回滚本次创建的电源计划与 IFEO，
+    /// 两条订阅保持开启（移除调用一次都不发生）。
+    /// </summary>
+    [Fact]
+    public void Enable_PreExistingSubscriptions_NotReverted()
+    {
+        var manager = new FakeWmiManager();
+        manager.SeededStates[KnownIdentifiers.AntiCheatWmiFilterName] = CompleteSubscriptionState(
+            KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName);
+        manager.SeededStates[KnownIdentifiers.GameAffinityWmiFilterName] = CompleteSubscriptionState(
+            KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName);
+        var service = CreateService(manager);
 
         var result = service.Enable(Request());
 
         Assert.Equal(
-            [OneClickStepIds.AntiCheatSubscription, OneClickStepIds.GamePriority, OneClickStepIds.PowerPlan],
-            result.AppliedRevertableSteps);
+            OneClickStepChange.AlreadyApplied,
+            result.Steps.Single(s => s.Id == OneClickStepIds.AntiCheatSubscription).Change);
+        Assert.Equal(
+            OneClickStepChange.AlreadyApplied,
+            result.Steps.Single(s => s.Id == OneClickStepIds.GameAffinitySubscription).Change);
+        Assert.Equal([OneClickStepIds.GamePriority, OneClickStepIds.PowerPlan], result.RevertPlan!.StepIds);
+
+        service.Revert(result.RevertPlan);
+        Assert.DoesNotContain(KnownIdentifiers.AntiCheatWmiFilterName, manager.RemovedFilters);
+        Assert.DoesNotContain(KnownIdentifiers.GameAffinityWmiFilterName, manager.RemovedFilters);
+    }
+
+    /// <summary>
+    /// OC-01 定案差异：一键前三要素齐全但内容是外部写入（旧脚本 / 旧版本）的订阅，同样不进撤销集 ——
+    /// Enable 把它重建为当前配置是向配置的收敛（启动核对也做同样的事），撤销不得把已开启的订阅关掉。
+    /// </summary>
+    [Fact]
+    public void Enable_PreExistingForeignContentSubscription_NotReverted()
+    {
+        var manager = new FakeWmiManager();
+        manager.SeededStates[KnownIdentifiers.AntiCheatWmiFilterName] = new WmiSubscriptionState
+        {
+            FilterName = KnownIdentifiers.AntiCheatWmiFilterName,
+            ConsumerName = KnownIdentifiers.AntiCheatWmiConsumerName,
+            FilterExists = true,
+            ConsumerExists = true,
+            BindingExists = true,
+            FilterQuery = @"SELECT * FROM Win32_ProcessStartTrace WHERE (ProcessName = 'legacy.exe')",
+            ConsumerCommandLine = @"powershell.exe -File C:\legacy\SetAntiCheatOptimizer.ps1",
+        };
+        var service = CreateService(manager);
+
+        var result = service.Enable(Request());
+
+        // Enable 已把内容重建为当前配置（创建调用发生），但步骤不进撤销集。
+        Assert.Contains(KnownIdentifiers.AntiCheatWmiFilterName, manager.CreatedFilters);
+        Assert.Equal(
+            OneClickStepChange.AlreadyApplied,
+            result.Steps.Single(s => s.Id == OneClickStepIds.AntiCheatSubscription).Change);
+
+        service.Revert(result.RevertPlan!);
+        Assert.DoesNotContain(KnownIdentifiers.AntiCheatWmiFilterName, manager.RemovedFilters);
+    }
+
+    /// <summary>
+    /// OC-01 定案差异：一键前状态查询失败（Unknown，各项存在性不可信）按"可能已开启"保守处理 ——
+    /// 无法证明订阅是本次创建的，撤销不得关闭它。
+    /// </summary>
+    [Fact]
+    public void Enable_UnknownPreStateSubscription_NotReverted()
+    {
+        var manager = new FakeWmiManager();
+        manager.SeededStates[KnownIdentifiers.AntiCheatWmiFilterName] = WmiSubscriptionState.Failed(
+            KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName, "注入的查询失败");
+        var service = CreateService(manager);
+
+        var result = service.Enable(Request());
+
+        Assert.Equal(
+            OneClickStepChange.AlreadyApplied,
+            result.Steps.Single(s => s.Id == OneClickStepIds.AntiCheatSubscription).Change);
+
+        service.Revert(result.RevertPlan!);
+        Assert.DoesNotContain(KnownIdentifiers.AntiCheatWmiFilterName, manager.RemovedFilters);
+    }
+
+    /// <summary>
+    /// OC-01 验收：一键前已存在的电源计划（按固定 GUID 判定，改名 / 未激活都不影响）不进撤销集 ——
+    /// 撤销不得删除它，即使本次一键把它重新激活了。
+    /// </summary>
+    [Fact]
+    public void Enable_PreExistingPowerPlan_NotReverted()
+    {
+        var adapter = new FakePowerPlanAdapter
+        {
+            OnList = () => new PowerPlanListResult(
+                true, null, [new PowerPlanScheme(KnownIdentifiers.GamePowerPlanGuid, KnownIdentifiers.PowerPlanName, IsActive: false)]),
+        };
+        var service = CreateService(adapter: adapter);
+
+        var result = service.Enable(Request());
+
+        var step = result.Steps.Single(s => s.Id == OneClickStepIds.PowerPlan);
+        Assert.Equal(OperationStatus.Succeeded, step.Status);
+        Assert.Equal(OneClickStepChange.AlreadyApplied, step.Change);
+        Assert.Equal(
+            [OneClickStepIds.AntiCheatSubscription, OneClickStepIds.GamePriority, OneClickStepIds.GameAffinitySubscription],
+            result.RevertPlan!.StepIds);
+
+        service.Revert(result.RevertPlan);
+        Assert.DoesNotContain(KnownIdentifiers.GamePowerPlanGuid, adapter.DeletedGuids);
     }
 
     [Fact]
@@ -342,9 +473,9 @@ public sealed class OneClickOptimizationServiceTests
         var store = new FakePriorityStore();
         var service = CreateService(manager, store);
 
-        var result = service.Revert(
+        var result = service.Revert(new OneClickRevertPlan(
             [OneClickStepIds.AntiCheatSubscription, OneClickStepIds.GamePriority, OneClickStepIds.GameAffinitySubscription, OneClickStepIds.PowerPlan],
-            Games);
+            Games));
 
         Assert.Equal(0, result.FailedCount);
         Assert.Contains(KnownIdentifiers.AntiCheatWmiFilterName, manager.RemovedFilters);
@@ -357,7 +488,7 @@ public sealed class OneClickOptimizationServiceTests
     {
         var service = CreateService();
 
-        var result = service.Revert([OneClickStepIds.AntiCheatImmediate, "unknown"], Games);
+        var result = service.Revert(new OneClickRevertPlan([OneClickStepIds.AntiCheatImmediate, "unknown"], Games));
 
         Assert.Equal(2, result.SkippedCount);
         Assert.Equal(0, result.FailedCount);
@@ -369,10 +500,19 @@ public sealed class OneClickOptimizationServiceTests
         var manager = new FakeWmiManager { OnRemove = (_, _) => WmiOperationResult.Fail("移除订阅失败") };
         var service = CreateService(manager);
 
-        var result = service.Revert([OneClickStepIds.AntiCheatSubscription], Games);
+        var result = service.Revert(new OneClickRevertPlan([OneClickStepIds.AntiCheatSubscription], Games));
 
         var item = Assert.Single(result.Items);
         Assert.Equal(OperationStatus.Failed, item.Status);
         Assert.Equal("移除订阅失败", item.Message);
     }
+
+    private static WmiSubscriptionState CompleteSubscriptionState(string filterName, string consumerName) => new()
+    {
+        FilterName = filterName,
+        ConsumerName = consumerName,
+        FilterExists = true,
+        ConsumerExists = true,
+        BindingExists = true,
+    };
 }
