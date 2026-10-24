@@ -161,9 +161,10 @@ GameOptimizer/
 │   │                              #   ExclusiveOperationRunner, shared text in ViewModels/ViewModelText.cs),
 │   │                              #   Styles/AppStyles.xaml
 │   ├── GameOptimizer.Worker/      # Headless Worker (WinExe): Program.cs (provisioning + logging) delegates to
-│   │                              #   CommandRouter (dispatch + exit-code mapping behind the IWorkerUseCases seam,
-│   │                              #   real composition in WorkerUseCases); WMI callbacks + maintenance commands,
-│   │                              #   exit codes 0/1/2
+│   │                              #   CommandRouter (command-name → handler table + exit-code mapping behind the
+│   │                              #   IWorkerUseCases seam; real composition in WorkerUseCases); report rendering in
+│   │                              #   SelfCheckReportLogger, snapshot commands in StateSnapshotCommandRunner,
+│   │                              #   frozen command literals in WorkerCommands; exit codes 0/1/2
 │   └── Installer/GameOptimizer.nsi # NSIS installer script (the only distribution form is Setup.exe)
 ├── tests/
 │   ├── GameOptimizer.Core.Tests/      # Pure .NET unit tests (dotnet test anywhere)
@@ -228,7 +229,7 @@ GameOptimizer/
 
 ### GameOptimizer.Worker (`src/GameOptimizer.Worker/`)
 
-- `Program.cs` only provisions the data directory and the logger, then delegates to `CommandRouter` — the command dispatch and the exit-code mapping live there, behind the `IWorkerUseCases` seam (`WorkerUseCases` is the real composition, tests inject a fake), so the nine-command exit-code matrix is deterministically covered by `GameOptimizer.Worker.Tests` (WORKER-01)
+- `Program.cs` only provisions the data directory and the logger, then delegates to `CommandRouter` — the command dispatch (a command-name → handler table with one `RunFixedCommand` guard for the six fixed commands) and the exit-code mapping live there, behind the `IWorkerUseCases` seam (`WorkerUseCases` is the real composition, tests inject a fake), so the nine-command exit-code matrix is deterministically covered by `GameOptimizer.Worker.Tests` (WORKER-01; MAINT-04). Report rendering lives in `SelfCheckReportLogger` (structured `DiagnosticsReport` in, log lines out) and the FEAT-06 snapshot commands in `StateSnapshotCommandRunner`; command / flag literals are frozen in `WorkerCommands`
 - The three **snapshot commands** (FEAT-06, `export-state` / `restore-state` / `verify-state`) are maintenance commands, not callbacks: they write only `worker.log`, never `optimize-events.jsonl`; `verify-state` exits `1` when live state differs from the snapshot (scriptable divergence check), and `restore-state` is zero-write under `--dry-run`
 - Designed as a **LocalSystem / Session 0 non-interactive process**: no WinUI, no window, no interactive input; all output goes to `worker.log`
 - **Both callback commands also append a structured outcome record** (FEAT-01): one JSON line per target into `logs\optimize-events.jsonl`, fields are the callback command name, the configured entry name, the PID and the `OperationStatus` member name — never the use case's Chinese `Message`, which stays presentation-layer text. A structural refusal has no per-target items, so it records one callback-wide line (empty target) that the panel can distinguish from "the callback never ran". The record is a **mirror of the log**: an append failure is logged as a warning and never changes the exit-code mapping.

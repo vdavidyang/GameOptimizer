@@ -57,7 +57,8 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
         PowerPlanStatus? powerPlan = null,
         DiagnosticsSection<IReadOnlyList<string>>? ifeoBackups = null,
         DiagnosticsSection<IfeoOwnershipDiagnostics>? ifeoOwnership = null,
-        DataDirectoryAclStatus? acl = null) => new()
+        DataDirectoryAclStatus? acl = null,
+        DiagnosticsSection<SettingsDiagnostics>? settings = null) => new()
     {
         Version = "1.0.0",
         GeneratedAt = DateTimeOffset.Now,
@@ -93,7 +94,7 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
             AdministratorsFullControl = true,
             UsersReadOnly = true,
         },
-        Settings = DiagnosticsSection<SettingsDiagnostics>.Ok(
+        Settings = settings ?? DiagnosticsSection<SettingsDiagnostics>.Ok(
             new SettingsDiagnostics(SettingsSource.File, null, [], 1, 1)),
     };
 
