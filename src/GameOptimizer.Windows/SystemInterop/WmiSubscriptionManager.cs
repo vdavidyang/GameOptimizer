@@ -23,12 +23,24 @@ namespace GameOptimizer.Windows.SystemInterop;
 /// 代价是**有界的**：等待跨进程锁期间进程内门闩仍被持有，同进程的 <see cref="Inspect"/> 最多等待
 /// 同样的上限（30 秒）。这是明知的选择 —— 反向顺序（先全局再门闩）会把全局锁的持有时长拉长到
 /// 影响其他进程，而"让状态页偶尔多转几秒"只是体验问题。
+/// 门闩等待本身也有上限（RES-01）：正常操作毫秒级完成，上限取"跨进程锁等待 + 一次 WMI 操作超时"
+/// （<see cref="GateWaitTimeout"/>），等待超时返回结构化失败且不进入操作体 —— 个别不受 scope
+/// 超时约束的 WMI 挂起点不再把后续调用无限挂起。
 /// 所有权语义（快照恢复 / 精确清理 / __RELPATH 精确匹配）见 <see cref="IWmiSubscriptionOperations"/>
 /// 与 <see cref="IWmiSubscriptionManager"/> 文档。
 /// </summary>
 public sealed class WmiSubscriptionManager : IWmiSubscriptionManager
 {
+    /// <summary>
+    /// 进程内门闩的等待上限（RES-01）。取"跨进程锁等待（30 秒）+ 一次 WMI 操作超时（30 秒）"：
+    /// 写入者等待外部进程持锁期间，状态页读取不会被误判为门闩超时；超过该上限仍未获得门闩，
+    /// 意味着有调用挂在了不应无限等待的点上，等待方按结构化失败退出而不是无限阻塞。
+    /// </summary>
+    internal static readonly TimeSpan GateWaitTimeout = TimeSpan.FromTicks(
+        SystemStateLockDefaults.WaitTimeout.Ticks + WmiNamespaces.OperationTimeout.Ticks);
+
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly TimeSpan _gateWaitTimeout;
     private readonly IWmiSubscriptionOperations _operations;
     private readonly ISystemStateLock? _stateLock;
 
@@ -46,15 +58,20 @@ public sealed class WmiSubscriptionManager : IWmiSubscriptionManager
     /// <summary>
     /// 测试接缝：同时注入跨进程锁。<paramref name="stateLock"/> 为 null 表示只做进程内串行化 ——
     /// 生产构造（无参）总是注入 <see cref="GlobalSystemStateLock"/>，因此这条路径只服务于测试。
+    /// <paramref name="gateWaitTimeout"/> 覆盖门闩等待上限（测试用；缺省取 <see cref="GateWaitTimeout"/>）。
     /// </summary>
-    internal WmiSubscriptionManager(IWmiSubscriptionOperations operations, ISystemStateLock? stateLock)
+    internal WmiSubscriptionManager(IWmiSubscriptionOperations operations, ISystemStateLock? stateLock, TimeSpan? gateWaitTimeout = null)
     {
         _operations = operations;
         _stateLock = stateLock;
+        _gateWaitTimeout = gateWaitTimeout ?? GateWaitTimeout;
     }
 
     public WmiSubscriptionState Inspect(string filterName, string consumerName) =>
-        RunSerialized(() => _operations.Inspect(filterName, consumerName));
+        RunSerialized(
+            () => _operations.Inspect(filterName, consumerName),
+            () => WmiSubscriptionState.Failed(filterName, consumerName,
+                $"等待订阅串行化门闩超时（{_gateWaitTimeout.TotalSeconds:0} 秒），本次查询未执行"));
 
     public WmiOperationResult Create(WmiSubscriptionRequest request) =>
         RunSerializedWrite("创建订阅", () => _operations.Create(request));
@@ -62,10 +79,14 @@ public sealed class WmiSubscriptionManager : IWmiSubscriptionManager
     public WmiOperationResult Remove(string filterName, string consumerName) =>
         RunSerializedWrite("移除订阅", () => _operations.Remove(filterName, consumerName));
 
-    /// <summary>门闩内执行一次操作；finally 释放保证异常路径不卡死后续调用。</summary>
-    private T RunSerialized<T>(Func<T> operation)
+    /// <summary>门闩内执行一次操作；finally 释放保证异常路径不卡死后续调用。等待超时返回 <paramref name="timeoutResult"/>，不调用操作实现。</summary>
+    private T RunSerialized<T>(Func<T> operation, Func<T> timeoutResult)
     {
-        _gate.Wait();
+        if (!_gate.Wait(_gateWaitTimeout))
+        {
+            return timeoutResult();
+        }
+
         try
         {
             return operation();
@@ -92,5 +113,5 @@ public sealed class WmiSubscriptionManager : IWmiSubscriptionManager
             return lease.IsAcquired
                 ? operation()
                 : WmiOperationResult.Fail($"{action}未执行：{lease.Error}");
-        });
+        }, () => WmiOperationResult.Fail($"{action}未执行：等待订阅串行化门闩超时（{_gateWaitTimeout.TotalSeconds:0} 秒）"));
 }

@@ -30,20 +30,24 @@ public sealed class LegacyWmiSubscriptionFinder : ILegacyWmiSubscriptionFinder, 
         var results = new List<LegacyWmiSubscriptionInfo>();
 
         using (var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {WmiClasses.CommandLineEventConsumer}")))
+        using (var instances = searcher.Get())
         {
-            foreach (var consumer in searcher.Get().Cast<ManagementObject>().ToList())
+            foreach (var consumer in instances.Cast<ManagementObject>().ToList())
             {
-                var commandLine = consumer.GetPropertyValue("CommandLineTemplate") as string;
-                if (commandLine is null || !commandLine.Contains(scriptFileName, StringComparison.OrdinalIgnoreCase))
+                using (consumer)
                 {
-                    continue;
-                }
+                    var commandLine = consumer.GetPropertyValue("CommandLineTemplate") as string;
+                    if (commandLine is null || !commandLine.Contains(scriptFileName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
 
-                var relPath = consumer.GetPropertyValue("__RELPATH") as string;
-                results.Add(new LegacyWmiSubscriptionInfo(
-                    ConsumerName: consumer.GetPropertyValue("Name") as string ?? string.Empty,
-                    ConsumerCommandLine: commandLine,
-                    Filters: FindBoundFilters(scope, relPath)));
+                    var relPath = consumer.GetPropertyValue("__RELPATH") as string;
+                    results.Add(new LegacyWmiSubscriptionInfo(
+                        ConsumerName: consumer.GetPropertyValue("Name") as string ?? string.Empty,
+                        ConsumerCommandLine: commandLine,
+                        Filters: FindBoundFilters(scope, relPath)));
+                }
             }
         }
 
@@ -66,7 +70,7 @@ public sealed class LegacyWmiSubscriptionFinder : ILegacyWmiSubscriptionFinder, 
         try
         {
             var scope = WmiNamespaces.OpenSubscription();
-            var consumer = (ManagementObject?)WmiSubscriptionInspector.GetSingleInstance(
+            using var consumer = (ManagementObject?)WmiSubscriptionInspector.GetSingleInstance(
                 scope, WmiClasses.CommandLineEventConsumer, subscription.ConsumerName);
             if (consumer is null)
             {
@@ -83,7 +87,7 @@ public sealed class LegacyWmiSubscriptionFinder : ILegacyWmiSubscriptionFinder, 
                 DeleteFilterIfUnbound(scope, filter.Name);
             }
 
-            var left = (ManagementObject?)WmiSubscriptionInspector.GetSingleInstance(
+            using var left = (ManagementObject?)WmiSubscriptionInspector.GetSingleInstance(
                 scope, WmiClasses.CommandLineEventConsumer, subscription.ConsumerName);
             return left is null
                 ? WmiOperationResult.Ok
@@ -106,25 +110,29 @@ public sealed class LegacyWmiSubscriptionFinder : ILegacyWmiSubscriptionFinder, 
 
         var allFilters = ListFilters(scope);
         using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {WmiClasses.FilterToConsumerBinding}"));
-        foreach (var binding in searcher.Get().Cast<ManagementObject>().ToList())
+        using var instances = searcher.Get();
+        foreach (var binding in instances.Cast<ManagementObject>().ToList())
         {
-            var consumerRef = binding.GetPropertyValue("Consumer") as string;
-            if (consumerRef is null || !consumerRef.EndsWith(consumerRelPath, StringComparison.OrdinalIgnoreCase))
+            using (binding)
             {
-                continue;
-            }
+                var consumerRef = binding.GetPropertyValue("Consumer") as string;
+                if (consumerRef is null || !consumerRef.EndsWith(consumerRelPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
 
-            var filterRef = binding.GetPropertyValue("Filter") as string;
-            if (filterRef is null)
-            {
-                continue;
-            }
+                var filterRef = binding.GetPropertyValue("Filter") as string;
+                if (filterRef is null)
+                {
+                    continue;
+                }
 
-            var filter = allFilters.FirstOrDefault(f =>
-                filterRef.EndsWith(f.RelPath, StringComparison.OrdinalIgnoreCase));
-            if (filter is not null)
-            {
-                filters.Add(new LegacyWmiFilterInfo(filter.Name, filter.Query));
+                var filter = allFilters.FirstOrDefault(f =>
+                    filterRef.EndsWith(f.RelPath, StringComparison.OrdinalIgnoreCase));
+                if (filter is not null)
+                {
+                    filters.Add(new LegacyWmiFilterInfo(filter.Name, filter.Query));
+                }
             }
         }
 
@@ -133,7 +141,7 @@ public sealed class LegacyWmiSubscriptionFinder : ILegacyWmiSubscriptionFinder, 
 
     private static void DeleteFilterIfUnbound(ManagementScope scope, string filterName)
     {
-        var filter = (ManagementObject?)WmiSubscriptionInspector.GetSingleInstance(scope, WmiClasses.EventFilter, filterName);
+        using var filter = (ManagementObject?)WmiSubscriptionInspector.GetSingleInstance(scope, WmiClasses.EventFilter, filterName);
         if (filter is null)
         {
             return;
@@ -156,12 +164,16 @@ public sealed class LegacyWmiSubscriptionFinder : ILegacyWmiSubscriptionFinder, 
         }
 
         using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {WmiClasses.FilterToConsumerBinding}"));
-        foreach (var binding in searcher.Get().Cast<ManagementObject>())
+        using var instances = searcher.Get();
+        foreach (var binding in instances.Cast<ManagementObject>())
         {
-            var filterRef = binding.GetPropertyValue("Filter") as string;
-            if (filterRef is not null && filterRef.EndsWith(filterRelPath, StringComparison.OrdinalIgnoreCase))
+            using (binding)
             {
-                return true;
+                var filterRef = binding.GetPropertyValue("Filter") as string;
+                if (filterRef is not null && filterRef.EndsWith(filterRelPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
             }
         }
 
@@ -174,12 +186,16 @@ public sealed class LegacyWmiSubscriptionFinder : ILegacyWmiSubscriptionFinder, 
     {
         var list = new List<FilterInstance>();
         using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {WmiClasses.EventFilter}"));
-        foreach (var instance in searcher.Get().Cast<ManagementObject>().ToList())
+        using var instances = searcher.Get();
+        foreach (var instance in instances.Cast<ManagementObject>().ToList())
         {
-            list.Add(new FilterInstance(
-                RelPath: instance.GetPropertyValue("__RELPATH") as string ?? string.Empty,
-                Name: instance.GetPropertyValue("Name") as string ?? string.Empty,
-                Query: instance.GetPropertyValue("Query") as string));
+            using (instance)
+            {
+                list.Add(new FilterInstance(
+                    RelPath: instance.GetPropertyValue("__RELPATH") as string ?? string.Empty,
+                    Name: instance.GetPropertyValue("Name") as string ?? string.Empty,
+                    Query: instance.GetPropertyValue("Query") as string));
+            }
         }
 
         return list;

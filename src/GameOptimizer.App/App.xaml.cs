@@ -39,6 +39,9 @@ public partial class App : Application
     /// <summary>单实例互斥量不可用时的原因（无单实例保证，须在日志里留痕）。</summary>
     private string? _singleInstanceFailure;
 
+    /// <summary>DI 容器是否已随窗口关闭释放（RES-01）：释放后的迟到异常处理不再触碰已释放容器。</summary>
+    private volatile bool _servicesDisposed;
+
     public IServiceProvider Services { get; private set; } = default!;
 
     public App()
@@ -72,10 +75,25 @@ public partial class App : Application
 
         _mainWindow = Services.GetRequiredService<MainWindow>();
         _mainWindow.Activate();
+        // 窗口关闭即进程退出（RES-01）：释放 DI 容器（连带其中已解析的 ILoggerFactory →
+        // FileLoggerProvider），退出路径不再只靠进程终结回收托管资源。窗口关闭由
+        // UiBusyTracker 门控，Closed 触发时启动维护与页面操作都已在途归零。
+        _mainWindow.Closed += (_, _) => DisposeServices();
 
         // WMI 迁移与订阅核对涉及系统查询，放后台执行，不阻塞窗口显示；但必须先登记在途，
         // 让"启动后立刻关窗"延迟到维护结束而不是把 WMI 替换截断在中间（LIFECYCLE-01）。
         RunStartupMaintenanceInBackground();
+    }
+
+    /// <summary>
+    /// 释放 DI 容器（RES-01）：ServiceProvider 会释放其中已解析的 IDisposable 单例（本组合根里
+    /// 即 ILoggerFactory 及其 FileLoggerProvider，均为内存资源，不会抛出）。此后异常处理器不再
+    /// 访问容器（<see cref="_servicesDisposed"/> 门控）。
+    /// </summary>
+    private void DisposeServices()
+    {
+        _servicesDisposed = true;
+        (Services as IDisposable)?.Dispose();
     }
 
     /// <summary>
@@ -380,7 +398,9 @@ public partial class App : Application
 
     private void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs args)
     {
-        var logger = Services?.GetService<ILoggerFactory>()?.CreateLogger("GameOptimizer.App");
+        var logger = _servicesDisposed
+            ? null
+            : Services?.GetService<ILoggerFactory>()?.CreateLogger("GameOptimizer.App");
         logger?.LogCritical(args.Exception, "UI 未处理异常：{Message}", args.Message);
         args.Handled = true;
 
@@ -408,7 +428,9 @@ public partial class App : Application
 
     private void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs args)
     {
-        var logger = Services?.GetService<ILoggerFactory>()?.CreateLogger("GameOptimizer.App");
+        var logger = _servicesDisposed
+            ? null
+            : Services?.GetService<ILoggerFactory>()?.CreateLogger("GameOptimizer.App");
         logger?.LogCritical(args.Exception, "未观察的任务异常");
         args.SetObserved();
     }

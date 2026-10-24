@@ -30,42 +30,53 @@ public sealed class WmiSubscriptionInspector : IWmiSubscriptionInspector
 
         var filter = GetSingleInstance(scope, WmiClasses.EventFilter, filterName);
         var consumer = GetSingleInstance(scope, WmiClasses.CommandLineEventConsumer, consumerName);
-        if (filter is null || consumer is null)
+        try
         {
+            if (filter is null || consumer is null)
+            {
+                return new WmiSubscriptionState
+                {
+                    FilterName = filterName,
+                    ConsumerName = consumerName,
+                    FilterExists = filter is not null,
+                    ConsumerExists = consumer is not null,
+                    BindingExists = false,
+                    FilterQuery = filter is not null ? filter.GetPropertyValue("Query") as string : null,
+                    ConsumerCommandLine = consumer is not null ? consumer.GetPropertyValue("CommandLineTemplate") as string : null,
+                };
+            }
+
+            var bindingExists = BindingExists(scope, filter.GetPropertyValue("__RELPATH") as string, consumer.GetPropertyValue("__RELPATH") as string);
+
             return new WmiSubscriptionState
             {
                 FilterName = filterName,
                 ConsumerName = consumerName,
-                FilterExists = filter is not null,
-                ConsumerExists = consumer is not null,
-                BindingExists = false,
-                FilterQuery = filter is not null ? filter.GetPropertyValue("Query") as string : null,
-                ConsumerCommandLine = consumer is not null ? consumer.GetPropertyValue("CommandLineTemplate") as string : null,
+                FilterExists = true,
+                ConsumerExists = true,
+                BindingExists = bindingExists,
+                FilterQuery = filter.GetPropertyValue("Query") as string,
+                ConsumerCommandLine = consumer.GetPropertyValue("CommandLineTemplate") as string,
             };
         }
-
-        var bindingExists = BindingExists(scope, filter.GetPropertyValue("__RELPATH") as string, consumer.GetPropertyValue("__RELPATH") as string);
-
-        return new WmiSubscriptionState
+        finally
         {
-            FilterName = filterName,
-            ConsumerName = consumerName,
-            FilterExists = true,
-            ConsumerExists = true,
-            BindingExists = bindingExists,
-            FilterQuery = filter.GetPropertyValue("Query") as string,
-            ConsumerCommandLine = consumer.GetPropertyValue("CommandLineTemplate") as string,
-        };
+            // GetSingleInstance 返回的实例归调用方释放（RES-01）。
+            filter?.Dispose();
+            consumer?.Dispose();
+        }
     }
 
+    /// <summary>返回首个命中实例（Name 唯一；多命中只取第一个，沿用旧版实现行为）。结果集合在此释放；返回的实例由调用方 Dispose。</summary>
     internal static ManagementBaseObject? GetSingleInstance(ManagementScope scope, string className, string name)
     {
         // 名称来自本工具常量，但仍按 P1 纪律做 WQL 单引号转义，防御性一致。
         var escaped = name.Replace("'", "''", StringComparison.Ordinal);
         using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {className} WHERE Name = '{escaped}'"));
-        foreach (var instance in searcher.Get())
+        using var results = searcher.Get();
+        foreach (var instance in results)
         {
-            return instance; // Name 唯一；多命中只取第一个（沿用旧版实现行为）。
+            return instance;
         }
 
         return null;
@@ -79,15 +90,19 @@ public sealed class WmiSubscriptionInspector : IWmiSubscriptionInspector
         }
 
         using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {WmiClasses.FilterToConsumerBinding}"));
-        foreach (var binding in searcher.Get())
+        using var results = searcher.Get();
+        foreach (var binding in results)
         {
-            var filterRef = binding.GetPropertyValue("Filter") as string;
-            var consumerRef = binding.GetPropertyValue("Consumer") as string;
-            var filterMatch = filterRef is not null && filterRef.EndsWith(filterRelPath, StringComparison.OrdinalIgnoreCase);
-            var consumerMatch = consumerRef is not null && consumerRef.EndsWith(consumerRelPath, StringComparison.OrdinalIgnoreCase);
-            if (filterMatch && consumerMatch)
+            using (binding)
             {
-                return true;
+                var filterRef = binding.GetPropertyValue("Filter") as string;
+                var consumerRef = binding.GetPropertyValue("Consumer") as string;
+                var filterMatch = filterRef is not null && filterRef.EndsWith(filterRelPath, StringComparison.OrdinalIgnoreCase);
+                var consumerMatch = consumerRef is not null && consumerRef.EndsWith(consumerRelPath, StringComparison.OrdinalIgnoreCase);
+                if (filterMatch && consumerMatch)
+                {
+                    return true;
+                }
             }
         }
 

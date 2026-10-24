@@ -124,6 +124,53 @@ public sealed class WmiSubscriptionManagerConcurrencyTests
         Assert.Equal(2, fake.TotalEntries);
     }
 
+    /// <summary>
+    /// RES-01：门闩被长期持有时，写入方按上限返回结构化失败而不是无限挂起，
+    /// 且超时的写入不进入操作体（零 WMI 调用）；门闩释放后后续调用照常进入。
+    /// </summary>
+    [Fact]
+    public async Task Create_GateHeldPastTimeout_FailsWithoutEnteringOperation()
+    {
+        var fake = new FakeOperations();
+        var releaseInspect = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fake.InspectHold = releaseInspect.Task;
+
+        var manager = new WmiSubscriptionManager(fake, stateLock: null, gateWaitTimeout: TimeSpan.FromMilliseconds(200));
+        var holder = Task.Run(() => manager.Inspect("filter", "consumer"));
+        await fake.InspectEntered.Task.WaitAsync(HoldTimeout); // 门闩已被持有
+
+        var timedOut = await Task.Run(() => manager.Create(SampleRequest())).WaitAsync(CompletionTimeout);
+        Assert.False(timedOut.Succeeded);
+        Assert.Contains("超时", timedOut.Error);
+        Assert.False(fake.CreateEntered.Task.IsCompleted, "超时的写入不得进入操作体");
+
+        releaseInspect.TrySetResult();
+        await holder.WaitAsync(CompletionTimeout);
+
+        var after = await Task.Run(() => manager.Create(SampleRequest())).WaitAsync(CompletionTimeout);
+        Assert.True(after.Succeeded);
+    }
+
+    /// <summary>RES-01：Inspect 在门闩等待超时时返回查询失败（Unknown 语义，不驱动任何写入决策）。</summary>
+    [Fact]
+    public async Task Inspect_GateHeldPastTimeout_ReturnsFailedState()
+    {
+        var fake = new FakeOperations();
+        var releaseCreate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fake.CreateHold = releaseCreate.Task;
+
+        var manager = new WmiSubscriptionManager(fake, stateLock: null, gateWaitTimeout: TimeSpan.FromMilliseconds(200));
+        var holder = Task.Run(() => manager.Create(SampleRequest()));
+        await fake.CreateEntered.Task.WaitAsync(HoldTimeout);
+
+        var state = await Task.Run(() => manager.Inspect("filter", "consumer")).WaitAsync(CompletionTimeout);
+        Assert.False(state.QuerySucceeded);
+        Assert.Contains("超时", state.Error);
+
+        releaseCreate.TrySetResult();
+        await holder.WaitAsync(CompletionTimeout);
+    }
+
     /// <summary>记录进入 / 并发深度并允许逐方法挂起操作体的假操作实现（CONC-01 测试接缝的替身）。</summary>
     private sealed class FakeOperations : IWmiSubscriptionOperations
     {

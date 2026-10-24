@@ -265,9 +265,16 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
         return processKey?.OpenSubKey("PerfOptions", writable: true);
     }
 
+    /// <summary>键存在性探测：探测句柄用毕即释，不在"OpenSubKey(...) is not null"形态中泄漏注册表句柄（RES-01）。</summary>
+    private bool KeyExists(string path)
+    {
+        using var key = _registry.OpenSubKey(path, writable: false);
+        return key is not null;
+    }
+
     private PerfOptionsSnapshot ReadSnapshot(string processName)
     {
-        var processKeyExists = _registry.OpenSubKey($@"{IfeoRoot}\{processName}", writable: false) is not null;
+        var processKeyExists = KeyExists($@"{IfeoRoot}\{processName}");
         using var perfKey = OpenPerfOptionsForRead(processName);
         if (perfKey is null)
         {
@@ -320,7 +327,7 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
     private void SaveSnapshot(string processName, PerfOptionsSnapshot snapshot)
     {
         var backupPath = $@"{BackupRoot}\{GetSafeKeyName(processName)}";
-        if (!ShouldSaveSnapshot(_registry.OpenSubKey(backupPath, writable: false) is not null))
+        if (!ShouldSaveSnapshot(KeyExists(backupPath)))
         {
             return;
         }
