@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Health center / one-click repair (engineering review FEAT-05)**: the
+  Tools page gains a closed loop around the read-only diagnostics report —
+  diagnose → repair plan → per-item confirmation → execute → automatic
+  re-check. "诊断并生成修复计划" re-runs the diagnostics fresh and derives a
+  structured plan read-only; repairable findings (partial / drifted WMI
+  subscriptions, data-directory ACL drift) map onto the existing convergence
+  paths only — subscription repair goes through the two subscription
+  refreshers (the WMI-01 transactional replace and WMI-02 completeness
+  dispatch, including disabling a stale subscription whose target list has
+  been emptied), ACL repair goes through a new `IDataDirectoryAclRepairer`
+  port that delegates to the ACL-01 provisioner's validate → repair →
+  re-inspect pass. Nothing is repaired automatically: plan rows ship
+  unchecked, the execute command requires at least one explicit selection,
+  every row shows the target, the problem, the intended action, the impact
+  and the rollback story, and each item's outcome is reported verbatim (a
+  failure never blocks the remaining selected items and a "still not
+  hardened" re-inspection is never reported as success). Problems that
+  cannot be auto-repaired — a missing Worker, an unreadable configuration
+  (CFG-01), query-failed states, a same-name foreign power plan — become
+  manual-guidance notes instead of repair items. A stale plan is safe by
+  construction: execution re-verifies live state per item and writes nothing
+  when the target is already consistent. 30 net new deterministic cases
+  (Core 21 / Windows 3 / App 6); suite 722 passed + 10 skipped → 752 passed
+  + 10 skipped. Real-partial-subscription and real-ACL-drift end-to-end
+  sequences are pending isolated-VM evidence (open-risks entry 28).
+
 ### Fixed
 
 - **Resource lifetime and a bounded subscription-gate wait (engineering review

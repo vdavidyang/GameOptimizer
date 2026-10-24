@@ -81,8 +81,9 @@ internal static class DiagnosticsReportText
     /// 保留"哪个文件出错"的可诊断性），再对剩余的盘符 / UNC 形态路径整体替换，
     /// 最后替换独立出现的用户名：若用户名先替换，路径中的用户名会变成全角括号文本，
     /// 正则会在括号处截断，留下双重替换与路径残尾。
+    /// 内部可见（FEAT-05）：健康中心的计划 / 结果渲染复用同一脱敏实现，避免第二份口径。
     /// </summary>
-    private static string? MaskFreeText(string? raw, string dataDirectory, string userName)
+    internal static string? MaskFreeText(string? raw, string dataDirectory, string userName)
     {
         if (string.IsNullOrEmpty(raw))
         {
@@ -122,8 +123,9 @@ internal static class DiagnosticsReportText
     /// <summary>
     /// 数据目录 ACL 分节（ACL-01）：目录四项基线 + 基线外授权 + 关键文件三行，
     /// 只报布尔无法说明"后来加的 Everyone 写 ACE"或"games.json 被设了独立 ACL"。
+    /// 内部可见（FEAT-05）：健康中心 ACL 修复项的"问题"行复用同一渲染，避免两份口径。
     /// </summary>
-    private static string DescribeAcl(DataDirectoryAclStatus acl)
+    internal static string DescribeAcl(DataDirectoryAclStatus acl)
     {
         if (!acl.QuerySucceeded)
         {

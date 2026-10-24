@@ -7,6 +7,7 @@ using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
+using GameOptimizer.Core.Repair;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
 
@@ -163,6 +164,24 @@ internal sealed class FakeWmiSubscriptionManager : IWmiSubscriptionManager, IWmi
         {
             _subscriptions[(state.FilterName, state.ConsumerName)] =
                 new(state.FilterExists, state.ConsumerExists, state.BindingExists, state.FilterQuery ?? string.Empty, state.ConsumerCommandLine ?? string.Empty);
+        }
+    }
+
+    /// <summary>FEAT-05：预置任意形态的订阅现场（如 Partial：filter 在、consumer / binding 不在），
+    /// 供修复计划与执行用例在不经过 Create / Remove 的前提下摆放初始状态。</summary>
+    public void Seed(
+        string filterName,
+        string consumerName,
+        bool filterExists,
+        bool consumerExists,
+        bool bindingExists,
+        string query,
+        string commandLine)
+    {
+        lock (_lock)
+        {
+            _subscriptions[(filterName, consumerName)] =
+                new(filterExists, consumerExists, bindingExists, query, commandLine);
         }
     }
 }
@@ -683,6 +702,32 @@ internal sealed class FakeOptimizationEventLog : IOptimizationEventLog
         }
 
         return [.. Events];
+    }
+}
+
+/// <summary>健康中心 ACL 修复端口的内存假件（FEAT-05）：返回预设结果并计数，不触碰真实 DACL。</summary>
+internal sealed class FakeDataDirectoryAclRepairer : IDataDirectoryAclRepairer
+{
+    /// <summary>默认返回"已达标、零写入"的修复结果（与硬化的检查器默认现场一致）。</summary>
+    public DataDirectoryRepairResult Result { get; set; } = new(
+        true, false, false, false, [], [], new DataDirectoryAclStatus
+        {
+            DirectoryExists = true,
+            InheritanceDisabled = true,
+            SystemFullControl = true,
+            AdministratorsFullControl = true,
+            UsersReadOnly = true,
+        }, null);
+
+    public int Calls { get; private set; }
+
+    public IGameDataLocations? LastLocations { get; private set; }
+
+    public DataDirectoryRepairResult Repair(IGameDataLocations locations)
+    {
+        Calls++;
+        LastLocations = locations;
+        return Result;
     }
 }
 

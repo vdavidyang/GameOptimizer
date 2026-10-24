@@ -11,6 +11,7 @@ using GameOptimizer.Core.Logging;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
+using GameOptimizer.Core.Repair;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
 using GameOptimizer.Windows.CrossClean;
@@ -360,6 +361,10 @@ public partial class App : Application
         // Worker selfcheck 与工具页「生成报告」共用同一用例。
         services.AddSingleton<IDataDirectoryAclInspector, DataDirectoryAclInspector>();
         services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
+        // FEAT-05：健康中心一键修复（诊断 → 修复计划 → 逐项确认 → 执行 → 复检）。WMI 修复复用两条
+        // 订阅 Refresher 的核对收敛，ACL 修复经适配器走供应器的"校验 → 修复 → 复核"。
+        services.AddSingleton<IDataDirectoryAclRepairer, DataDirectoryAclRepairer>();
+        services.AddSingleton<HealthRepairService>();
         // FEAT-01：优化事件面板的数据源。写入方是 Worker 回调（机器级事件记录），界面侧只读取最近若干条；
         // 与 JsonGameSettingsStore 同一形态 —— 格式与文件读写在 Core，路径来自机器级数据目录。
         services.AddSingleton<IOptimizationEventLog>(new JsonOptimizationEventLog(locations.OptimizationEventsPath));
