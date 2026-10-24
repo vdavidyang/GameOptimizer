@@ -25,7 +25,8 @@ public sealed record PriorityRemovalResult(PriorityRemovalStatus Status, string?
 /// IFEO 优先级存储（设置 / 查询 / 精确恢复）。所有权边界（P1 定稿语义）：
 /// 设置前记录 PerfOptions 原始值/类型/存在性（已有备份保留最初记录）；
 /// 移除仅恢复/移除本工具写入的 CpuPriorityClass、IoPriority 两个值，并按备份精确还原类型；
-/// 仅当键由本工具创建且现已为空时才删除键，绝不递归删除整个进程 IFEO 子树。
+/// 仅当键由本工具创建且现已为空时才删除键，绝不递归删除整个进程 IFEO 子树；
+/// 无本工具备份的外部值（Foreign，IFEO-01）不会被删除或显示为本工具已写入。
 /// 实现位于 GameOptimizer.Windows（注册表属于系统适配层）。
 /// </summary>
 public interface IProcessPriorityStore : IProcessPriorityInspector

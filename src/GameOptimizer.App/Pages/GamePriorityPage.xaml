@@ -45,7 +45,7 @@
                 <Button Command="{x:Bind ViewModel.SetAllPrioritiesCommand}" Content="全部写入" />
                 <Button Command="{x:Bind ViewModel.RemoveAllPrioritiesCommand}" Content="全部恢复" />
             </StackPanel>
-            <TextBlock Grid.Column="1" Text="开关 = 该进程 IFEO 优先级的真实写入状态；新增/编辑/删除/添加预设自动保存 games.json。"
+            <TextBlock Grid.Column="1" Text="开关 = 本工具写入的 IFEO 优先级状态；外部工具写入的值会标注“外部写入”（拨开即接管，原值会先备份）。新增/编辑/删除/添加预设自动保存 games.json。"
                        Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
         </Grid>
 

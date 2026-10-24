@@ -67,6 +67,64 @@ public sealed class GamePriorityViewModelTests
         Assert.Equal("未写入", vm.Games[1].StateText);
     }
 
+    /// <summary>IFEO-01：外部写入显示为 Foreign 且开关为关（不显示为本工具已写入）；拨开即接管，提示外部原值已备份。</summary>
+    [Fact]
+    public async Task Reload_ForeignValues_ShowsExternalStateAndToggleOff_TogglingOnTakesOver()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        harness.PriorityStore.SeedForeign("game1.exe", CpuPriority.Normal, IoPriority.Normal);
+
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        Assert.Equal("外部写入（非本工具）", vm.Games[0].StateText);
+        Assert.False(vm.Games[0].PriorityOn);
+
+        vm.ApplyItemToggle(vm.Games[0], true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "接管开关操作收敛");
+
+        Assert.Equal([("game1.exe", CpuPriority.High, IoPriority.High)], harness.PriorityStore.SetCalls);
+        Assert.Equal("已接管 游戏一 的 IFEO 优先级（外部原值已备份，可随时恢复）", vm.LastMessage);
+        // 操作完成后按系统实况重建：本工具写入且与配置一致 → 已写入。
+        Assert.True(vm.Games[0].PriorityOn);
+        Assert.Equal("已写入 IFEO", vm.Games[0].StateText);
+    }
+
+    /// <summary>IFEO-01 接管闭环：接管后恢复，外部原值被还原，状态回到外部写入（快照-恢复语义）。</summary>
+    [Fact]
+    public async Task TakeOverThenRestore_RestoresForeignValuesAndState()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        harness.PriorityStore.SeedForeign("game1.exe");
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        vm.ApplyItemToggle(vm.Games[0], true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "接管收敛");
+        vm.ApplyItemToggle(vm.Games[0], false);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "恢复收敛");
+
+        Assert.Equal("已恢复 游戏一 的原始优先级", vm.LastMessage);
+        Assert.Equal("外部写入（非本工具）", vm.Games[0].StateText);
+        Assert.False(vm.Games[0].PriorityOn);
+    }
+
+    /// <summary>IFEO-01：本工具写入的值与当前配置不一致时显示为漂移，开关仍为开（值在现网生效）。</summary>
+    [Fact]
+    public async Task Reload_DriftedValues_ShowsInconsistentStateWithToggleOn()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        // 配置是 High/High；现网是 Normal/Normal（配置变更前的旧值）→ 漂移。
+        harness.PriorityStore.SetPriority("game1.exe", CpuPriority.Normal, IoPriority.Normal);
+
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        Assert.Equal("已写入 IFEO（与当前配置不一致）", vm.Games[0].StateText);
+        Assert.True(vm.Games[0].PriorityOn);
+        Assert.Equal("未写入", vm.Games[1].StateText);
+    }
+
     [Fact]
     public async Task ApplyItemToggle_Enable_WritesIfEOAndReloads()
     {

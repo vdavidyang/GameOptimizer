@@ -50,12 +50,16 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
     /// <summary>测试接缝：注入可替换的注册表访问实现，确定性验证全链路（不触真实注册表）。</summary>
     internal IfeoPriorityStore(IIfeoRegistryRoot registry) => _registry = registry;
 
-    /// <summary>查询进程的 IFEO 优先级写入状态（任一值存在即视为已写入；语义对齐 Get-GamePriorityState）。</summary>
+    /// <summary>
+    /// 查询进程的 IFEO 优先级现网事实（IFEO-01）：两值的存在性与实际值、本工具快照备份是否存在。
+    /// 所有权归类（Owned / Drift / Foreign / Missing）需要与当前配置比对，由 Core 用例
+    /// （<see cref="GameOptimizer.Core.Status.GamePriorityStatus.Classify"/>）完成，适配器只提供事实。
+    /// </summary>
     public GamePriorityStatus GetPriorityState(string processName)
     {
         if (string.IsNullOrWhiteSpace(processName))
         {
-            return new GamePriorityStatus { Process = processName, On = false };
+            return new GamePriorityStatus { Process = processName };
         }
 
         if (ContainsIllegalKeyNameChars(processName))
@@ -68,14 +72,16 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
             };
         }
 
-        using var perfKey = OpenPerfOptionsForRead(processName);
-        if (perfKey is null)
+        var (cpuPresent, ioPresent, cpuValue, ioValue) = ReadPerfOptionsFacts(processName);
+        return new GamePriorityStatus
         {
-            return new GamePriorityStatus { Process = processName, On = false };
-        }
-
-        var on = perfKey.GetValue(CpuPriorityValueName) is not null || perfKey.GetValue(IoPriorityValueName) is not null;
-        return new GamePriorityStatus { Process = processName, On = on };
+            Process = processName,
+            CpuPresent = cpuPresent,
+            IoPresent = ioPresent,
+            CpuValue = cpuValue,
+            IoValue = ioValue,
+            OwnedBackup = BackupKeyExists(processName),
+        };
     }
 
     public OperationResult SetPriority(string processName, CpuPriority cpu, IoPriority io)
@@ -215,6 +221,34 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
     {
         using var processKey = _registry.OpenSubKey($@"{IfeoRoot}\{processName}", writable: false);
         return processKey?.OpenSubKey("PerfOptions", writable: false);
+    }
+
+    /// <summary>读取 PerfOptions 两值的存在性与实际值（PerfOptions 键不存在视为两值都不存在）。</summary>
+    private (bool CpuPresent, bool IoPresent, int? CpuValue, int? IoValue) ReadPerfOptionsFacts(string processName)
+    {
+        using var perfKey = OpenPerfOptionsForRead(processName);
+        if (perfKey is null)
+        {
+            return (false, false, null, null);
+        }
+
+        var cpu = ReadValueFact(perfKey, CpuPriorityValueName);
+        var io = ReadValueFact(perfKey, IoPriorityValueName);
+        return (cpu.Present, io.Present, cpu.Value, io.Value);
+    }
+
+    /// <summary>单值事实：存在性 + 整数值（DWord）；其他注册表类型只记存在性，值按不可比处理。</summary>
+    internal static (bool Present, int? Value) ReadValueFact(IRegistryKeyHandle key, string valueName)
+    {
+        var raw = key.GetValue(valueName);
+        return raw is null ? (false, null) : (true, raw is int value ? value : null);
+    }
+
+    /// <summary>本工具是否记录过该进程的 IFEO 快照（RemovePriority 的 NotOwned 依据同一备份键）。</summary>
+    private bool BackupKeyExists(string processName)
+    {
+        using var backupKey = _registry.OpenSubKey($@"{BackupRoot}\{GetSafeKeyName(processName)}", writable: false);
+        return backupKey is not null;
     }
 
     /// <summary>打开（必要时创建）PerfOptions 键供写入；进程键同样按需创建。</summary>
