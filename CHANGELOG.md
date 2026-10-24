@@ -9,6 +9,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The power-plan runner no longer deadlocks on stderr, no longer orphans a
+  timed-out child, decodes output with the system OEM code page, and applies
+  settings in-process (engineering review PWR-02)**: `PowerCfgRunner` read only
+  stdout while stderr was redirected-but-never-read (a chatty stderr fills the
+  pipe buffer and deadlocks both sides), ignored the `WaitForExit(30_000)`
+  return value (after a timeout it then read `ExitCode`, which throws, and left
+  the child running with a half-created plan), and derived the decoding code
+  page from the *user* culture (`CurrentCulture...OEMCodePage` — under SYSTEM or
+  an en-US user culture Chinese plan names decoded to mojibake, and on .NET the
+  required code-pages provider was never registered, so the OEM path silently
+  fell back to the console encoding). The runner now drains both pipes with
+  async line readers, kills the entire process tree on timeout and returns a
+  structured error (partial output still attached, child PID recorded), and
+  decodes with the system OEM page (`GetOEMCP` + `CodePagesEncodingProvider` +
+  replacement fallback). Settings application and scheme activation moved to the
+  in-process Power API (`PowerWriteACValueIndex` / `PowerWriteDCValueIndex` /
+  `PowerSetActiveScheme` via powrprof.dll): applying the 11 optimization
+  settings (AC + DC) no longer launches 22 `powercfg` processes (enabling the
+  plan now spawns about 4 in total), per-item failures are still reported item
+  by item with their Win32 error codes and never abort the remaining settings,
+  and enumeration / duplicate / rename / delete keep using `powercfg` with exit
+  codes checked and stderr appended to failure details. Covered by 13 net new
+  deterministic cases (stderr flood and dual-pipe flood complete and stay
+  separated, timeout kills the tree with no leftover process, exit-code /
+  output fidelity, system-OEM-page encoding with an exact Chinese decode on
+  936 systems, the 22-write in-process matrix with per-item error folding and
+  activation error propagation); the real powrprof semantics (writes take
+  effect on re-activation, missing-setting error codes, SYSTEM-context decode)
+  stay with the isolated VM (open-risk item 23). (2026-10-24)
 - **Data-directory ACLs are now validated and repaired on every start (engineering
   review ACL-01)**: the provisioner only hardened the data directory when it did
   not exist, so a failed installer `icacls` (or any later drift) left

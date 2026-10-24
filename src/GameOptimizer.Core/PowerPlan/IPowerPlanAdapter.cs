@@ -1,6 +1,7 @@
 namespace GameOptimizer.Core.PowerPlan;
 
-/// <summary>单条 powercfg 命令的执行结果（退出码必须检查；Succeeded=false 时 Error 非空）。</summary>
+/// <summary>单条电源命令的执行结果（退出码 / 错误码必须检查；Succeeded=false 时 Error 非空）。
+/// <see cref="ExitCode"/> 在 powercfg 路径承载命令退出码，在 Power API 路径承载 Win32 错误码（PWR-02）。</summary>
 public sealed record PowerPlanStepResult(bool Succeeded, int ExitCode = 0, string? Error = null)
 {
     public static PowerPlanStepResult Ok { get; } = new(true);
@@ -61,7 +62,8 @@ public sealed record PowerPlanSettingsApplyResult(bool Succeeded, IReadOnlyList<
 }
 
 /// <summary>
-/// powercfg 命令适配器（实现位于 GameOptimizer.Windows）。所有方法检查命令退出码，
+/// 电源计划系统适配器（实现位于 GameOptimizer.Windows）。设置写入与激活经 Power API 进程内完成（PWR-02），
+/// 枚举 / 复制 / 改名 / 删除仍经 powercfg 子进程。所有方法检查退出码 / 错误码，
 /// 失败如实返回（计划 P3-4：检查每条 powercfg 命令退出码）。
 /// </summary>
 public interface IPowerPlanAdapter
@@ -78,13 +80,14 @@ public interface IPowerPlanAdapter
     /// <summary>重命名方案。</summary>
     PowerPlanStepResult RenameScheme(string schemeGuid, string name);
 
-    /// <summary>激活方案。</summary>
+    /// <summary>激活方案（Power API PowerSetActiveScheme）。</summary>
     PowerPlanStepResult SetActiveScheme(string schemeGuid);
 
     /// <summary>删除方案。</summary>
     PowerPlanStepResult DeleteScheme(string schemeGuid);
 
-    /// <summary>应用"游戏专用高性能"的 USB / 处理器电源管理设置（每条 /setacvalueindex、/setdcvalueindex 均检查退出码）。</summary>
+    /// <summary>应用"游戏专用高性能"的 USB / 处理器电源管理设置（Power API PowerWriteACValueIndex /
+    /// PowerWriteDCValueIndex 进程内写入，每项检查错误码；个别项失败逐条收集，best-effort 语义由用例折算为警告）。</summary>
     PowerPlanSettingsApplyResult ApplyOptimizationSettings(string schemeGuid);
 }
 

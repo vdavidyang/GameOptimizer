@@ -15,20 +15,32 @@ public sealed class PowerPlanInspector : IPowerPlanInspector
 {
     public PowerPlanStatus GetStatus()
     {
-        var (listExit, listOutput) = PowerCfgRunner.Run("/list");
-        if (listExit != 0)
+        var listRun = PowerCfgRunner.Run("/list");
+        if (listRun.Error is not null)
         {
-            throw new InvalidOperationException($"powercfg /list 退出码 {listExit}");
+            throw new InvalidOperationException($"powercfg /list 未能执行：{listRun.Error}");
         }
 
-        var (activeExit, activeOutput) = PowerCfgRunner.Run("/getactivescheme");
-        if (activeExit != 0)
+        if (listRun.ExitCode != 0)
         {
-            throw new InvalidOperationException($"powercfg /getactivescheme 退出码 {activeExit}");
+            throw new InvalidOperationException(
+                $"powercfg /list 退出码 {listRun.ExitCode}{(PowerCfgRunner.StderrDetail(listRun) is { } d ? $"：{d}" : string.Empty)}");
         }
 
-        var activeGuid = PowerPlanOutputParser.ExtractGuid(activeOutput);
-        var schemes = new PowerPlanListResult(true, schemes: PowerPlanOutputParser.ParseSchemes(listOutput));
+        var activeRun = PowerCfgRunner.Run("/getactivescheme");
+        if (activeRun.Error is not null)
+        {
+            throw new InvalidOperationException($"powercfg /getactivescheme 未能执行：{activeRun.Error}");
+        }
+
+        if (activeRun.ExitCode != 0)
+        {
+            throw new InvalidOperationException(
+                $"powercfg /getactivescheme 退出码 {activeRun.ExitCode}{(PowerCfgRunner.StderrDetail(activeRun) is { } d ? $"：{d}" : string.Empty)}");
+        }
+
+        var activeGuid = PowerPlanOutputParser.ExtractGuid(activeRun.Output);
+        var schemes = new PowerPlanListResult(true, schemes: PowerPlanOutputParser.ParseSchemes(listRun.Output));
 
         var plan = schemes.FindByGuid(KnownIdentifiers.GamePowerPlanGuid);
         if (plan is null)
