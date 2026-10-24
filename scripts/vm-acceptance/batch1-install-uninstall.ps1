@@ -107,6 +107,30 @@ Check 'ACL：SYSTEM 完全控制 (OI)(CI)(F)' ($null -ne $sysLine -and $sysLine 
 Check 'ACL：Administrators 完全控制 (OI)(CI)(F)' ($null -ne $admLine -and $admLine -match '\(OI\)\(CI\)\(F\)')
 Check 'ACL：Users 只读/执行 (OI)(CI)(RX)' ($null -ne $usrLine -and $usrLine -match '\(OI\)\(CI\)\(RX\)')
 
+Section '3.5 数据目录 ACL 漂移修复（ACL-01：已存在目录与 games.json 也会被修复）'
+$worker = "$inst\Worker\GameOptimizer.Worker.exe"
+if (Test-Path $data) {
+    icacls $data /grant '*S-1-1-0:(OI)(CI)F' | Out-Null
+    if (Test-Path "$data\games.json") { icacls "$data\games.json" /grant '*S-1-1-0:F' | Out-Null }
+}
+$drifted = (icacls $data 2>&1) -join "`n"
+Check '漂移已注入（Everyone 授权出现）' ($drifted -match 'S-1-1-0')
+$workerLogBefore = (Get-Item "$data\logs\worker.log" -ErrorAction SilentlyContinue)?.Length ?? 0
+$p0 = Start-Process $worker -ArgumentList '--version' -Wait -PassThru
+Check 'Worker --version 退出码 0（修复触发于 Program.Main 的供应步骤）' ($p0.ExitCode -eq 0) "ExitCode=$($p0.ExitCode)"
+$repaired = (icacls $data 2>&1) -join "`n"
+Check '修复后目录无 Everyone 授权' (-not ($repaired -match 'S-1-1-0'))
+$sysLine2 = ($repaired -split "`n") | Where-Object { $_ -match 'S-1-5-18|\\SYSTEM' } | Select-Object -First 1
+Check '修复后基线仍在（SYSTEM (OI)(CI)(F)）' ($null -ne $sysLine2 -and $sysLine2 -match '\(OI\)\(CI\)\(F\)')
+if (Test-Path "$data\games.json") {
+    $fileAcl = (icacls "$data\games.json" 2>&1) -join "`n"
+    Check '修复后 games.json 无独立授权（继承数据目录）' (-not ($fileAcl -match 'S-1-1-0'))
+}
+$repairLog = Get-Content "$data\logs\worker.log" | Select-Object -Skip 0 | Select-String -Pattern '已按基线修复|数据目录 ACL' | Select-Object -Last 4
+Write-Output "--- worker.log（修复留痕）---"
+$repairLog | ForEach-Object { $_.Line }
+Check 'worker.log 记录修复动作（修复前审计不缺席）' ($null -ne ($repairLog | Where-Object { $_.Line -match '已按基线修复' }))
+
 Section '4. Worker 自检（selfcheck / --version / 用法错误）'
 $worker = "$inst\Worker\GameOptimizer.Worker.exe"
 $p1 = Start-Process $worker -ArgumentList '--version' -Wait -PassThru

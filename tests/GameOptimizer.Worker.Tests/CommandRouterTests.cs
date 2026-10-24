@@ -134,6 +134,41 @@ public sealed class CommandRouterTests
         Assert.True(logger.Has(LogLevel.Information, "selfcheck[配置]：来源 games.json（游戏 1 项，反作弊 1 项）"), string.Join(" | ", logger.Entries));
     }
 
+    /// <summary>
+    /// ACL-01：基线外的授权与关键文件漂移必须单独留痕 —— 只报四个布尔看不出
+    /// "后来加的 Everyone 写 ACE"或"games.json 被设了独立 ACL"。
+    /// </summary>
+    [Fact]
+    public void Run_SelfCheck_AclDrift_IsLoggedWithGrantsAndFileStatus()
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            SelfCheckResult = FakeWorkerUseCases.HealthySelfCheck(acl: new DataDirectoryAclStatus
+            {
+                DirectoryExists = true,
+                InheritanceDisabled = true,
+                SystemFullControl = true,
+                AdministratorsFullControl = true,
+                UsersReadOnly = true,
+                UnexpectedGrants = ["S-1-1-0:FullControl"],
+                GamesJson = new DataFileAclStatus
+                {
+                    Exists = true,
+                    InheritsFromDirectory = true,
+                    UnexpectedGrants = ["S-1-1-0:Write"],
+                },
+            }),
+        };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, SelfCheckCommand));
+
+        Assert.True(logger.Has(LogLevel.Warning, "selfcheck[数据目录 ACL]：基线之外的授权：S-1-1-0:FullControl"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Warning, "selfcheck[数据目录 ACL]：games.json 文件 ACL 漂移：显式授权：S-1-1-0:Write"), string.Join(" | ", logger.Entries));
+        // 目录四项布尔都达标：不再有误导性的"未加固"行，但也不能报"已加固"。
+        Assert.DoesNotContain(logger.Entries, entry => entry.Message.Contains("已加固（SYSTEM / Administrators", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Run_SelfCheck_FailedSectionsAreLoggedButExitStaysZero()
     {

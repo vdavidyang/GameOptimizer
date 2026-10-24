@@ -285,7 +285,8 @@ public partial class App : Application
     private IServiceProvider BuildServices()
     {
         var locations = new ProgramDataLocations();
-        // 首次运行兜底供应数据目录（安装程序已加固 ACL 时此调用为空操作）。
+        // 数据目录供应（ACL-01）：首次运行创建时即带加固 ACL；已存在时校验并在漂移时按基线修复
+        // （安装器 icacls 失败的机器由此收敛），日志在 loggerFactory 建立后补写。
         var provisioning = new DataDirectoryProvisioner().EnsureDataDirectory(locations);
 
         var services = new ServiceCollection();
@@ -370,10 +371,8 @@ public partial class App : Application
         services.AddSingleton(typeof(ILogger<>), typeof(Logger<>));
 
         var logger = loggerFactory.CreateLogger("GameOptimizer.App");
-        if (!provisioning.Succeeded)
-        {
-            logger.LogError("数据目录供应失败：{Error}", provisioning.Error);
-        }
+        // ACL-01：供应器每次启动都校验并修复数据目录 ACL（含关键配置文件），修复动作与失败在此留痕。
+        DataDirectoryProvisioner.LogResult(logger, provisioning, locations);
         logger.LogInformation("GameOptimizer App 启动，版本 {Version}", typeof(App).Assembly.GetName().Version?.ToString(3));
 
         return services.BuildServiceProvider();

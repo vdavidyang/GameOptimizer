@@ -1,3 +1,4 @@
+using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
 
@@ -84,10 +85,12 @@ public sealed record SettingsDiagnostics(
 }
 
 /// <summary>
-/// 数据目录 ACL 加固状态的只读判定：目录存在、继承关闭、SYSTEM / Administrators 完全控制、
-/// Users 只读四项合取为 <see cref="Hardened"/>（与安装器 icacls / DataDirectoryProvisioner 同一基线）。
+/// 数据目录 ACL 加固状态的只读判定（ACL-01）：目录存在、继承关闭、SYSTEM / Administrators 完全控制、
+/// Users 只读，并且**没有任何基线之外的授权项**（白名单校验所有 Allow ACE），关键配置文件
+/// <c>games.json</c> 同样由该目录的继承覆盖 —— 全部合取为 <see cref="Hardened"/>
+/// （与安装器 icacls / DataDirectoryProvisioner 同一基线）。
 /// </summary>
-public sealed class DataDirectoryAclStatus
+public sealed record DataDirectoryAclStatus
 {
     public bool QuerySucceeded { get; init; } = true;
 
@@ -104,17 +107,59 @@ public sealed class DataDirectoryAclStatus
     /// <summary>Users 具备读权限且不具任何写权限（写含删除 / 改权限 / 取所有权等提升权）。</summary>
     public bool UsersReadOnly { get; init; }
 
-    public bool Hardened => QuerySucceeded && DirectoryExists && InheritanceDisabled
-        && SystemFullControl && AdministratorsFullControl && UsersReadOnly;
+    /// <summary>
+    /// 基线之外的 Allow 授权项，形如 <c>S-1-1-0:FullControl</c>；基线主体缺少
+    /// <c>(OI)(CI)</c> 继承声明时追加 <c>:no-inherit</c>（子对象收不到加固 ACE 同样算漂移）。
+    /// 空表示没有额外授权。Deny 规则不授予任何权限，既不算漂移也不在修复中删除
+    /// （删除 Deny 等于放开权限）——判定只覆盖授权项。
+    /// </summary>
+    public IReadOnlyList<string> UnexpectedGrants { get; init; } = [];
+
+    /// <summary>关键配置文件的 ACL（文件不存在时视为无需检查）。</summary>
+    public DataFileAclStatus GamesJson { get; init; } = new();
+
+    /// <summary>目录本身的四项基线 + 无额外授权（不含关键文件）。</summary>
+    public bool DirectoryHardened => QuerySucceeded && DirectoryExists && InheritanceDisabled
+        && SystemFullControl && AdministratorsFullControl && UsersReadOnly && UnexpectedGrants.Count == 0;
+
+    /// <summary>目录与关键文件都达标。</summary>
+    public bool Hardened => DirectoryHardened && GamesJson.Hardened;
 
     public static DataDirectoryAclStatus Failed(string error) => new() { QuerySucceeded = false, Error = error };
 }
 
-/// <summary>只读检查数据目录的 ACL 加固状态。实现位于 GameOptimizer.Windows（读 DACL 属系统适配层）。</summary>
+/// <summary>
+/// 关键配置文件（`games.json`）的 ACL 判定（ACL-01）：文件必须仍然**继承**数据目录
+/// （没有受保护 / 显式设置的 DACL），目录加固的 <c>(OI)(CI)</c> 才真正覆盖到它。
+/// 文件不存在不是漂移（首次运行尚未生成）。
+/// </summary>
+public sealed record DataFileAclStatus
+{
+    public bool Exists { get; init; }
+
+    public bool QuerySucceeded { get; init; } = true;
+
+    public string? Error { get; init; }
+
+    /// <summary>文件未被设置独立 / 受保护的 DACL（规则全部来自父目录继承）。</summary>
+    public bool InheritsFromDirectory { get; init; }
+
+    /// <summary>文件上的显式 Allow 授权项（形如 <c>S-1-1-0:FullControl</c>），空表示全部来自继承。</summary>
+    public IReadOnlyList<string> UnexpectedGrants { get; init; } = [];
+
+    public bool Hardened => QuerySucceeded && (!Exists || (InheritsFromDirectory && UnexpectedGrants.Count == 0));
+
+    public static DataFileAclStatus Failed(string error) => new() { QuerySucceeded = false, Error = error };
+}
+
+/// <summary>只读检查数据目录与关键文件的 ACL 加固状态。实现位于 GameOptimizer.Windows（读 DACL 属系统适配层）。</summary>
 public interface IDataDirectoryAclInspector
 {
-    /// <summary>检查指定目录；目录不存在不是失败（DirectoryExists=false），查询异常折算为 Failed。</summary>
-    DataDirectoryAclStatus Inspect(string dataDirectory);
+    /// <summary>
+    /// 检查数据目录与其中的关键配置文件；目录不存在不是失败（DirectoryExists=false），
+    /// 查询异常折算为 Failed。
+    /// </summary>
+    DataDirectoryAclStatus Inspect(IGameDataLocations locations);
 }
 
 /// <summary>只读诊断聚合用例（FEAT-04）：Worker selfcheck 与 App「生成报告」共用同一编排。</summary>

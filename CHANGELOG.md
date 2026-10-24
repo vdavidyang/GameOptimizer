@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Data-directory ACLs are now validated and repaired on every start (engineering
+  review ACL-01)**: the provisioner only hardened the data directory when it did
+  not exist, so a failed installer `icacls` (or any later drift) left
+  `%ProgramData%\GameOptimizer` writable by ordinary users — the very directory
+  the SYSTEM Worker reads its configuration from — and nothing ever noticed.
+  The App and the Worker now validate the hardened baseline on every start and
+  repair it when it drifted: the directory is created with its security
+  descriptor in one step (no "create first, harden later" window), an existing
+  directory is compared against the baseline and rewritten only when it differs
+  (zero writes when it already matches), and the key configuration file
+  `games.json` is checked as well — it must still inherit from the directory,
+  otherwise a protected / explicitly granted DACL (for example an Everyone write
+  ACE added after the fact) is restored to inheritance. Allow grants outside the
+  frozen three-SID baseline and baseline ACEs missing their `(OI)(CI)`
+  propagation are enumerated as structured findings in the diagnostics report
+  and in `worker.log` / `gui.log`, every repair is logged together with the
+  pre-repair drift, and a repair that fails or leaves the directory unhardened
+  is reported as such instead of being swallowed; explicit Deny ACEs are kept
+  (removing one would widen access). Covered by 16 net new deterministic cases
+  (Windows 9 for repair / zero-write / write-failure / unprovidable paths and 7
+  for the whitelist + file evaluation, Core 5 for the hardened verdict, App 1
+  for the report wording, Worker 1 for the selfcheck lines); the ordinary-user
+  write-denial and the real-machine repair sequence stay with the isolated VM
+  (open-risk item 22). (2026-10-24)
 - **Cross cache cleanup is preview-first and only inside a real League install
   (engineering review CROSS-01)**: the cleaner accepted any directory that was
   absolute, existed and was named `Cross`, then recursively deleted its contents

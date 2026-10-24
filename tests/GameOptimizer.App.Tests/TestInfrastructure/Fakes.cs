@@ -661,10 +661,14 @@ internal sealed class FakeDataDirectoryAclInspector : IDataDirectoryAclInspector
 
     public string? LastDirectory { get; private set; }
 
-    public DataDirectoryAclStatus Inspect(string dataDirectory)
+    /// <summary>ACL-01：检查器现在同时需要数据目录与关键配置文件路径（均取自同一处路径解析）。</summary>
+    public string? LastGamesJsonPath { get; private set; }
+
+    public DataDirectoryAclStatus Inspect(IGameDataLocations locations)
     {
         Calls++;
-        LastDirectory = dataDirectory;
+        LastDirectory = locations.DataDirectory;
+        LastGamesJsonPath = locations.GamesJsonPath;
         return Status;
     }
 }

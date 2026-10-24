@@ -45,7 +45,8 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
     public static DiagnosticsReport HealthySelfCheck(
         DiagnosticsSection<SystemCapabilities>? system = null,
         WmiSubscriptionState? antiCheatWmi = null,
-        DiagnosticsSection<IReadOnlyList<string>>? ifeoBackups = null) => new()
+        DiagnosticsSection<IReadOnlyList<string>>? ifeoBackups = null,
+        DataDirectoryAclStatus? acl = null) => new()
     {
         Version = "1.0.0",
         GeneratedAt = DateTimeOffset.Now,
@@ -72,7 +73,7 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
         PowerPlan = new PowerPlanStatus { Exists = true, Guid = KnownIdentifiers.GamePowerPlanGuid, IsActive = true },
         IfeoBackups = ifeoBackups ?? DiagnosticsSection<IReadOnlyList<string>>.Ok(["testgame.exe"]),
         Worker = DiagnosticsSection<WorkerDiagnostics>.Ok(new WorkerDiagnostics(DefaultWorkerPath, Exists: true)),
-        DataDirectoryAcl = new DataDirectoryAclStatus
+        DataDirectoryAcl = acl ?? new DataDirectoryAclStatus
         {
             DirectoryExists = true,
             InheritanceDisabled = true,

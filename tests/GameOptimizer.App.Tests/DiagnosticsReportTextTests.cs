@@ -113,6 +113,49 @@ public sealed class DiagnosticsReportTextTests
         Assert.Contains("目录不存在", missing);
     }
 
+    /// <summary>
+    /// ACL-01：只报"四个布尔"会漏掉真正的问题形态 —— 后来添加的 Everyone 写 ACE 与
+    /// games.json 的独立 ACL。报告必须把这两项单独列出来，否则用户看到"已加固"却仍有写权限。
+    /// </summary>
+    [Fact]
+    public void Build_AclDrift_ShowsForeignGrantsAndGamesJsonAcl()
+    {
+        var text = DiagnosticsReportText.Build(DiagnosticsReportFixtures.Report(
+            acl: new DataDirectoryAclStatus
+            {
+                DirectoryExists = true,
+                InheritanceDisabled = true,
+                SystemFullControl = true,
+                AdministratorsFullControl = true,
+                UsersReadOnly = true,
+                UnexpectedGrants = ["S-1-1-0:FullControl"],
+                GamesJson = new DataFileAclStatus
+                {
+                    Exists = true,
+                    InheritsFromDirectory = true,
+                    UnexpectedGrants = ["S-1-1-0:Write"],
+                },
+            }), mask: false);
+
+        Assert.Contains("基线之外的授权：S-1-1-0:FullControl", text);
+        Assert.Contains("games.json：漂移：显式授权 S-1-1-0:Write", text);
+        Assert.DoesNotContain("已加固：SYSTEM / Administrators 完全控制，Users 只读，继承已关闭", text);
+
+        var hardened = DiagnosticsReportText.Build(DiagnosticsReportFixtures.Report(
+            acl: new DataDirectoryAclStatus
+            {
+                DirectoryExists = true,
+                InheritanceDisabled = true,
+                SystemFullControl = true,
+                AdministratorsFullControl = true,
+                UsersReadOnly = true,
+                GamesJson = new DataFileAclStatus { Exists = true, InheritsFromDirectory = true },
+            }), mask: false);
+
+        Assert.Contains("已加固：SYSTEM / Administrators 完全控制，Users 只读，继承已关闭", hardened);
+        Assert.Contains("games.json：继承数据目录（已加固）", hardened);
+    }
+
     [Fact]
     public void Build_SettingsFallbackAndWarnings_ListedVerbatim()
     {
