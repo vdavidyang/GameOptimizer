@@ -49,6 +49,11 @@ internal static class DiagnosticsReportText
                 : $"备份进程：{backupNames.Count} 个（{string.Join("、", backupNames)}）"
             : $"查询失败：{T(report.IfeoBackups.Error)}");
 
+        AppendSectionHeader(builder, "IFEO 归属");
+        builder.AppendLine(report.IfeoOwnership is { QuerySucceeded: true, Value: { } ownership }
+            ? T(DescribeIfeoOwnership(ownership))
+            : $"查询失败：{T(report.IfeoOwnership.Error)}");
+
         AppendSectionHeader(builder, "Worker");
         builder.AppendLine(report.Worker is { QuerySucceeded: true, Value: { } worker }
             ? $"{(worker.Exists ? "存在" : "缺失")}：{(mask ? MaskedText : worker.ExePath ?? "（无法确定路径）")}"
@@ -167,6 +172,45 @@ internal static class DiagnosticsReportText
                 : file.InheritsFromDirectory
                     ? $"漂移：显式授权 {string.Join("、", file.UnexpectedGrants)}"
                     : "漂移：ACL 未继承数据目录";
+
+    /// <summary>
+    /// IFEO 归属分节（FEAT-07 冲突检测）：按 IFEO-01 语义区分已写入 / 未写入 / 外部值 / 漂移，
+    /// 冲突条目逐行列出 —— 只报告，不接管、不修复。措辞与优先级页的所有权文案同源。
+    /// </summary>
+    private static string DescribeIfeoOwnership(IfeoOwnershipDiagnostics ownership)
+    {
+        if (!ownership.ConfigUsable)
+        {
+            return "配置不可读，未按当前配置逐项归类（自动优化已暂停）";
+        }
+
+        if (ownership.Priorities.Count == 0)
+        {
+            return "配置中没有游戏条目";
+        }
+
+        var owned = ownership.Priorities.Count(p => p.Ownership == IfeoPriorityOwnership.Owned);
+        var missing = ownership.Priorities.Count(p => p.Ownership == IfeoPriorityOwnership.Missing);
+        var conflicts = ownership.Priorities
+            .Select(DescribeOwnershipConflict)
+            .Where(description => description is not null)
+            .ToList();
+
+        var text = $"已按当前配置归类 {ownership.Priorities.Count} 项：已写入 {owned} 项，未写入 {missing} 项";
+        return conflicts.Count == 0
+            ? $"{text}，无冲突"
+            : $"{text}；冲突 {conflicts.Count} 项：{Environment.NewLine}{string.Join(Environment.NewLine, conflicts)}";
+    }
+
+    /// <summary>单个进程的冲突行；健康条目（已写入 / 未写入）不产生行，只进上面的聚合计数。</summary>
+    private static string? DescribeOwnershipConflict(GamePriorityStatus priority) =>
+        !priority.QuerySucceeded ? $"{priority.Process}：查询失败：{priority.Error}"
+        : priority.Ownership switch
+        {
+            IfeoPriorityOwnership.Foreign => $"{priority.Process}：外部写入（非本工具），本工具不会接管或删除",
+            IfeoPriorityOwnership.Drift => $"{priority.Process}：已写入 IFEO（与当前配置不一致）",
+            _ => null,
+        };
 
     private static string DescribeSettings(SettingsDiagnostics settings)
     {

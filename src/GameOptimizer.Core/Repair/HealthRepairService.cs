@@ -197,6 +197,8 @@ public sealed class HealthRepairService
     /// 单个订阅的修复项判定：查询失败 → 只给建议不生成修复项（未知状态上写入不安全）；
     /// 未开启 → 修复不负责启用（自动优化页的开关才是启用入口）；结构不完整 / 内容漂移 → 修复项
     /// （目标列表为空时执行将按空列表禁用，而不是重建）；齐全且内容与当前配置一致 → 健康。
+    /// 诊断报告的订阅分节可能携带生成时的内容归类（FEAT-07 的 ContentCompleteness），
+    /// 但计划一律按当前配置重新 <see cref="WmiSubscriptionState.Classify"/>，不信任过期结论。
     /// </summary>
     private static void CollectSubscription(
         List<SystemChangeItem> items,

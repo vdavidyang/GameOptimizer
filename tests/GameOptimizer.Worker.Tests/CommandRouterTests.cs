@@ -173,6 +173,113 @@ public sealed class CommandRouterTests
         Assert.DoesNotContain(logger.Entries, entry => entry.Message.Contains("已加固（SYSTEM / Administrators", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// FEAT-07 冲突检测：回调指向非当前 Worker（内容归类 Foreign）按 Warning 留痕并原样记录
+    /// 现网 WQL 与回调命令行，便于定位是同名订阅、旧版本残留还是旧安装路径。
+    /// </summary>
+    [Fact]
+    public void Run_SelfCheck_ForeignWmiContent_IsLoggedWithTheLiveContent()
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            SelfCheckResult = FakeWorkerUseCases.HealthySelfCheck(antiCheatWmi: new WmiSubscriptionState
+            {
+                FilterName = KnownIdentifiers.AntiCheatWmiFilterName,
+                ConsumerName = KnownIdentifiers.AntiCheatWmiConsumerName,
+                FilterExists = true,
+                ConsumerExists = true,
+                BindingExists = true,
+                FilterQuery = "SELECT * FROM Win32_ProcessStartTrace WHERE OldTool = true",
+                ConsumerCommandLine = @"D:\OldInstall\Worker\GameOptimizer.Worker.exe"" optimize-anticheat",
+            }.WithContentClassification("期望 WQL", "期望回调")),
+        };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, SelfCheckCommand));
+
+        Assert.True(logger.Has(LogLevel.Warning,
+            "selfcheck[反作弊订阅]：三要素齐全，但内容不是当前配置写入的（同名订阅 / 旧版本残留 / 回调指向其他程序）："
+            + "WQL=SELECT * FROM Win32_ProcessStartTrace WHERE OldTool = true，"
+            + @"回调=D:\OldInstall\Worker\GameOptimizer.Worker.exe"" optimize-anticheat"), string.Join(" | ", logger.Entries));
+        // 结构口径的分节与其余订阅不受影响。
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[相关性订阅]：filter / consumer / binding 三要素齐全"), string.Join(" | ", logger.Entries));
+    }
+
+    /// <summary>实机观察到的形态：WQL 是多行文本，留痕时拍平换行保证日志单行可检索。</summary>
+    [Fact]
+    public void Run_SelfCheck_ForeignWmiContent_FlattensMultilineQueries()
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            SelfCheckResult = FakeWorkerUseCases.HealthySelfCheck(gameAffinityWmi: new WmiSubscriptionState
+            {
+                FilterName = KnownIdentifiers.GameAffinityWmiFilterName,
+                ConsumerName = KnownIdentifiers.GameAffinityWmiConsumerName,
+                FilterExists = true,
+                ConsumerExists = true,
+                BindingExists = true,
+                FilterQuery = "SELECT * FROM __InstanceCreationEvent WITHIN 5\r\nWHERE TargetInstance ISA 'Win32_Process'",
+                ConsumerCommandLine = @"D:\OldInstall\Worker\GameOptimizer.Worker.exe"" optimize-game-affinity",
+            }.WithContentClassification("期望 WQL", "期望回调")),
+        };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, SelfCheckCommand));
+
+        Assert.True(logger.Has(LogLevel.Warning,
+            "selfcheck[相关性订阅]：三要素齐全，但内容不是当前配置写入的（同名订阅 / 旧版本残留 / 回调指向其他程序）："
+            + "WQL=SELECT * FROM __InstanceCreationEvent WITHIN 5 WHERE TargetInstance ISA 'Win32_Process'，"
+            + @"回调=D:\OldInstall\Worker\GameOptimizer.Worker.exe"" optimize-game-affinity"), string.Join(" | ", logger.Entries));
+    }
+
+    /// <summary>FEAT-07：IFEO 归属分节 —— 外部值 / 漂移 / 逐条查询失败按 Warning 留痕，健康项只进聚合计数。</summary>
+    [Fact]
+    public void Run_SelfCheck_IfeoOwnershipConflicts_AreLoggedPerProcess()
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            SelfCheckResult = FakeWorkerUseCases.HealthySelfCheck(ifeoOwnership: DiagnosticsSection<IfeoOwnershipDiagnostics>.Ok(
+                new IfeoOwnershipDiagnostics
+                {
+                    ConfigUsable = true,
+                    Priorities =
+                    [
+                        new GamePriorityStatus { Process = "testgame.exe", CpuPresent = true, IoPresent = true, CpuValue = 3, IoValue = 3, OwnedBackup = true, Ownership = IfeoPriorityOwnership.Owned },
+                        new GamePriorityStatus { Process = "other.exe", Ownership = IfeoPriorityOwnership.Foreign },
+                        new GamePriorityStatus { Process = "drifted.exe", Ownership = IfeoPriorityOwnership.Drift },
+                        new GamePriorityStatus { Process = "broken.exe", QuerySucceeded = false, Error = "注入的查询失败" },
+                    ],
+                })),
+        };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, SelfCheckCommand));
+
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[IFEO 归属]：已按当前配置归类 4 项：已写入 1 项，未写入 0 项"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Warning, "selfcheck[IFEO 归属]：other.exe：外部写入（非本工具）"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Warning, "selfcheck[IFEO 归属]：drifted.exe：已写入 IFEO（与当前配置不一致）"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Warning, "selfcheck[IFEO 归属]：broken.exe：查询失败：注入的查询失败"), string.Join(" | ", logger.Entries));
+    }
+
+    /// <summary>PWR-01 / FEAT-07：同名不同 GUID 的外部电源方案按 Warning 留痕（只报告，不接管）。</summary>
+    [Fact]
+    public void Run_SelfCheck_ForeignSameNamePowerPlan_IsLogged()
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            SelfCheckResult = FakeWorkerUseCases.HealthySelfCheck(
+                powerPlan: new PowerPlanStatus { Exists = false, ForeignSameNameGuid = "11111111-2222-3333-4444-555555555555" }),
+        };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, SelfCheckCommand));
+
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[电源计划]：未创建"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Warning,
+            "selfcheck[电源计划]：存在同名但 GUID 不同的外部方案（11111111-2222-3333-4444-555555555555），不属于本工具"),
+            string.Join(" | ", logger.Entries));
+    }
+
     [Fact]
     public void Run_SelfCheck_FailedSectionsAreLoggedButExitStaysZero()
     {

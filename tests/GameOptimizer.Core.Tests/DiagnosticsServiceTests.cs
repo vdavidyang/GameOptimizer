@@ -25,10 +25,12 @@ public sealed class DiagnosticsServiceTests
         var store = new FakePriorityStore();
         store.BackedUp.Add("game1.exe");
         var settings = new FakeSettingsStore();
+        var workerPath = Path.Combine(TempRoot, "Worker", "GameOptimizer.Worker.exe");
         var service = CreateService(
             priorityStore: store,
             settingsStore: settings,
-            workerPath: AppContext.BaseDirectory); // 真实存在的目录内文件探测目标
+            workerPath: workerPath, // 真实存在的目录内文件探测目标
+            wmiInspector: FakeWmiInspector.Matching(settings, workerPath));
 
         var report = service.GetReport();
 
@@ -40,10 +42,15 @@ public sealed class DiagnosticsServiceTests
         Assert.Equal(8, report.System.Value!.LogicalProcessorCount);
         Assert.False(report.System.Value.Exceeds64LogicalProcessors);
         Assert.True(report.AntiCheatWmi.IsComplete);
+        Assert.Equal(WmiSubscriptionCompleteness.Complete, report.AntiCheatWmi.ContentCompleteness);
         Assert.True(report.GameAffinityWmi.IsComplete);
+        Assert.Equal(WmiSubscriptionCompleteness.Complete, report.GameAffinityWmi.ContentCompleteness);
         Assert.True(report.PowerPlan.Exists && report.PowerPlan.IsActive == true);
         Assert.True(report.IfeoBackups.QuerySucceeded);
         Assert.Equal(["game1.exe"], report.IfeoBackups.Value);
+        Assert.True(report.IfeoOwnership.QuerySucceeded);
+        Assert.True(report.IfeoOwnership.Value!.ConfigUsable);
+        Assert.Equal(2, report.IfeoOwnership.Value.Priorities.Count);
         Assert.True(report.Worker.QuerySucceeded);
         Assert.NotNull(report.Worker.Value!.ExePath);
         Assert.True(report.DataDirectoryAcl.Hardened);
@@ -51,6 +58,141 @@ public sealed class DiagnosticsServiceTests
         Assert.Equal(SettingsSource.File, report.Settings.Value!.Source);
         Assert.Equal(2, report.Settings.Value.GameCount);
         Assert.Equal(1, report.Settings.Value.AntiCheatCount);
+    }
+
+    // ---- FEAT-07 冲突检测：WMI 订阅内容归属归类 ----
+
+    [Fact]
+    public void Report_CallbackPointsAtOtherWorker_ClassifiesForeign()
+    {
+        // 现网订阅回调指向旧安装路径（FEAT-07 的"回调指向非当前 Worker"冲突形态）。
+        var foreignCommandLine = $@"""D:\OldInstall\Worker\GameOptimizer.Worker.exe"" {KnownIdentifiers.WorkerCommandOptimizeAntiCheat}";
+        var inspector = FakeWmiInspector.With(
+            (KnownIdentifiers.AntiCheatWmiFilterName, (FilterQuery: "SELECT * FROM Win32_ProcessStartTrace", CommandLine: (string?)foreignCommandLine)));
+
+        var report = CreateService(wmiInspector: inspector).GetReport();
+
+        Assert.True(report.AntiCheatWmi.IsComplete);
+        Assert.Equal(WmiSubscriptionCompleteness.Foreign, report.AntiCheatWmi.ContentCompleteness);
+    }
+
+    [Fact]
+    public void Report_SameNameForeignWql_ClassifiesForeign()
+    {
+        // 其他工具用本工具的固定对象名写入同名订阅（WQL 不是当前配置生成的）。
+        var inspector = FakeWmiInspector.With(
+            (KnownIdentifiers.AntiCheatWmiFilterName, (FilterQuery: (string?)"SELECT * FROM SomeOtherTool", CommandLine: (string?)"other.exe")));
+
+        var report = CreateService(wmiInspector: inspector).GetReport();
+
+        Assert.True(report.AntiCheatWmi.IsComplete);
+        Assert.Equal(WmiSubscriptionCompleteness.Foreign, report.AntiCheatWmi.ContentCompleteness);
+    }
+
+    [Fact]
+    public void Report_ConfigUnusable_WmiStaysUnclassifiedAndOwnershipSkipped()
+    {
+        // CFG-01：配置存在但损坏 → 兜底列表只是展示值，内容归类与归属检查都不做
+        // （按兜底列表归类会把"读取失败"误报成"内容冲突"）。
+        var settings = new FakeSettingsStore
+        {
+            Result = new SettingsLoadResult
+            {
+                Settings = DefaultSettings.Create(),
+                Source = SettingsSource.Defaults,
+                Outcome = SettingsLoadOutcome.Corrupt,
+                FallbackReason = "games.json 解析失败",
+            },
+        };
+        var inspector = FakeWmiInspector.With(
+            (KnownIdentifiers.AntiCheatWmiFilterName, (FilterQuery: (string?)"外部内容", CommandLine: (string?)"other.exe")));
+
+        var report = CreateService(wmiInspector: inspector, settingsStore: settings).GetReport();
+
+        Assert.True(report.AntiCheatWmi.IsComplete);
+        Assert.Null(report.AntiCheatWmi.ContentCompleteness);
+        Assert.True(report.GameAffinityWmi.IsComplete);
+        Assert.Null(report.GameAffinityWmi.ContentCompleteness);
+        Assert.True(report.IfeoOwnership.QuerySucceeded);
+        Assert.False(report.IfeoOwnership.Value!.ConfigUsable);
+        Assert.Empty(report.IfeoOwnership.Value.Priorities);
+        // 配置分节照常产出并标注损坏。
+        Assert.True(report.Settings.QuerySucceeded);
+        Assert.Equal(SettingsLoadOutcome.Corrupt, report.Settings.Value!.Outcome);
+    }
+
+    [Fact]
+    public void Report_MissingConfig_StillClassifiesAgainstBuiltinDefaults()
+    {
+        // Missing = 内置默认就是机器基线（CFG-01）：允许作为归类依据。
+        var settings = new FakeSettingsStore
+        {
+            Result = new SettingsLoadResult
+            {
+                Settings = new OptimizerSettings
+                {
+                    Games = [new GameDefinition { Name = "g", Process = "game1.exe" }],
+                    AntiCheat = [new AntiCheatDefinition { Name = "反作弊", Process = "sguard.exe" }],
+                },
+                Source = SettingsSource.Defaults,
+                Outcome = SettingsLoadOutcome.Missing,
+                FallbackReason = "配置文件缺失",
+            },
+        };
+        var inspector = FakeWmiInspector.Matching(settings, Path.Combine(TempRoot, "Worker", "GameOptimizer.Worker.exe"));
+
+        var report = CreateService(wmiInspector: inspector, settingsStore: settings).GetReport();
+
+        Assert.Equal(WmiSubscriptionCompleteness.Complete, report.AntiCheatWmi.ContentCompleteness);
+        Assert.True(report.IfeoOwnership.Value!.ConfigUsable);
+    }
+
+    // ---- FEAT-07 冲突检测：IFEO 归属（外部值 / 漂移） ----
+
+    [Fact]
+    public void Report_IfeoOwnership_ClassifiesEachConfiguredGame()
+    {
+        var store = new FakePriorityStore();
+        // game1：本工具写入且与配置一致（cpu=3 / io=3）→ Owned。
+        store.States["game1.exe"] = new GamePriorityStatus
+        {
+            Process = "game1.exe", CpuPresent = true, IoPresent = true, CpuValue = 3, IoValue = 3, OwnedBackup = true,
+        };
+        // game2：现网有值但无本工具备份 → Foreign（其他工具或用户手写）。
+        store.States["game2.exe"] = new GamePriorityStatus
+        {
+            Process = "game2.exe", CpuPresent = true, IoPresent = false, CpuValue = 2, OwnedBackup = false,
+        };
+        // sguard.exe 是反作弊项，不进 IFEO 归属分节（IFEO 只覆盖 games 列表）。
+
+        var report = CreateService(priorityStore: store).GetReport();
+
+        var section = report.IfeoOwnership;
+        Assert.True(section.QuerySucceeded);
+        Assert.True(section.Value!.ConfigUsable);
+        Assert.Equal(2, section.Value.Priorities.Count);
+        Assert.Equal(IfeoPriorityOwnership.Owned, section.Value.Priorities[0].Ownership);
+        Assert.Equal(IfeoPriorityOwnership.Foreign, section.Value.Priorities[1].Ownership);
+    }
+
+    [Fact]
+    public void Report_IfeoOwnership_DriftAndPerEntryFailure_AreIsolated()
+    {
+        var store = new FakePriorityStore();
+        // 有备份但值与当前配置不一致 → Drift。
+        store.States["game1.exe"] = new GamePriorityStatus
+        {
+            Process = "game1.exe", CpuPresent = true, IoPresent = true, CpuValue = 1, IoValue = 3, OwnedBackup = true,
+        };
+        store.ThrowingProcess = "game2.exe";
+
+        var report = CreateService(priorityStore: store).GetReport();
+
+        var priorities = report.IfeoOwnership.Value!.Priorities;
+        Assert.Equal(2, priorities.Count);
+        Assert.Equal(IfeoPriorityOwnership.Drift, priorities[0].Ownership);
+        Assert.False(priorities[1].QuerySucceeded);
+        Assert.Equal("注入的注册表查询失败", priorities[1].Error);
     }
 
     [Fact]
@@ -249,6 +391,33 @@ public sealed class DiagnosticsServiceTests
 
         public Exception? Throwing { get; set; }
 
+        /// <summary>按 filter 名给出现网内容（WQL / 回调命令行）；未给出的 filter 齐全但内容为空。</summary>
+        private readonly Dictionary<string, (string? Query, string? CommandLine)> _content = [];
+
+        public FakeWmiInspector()
+        {
+        }
+
+        public static FakeWmiInspector With(params (string Filter, (string? Query, string? CommandLine) Content)[] entries)
+        {
+            var inspector = new FakeWmiInspector();
+            foreach (var (filter, content) in entries)
+            {
+                inspector._content[filter] = content;
+            }
+
+            return inspector;
+        }
+
+        /// <summary>两条订阅的内容都与当前配置期望一致（健康现场）。</summary>
+        public static FakeWmiInspector Matching(FakeSettingsStore settings, string workerPath) => With(
+            (KnownIdentifiers.AntiCheatWmiFilterName,
+                (AntiCheatSubscriptionService.BuildQuery(settings.Result.Settings.AntiCheat),
+                 WorkerCallbackCommand.Create(workerPath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat).CommandLine)),
+            (KnownIdentifiers.GameAffinityWmiFilterName,
+                (GameAffinitySubscriptionService.BuildQuery(settings.Result.Settings.Games),
+                 WorkerCallbackCommand.Create(workerPath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity).CommandLine)));
+
         public WmiSubscriptionState Inspect(string filterName, string consumerName)
         {
             if (Throwing is not null || string.Equals(FailingFilter, filterName, StringComparison.Ordinal))
@@ -256,6 +425,7 @@ public sealed class DiagnosticsServiceTests
                 throw new InvalidOperationException("注入的 WMI 查询失败");
             }
 
+            var (query, commandLine) = _content.TryGetValue(filterName, out var content) ? content : (null, null);
             return new WmiSubscriptionState
             {
                 FilterName = filterName,
@@ -263,6 +433,8 @@ public sealed class DiagnosticsServiceTests
                 FilterExists = true,
                 ConsumerExists = true,
                 BindingExists = true,
+                FilterQuery = query,
+                ConsumerCommandLine = commandLine,
             };
         }
     }
@@ -286,6 +458,12 @@ public sealed class DiagnosticsServiceTests
     {
         public List<string> BackedUp { get; } = [];
 
+        /// <summary>按进程名预置的现网 IFEO 事实（归属归类的输入）。</summary>
+        public Dictionary<string, GamePriorityStatus> States { get; } = [];
+
+        /// <summary>该进程名的 GetPriorityState 抛异常（逐条目失败隔离现场）。</summary>
+        public string? ThrowingProcess { get; set; }
+
         public Exception? EnumeratingThrowing { get; set; }
 
         public int SetCalls { get; private set; }
@@ -304,7 +482,15 @@ public sealed class DiagnosticsServiceTests
             return PriorityRemovalResult.NotOwned;
         }
 
-        public GamePriorityStatus GetPriorityState(string processName) => new() { Process = processName };
+        public GamePriorityStatus GetPriorityState(string processName)
+        {
+            if (string.Equals(ThrowingProcess, processName, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("注入的注册表查询失败");
+            }
+
+            return States.TryGetValue(processName, out var state) ? state : new GamePriorityStatus { Process = processName };
+        }
 
         public IReadOnlyList<string> GetBackedUpProcessNames()
         {

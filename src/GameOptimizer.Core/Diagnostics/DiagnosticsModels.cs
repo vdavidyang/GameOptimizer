@@ -36,6 +36,12 @@ public sealed class DiagnosticsReport
     /// <summary>本工具记录过 IFEO 快照的进程名（IFEO 备份完整性面）。</summary>
     public required DiagnosticsSection<IReadOnlyList<string>> IfeoBackups { get; init; }
 
+    /// <summary>
+    /// 配置内游戏进程的 IFEO 归属冲突检测（FEAT-07）：逐进程按当前配置归类
+    /// Owned / Drift / Foreign / Missing（IFEO-01 语义），只报告不接管。
+    /// </summary>
+    public required DiagnosticsSection<IfeoOwnershipDiagnostics> IfeoOwnership { get; init; }
+
     /// <summary>Worker 可执行文件可达性（安装布局内的路径与存在性）。</summary>
     public required DiagnosticsSection<WorkerDiagnostics> Worker { get; init; }
 
@@ -68,6 +74,23 @@ public sealed record SystemCapabilities(int LogicalProcessorCount)
 
 /// <summary>Worker 可执行文件可达性。</summary>
 public sealed record WorkerDiagnostics(string? ExePath, bool Exists);
+
+/// <summary>
+/// IFEO 归属冲突检测分节（FEAT-07）：对配置内游戏进程逐项按 IFEO-01 归类所有权，
+/// 让"其他工具 / 用户手写的 IFEO 值"（Foreign）与"本工具写入但与当前配置不一致"（Drift）
+/// 在诊断报告里可见。冲突只报告，不接管、不修复。
+/// </summary>
+public sealed record IfeoOwnershipDiagnostics
+{
+    /// <summary>
+    /// 配置是否作为归类依据（CFG-01）：文件存在但读不到 / 损坏时为 false，
+    /// 兜底列表只是展示值，不能当作"用户配置了这些进程"去逐项归类（条目为空）。
+    /// </summary>
+    public bool ConfigUsable { get; init; }
+
+    /// <summary>配置内游戏进程的已归类状态（按配置顺序；无游戏条目时为空）。</summary>
+    public IReadOnlyList<GamePriorityStatus> Priorities { get; init; } = [];
+}
 
 /// <summary>配置来源、条目计数与解析警告（不携带配置全文）。</summary>
 public sealed record SettingsDiagnostics(

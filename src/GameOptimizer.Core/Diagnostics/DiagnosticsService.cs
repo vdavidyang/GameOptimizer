@@ -12,6 +12,8 @@ namespace GameOptimizer.Core.Diagnostics;
 /// 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源编排为一份结构化报告。
 /// 每个分节独立 try/catch —— 任一节失败只影响该节，报告仍完整产出并如实标注失败原因；
 /// 全程只读：只调用各检查面的查询方法，不触碰任何写路径。
+/// FEAT-07 冲突检测：WMI 订阅分节按当前配置归类内容归属（Foreign = 同名订阅 / 旧内容 /
+/// 回调指向非当前 Worker），IFEO 归属分节逐配置内进程归类所有权 —— 冲突只报告，不接管。
 /// Worker selfcheck 与 App「生成报告」共用本用例。
 /// </summary>
 public sealed class DiagnosticsService : IDiagnosticsService
@@ -24,6 +26,8 @@ public sealed class DiagnosticsService : IDiagnosticsService
     private readonly IGameDataLocations _locations;
     private readonly IDataDirectoryAclInspector _aclInspector;
     private readonly WorkerInstallation _worker;
+    private readonly WorkerCallbackCommand _antiCheatCallback;
+    private readonly WorkerCallbackCommand _gameAffinityCallback;
 
     public DiagnosticsService(
         IWmiSubscriptionInspector wmiInspector,
@@ -43,24 +47,61 @@ public sealed class DiagnosticsService : IDiagnosticsService
         _locations = locations;
         _aclInspector = aclInspector;
         _worker = worker;
+        _antiCheatCallback = WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat);
+        _gameAffinityCallback = WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity);
     }
 
-    public DiagnosticsReport GetReport() => new()
+    public DiagnosticsReport GetReport()
     {
-        Version = ResolveVersion(),
-        GeneratedAt = DateTimeOffset.Now,
-        UserName = Environment.UserName,
-        IsElevated = Environment.IsPrivilegedProcess,
-        DataDirectory = _locations.DataDirectory,
-        System = InspectSystem(),
-        AntiCheatWmi = InspectWmi(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName),
-        GameAffinityWmi = InspectWmi(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName),
-        PowerPlan = InspectPowerPlan(),
-        IfeoBackups = InspectIfeoBackups(),
-        Worker = InspectWorker(),
-        DataDirectoryAcl = InspectAcl(),
-        Settings = InspectSettings(),
-    };
+        // 配置只加载一次，同时供订阅内容归类、IFEO 归属与配置分节使用；异常折算为配置分节的
+        // 失败（settingsError），其余分节照常产出 —— 此时无法归类，订阅保持未归类、归属分节为空。
+        SettingsLoadResult? load = null;
+        string? settingsError = null;
+        try
+        {
+            load = _settingsStore.Load();
+        }
+        catch (Exception ex)
+        {
+            settingsError = ex.Message;
+        }
+
+        return new()
+        {
+            Version = ResolveVersion(),
+            GeneratedAt = DateTimeOffset.Now,
+            UserName = Environment.UserName,
+            IsElevated = Environment.IsPrivilegedProcess,
+            DataDirectory = _locations.DataDirectory,
+            System = InspectSystem(),
+            AntiCheatWmi = InspectWmi(
+                KnownIdentifiers.AntiCheatWmiFilterName,
+                KnownIdentifiers.AntiCheatWmiConsumerName,
+                ExpectedQuery(load, load?.Settings.AntiCheat, AntiCheatSubscriptionService.BuildQuery),
+                _antiCheatCallback.CommandLine),
+            GameAffinityWmi = InspectWmi(
+                KnownIdentifiers.GameAffinityWmiFilterName,
+                KnownIdentifiers.GameAffinityWmiConsumerName,
+                ExpectedQuery(load, load?.Settings.Games, GameAffinitySubscriptionService.BuildQuery),
+                _gameAffinityCallback.CommandLine),
+            PowerPlan = InspectPowerPlan(),
+            IfeoBackups = InspectIfeoBackups(),
+            IfeoOwnership = InspectIfeoOwnership(load),
+            Worker = InspectWorker(),
+            DataDirectoryAcl = InspectAcl(),
+            Settings = InspectSettings(load, settingsError),
+        };
+    }
+
+    /// <summary>
+    /// 订阅内容的期望 WQL（与修复计划同一口径：空目标列表期望空查询，即订阅应不存在）。
+    /// 配置不可作为系统写入依据时返回 null —— 此时不做内容归类（CFG-01：按兜底列表比对
+    /// 会把"读取失败"误报成"内容冲突"）。
+    /// </summary>
+    private static string? ExpectedQuery<T>(SettingsLoadResult? load, IReadOnlyList<T>? targets, Func<IReadOnlyList<T>, string> buildQuery) =>
+        load is { CanApplyToSystem: true } && targets is not null
+            ? targets.Count == 0 ? string.Empty : buildQuery(targets)
+            : null;
 
     /// <summary>入口程序集版本（Worker / App 各自的版本），无法解析时回退 Core 程序集版本。</summary>
     private static string ResolveVersion() =>
@@ -81,11 +122,20 @@ public sealed class DiagnosticsService : IDiagnosticsService
         }
     }
 
-    private WmiSubscriptionState InspectWmi(string filterName, string consumerName)
+    /// <summary>
+    /// 检查一套订阅并把"内容是否属于当前配置"的归类结论附加到状态上（FEAT-07 冲突检测）：
+    /// 三要素齐全但 WQL / 回调命令行与当前配置期望不一致（同名订阅、旧版本残留、回调指向非当前
+    /// Worker）时为 Foreign。<paramref name="expectedQuery"/> 为 null（配置不可用）时不归类；
+    /// 查询失败同样不归类（各项存在性都不可信，比对无意义）。
+    /// </summary>
+    private WmiSubscriptionState InspectWmi(string filterName, string consumerName, string? expectedQuery, string expectedCommandLine)
     {
         try
         {
-            return _wmiInspector.Inspect(filterName, consumerName);
+            var state = _wmiInspector.Inspect(filterName, consumerName);
+            return expectedQuery is null || !state.QuerySucceeded
+                ? state
+                : state.WithContentClassification(expectedQuery, expectedCommandLine);
         }
         catch (Exception ex)
         {
@@ -142,24 +192,54 @@ public sealed class DiagnosticsService : IDiagnosticsService
         }
     }
 
-    private DiagnosticsSection<SettingsDiagnostics> InspectSettings()
+    /// <summary>
+    /// 逐配置内游戏归类 IFEO 所有权（FEAT-07 冲突检测）：适配器只返回现网事实，
+    /// 这里按该游戏的当前配置期望值归类 Owned / Drift / Foreign / Missing（与状态页同一语义）。
+    /// 配置不可作为归类依据时（CFG-01）不逐项检查，条目为空并明示 ConfigUsable=false。
+    /// </summary>
+    private DiagnosticsSection<IfeoOwnershipDiagnostics> InspectIfeoOwnership(SettingsLoadResult? load)
     {
-        try
+        if (load is not { CanApplyToSystem: true })
         {
-            var load = _settingsStore.Load();
-            return DiagnosticsSection<SettingsDiagnostics>.Ok(new SettingsDiagnostics(
-                load.Source,
-                load.FallbackReason,
-                load.Warnings,
-                load.Settings.Games.Count,
-                load.Settings.AntiCheat.Count)
+            return DiagnosticsSection<IfeoOwnershipDiagnostics>.Ok(new IfeoOwnershipDiagnostics { ConfigUsable = false });
+        }
+
+        var priorities = new List<GamePriorityStatus>();
+        foreach (var game in load.Settings.Games)
+        {
+            try
             {
-                Outcome = load.Outcome,
-            });
+                priorities.Add(_priorityStore.GetPriorityState(game.Process).Classify(game.Cpu, game.Io));
+            }
+            catch (Exception ex)
+            {
+                // 单个进程的查询失败只影响该条目（与其他面的逐进程失败口径一致）。
+                priorities.Add(new GamePriorityStatus { Process = game.Process, QuerySucceeded = false, Error = ex.Message });
+            }
         }
-        catch (Exception ex)
+
+        return DiagnosticsSection<IfeoOwnershipDiagnostics>.Ok(new IfeoOwnershipDiagnostics
         {
-            return DiagnosticsSection<SettingsDiagnostics>.Fail(ex.Message);
+            ConfigUsable = true,
+            Priorities = priorities,
+        });
+    }
+
+    private DiagnosticsSection<SettingsDiagnostics> InspectSettings(SettingsLoadResult? load, string? loadError)
+    {
+        if (loadError is not null || load is null)
+        {
+            return DiagnosticsSection<SettingsDiagnostics>.Fail(loadError ?? "配置读取失败");
         }
+
+        return DiagnosticsSection<SettingsDiagnostics>.Ok(new SettingsDiagnostics(
+            load.Source,
+            load.FallbackReason,
+            load.Warnings,
+            load.Settings.Games.Count,
+            load.Settings.AntiCheat.Count)
+        {
+            Outcome = load.Outcome,
+        });
     }
 }

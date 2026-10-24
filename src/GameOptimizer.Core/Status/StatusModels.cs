@@ -77,6 +77,28 @@ public sealed class WmiSubscriptionState
     /// <summary>三要素存在性摘要（<c>filter=True，consumer=True，binding=False</c>），供修复 / 失败文案使用。</summary>
     public string DescribeParts() => $"filter={FilterExists}，consumer={ConsumerExists}，binding={BindingExists}";
 
+    /// <summary>
+    /// 按当前配置归类后的内容完整度（FEAT-07 诊断报告携带）：与 <see cref="Completeness"/> 的结构口径
+    /// 分开 —— 齐全但 WQL / 回调命令行与当前配置期望不一致时为 Foreign（同名订阅、旧版本残留、
+    /// 回调指向非当前 Worker）。null 表示生成方没有按配置比对过，消费方不得把 null 当作任何归类使用。
+    /// </summary>
+    public WmiSubscriptionCompleteness? ContentCompleteness { get; init; }
+
+    /// <summary>按当前配置期望内容归类并把结论附加到副本上（FEAT-07 诊断聚合用）：原始事实不变。</summary>
+    public WmiSubscriptionState WithContentClassification(string expectedQuery, string expectedCommandLine) => new()
+    {
+        FilterName = FilterName,
+        ConsumerName = ConsumerName,
+        FilterExists = FilterExists,
+        ConsumerExists = ConsumerExists,
+        BindingExists = BindingExists,
+        FilterQuery = FilterQuery,
+        ConsumerCommandLine = ConsumerCommandLine,
+        QuerySucceeded = QuerySucceeded,
+        Error = Error,
+        ContentCompleteness = Classify(expectedQuery, expectedCommandLine),
+    };
+
     /// <summary>查询是否成功执行；为 false 时各项 Exists 值不可信。</summary>
     public bool QuerySucceeded { get; init; } = true;
 

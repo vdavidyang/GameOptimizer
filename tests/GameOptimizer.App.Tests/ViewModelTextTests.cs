@@ -18,7 +18,9 @@ public sealed class ViewModelTextTests
         bool filter = true,
         bool consumer = true,
         bool binding = true,
-        string? error = null) => new()
+        string? error = null,
+        string? query = null,
+        string? commandLine = null) => new()
     {
         FilterName = KnownIdentifiers.AntiCheatWmiFilterName,
         ConsumerName = KnownIdentifiers.AntiCheatWmiConsumerName,
@@ -27,6 +29,8 @@ public sealed class ViewModelTextTests
         BindingExists = binding,
         QuerySucceeded = querySucceeded,
         Error = error,
+        FilterQuery = query,
+        ConsumerCommandLine = commandLine,
     };
 
     private static OptimizerStatus Status(
@@ -78,6 +82,29 @@ public sealed class ViewModelTextTests
 
         // 状态契约保证查询失败时 Error 非空；回退文本与状态页该卡片的"查询失败"标签同字。
         Assert.Equal("查询失败", ViewModelText.WmiSubscriptionDetail(Wmi(querySucceeded: false, error: null)));
+    }
+
+    /// <summary>
+    /// FEAT-07 冲突检测：报告分节携带内容归类结论时按它呈现 —— Foreign 说明"内容不是当前配置写入的"，
+    /// 归类一致明示"内容与当前配置一致"；未归类（状态页等）保持原结构口径。
+    /// </summary>
+    [Fact]
+    public void WmiSubscriptionDetail_ClassifiedContent_PrefersTheClassificationOverStructure()
+    {
+        var foreign = Wmi(query: "别人的 WQL", commandLine: @"D:\Old\Worker.exe optimize-anticheat")
+            .WithContentClassification("期望 WQL", "期望回调");
+        Assert.Equal(
+            "三要素齐全，但内容不是当前配置写入的（可能为同名订阅、旧版本残留或回调指向其他程序）",
+            ViewModelText.WmiSubscriptionDetail(foreign));
+
+        var matching = Wmi(query: "期望 WQL", commandLine: "期望回调")
+            .WithContentClassification("期望 WQL", "期望回调");
+        Assert.Equal(
+            "filter / consumer / binding 三要素齐全，内容与当前配置一致",
+            ViewModelText.WmiSubscriptionDetail(matching));
+
+        // 未归类（ContentCompleteness=null）：状态页口径不变。
+        Assert.Equal("filter / consumer / binding 三要素齐全", ViewModelText.WmiSubscriptionDetail(Wmi()));
     }
 
     [Theory]

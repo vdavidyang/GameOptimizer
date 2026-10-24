@@ -53,7 +53,10 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
     public static DiagnosticsReport HealthySelfCheck(
         DiagnosticsSection<SystemCapabilities>? system = null,
         WmiSubscriptionState? antiCheatWmi = null,
+        WmiSubscriptionState? gameAffinityWmi = null,
+        PowerPlanStatus? powerPlan = null,
         DiagnosticsSection<IReadOnlyList<string>>? ifeoBackups = null,
+        DiagnosticsSection<IfeoOwnershipDiagnostics>? ifeoOwnership = null,
         DataDirectoryAclStatus? acl = null) => new()
     {
         Version = "1.0.0",
@@ -70,7 +73,7 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
             ConsumerExists = true,
             BindingExists = true,
         },
-        GameAffinityWmi = new WmiSubscriptionState
+        GameAffinityWmi = gameAffinityWmi ?? new WmiSubscriptionState
         {
             FilterName = KnownIdentifiers.GameAffinityWmiFilterName,
             ConsumerName = KnownIdentifiers.GameAffinityWmiConsumerName,
@@ -78,8 +81,9 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
             ConsumerExists = true,
             BindingExists = true,
         },
-        PowerPlan = new PowerPlanStatus { Exists = true, Guid = KnownIdentifiers.GamePowerPlanGuid, IsActive = true },
+        PowerPlan = powerPlan ?? new PowerPlanStatus { Exists = true, Guid = KnownIdentifiers.GamePowerPlanGuid, IsActive = true },
         IfeoBackups = ifeoBackups ?? DiagnosticsSection<IReadOnlyList<string>>.Ok(["testgame.exe"]),
+        IfeoOwnership = ifeoOwnership ?? DiagnosticsSection<IfeoOwnershipDiagnostics>.Ok(new IfeoOwnershipDiagnostics { ConfigUsable = true }),
         Worker = DiagnosticsSection<WorkerDiagnostics>.Ok(new WorkerDiagnostics(DefaultWorkerPath, Exists: true)),
         DataDirectoryAcl = acl ?? new DataDirectoryAclStatus
         {

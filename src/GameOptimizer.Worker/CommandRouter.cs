@@ -352,6 +352,13 @@ internal sealed class CommandRouter
                 report.PowerPlan.Exists
                     ? (report.PowerPlan.IsActive == true ? "已创建并激活" : "已创建（未激活）")
                     : "未创建");
+
+            // PWR-01 / FEAT-07 冲突检测：同名不同 GUID 的外部方案只报告 —— 不改名、不接管、不删除。
+            if (!report.PowerPlan.Exists && report.PowerPlan.ForeignSameNameGuid is { } foreignSameName)
+            {
+                _logger.LogWarning("selfcheck[电源计划]：存在同名但 GUID 不同的外部方案（{Guid}），不属于本工具",
+                    foreignSameName);
+            }
         }
         else
         {
@@ -374,6 +381,8 @@ internal sealed class CommandRouter
         {
             _logger.LogError("selfcheck[IFEO 备份]：查询失败：{Error}", report.IfeoBackups.Error);
         }
+
+        LogSelfCheckIfeoOwnership(report.IfeoOwnership);
 
         if (report.Worker is { QuerySucceeded: true, Value: { } worker })
         {
@@ -480,6 +489,15 @@ internal sealed class CommandRouter
         {
             _logger.LogError("selfcheck[{Section}]：查询失败：{Error}", section, state.Error);
         }
+        else if (state.ContentCompleteness == WmiSubscriptionCompleteness.Foreign)
+        {
+            // FEAT-07 冲突检测：三要素齐全但内容不是当前配置写入的（同名订阅 / 旧版本残留 /
+            // 回调指向非当前 Worker）。现网 WQL 与回调命令行原样留痕便于定位（WQL 是多行文本，
+            // 拍平换行保持日志单行可检索）；冲突只报告，收敛由启动核对按既有语义执行。
+            _logger.LogWarning(
+                "selfcheck[{Section}]：三要素齐全，但内容不是当前配置写入的（同名订阅 / 旧版本残留 / 回调指向其他程序）：WQL={Query}，回调={CommandLine}",
+                section, FlattenLogText(state.FilterQuery), FlattenLogText(state.ConsumerCommandLine));
+        }
         else if (state.IsComplete)
         {
             _logger.LogInformation("selfcheck[{Section}]：filter / consumer / binding 三要素齐全", section);
@@ -488,6 +506,56 @@ internal sealed class CommandRouter
         {
             _logger.LogWarning("selfcheck[{Section}]：三要素缺失：filter={Filter}，consumer={Consumer}，binding={Binding}",
                 section, state.FilterExists, state.ConsumerExists, state.BindingExists);
+        }
+    }
+
+    /// <summary>日志留痕用：把多行内容（WQL 查询文本）拍平为单行，保证日志行可检索。</summary>
+    private static string? FlattenLogText(string? text) =>
+        string.IsNullOrEmpty(text) ? text : text.Replace("\r", string.Empty).Replace("\n", " ");
+
+    /// <summary>
+    /// IFEO 归属分节（FEAT-07 冲突检测）：配置内游戏进程逐项按 IFEO-01 归类，
+    /// 外部值与漂移按 Warning 留痕 —— 只报告，不接管、不删除（恢复路径的 NotOwned 语义不变）。
+    /// </summary>
+    private void LogSelfCheckIfeoOwnership(DiagnosticsSection<IfeoOwnershipDiagnostics> section)
+    {
+        if (section is not { QuerySucceeded: true, Value: { } ownership })
+        {
+            _logger.LogError("selfcheck[IFEO 归属]：查询失败：{Error}", section.Error);
+            return;
+        }
+
+        if (!ownership.ConfigUsable)
+        {
+            _logger.LogWarning("selfcheck[IFEO 归属]：配置不可读，未按当前配置逐项归类");
+            return;
+        }
+
+        if (ownership.Priorities.Count == 0)
+        {
+            _logger.LogInformation("selfcheck[IFEO 归属]：配置中没有游戏条目");
+            return;
+        }
+
+        var owned = ownership.Priorities.Count(p => p.Ownership == IfeoPriorityOwnership.Owned);
+        var missing = ownership.Priorities.Count(p => p.Ownership == IfeoPriorityOwnership.Missing);
+        _logger.LogInformation("selfcheck[IFEO 归属]：已按当前配置归类 {Count} 项：已写入 {Owned} 项，未写入 {Missing} 项",
+            ownership.Priorities.Count, owned, missing);
+
+        foreach (var priority in ownership.Priorities)
+        {
+            if (!priority.QuerySucceeded)
+            {
+                _logger.LogWarning("selfcheck[IFEO 归属]：{Process}：查询失败：{Error}", priority.Process, priority.Error);
+            }
+            else if (priority.Ownership == IfeoPriorityOwnership.Foreign)
+            {
+                _logger.LogWarning("selfcheck[IFEO 归属]：{Process}：外部写入（非本工具）", priority.Process);
+            }
+            else if (priority.Ownership == IfeoPriorityOwnership.Drift)
+            {
+                _logger.LogWarning("selfcheck[IFEO 归属]：{Process}：已写入 IFEO（与当前配置不一致）", priority.Process);
+            }
         }
     }
 

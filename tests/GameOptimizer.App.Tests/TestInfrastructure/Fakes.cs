@@ -807,6 +807,7 @@ internal static class DiagnosticsReportFixtures
         WmiSubscriptionState? gameAffinityWmi = null,
         PowerPlanStatus? powerPlan = null,
         DiagnosticsSection<IReadOnlyList<string>>? ifeoBackups = null,
+        DiagnosticsSection<IfeoOwnershipDiagnostics>? ifeoOwnership = null,
         DiagnosticsSection<WorkerDiagnostics>? worker = null,
         DataDirectoryAclStatus? acl = null,
         DiagnosticsSection<SettingsDiagnostics>? settings = null) => new()
@@ -821,6 +822,7 @@ internal static class DiagnosticsReportFixtures
         GameAffinityWmi = gameAffinityWmi ?? CompleteState(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName),
         PowerPlan = powerPlan ?? new PowerPlanStatus { Exists = true, Guid = KnownIdentifiers.GamePowerPlanGuid, IsActive = true },
         IfeoBackups = ifeoBackups ?? DiagnosticsSection<IReadOnlyList<string>>.Ok(["game1.exe", "game2.exe"]),
+        IfeoOwnership = ifeoOwnership ?? DiagnosticsSection<IfeoOwnershipDiagnostics>.Ok(new IfeoOwnershipDiagnostics { ConfigUsable = true }),
         Worker = worker ?? DiagnosticsSection<WorkerDiagnostics>.Ok(
             new WorkerDiagnostics(AppTestHarness.WorkerExePath, Exists: false)),
         DataDirectoryAcl = acl ?? new DataDirectoryAclStatus
