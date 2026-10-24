@@ -138,19 +138,19 @@ public sealed class GameSettingsServiceTests : IDisposable
     }
 
     [Fact]
-    public void AddGames_MixedBatch_FoldsPerEntryOutcome()
+    public void AddGamesAndAntiCheats_MixedBatch_FoldsPerEntryOutcome()
     {
         // 起点是内置兜底列表（无 games.json 时 Load 即回退默认），断言只针对本用例涉及的条目。
         _service.AddGame(new GameDefinition { Name = "既有", Process = "existing.exe", Cpu = CpuPriority.High, Io = IoPriority.High });
 
-        var batch = _service.AddGames(
+        var batch = _service.AddGamesAndAntiCheats(
         [
             new GameDefinition { Name = "新增一", Process = "new1.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
             new GameDefinition { Name = "重复既有", Process = "EXISTING.EXE", Cpu = CpuPriority.High, Io = IoPriority.High },
             new GameDefinition { Name = "重复批内", Process = "new1.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
             new GameDefinition { Name = "", Process = "invalid.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
             new GameDefinition { Name = "新增二", Process = "new2.exe", Cpu = CpuPriority.AboveNormal, Io = IoPriority.Normal },
-        ]);
+        ], []);
 
         // 逐条折算：新增成功 / 与既有列表重复跳过 / 与批内先到条目重复跳过 / 无效失败 / 新增成功。
         Assert.Equal(
@@ -174,9 +174,9 @@ public sealed class GameSettingsServiceTests : IDisposable
     }
 
     [Fact]
-    public void AddAntiCheats_MixedBatch_FoldsPerEntryOutcome()
+    public void AddGamesAndAntiCheats_MixedAntiCheatBatch_FoldsPerEntryOutcome()
     {
-        var batch = _service.AddAntiCheats(
+        var batch = _service.AddGamesAndAntiCheats([],
         [
             new AntiCheatDefinition { Name = "新增反作弊", Process = "BEService", Priority = AntiCheatPriority.Idle },
             new AntiCheatDefinition { Name = "重复", Process = "BESERVICE", Priority = AntiCheatPriority.Idle },
@@ -187,39 +187,66 @@ public sealed class GameSettingsServiceTests : IDisposable
     }
 
     [Fact]
-    public void AddGames_EmptyBatch_WritesNothing()
+    public void AddGamesAndAntiCheats_EmptyBatch_WritesNothing()
     {
-        var batch = _service.AddGames([]);
+        var batch = _service.AddGamesAndAntiCheats([], []);
 
         Assert.Empty(batch.Items);
         Assert.Equal(0, batch.SucceededCount + batch.FailedCount + batch.SkippedCount);
         Assert.False(File.Exists(_filePath));
     }
 
+    /// <summary>SET-01 验收：30 个预设一次读盘 + 一次原子落盘（旧实现逐条 Load + Save）。</summary>
     [Fact]
-    public void AddGames_SaveFailure_ReportsEveryEntryAsFailedWithoutClaimingSuccess()
+    public void AddGamesAndAntiCheats_ThirtyPresets_LoadsAndSavesExactlyOnce()
+    {
+        var store = new FakeStore();
+
+        var batch = new GameSettingsService(store).AddGamesAndAntiCheats(
+            Enumerable.Range(1, 30)
+                .Select(i => new GameDefinition { Name = $"预设{i}", Process = $"preset{i}.exe", Cpu = CpuPriority.High, Io = IoPriority.High })
+                .ToList(),
+            []);
+
+        Assert.All(batch.Items, item => Assert.Equal(OperationStatus.Succeeded, item.Status));
+        Assert.Equal(30, batch.SucceededCount);
+        Assert.Equal(1, store.LoadCalls);
+        Assert.Equal(1, store.SaveCalls);
+    }
+
+    [Fact]
+    public void AddGamesAndAntiCheats_SaveFailure_ReportsEveryAddedEntryAsFailedWithoutClaimingSuccess()
     {
         var store = new FakeStore { SaveFails = true };
 
-        var batch = new GameSettingsService(store).AddGames(
+        var batch = new GameSettingsService(store).AddGamesAndAntiCheats(
         [
             new GameDefinition { Name = "一", Process = "one.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
             new GameDefinition { Name = "二", Process = "two.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
-        ]);
+        ],
+        [new AntiCheatDefinition { Name = "反作弊", Process = "BEService", Priority = AntiCheatPriority.Idle }]);
 
         Assert.All(batch.Items, item => Assert.Equal(OperationStatus.Failed, item.Status));
         Assert.Contains("保存失败", batch.Items[0].Message);
-        Assert.Equal(2, store.SaveCalls);
+        // 一次读取、一次保存：保存失败时原文件未被改动（原子替换由存储实现保证），不谎报成功。
+        Assert.Equal(1, store.LoadCalls);
+        Assert.Equal(1, store.SaveCalls);
     }
 
-    /// <summary>内存存储：专门驱动"保存失败如实报告、不谎报成功"分支（真实实现无注入面）。</summary>
+    /// <summary>内存存储：专门驱动"保存失败如实报告、不谎报成功"与"一次读盘一次落盘"分支（真实实现无注入面）。</summary>
     private sealed class FakeStore : IGameSettingsStore
     {
         public bool SaveFails { get; init; }
 
+        public int LoadCalls { get; private set; }
+
         public int SaveCalls { get; private set; }
 
-        public SettingsLoadResult Load() => new() { Settings = new OptimizerSettings() };
+        public SettingsLoadResult Load()
+        {
+            LoadCalls++;
+            return new SettingsLoadResult { Settings = new OptimizerSettings() };
+        }
 
         public SettingsSaveResult Save(OptimizerSettings settings)
         {

@@ -52,6 +52,7 @@ public partial class GamePriorityViewModel : ObservableObject
     private readonly GameSettingsService _settingsService;
     private readonly GamePriorityService _priorities;
     private readonly GameAffinitySubscriptionRefresher _subscriptionRefresher;
+    private readonly AntiCheatSubscriptionRefresher _antiCheatSubscriptionRefresher;
     private readonly SettingsTransferService _transfer;
     private readonly WorkerInstallation _worker;
     private readonly ILogger<GamePriorityViewModel> _logger;
@@ -62,6 +63,7 @@ public partial class GamePriorityViewModel : ObservableObject
         GameSettingsService settingsService,
         GamePriorityService priorities,
         GameAffinitySubscriptionRefresher subscriptionRefresher,
+        AntiCheatSubscriptionRefresher antiCheatSubscriptionRefresher,
         SettingsTransferService transfer,
         WorkerInstallation worker,
         UiBusyTracker tracker,
@@ -71,6 +73,7 @@ public partial class GamePriorityViewModel : ObservableObject
         _settingsService = settingsService;
         _priorities = priorities;
         _subscriptionRefresher = subscriptionRefresher;
+        _antiCheatSubscriptionRefresher = antiCheatSubscriptionRefresher;
         _transfer = transfer;
         _worker = worker;
         _logger = logger;
@@ -279,11 +282,11 @@ public partial class GamePriorityViewModel : ObservableObject
         }, NotifyBatchCommands);
 
     /// <summary>
-    /// 批量添加预设（FEAT-02）：逐条经 <see cref="GameSettingsService.AddGames"/> /
-    /// <see cref="GameSettingsService.AddAntiCheats"/> 复用统一校验、进程名去重与原子保存，
-    /// 逐条折算结果并在提示条汇总（重复项按"已存在跳过"列出目标名，失败项列出原因）。
-    /// 本路径**只写配置**：不启用 / 不核对任何 WMI 订阅、不改电源计划（预设不自动启用订阅），
-    /// 订阅监控列表在下次启动的既有一致性核对中收敛。
+    /// 批量添加预设（FEAT-02；SET-01 定案）：一次经 <see cref="GameSettingsService.AddGamesAndAntiCheats"/>
+    /// 校验、去重并原子落盘（一次读盘 + 至多一次写盘，与单项保存同一用例语义），逐条折算结果并在提示条汇总
+    /// （重复项按"已存在跳过"列出目标名，失败项列出原因）。文件 IO 与订阅核对都在工作线程执行，不占用 UI 线程。
+    /// 有条目新增后按"已开启才核对"的规则核对两类订阅（一致零写入 / 漂移重建 / 空列表禁用；未开启时只读无操作，
+    /// 绝不自动启用）；核对失败不回滚已写入的配置，下次启动的既有一致性核对继续收敛。
     /// 返回值：仅当有条目失败时返回汇总（供对话框保持打开并展示原因），否则 null（调用方关闭对话框）。
     /// </summary>
     public async Task<string?> AddPresetsAsync(
@@ -296,24 +299,52 @@ public partial class GamePriorityViewModel : ObservableObject
                 return "未选择任何预设条目";
             }
 
-            var items = new List<OperationItemResult>();
-            if (games.Count > 0)
+            var batch = await Task.Run(() => _settingsService.AddGamesAndAntiCheats(games, antiCheat));
+            var summary = DescribePresetOutcome(batch.Items);
+            if (batch.Items.Any(item => item.Status == OperationStatus.Succeeded))
             {
-                items.AddRange(_settingsService.AddGames(games).Items);
+                summary = await ReconcileSubscriptionsAfterBatchAddAsync(summary);
             }
 
-            if (antiCheat.Count > 0)
-            {
-                items.AddRange(_settingsService.AddAntiCheats(antiCheat).Items);
-            }
-
-            var summary = DescribePresetOutcome(items);
             LastMessage = summary;
             _logger.LogInformation("预设添加完成：{Summary}", summary);
 
             await ReloadCoreAsync();
-            return items.Any(item => item.Status.IsFailure()) ? summary : null;
+            return batch.Items.Any(item => item.Status.IsFailure()) ? summary : null;
         }, NotifyBatchCommands);
+
+    /// <summary>预设写入后按新配置核对两类订阅（SET-01）：与手动保存同一条收敛路径；改动与失败如实追加到提示条。</summary>
+    private async Task<string> ReconcileSubscriptionsAfterBatchAddAsync(string summary)
+    {
+        var settings = await Task.Run(() => _settingsService.Load().Settings);
+        var notes = new List<string>();
+
+        var antiCheat = await Task.Run(() => _antiCheatSubscriptionRefresher.RefreshIfEnabled(
+            settings.AntiCheat,
+            WorkerCallbackCommand.Create(_worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat)));
+        if (!antiCheat.Succeeded)
+        {
+            notes.Add($"反作弊订阅未完成按新列表的核对：{antiCheat.Error}（下次启动会再次核对）");
+        }
+        else if (antiCheat.ChangedSystem)
+        {
+            notes.Add(antiCheat.Message!);
+        }
+
+        var affinity = await Task.Run(() => _subscriptionRefresher.RefreshIfEnabled(
+            settings.Games,
+            WorkerCallbackCommand.Create(_worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity)));
+        if (!affinity.Succeeded)
+        {
+            notes.Add($"相关性订阅未完成按新列表的核对：{affinity.Error}（下次启动会再次核对）");
+        }
+        else if (affinity.ChangedSystem)
+        {
+            notes.Add(affinity.Message!);
+        }
+
+        return notes.Count == 0 ? summary : $"{summary}；{string.Join("；", notes)}";
+    }
 
     private static string DescribePresetOutcome(IReadOnlyList<OperationItemResult> items)
     {

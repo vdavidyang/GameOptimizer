@@ -9,6 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Preset batch adds now write the configuration once and converge enabled
+  subscriptions immediately (engineering review SET-01)**: adding presets went
+  through the per-item use cases, so a 30-preset selection performed 30 loads
+  and 30 atomic replaces, the whole batch ran on the UI thread inside the page
+  runner's synchronous section, and the preset path deliberately never touched
+  the subscriptions — an anti-cheat preset added while auto-optimization was
+  enabled stayed outside the live WQL until the next launch. The two per-list
+  batch forms are replaced by one use case, `AddGamesAndAntiCheats`, that loads
+  once, validates and deduplicates every entry in memory (same validator and
+  case-insensitive duplicate rule as the single-item path, including
+  intra-batch duplicates), and performs at most one atomic save — per-entry
+  outcomes fold as before (invalid → failed, duplicate → skipped), and a
+  failed save reports every would-be-added entry as failed instead of claiming
+  success (the atomic replace leaves the original file untouched, so no extra
+  backup semantics are introduced). `AddPresetsAsync` moves the file I/O and
+  the reconciliation onto worker threads (a test pins that the call returns
+  while the store's load gate is closed), and after any entry was added it
+  reconciles both subscriptions under the "only if enabled" rule — zero writes
+  when the live content already matches or the subscription is off (presets
+  still never enable anything), rebuild on drift, and a failed reconciliation
+  is reported as a note without rolling back the written configuration.
+  Covered by 4 net new deterministic cases (Core: 30 presets → one load + one
+  save, failed save reports every added entry as failed; App: one write plus
+  immediate rebuild of both enabled subscriptions, no WMI writes when nothing
+  is enabled, no caller-thread blocking). Real-WMI convergence rides the next
+  isolated-VM run of open-risk items 15/16.
 - **One-click revert now restores only what the one-click run itself created
   (engineering review OC-01)**: the revertable-step list collected every
   succeeded step, so reverting disabled WMI subscriptions and deleted the game

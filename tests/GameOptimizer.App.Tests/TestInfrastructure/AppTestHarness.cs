@@ -100,8 +100,8 @@ internal sealed class AppTestHarness
             RuntimeOptimization, GameAffinity, OneClick, Worker, Tracker, NullLogger<AutoOptimizeViewModel>.Instance);
 
     public GamePriorityViewModel CreateGamePriorityViewModel() =>
-        new(StatusService, SettingsService, Priorities, AffinityRefresher, Transfer, Worker, Tracker,
-            NullLogger<GamePriorityViewModel>.Instance);
+        new(StatusService, SettingsService, Priorities, AffinityRefresher, AntiCheatRefresher, Transfer, Worker,
+            Tracker, NullLogger<GamePriorityViewModel>.Instance);
 
     public ToolsViewModel CreateToolsViewModel() =>
         new(CrossCleaner, Diagnostics, Tracker, NullLogger<ToolsViewModel>.Instance);

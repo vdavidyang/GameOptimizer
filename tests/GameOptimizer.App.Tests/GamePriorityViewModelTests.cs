@@ -10,7 +10,7 @@ namespace GameOptimizer.App.Tests;
 /// <summary>
 /// 游戏优先级页交互回归（TEST-02）：列表加载与 IFEO 状态回填、单游戏开关转发与拒绝、
 /// 增删改校验（重名 / 空值 / 不存在）、批量写入与恢复文案、保存后按当前配置核对重建相关性订阅、
-/// 以及忙碌门控。
+/// 预设一次落盘与已开启订阅的立即核对（SET-01）、以及忙碌门控。
 /// </summary>
 public sealed class GamePriorityViewModelTests
 {
@@ -401,15 +401,18 @@ public sealed class GamePriorityViewModelTests
         Assert.Equal(2, vm.Games.Count);
     }
 
-    // ---- 预设库添加（FEAT-02） ----
+    // ---- 预设库添加（FEAT-02；SET-01：一次落盘 + 已开启订阅立即核对） ----
 
+    /// <summary>SET-01 验收：一次读盘 + 一次原子落盘；两类已开启订阅按新列表立即核对重建（不再等下次启动）。</summary>
     [Fact]
-    public async Task AddPresets_OnlyGoesThroughCoreSettingsUseCases()
+    public async Task AddPresets_SingleWrite_RebuildsEnabledSubscriptionsImmediately()
     {
         var harness = new AppTestHarness();
         var vm = harness.CreateGamePriorityViewModel();
         await vm.ReloadCommand.ExecuteAsync(null);
-        // 预置与当前配置一致的相关性订阅：确认预设路径不会重建它（订阅在下次启动核对时收敛，不在此处写 WMI）。
+        // 预置与当前配置一致的两条订阅：添加预设后应各按新列表核对重建。
+        harness.AntiCheatSubscriptions.Enable(harness.SettingsService.Load().Settings.AntiCheat,
+            WorkerCallbackCommand.Create(AppTestHarness.WorkerExePath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat));
         harness.GameAffinitySubscriptions.Enable(harness.SettingsService.Load().Settings.Games, AffinityCallback());
         harness.WmiManager.CreateCalls.Clear();
         harness.WmiManager.RemoveCalls.Clear();
@@ -420,14 +423,88 @@ public sealed class GamePriorityViewModelTests
         var error = await vm.AddPresetsAsync(games, antiCheat);
 
         Assert.Null(error);
-        Assert.Equal("预设添加完成：新增 2 项", vm.LastMessage);
-        // 落盘经 Core 用例的原子保存（每条一次 Save），未启用任何订阅、未触发任何 WMI 写。
-        Assert.Equal(2, harness.SettingsStore.SaveCalls);
-        Assert.Empty(harness.WmiManager.CreateCalls);
+        // 整次预设操作只有一次配置写入（旧实现逐条 Load + Save）。
+        Assert.Equal(1, harness.SettingsStore.SaveCalls);
+        Assert.StartsWith("预设添加完成：新增 2 项", vm.LastMessage);
+        Assert.Contains("反作弊订阅内容与当前配置不一致", vm.LastMessage);
+        Assert.Contains("相关性订阅内容与当前配置不一致", vm.LastMessage);
+        // 两条订阅各按自己的名单与回调命令重建（一条一条，精确对应两类订阅）。
+        Assert.Equal(2, harness.WmiManager.CreateCalls.Count);
         Assert.Empty(harness.WmiManager.RemoveCalls);
+        var affinity = Assert.Single(harness.WmiManager.CreateCalls,
+            r => r.FilterName == KnownIdentifiers.GameAffinityWmiFilterName);
+        Assert.Contains("preset1.exe", affinity.Query);
+        Assert.Contains(KnownIdentifiers.WorkerCommandOptimizeGameAffinity, affinity.ConsumerCommandLineTemplate);
+        var antiCheatCreate = Assert.Single(harness.WmiManager.CreateCalls,
+            r => r.FilterName == KnownIdentifiers.AntiCheatWmiFilterName);
+        Assert.Contains("BEService", antiCheatCreate.Query);
+        Assert.Contains(KnownIdentifiers.WorkerCommandOptimizeAntiCheat, antiCheatCreate.ConsumerCommandLineTemplate);
+        // 页面列表与配置都含新条目。
         Assert.Equal(3, vm.Games.Count);
         Assert.Equal("预设一", vm.Games[2].DisplayName);
         Assert.Contains(harness.SettingsService.Load().Settings.AntiCheat, a => a.Process == "BEService");
+    }
+
+    /// <summary>SET-01 边界："已开启才核对"的另一面 —— 订阅未开启时核对零写入，绝不自动启用。</summary>
+    [Fact]
+    public async Task AddPresets_SubscriptionNotEnabled_NeverEnablesIt()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        var error = await vm.AddPresetsAsync(
+            [new GameDefinition { Name = "预设一", Process = "preset1.exe", Cpu = CpuPriority.High, Io = IoPriority.High }],
+            [new AntiCheatDefinition { Name = "预设反作弊", Process = "BEService", Priority = AntiCheatPriority.Idle }]);
+
+        Assert.Null(error);
+        Assert.Equal(1, harness.SettingsStore.SaveCalls);
+        Assert.Equal("预设添加完成：新增 2 项", vm.LastMessage);
+        Assert.Empty(harness.WmiManager.CreateCalls);
+        Assert.Empty(harness.WmiManager.RemoveCalls);
+    }
+
+    /// <summary>核对失败只追加提示、不回滚已写入的配置（下次启动的既有一致性核对继续收敛）。</summary>
+    [Fact]
+    public async Task AddPresets_RefreshFailure_ReportsItWithoutRollingBackConfig()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        harness.WmiManager.InspectError = "注入的查询失败";
+
+        var error = await vm.AddPresetsAsync(
+            [new GameDefinition { Name = "预设一", Process = "preset1.exe", Cpu = CpuPriority.High, Io = IoPriority.High }], []);
+
+        Assert.Null(error);
+        Assert.Equal(1, harness.SettingsStore.SaveCalls);
+        Assert.Contains("预设添加完成：新增 1 项", vm.LastMessage);
+        Assert.Contains("反作弊订阅未完成按新列表的核对", vm.LastMessage);
+        Assert.Contains("相关性订阅未完成按新列表的核对", vm.LastMessage);
+        Assert.Contains("下次启动会再次核对", vm.LastMessage);
+        // 配置已写入且页面按新列表刷新。
+        Assert.Equal(3, vm.Games.Count);
+    }
+
+    /// <summary>SET-01：批量写盘移出调用线程 —— Load 门未开时调用即刻返回未完成的任务，写盘在工作线程等待（不占 UI 线程）。</summary>
+    [Fact]
+    public async Task AddPresets_BatchWriteDoesNotBlockTheCaller()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        harness.SettingsStore.LoadGate = new ManualResetEventSlim(false);
+
+        var addTask = vm.AddPresetsAsync(
+            [new GameDefinition { Name = "预设一", Process = "preset1.exe", Cpu = CpuPriority.High, Io = IoPriority.High }], []);
+        // 门未开时批量写不可能完成：任务等待返回 false 说明调用线程没有被同步段占住（旧实现会在此阻塞到门超时）。
+        var returnedWhileGateClosed = !addTask.Wait(TimeSpan.FromMilliseconds(200));
+        harness.SettingsStore.LoadGate!.Set();
+
+        var error = await addTask;
+        Assert.True(returnedWhileGateClosed, "批量写盘应发生在工作线程，调用线程不因 Load 门阻塞");
+        Assert.Null(error);
+        Assert.Equal(1, harness.SettingsStore.SaveCalls);
     }
 
     [Fact]
