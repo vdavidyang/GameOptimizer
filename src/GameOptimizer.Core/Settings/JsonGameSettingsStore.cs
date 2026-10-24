@@ -165,8 +165,11 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         };
     }
 
-    /// <summary>读取 schemaVersion；属性缺失或不是整数时记为 0（即触发非当前版本警告）。</summary>
-    private static int ReadSchemaVersion(JsonElement root) =>
+    /// <summary>
+    /// 读取 schemaVersion；属性缺失或不是整数时记为 0（即触发非当前版本警告）。
+    /// FEAT-03 导入候选文件的结构闸复用同一读取（SET-02），两处对"什么算有效 schemaVersion"不可能漂移。
+    /// </summary>
+    internal static int ReadSchemaVersion(JsonElement root) =>
         root.TryGetProperty("schemaVersion", out var versionElement)
         && versionElement.TryGetInt32(out var parsedVersion)
             ? parsedVersion
@@ -334,11 +337,14 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         return (games, antiCheat);
     }
 
-    /// <summary>解析失败：备份为 .Invalid 并保持原文件逐字节不动，回退内置默认（不静默覆盖）。</summary>
+    /// <summary>
+    /// 解析失败：备份为 .Invalid 并保持原文件逐字节不动，回退内置默认（不静默覆盖）。
+    /// SET-02：备份走"同一份损坏内容只写一次"，Worker 回调以秒级频率反复触发 Load 时不再按秒累积 .bak。
+    /// </summary>
     private SettingsLoadResult LoadCorruptFile(JsonException ex)
     {
         var warnings = new List<string>();
-        if (BackupFile("Invalid") is null)
+        if (!BackupCorruptFileOnce())
         {
             warnings.Add("备份损坏的 games.json 失败");
         }
@@ -347,6 +353,51 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             $"games.json 解析失败：{ex.Message}（已备份原文件并回退内置默认列表）",
             SettingsLoadOutcome.Corrupt,
             warnings);
+    }
+
+    /// <summary>
+    /// 损坏文件的"只备份一次"（SET-02）：已有内容相同的 <c>.Invalid-*.bak</c> 时不再复制——同一份损坏内容
+    /// 在反复 Load 下不产生新备份；内容不同（新一轮损坏）时清掉旧备份，目录里始终只保留当前这份损坏内容的
+    /// 备份。返回 false 表示备份未写成（调用方照旧记警告，不影响主流程）。
+    /// </summary>
+    private bool BackupCorruptFileOnce()
+    {
+        try
+        {
+            var directory = Path.GetDirectoryName(_filePath);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                var existing = Directory.GetFiles(directory, $"{Path.GetFileName(_filePath)}.Invalid-*.bak");
+                if (existing.Any(HasSameContentAsCurrent))
+                {
+                    return true;
+                }
+
+                foreach (var stale in existing)
+                {
+                    File.Delete(stale);
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // 枚举 / 清理旧备份失败不阻断本次备份：下面仍会尝试写一份新备份。
+        }
+
+        return BackupFile("Invalid") is not null;
+    }
+
+    /// <summary>损坏文件与既有备份逐字节一致（长度不同即不等）；任一文件读不到时按"不同"处理（走重新备份）。</summary>
+    private bool HasSameContentAsCurrent(string backupPath)
+    {
+        try
+        {
+            return File.ReadAllBytes(_filePath).AsSpan().SequenceEqual(File.ReadAllBytes(backupPath));
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     /// <summary>

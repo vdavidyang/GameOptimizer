@@ -9,6 +9,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Config import boundaries and import-result counts (engineering review
+  SET-02)**: the import diff preview shared one "seen process names" set
+  between the `games` and `antiCheat` segments, so a candidate file
+  containing the same process name as both a game and an anti-cheat entry —
+  which is legal machine state, the CRUD path deduplicates the two lists
+  independently — misreported the second entry as an in-file duplicate and
+  refused to import it; the two segments now classify independently.
+  Import candidates are structurally gated before any preview: a file above
+  5 MB is rejected before it is read into memory, a `schemaVersion` that is
+  not the current one (a missing or non-integer value included) is rejected
+  whole instead of being parsed by the current rules, and a `games` /
+  `antiCheat` segment above 1000 entries is rejected (the diff preview
+  renders one row per entry and needs a bounded shape). The import result no
+  longer reports the merged configuration totals under a name that reads
+  like "imported this run" — `SettingsImportResult` now carries the entries
+  this import actually **added** and **overwrote** (counted at merge time,
+  normally the same numbers the user confirmed in the preview), and the page
+  message says "added X, overwrote Y" instead of per-kind totals. The
+  corrupt-file `.Invalid-<timestamp>.bak` backup is written once per corrupt
+  content — an existing backup with identical content short-circuits the
+  copy and a changed content replaces the stale backup — so Worker callbacks
+  re-reading a corrupt `games.json` every second no longer accumulate
+  timestamped backups in the data directory (at most one `.Invalid` backup
+  exists at any time; the corrupt file itself stays byte-for-byte untouched,
+  unchanged from CFG-01). Covered by 8 net new Core cases (three of them
+  clock-independent discriminating cases verified to fail against the old
+  implementations) and one updated App assertion; deterministic suite
+  710 passed + 10 skipped → 718 passed + 10 skipped.
 - **Batch result aggregates now follow the `OperationStatus.IsFailure`
   presentation rule (engineering review ERR-02)**:
   `BatchOperationResult.FailedCount` counted only `Failed` items, so a batch

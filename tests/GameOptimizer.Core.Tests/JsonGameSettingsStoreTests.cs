@@ -339,6 +339,68 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
         Assert.NotEmpty(Directory.GetFiles(_directory, "games.json.Invalid-*.bak"));
     }
 
+    /// <summary>
+    /// SET-02：同一份损坏内容在反复 Load 下只备份一次 —— Worker 回调以秒级频率触发 Load，
+    /// 按时间戳命名的 .Invalid 备份不再按秒累积（本例锁定"密集连发"形态的不变量）。
+    /// </summary>
+    [Fact]
+    public void Load_CorruptFile_RepeatedLoads_CreateOnlyOneBackup()
+    {
+        var corrupt = "{ \"schemaVersion\": 1, \"games\": [ BROKEN";
+        File.WriteAllText(_filePath, corrupt);
+        var store = new JsonGameSettingsStore(_filePath);
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var result = store.Load();
+            Assert.Equal(SettingsLoadOutcome.Corrupt, result.Outcome);
+        }
+
+        var backup = Assert.Single(Directory.GetFiles(_directory, "games.json.Invalid-*.bak"));
+        Assert.Equal(corrupt, File.ReadAllText(backup));
+        Assert.Equal(corrupt, File.ReadAllText(_filePath));
+    }
+
+    /// <summary>
+    /// SET-02 的判别性用例（时钟无关）：已存在内容相同的 .Invalid 备份时，再次 Load 不产生第二份备份。
+    /// 旧实现无条件按当前时间戳复制，会留下两份 —— 本用例在旧实现上失败。
+    /// </summary>
+    [Fact]
+    public void Load_CorruptFile_ExistingBackupWithSameContent_IsNotDuplicated()
+    {
+        var corrupt = "{ broken content, already backed up";
+        var stalePath = Path.Combine(_directory, "games.json.Invalid-20000101-000000.bak");
+        File.WriteAllText(_filePath, corrupt);
+        File.WriteAllText(stalePath, corrupt);
+        var store = new JsonGameSettingsStore(_filePath);
+
+        store.Load();
+
+        Assert.Equal(stalePath, Assert.Single(Directory.GetFiles(_directory, "games.json.Invalid-*.bak")));
+        Assert.Equal(corrupt, File.ReadAllText(stalePath));
+    }
+
+    /// <summary>
+    /// SET-02 的判别性用例（时钟无关）：损坏内容变化（新一轮损坏）时旧备份被清理，
+    /// 目录里始终只保留当前这份损坏内容的备份。旧实现不清理、留两份 —— 本用例在旧实现上失败。
+    /// </summary>
+    [Fact]
+    public void Load_CorruptFile_NewContent_ReplacesTheStaleBackup()
+    {
+        var current = "{ broken two with different content";
+        var stalePath = Path.Combine(_directory, "games.json.Invalid-20000101-000000.bak");
+        File.WriteAllText(_filePath, current);
+        File.WriteAllText(stalePath, "{ broken one from an earlier round");
+        var store = new JsonGameSettingsStore(_filePath);
+
+        store.Load();
+
+        var backup = Assert.Single(Directory.GetFiles(_directory, "games.json.Invalid-*.bak"));
+        Assert.NotEqual(stalePath, backup);
+        Assert.Equal(current, File.ReadAllText(backup));
+        Assert.Equal(current, File.ReadAllText(_filePath));
+    }
+
     // ---------- CFG-01：加载结局与"能否驱动系统写入" ----------
 
     /// <summary>读到并解析成功是唯一"文件形态"的可写入结局。</summary>
