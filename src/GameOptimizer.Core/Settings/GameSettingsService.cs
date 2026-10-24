@@ -6,10 +6,13 @@ namespace GameOptimizer.Core.Settings;
 /// <summary>
 /// 游戏 / 反作弊列表用例（P3-1，反作弊增补与批量形态为 FEAT-02）：所有变更先经统一校验，
 /// 再经 <see cref="IGameSettingsStore"/> 原子持久化。校验失败与重复进程名返回明确错误，不做静默修正。
-/// 批量形态逐条走单项用例（校验、去重与原子保存完全同源），逐条折算结果。
+/// 批量形态一次读取、逐条在内存中校验去重、至多一次原子保存（SET-01），逐条折算结果。
 /// </summary>
 public sealed class GameSettingsService
 {
+    private const string InvalidGameMessage = "游戏条目无效：Name/Process 不得为空，Cpu 须为 1-6，Io 须为 0-3";
+    private const string InvalidAntiCheatMessage = "反作弊条目无效：Name/Process 不得为空，Priority 须为 0-4";
+
     private readonly IGameSettingsStore _store;
 
     public GameSettingsService(IGameSettingsStore store) => _store = store;
@@ -21,7 +24,7 @@ public sealed class GameSettingsService
     {
         if (!GameSettingsValidator.IsValid(game))
         {
-            return SettingsSaveResult.Fail("游戏条目无效：Name/Process 不得为空，Cpu 须为 1-6，Io 须为 0-3");
+            return SettingsSaveResult.Fail(InvalidGameMessage);
         }
 
         return UpdateCurrent(settings =>
@@ -41,7 +44,7 @@ public sealed class GameSettingsService
     {
         if (!GameSettingsValidator.IsValid(antiCheat))
         {
-            return SettingsSaveResult.Fail("反作弊条目无效：Name/Process 不得为空，Priority 须为 0-4");
+            return SettingsSaveResult.Fail(InvalidAntiCheatMessage);
         }
 
         return UpdateCurrent(settings =>
@@ -57,61 +60,78 @@ public sealed class GameSettingsService
     }
 
     /// <summary>
-    /// 批量新增游戏（预设库"添加预设"的入口，FEAT-02）：逐条经 <see cref="AddGame"/> 复用校验、
-    /// 去重与原子保存，结果逐条折算——无效条目与保存失败按失败报告，重复进程名按"已存在"跳过
-    /// （跳过不是错误，但也不是成功），已成功的条目不回滚（每条各自原子落盘）。
+    /// 批量新增游戏与反作弊条目（预设库"添加预设"的入口，FEAT-02；SET-01 定案一次落盘）：
+    /// 一次读取当前配置，逐条在内存中经与单项用例同一套校验、去重（大小写不敏感，含批内先到条目）
+    /// 后应用，随后**至多一次**原子保存——没有任何条目成功时不写盘；保存失败时本次待新增的条目
+    /// 整批如实转报失败（原子替换保证原文件不动），不谎报成功。已存在 / 无效条目不改动列表。
     /// </summary>
-    public BatchOperationResult AddGames(IReadOnlyList<GameDefinition> games)
+    public BatchOperationResult AddGamesAndAntiCheats(
+        IReadOnlyList<GameDefinition> games,
+        IReadOnlyList<AntiCheatDefinition> antiCheats)
     {
-        var items = games.Select(AddOneGame).ToList();
-        return new BatchOperationResult(items);
+        if (games.Count == 0 && antiCheats.Count == 0)
+        {
+            return new BatchOperationResult([]);
+        }
+
+        var loaded = _store.Load();
+        var settings = loaded.Settings;
+        var items = new List<OperationItemResult>(games.Count + antiCheats.Count);
+        items.AddRange(games.Select(game => ApplyNewGame(settings, game)));
+        items.AddRange(antiCheats.Select(entry => ApplyNewAntiCheat(settings, entry)));
+
+        if (items.All(item => item.Status != OperationStatus.Succeeded))
+        {
+            return new BatchOperationResult(items);
+        }
+
+        var save = _store.Save(settings);
+        if (save.Succeeded)
+        {
+            return new BatchOperationResult(items);
+        }
+
+        return new BatchOperationResult(items
+            .Select(item => item.Status == OperationStatus.Succeeded
+                ? OperationItemResult.Failure(item.Target, save.Error ?? "保存失败")
+                : item)
+            .ToList());
     }
 
-    /// <summary>批量新增反作弊条目；折算语义与 <see cref="AddGames"/> 相同（FEAT-02）。</summary>
-    public BatchOperationResult AddAntiCheats(IReadOnlyList<AntiCheatDefinition> antiCheat)
-    {
-        var items = antiCheat.Select(AddOneAntiCheat).ToList();
-        return new BatchOperationResult(items);
-    }
-
-    private OperationItemResult AddOneGame(GameDefinition game)
+    /// <summary>批量条目的逐条折算：无效 → 失败、进程名已存在（现有列表或批内先到条目）→ 跳过、其余加入列表 → 成功。</summary>
+    private static OperationItemResult ApplyNewGame(OptimizerSettings settings, GameDefinition game)
     {
         var target = string.IsNullOrWhiteSpace(game.Name) ? game.Process : game.Name;
-        var save = AddGame(game);
-        if (save.Succeeded)
-        {
-            return OperationItemResult.Success(target, $"已添加 {game.Process}");
-        }
-
         if (!GameSettingsValidator.IsValid(game))
         {
-            return OperationItemResult.Failure(target, save.Error ?? "游戏条目无效");
+            return OperationItemResult.Failure(target, InvalidGameMessage);
         }
 
-        // 非校验原因的失败只有两种：重复进程名（当前列表即可判定，按跳过报告）与保存失败（按失败报告）。
-        // 拒绝原因文案复用 AddGame 的返回，不另造一套。
-        return HasProcess(_store.Load().Settings.Games, game.Process)
-            ? OperationItemResult.Skipped(target, save.Error ?? $"已存在相同进程名的游戏条目：{game.Process}")
-            : OperationItemResult.Failure(target, save.Error ?? "保存失败");
+        if (HasProcess(settings.Games, game.Process))
+        {
+            return OperationItemResult.Skipped(target, $"已存在相同进程名的游戏条目：{game.Process}");
+        }
+
+        settings.Games.Add(game);
+        return OperationItemResult.Success(target, $"已添加 {game.Process}");
     }
 
-    private OperationItemResult AddOneAntiCheat(AntiCheatDefinition antiCheat)
+    /// <summary>反作弊条目的逐条折算；语义与 <see cref="ApplyNewGame"/> 相同（FEAT-02）。</summary>
+    private static OperationItemResult ApplyNewAntiCheat(OptimizerSettings settings, AntiCheatDefinition antiCheat)
     {
         var target = string.IsNullOrWhiteSpace(antiCheat.Name) ? antiCheat.Process : antiCheat.Name;
-        var save = AddAntiCheat(antiCheat);
-        if (save.Succeeded)
-        {
-            return OperationItemResult.Success(target, $"已添加 {antiCheat.Process}");
-        }
-
         if (!GameSettingsValidator.IsValid(antiCheat))
         {
-            return OperationItemResult.Failure(target, save.Error ?? "反作弊条目无效");
+            return OperationItemResult.Failure(target, InvalidAntiCheatMessage);
         }
 
-        return HasProcess(_store.Load().Settings.AntiCheat, antiCheat.Process)
-            ? OperationItemResult.Skipped(target, save.Error ?? $"已存在相同进程名的反作弊条目：{antiCheat.Process}")
-            : OperationItemResult.Failure(target, save.Error ?? "保存失败");
+        if (HasProcess(settings.AntiCheat, antiCheat.Process))
+        {
+            return OperationItemResult.Skipped(target, $"已存在相同进程名的反作弊条目：{antiCheat.Process}");
+        }
+
+        settings.AntiCheat.Add(antiCheat);
+        return OperationItemResult.Success(target, $"已添加 {antiCheat.Process}");
     }
 
     /// <summary>按进程名更新游戏（名称与优先级）；目标不存在时拒绝。</summary>
@@ -119,7 +139,7 @@ public sealed class GameSettingsService
     {
         if (!GameSettingsValidator.IsValid(updated))
         {
-            return SettingsSaveResult.Fail("游戏条目无效：Name/Process 不得为空，Cpu 须为 1-6，Io 须为 0-3");
+            return SettingsSaveResult.Fail(InvalidGameMessage);
         }
 
         return UpdateCurrent(settings =>
