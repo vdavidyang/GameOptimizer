@@ -15,6 +15,7 @@
 - [优化原理](#-优化原理)
 - [注意事项](#-注意事项)
 - [Windows Defender / 杀软排除说明](#-windows-defender--杀软排除说明)
+- [验证下载的安装包](#-验证下载的安装包)
 - [开发者：构建与测试](#-开发者构建与测试)
 - [常见问题](#-常见问题)
 - [工程文档索引](docs/README.md)
@@ -161,6 +162,17 @@ Get-MpPreference | Select-Object -ExpandProperty ExclusionPath
 
 > 说明：排除项只能消除“发布者未知 / 文件被隔离”这类信任问题；**无法绕过** Defender 对“修改系统调度 / 注册表”等行为本身的启发式提示，遇到时请确认后允许。若后续在 CI 中对分发文件做了 Authenticode 签名，可优先用签名替代排除项。
 
+## 🔢 验证下载的安装包
+
+每个 Release 由 CI 在打包后生成 `SHA256SUMS.txt`（安装包的 SHA-256 清单），与 `GameOptimizer-<版本>-Setup.exe` 一同发布在 Release 附件中。下载后可比对哈希，确认安装包与发布流水线产出的文件逐字节一致：
+
+```powershell
+# 计算下载文件的 SHA-256，与 SHA256SUMS.txt 中的值比对（忽略大小写即可）
+Get-FileHash -Algorithm SHA256 .\GameOptimizer-<版本>-Setup.exe
+```
+
+> 口径说明：哈希校验能发现**下载损坏或被中途替换**的安装包；它**不构成来源保证**——清单与安装包发布在同一 Release，若发布渠道被攻破两者可能被一同替换。来源验证需要 Authenticode 签名，当前尚未实施（见 [开放风险登记表](docs/development/open-risks.md)）。
+
 ## 🔨 开发者：构建与测试
 
 解决方案为 .NET 10（WinUI 3 unpackaged）：`GameOptimizer.App`（界面）、`GameOptimizer.Core`（用例与领域）、`GameOptimizer.Windows`（注册表 / WMI / 电源计划 / 进程 / 文件适配器）、`GameOptimizer.Worker`（无界面 WMI 回调与维护命令）。
@@ -184,7 +196,7 @@ pwsh scripts/build-winui.ps1
 | `tests/GameOptimizer.Windows.Tests` | 解析类单测默认运行；触碰真实 WMI/注册表/powercfg 的集成测试用 `GAMEOPTIMIZER_ITEST=1` 门控（隔离环境执行），未启用时报告为 skipped |
 | `tests/GameOptimizer.Worker.Tests` | Worker 命令路由与退出码矩阵：假 `IWorkerUseCases` 注入真实 `CommandRouter`，不触碰系统状态 |
 
-> 发布为**自包含多文件**（`PublishSingleFile` 不可用：会导致窗口子类化时 `DllNotFoundException` 杀进程）；`Setup.exe` 是唯一分发形式（免签名）。
+> 发布为**自包含多文件**（`PublishSingleFile` 不可用：会导致窗口子类化时 `DllNotFoundException` 杀进程）；`Setup.exe` 是唯一分发形式（免签名），tag Release 由 CI 生成 `SHA256SUMS.txt` 校验清单随附件发布（见上文[验证下载的安装包](#-验证下载的安装包)）。
 
 ## ❓ 常见问题
 

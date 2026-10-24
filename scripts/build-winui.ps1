@@ -5,7 +5,8 @@
   1. dotnet build (Release) - zero warnings/errors expected.
   2. dotnet test (Core.Tests + App.Tests + Worker.Tests always; Windows.Tests gated by GAMEOPTIMIZER_ITEST=1 internally).
   3. dotnet publish App + Worker (self-contained, win-x64) into artifacts/publish/.
-  4. Build the NSIS installer (scripts/..\src\Installer\GameOptimizer.nsi) with makensis.
+  4. Build the NSIS installer (scripts/..\src\Installer\GameOptimizer.nsi) with makensis
+     and write the SHA-256 checksum manifest (SHA256SUMS.txt) next to it.
   Exit codes: 0 = success, 1 = any step failed.
 #>
 param(
@@ -62,6 +63,7 @@ try {
         Move-Item -Path $setup -Destination $distSetup -Force
         $setupSize = [math]::Round((Get-Item $distSetup).Length / 1MB)
         Write-Host "    $distSetup ($setupSize MB)" -ForegroundColor Green
+        & (Join-Path $PSScriptRoot "build-release-checksums.ps1") -Path $distSetup
     }
     Write-Host "ALL STEPS PASSED" -ForegroundColor Green
     exit 0
