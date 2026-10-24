@@ -4,7 +4,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!-- 其他工具页（P5）：Cross 清理 + 一键自检诊断报告（FEAT-04）。
-         占用阻断时经用户明确确认才忽略重试；诊断报告全程只读，不写盘、不改系统状态，
+         Cross 清理是两阶段的（CROSS-01）：先预览目标 / 条目数 / 大小（零删除），确认后才删除；
+         占用阻断时经用户明确确认才忽略重试。诊断报告全程只读，不写盘、不改系统状态，
          报告文本可选中复制（"复制报告"进剪贴板），脱敏开关隐藏用户名与路径且只重画不重读。
          UI-01 布局规则：手动路径输入占满星号列随窗口伸缩（无固定最小宽度），提示文本 Auto；
          卡片 / 标题 / 次要文本使用 Styles/AppStyles.xaml 共享样式。 -->
@@ -21,13 +22,15 @@
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <TextBlock Text="清理英雄联盟 Cross 文件夹" Style="{StaticResource AppCardTitleStyle}" VerticalAlignment="Center" />
                     </StackPanel>
-                    <TextBlock Text="自动探测安装目录；探测失败时可在下方填入安装目录（支持“英雄联盟\\Cross”或其父目录）重试。"
+                    <TextBlock Text="自动探测安装目录；探测失败时可在下方填入安装目录（支持“英雄联盟\\Cross”或其父目录）重试。目标必须是英雄联盟安装目录（含 LeagueClient.exe 或 Game\\League of Legends.exe）；先预览条目数与大小，确认后才删除，链接（reparse point）一律跳过。"
                                Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button Command="{x:Bind ViewModel.CleanCrossCommand}" Content="自动探测并清理"
+                        <Button Command="{x:Bind ViewModel.CleanCrossCommand}" Content="自动探测并预览"
                                 Style="{ThemeResource AccentButtonStyle}" />
                         <Button Command="{x:Bind ViewModel.CleanCrossIgnoreRunningCommand}" Content="忽略占用并重试"
                                 Visibility="{x:Bind ToVisibility(ViewModel.CanIgnoreRunning), Mode=OneWay}" />
+                        <Button Command="{x:Bind ViewModel.ConfirmCleanCommand}" Content="确认清理（不可恢复）"
+                                Visibility="{x:Bind ToVisibility(ViewModel.CanConfirmClean), Mode=OneWay}" />
                     </StackPanel>
                     <Grid ColumnSpacing="10">
                         <Grid.ColumnDefinitions>

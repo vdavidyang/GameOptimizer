@@ -1,5 +1,5 @@
 # VM-01 批次3：订阅完整性（三件套 + 精确删除不误伤第三方对象）、IFEO 快照/精确还原/NotOwned、
-# 电源计划生命周期、Cross 缓存清理（伪造目录树 + 非法路径 + 游戏进程占用阻断）。
+# 电源计划生命周期、Cross 缓存清理（伪造目录树 + 非法路径 + 父级标记 + 预览/确认 + 游戏进程占用阻断）。
 $ErrorActionPreference = 'Continue'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $evd  = "$repo\temp\vmevidence"
@@ -173,14 +173,16 @@ Check '关闭后活动方案恢复为基线方案' ((powercfg /getactivescheme |
 $prevAfter = (Get-ItemProperty 'HKLM:\SOFTWARE\GameOptimizer\PowerPlan' -ErrorAction SilentlyContinue).PreviousActiveSchemeGuid
 Check '状态存储记录已清除' ([string]::IsNullOrEmpty("$prevAfter")) "记录值=$prevAfter"
 
-Section '4. Cross 缓存清理（手动路径 / 非法路径 / 进程占用阻断）'
+Section '4. Cross 缓存清理（手动路径 / 非法路径 / 父级标记 / 预览确认 / 进程占用阻断）'
 $fakeRoot = "$env:TEMP\goacc-lolfake"
 $cross = "$fakeRoot\Game\英雄联盟\Cross"
 New-Item -ItemType Directory -Force -Path "$cross\CacheDir" | Out-Null
 Set-Content "$cross\junk1.tmp" 'x'
 Set-Content "$cross\CacheDir\junk2.tmp" 'x'
 Set-Content "$cross\CacheDir\junk3.log" 'x'
-Write-Output "伪造 Cross 树：$cross"
+# CROSS-01 父级结构校验：安装根必须含 LeagueClient.exe 或 Game\League of Legends.exe
+Set-Content "$fakeRoot\Game\英雄联盟\LeagueClient.exe" '' -NoNewline
+Write-Output "伪造 Cross 树：$cross（含 LeagueClient.exe 标记）"
 
 Write-Output '--- 4a. 非法路径（目录树中完全不存在 Cross）应被拒绝 ---'
 $emptyDir = "$env:TEMP\goacc-empty-target"
@@ -189,13 +191,25 @@ New-Item -ItemType Directory -Force -Path $emptyDir | Out-Null
 $crossItems = Get-ChildItem $cross -Recurse | Measure-Object
 Check '非法路径拒绝后目标未受影响' ($crossItems.Count -gt 0) "剩余条目=$($crossItems.Count)"
 
-Write-Output '--- 4b. 手动路径正常清理 ---'
+Write-Output '--- 4b. 同名 Cross 但没有英雄联盟结构标记：拒绝且不删除 ---'
+$notLolRoot = "$env:TEMP\goacc-notlol"
+New-Item -ItemType Directory -Force -Path "$notLolRoot\Cross" | Out-Null
+Set-Content "$notLolRoot\Cross\keep.tmp" 'x'
+& $harness cross-clean $notLolRoot confirm
+Check '非 LoL 目录被拒绝（退出码 1）' ($LASTEXITCODE -eq 1) "退出码=$LASTEXITCODE"
+Check '拒绝后目标文件保留' (Test-Path "$notLolRoot\Cross\keep.tmp")
+Remove-Item $notLolRoot -Recurse -Force -ErrorAction SilentlyContinue
+
+Write-Output '--- 4c. 预览不删除，确认后才清理 ---'
 & $harness cross-clean "$fakeRoot\Game\英雄联盟"
+$previewLeft = Get-ChildItem $cross -ErrorAction SilentlyContinue | Measure-Object
+Check '预览后 Cross 内容仍在' ($previewLeft.Count -gt 0) "剩余条目=$($previewLeft.Count)"
+& $harness cross-clean "$fakeRoot\Game\英雄联盟" confirm
 $left = Get-ChildItem $cross -ErrorAction SilentlyContinue | Measure-Object
-Check 'Cross 内容已清空' ($left.Count -eq 0) "剩余条目=$($left.Count)"
+Check '确认后 Cross 内容已清空' ($left.Count -eq 0) "剩余条目=$($left.Count)"
 Check 'Cross 目录本身保留' (Test-Path $cross)
 
-Write-Output '--- 4c. 游戏进程运行时清理被阻断 ---'
+Write-Output '--- 4d. 游戏进程运行时清理被阻断 ---'
 Set-Content "$cross\junk4.tmp" 'x'
 $tmpHost = "$env:TEMP\goacc-proc"
 New-Item -ItemType Directory -Force -Path $tmpHost | Out-Null
@@ -206,16 +220,19 @@ Start-Sleep -Seconds 2
 $gameProc.Refresh()
 Write-Output "假游戏进程：Id=$($gameProc.Id) HasExited=$($gameProc.HasExited)"
 Check '假游戏进程在运行' (-not $gameProc.HasExited)
-& $harness cross-clean "$fakeRoot\Game\英雄联盟"  # 期望被阻断（退出码 1）
+& $harness cross-clean "$fakeRoot\Game\英雄联盟" confirm  # 期望被阻断（退出码 1）
 $blocked = Get-ChildItem $cross | Measure-Object
 Check '进程运行时清理被阻断且文件保留' ($blocked.Count -eq 1) "剩余条目=$($blocked.Count)"
+
+Write-Output '--- 4e. 忽略占用仍先预览，确认后才清理 ---'
+& $harness cross-clean "$fakeRoot\Game\英雄联盟" ignore-running
+$ignoredPreview = Get-ChildItem $cross -ErrorAction SilentlyContinue | Measure-Object
+Check '忽略占用只预览，文件仍在' ($ignoredPreview.Count -eq 1) "剩余条目=$($ignoredPreview.Count)"
+& $harness cross-clean "$fakeRoot\Game\英雄联盟" ignore-running confirm
+$left2 = Get-ChildItem $cross -ErrorAction SilentlyContinue | Measure-Object
+Check '忽略占用并确认后清理成功' ($left2.Count -eq 0) "剩余条目=$($left2.Count)"
 Stop-Process -Id $gameProc.Id -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 1
-
-Write-Output '--- 4d. 进程关闭后清理成功 ---'
-& $harness cross-clean "$fakeRoot\Game\英雄联盟"
-$left2 = Get-ChildItem $cross -ErrorAction SilentlyContinue | Measure-Object
-Check '进程关闭后清理成功' ($left2.Count -eq 0)
 Remove-Item $fakeRoot -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item $tmpHost -Recurse -Force -ErrorAction SilentlyContinue
 

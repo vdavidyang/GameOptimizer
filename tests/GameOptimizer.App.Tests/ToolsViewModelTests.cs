@@ -7,16 +7,22 @@ using Xunit;
 namespace GameOptimizer.App.Tests;
 
 /// <summary>
-/// 其他工具页交互回归（MAINT-02 新增覆盖）：两个清理命令只差"是否忽略占用"一项用户确认，
-/// 请求装配、忙碌门控与异常折算走共享样板；页面文案逐字锁定。
-/// 路径探测与进程扫描为内存假件，删除动作只作用于用例自建的空 Cross 目录。
+/// 其他工具页交互回归（MAINT-02 新增覆盖 / CROSS-01 两阶段清理）：清理命令只预览（零删除），
+/// 「确认清理」才删除；请求装配、忙碌门控与异常折算走共享样板；页面文案逐字锁定。
+/// 路径探测与进程扫描为内存假件，删除动作只作用于用例自建的临时 Cross 目录。
 /// </summary>
 public sealed class ToolsViewModelTests : IDisposable
 {
-    /// <summary>模拟的英雄联盟安装根目录（其下 Cross 为空目录 = 无可删内容）。</summary>
+    /// <summary>模拟的英雄联盟安装根目录（含客户端标记 + 空的 Cross 子目录）。</summary>
     private readonly string _installRoot = Path.Combine(Path.GetTempPath(), $"GameOptimizer.ToolsVmTests.{Guid.NewGuid():N}");
 
-    public ToolsViewModelTests() => Directory.CreateDirectory(Path.Combine(_installRoot, "Cross"));
+    public ToolsViewModelTests()
+    {
+        Directory.CreateDirectory(Path.Combine(_installRoot, "Cross"));
+        File.WriteAllText(Path.Combine(_installRoot, "LeagueClient.exe"), string.Empty);
+    }
+
+    private string CrossPath => Path.Combine(_installRoot, "Cross");
 
     [Fact]
     public async Task CleanCross_ManualPathNotFound_ReportsFailureAndPassesTrimmedPath()
@@ -31,6 +37,7 @@ public sealed class ToolsViewModelTests : IDisposable
         Assert.Equal($"{_installRoot}\\缺失", harness.Prober.LastCandidatePath);
         Assert.Equal("清理失败：该目录下找不到 Cross 文件夹，请检查路径是否正确", vm.LastMessage);
         Assert.False(vm.CanIgnoreRunning);
+        Assert.False(vm.CanConfirmClean);
         Assert.False(vm.IsBusy);
         Assert.True(vm.CleanCrossCommand.CanExecute(null));
     }
@@ -50,6 +57,98 @@ public sealed class ToolsViewModelTests : IDisposable
         Assert.False(vm.IsBusy);
     }
 
+    /// <summary>父级结构校验：只有名为 Cross 的同名目录、没有英雄联盟可执行标记 → 拒绝且不删任何文件。</summary>
+    [Fact]
+    public async Task CleanCross_NonLeagueDirectory_RejectedWithoutDeleting()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateToolsViewModel();
+        var fakeRoot = Path.Combine(Path.GetTempPath(), $"GameOptimizer.NotLeague.{Guid.NewGuid():N}");
+        var fakeCross = Path.Combine(fakeRoot, "Cross");
+        Directory.CreateDirectory(fakeCross);
+        try
+        {
+            File.WriteAllText(Path.Combine(fakeCross, "cache.bin"), "x");
+            vm.ManualPathInput = fakeRoot;
+            harness.Prober.ManualRoot = fakeRoot;
+
+            await vm.CleanCrossCommand.ExecuteAsync(null);
+
+            Assert.StartsWith("清理失败：目标不是英雄联盟安装目录", vm.LastMessage);
+            Assert.False(vm.CanConfirmClean);
+            Assert.False(vm.CanIgnoreRunning);
+            Assert.True(File.Exists(Path.Combine(fakeCross, "cache.bin")));
+        }
+        finally
+        {
+            Directory.Delete(fakeRoot, recursive: true);
+        }
+    }
+
+    /// <summary>两阶段：预览只报目标 / 条目数并置位确认入口，确认后才真正删除。</summary>
+    [Fact]
+    public async Task CleanCross_PreviewReportsTargetThenConfirmDeletes()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateToolsViewModel();
+        vm.ManualPathInput = _installRoot;
+        harness.Prober.ManualRoot = _installRoot;
+        File.WriteAllText(Path.Combine(CrossPath, "cache.bin"), "1234");
+
+        await vm.CleanCrossCommand.ExecuteAsync(null);
+
+        Assert.Contains($"准备清理：{CrossPath}（共 1 项，约 4 B）", vm.LastMessage);
+        Assert.Contains("删除不可恢复", vm.LastMessage);
+        Assert.True(vm.CanConfirmClean);
+        Assert.True(vm.ConfirmCleanCommand.CanExecute(null));
+        Assert.False(vm.CanIgnoreRunning);
+        Assert.True(File.Exists(Path.Combine(CrossPath, "cache.bin")));
+
+        await vm.ConfirmCleanCommand.ExecuteAsync(null);
+
+        Assert.Equal($"Cross 目录已清理完成：{CrossPath}", vm.LastMessage);
+        Assert.False(vm.CanConfirmClean);
+        Assert.False(vm.ConfirmCleanCommand.CanExecute(null));
+        Assert.Empty(Directory.GetFileSystemEntries(CrossPath));
+    }
+
+    [Fact]
+    public async Task CleanCross_NoPreview_ConfirmCommandIsNotExecutable()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateToolsViewModel();
+
+        Assert.False(vm.CanConfirmClean);
+        Assert.False(vm.ConfirmCleanCommand.CanExecute(null));
+
+        // 直接触发（绕过 CanExecute）也只给出提示，不产生任何系统访问。
+        await vm.ConfirmCleanCommand.ExecuteAsync(null);
+
+        Assert.Equal("没有待确认的清理操作，请先点击“自动探测并清理”预览目标", vm.LastMessage);
+        Assert.Equal(0, harness.Prober.Calls);
+    }
+
+    /// <summary>手动路径一改，之前的预览作废：确认入口关闭，必须重新预览。</summary>
+    [Fact]
+    public async Task CleanCross_ChangingManualPath_InvalidatesPendingConfirmation()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateToolsViewModel();
+        vm.ManualPathInput = _installRoot;
+        harness.Prober.ManualRoot = _installRoot;
+        File.WriteAllText(Path.Combine(CrossPath, "cache.bin"), "x");
+
+        await vm.CleanCrossCommand.ExecuteAsync(null);
+        Assert.True(vm.CanConfirmClean);
+
+        vm.ManualPathInput = $"{_installRoot}\\另一个";
+
+        Assert.False(vm.CanConfirmClean);
+        Assert.False(vm.ConfirmCleanCommand.CanExecute(null));
+        Assert.Equal("手动路径已修改，请重新预览后再确认清理", vm.LastMessage);
+        Assert.True(File.Exists(Path.Combine(CrossPath, "cache.bin")));
+    }
+
     [Fact]
     public async Task CleanCross_RunningProcessesBlock_OfferIgnoreAndRetryClears()
     {
@@ -65,13 +164,41 @@ public sealed class ToolsViewModelTests : IDisposable
             "检测到英雄联盟相关进程正在运行，已取消清理：LeagueClientUx。请先关闭游戏/客户端，或点击“忽略占用并重试”。",
             vm.LastMessage);
         Assert.True(vm.CanIgnoreRunning);
+        Assert.False(vm.CanConfirmClean);
 
-        // 用户明确确认后重试：同一请求仅置 IgnoreRunningProcesses，空目录如实报告"已是空的"。
+        // 用户明确确认后重试：空目录如实报告"已是空的"（空目录无需确认）。
         await vm.CleanCrossIgnoreRunningCommand.ExecuteAsync(null);
 
-        Assert.Equal($"Cross 目录已是空的，无需清理（{Path.Combine(_installRoot, "Cross")}）", vm.LastMessage);
+        Assert.Equal($"Cross 目录已是空的，无需清理（{CrossPath}）", vm.LastMessage);
         Assert.False(vm.CanIgnoreRunning);
         Assert.Equal(2, harness.Prober.Calls);
+    }
+
+    /// <summary>忽略占用只跳过进程阻断：仍然先预览，确认后才删除。</summary>
+    [Fact]
+    public async Task CleanCross_IgnoreRunning_PreviewsThenDeletesOnConfirm()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateToolsViewModel();
+        vm.ManualPathInput = _installRoot;
+        harness.Prober.ManualRoot = _installRoot;
+        harness.Scanner.Running.Add("League of Legends");
+        File.WriteAllText(Path.Combine(CrossPath, "cache.bin"), "x");
+
+        await vm.CleanCrossCommand.ExecuteAsync(null);
+        Assert.True(vm.CanIgnoreRunning);
+
+        await vm.CleanCrossIgnoreRunningCommand.ExecuteAsync(null);
+
+        Assert.Contains("准备清理：", vm.LastMessage);
+        Assert.True(vm.CanConfirmClean);
+        Assert.False(vm.CanIgnoreRunning);
+        Assert.True(File.Exists(Path.Combine(CrossPath, "cache.bin")));
+
+        await vm.ConfirmCleanCommand.ExecuteAsync(null);
+
+        Assert.Equal($"Cross 目录已清理完成：{CrossPath}", vm.LastMessage);
+        Assert.Empty(Directory.GetFileSystemEntries(CrossPath));
     }
 
     [Fact]
@@ -90,10 +217,12 @@ public sealed class ToolsViewModelTests : IDisposable
         Assert.True(vm.IsBusy);
         Assert.False(vm.CleanCrossCommand.CanExecute(null));
         Assert.False(vm.CleanCrossIgnoreRunningCommand.CanExecute(null));
+        Assert.False(vm.ConfirmCleanCommand.CanExecute(null));
         Assert.True(harness.Tracker.IsBusy);
 
-        // 忙碌期间的第二次执行（含"忽略占用并重试"）被拒绝：不产生第二次系统访问。
+        // 忙碌期间的第二次执行（含"忽略占用并重试"与"确认清理"）被拒绝：不产生第二次系统访问。
         vm.CleanCrossIgnoreRunningCommand.Execute(null);
+        vm.ConfirmCleanCommand.Execute(null);
         gate.Set();
         await first;
 
