@@ -49,7 +49,7 @@ public sealed class GameAffinitySubscriptionService
 
         return created.Succeeded
             ? WmiSubscriptionEnableResult.Success()
-            : WmiSubscriptionEnableResult.Fail(created.Error ?? "创建订阅失败");
+            : WmiSubscriptionEnableResult.Fail(created.Error ?? "创建订阅失败", created.RestoreOutcome);
     }
 
     /// <summary>精确移除游戏进程 CPU 相关性订阅（幂等）。</summary>

@@ -155,7 +155,8 @@ public sealed class HealthRepairService
         var result = refresh(_settingsStore.Load());
         return result.Succeeded
             ? SystemRepairItemResult.Success(item.Id, item.Kind, result.Message)
-            : SystemRepairItemResult.Fail(item.Id, item.Kind, result.Error ?? "订阅修复失败");
+            : SystemRepairItemResult.Fail(
+                item.Id, item.Kind, result.Error ?? "订阅修复失败", result.RestoreOutcome);
     }
 
     private SystemRepairItemResult RepairDataDirectoryAcl(SystemChangeItem item)

@@ -23,7 +23,18 @@ public sealed record WmiOperationResult(bool Succeeded, string? Error = null)
 {
     public static WmiOperationResult Ok { get; } = new(true);
 
+    /// <summary>
+    /// 失败时旧订阅快照恢复的结构化结局（WMI-04）：与 <see cref="Error"/> 中的中文结论并存，
+    /// 让诊断 / 修复计划 / 日志分析不必解析本地化文本即可判定链路是否可能已断开。
+    /// 成功或失败发生在删除 / 重建之前时为 <see cref="WmiSubscriptionRestoreOutcome.NotAttempted"/>。
+    /// </summary>
+    public WmiSubscriptionRestoreOutcome RestoreOutcome { get; init; } = WmiSubscriptionRestoreOutcome.NotAttempted;
+
     public static WmiOperationResult Fail(string error) => new(false, error);
+
+    /// <summary>带结构化恢复结局的失败结果（中文文本仍由调用方给出，两者并存）。</summary>
+    public static WmiOperationResult Fail(string error, WmiSubscriptionRestoreOutcome restoreOutcome) =>
+        new(false, error) { RestoreOutcome = restoreOutcome };
 }
 
 /// <summary>
@@ -32,7 +43,8 @@ public sealed record WmiOperationResult(bool Succeeded, string? Error = null)
 /// 创建是一次事务替换 —— 快照现网三要素 → 内容与绑定都已一致时零写入返回 → 在临时命名下预创建
 /// 校验新内容能被 WMI 接受（此时旧订阅仍在线）→ 精确删除旧三要素 → 按已验证内容重建 →
 /// 三要素组合验证；任一步失败按快照恢复旧订阅，并把"恢复成功 / 恢复失败（需人工处理）"
-/// 写进失败结果，绝不以"创建调用没抛异常"代替验证。
+/// 写进失败结果（同时以 <see cref="WmiOperationResult.RestoreOutcome"/> 结构化携带，WMI-04），
+/// 绝不以"创建调用没抛异常"代替验证。
 /// 移除只匹配精确名称与精确引用（__RELPATH 后缀），不做子串清理，并独立验证 binding 已消失；
 /// 移除 / 创建后均以三要素完整组合验证。
 /// </summary>

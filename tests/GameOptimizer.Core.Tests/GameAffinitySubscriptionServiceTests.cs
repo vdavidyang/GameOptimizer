@@ -101,13 +101,18 @@ public sealed class GameAffinitySubscriptionServiceTests
     [Fact]
     public void Enable_ManagerFailure_Propagates()
     {
-        var manager = new FakeManager { OnCreate = _ => WmiOperationResult.Fail("创建绑定失败") };
+        var manager = new FakeManager
+        {
+            OnCreate = _ => WmiOperationResult.Fail("创建绑定失败", WmiSubscriptionRestoreOutcome.Restored),
+        };
         var service = new GameAffinitySubscriptionService(manager);
 
         var result = service.Enable(Games, Callback());
 
         Assert.False(result.Succeeded);
         Assert.Equal("创建绑定失败", result.Error);
+        // WMI-04：两条订阅服务都透传结构化恢复结局。
+        Assert.Equal(WmiSubscriptionRestoreOutcome.Restored, result.RestoreOutcome);
     }
 
     [Fact]

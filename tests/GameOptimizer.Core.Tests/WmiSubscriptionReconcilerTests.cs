@@ -90,7 +90,12 @@ public sealed class WmiSubscriptionReconcilerTests
     [Fact]
     public void Partial_RepairFails_ReportsFailureWithoutClaimingRepair()
     {
-        var recorder = new Recorder { EnableResult = WmiSubscriptionEnableResult.Fail("预创建校验失败") };
+        var recorder = new Recorder
+        {
+            EnableResult = WmiSubscriptionEnableResult.Fail(
+                "预创建校验失败",
+                WmiSubscriptionRestoreOutcome.RestoreFailed),
+        };
         var state = State(filter: true, consumer: false, binding: false);
 
         var result = Reconcile(state, targetCount: 1, recorder);
@@ -100,6 +105,8 @@ public sealed class WmiSubscriptionReconcilerTests
         Assert.False(result.ChangedSystem);
         Assert.Contains("补齐失败", result.Error);
         Assert.Contains("预创建校验失败", result.Error);
+        // WMI-04：补齐失败时恢复结局同样透传。
+        Assert.Equal(WmiSubscriptionRestoreOutcome.RestoreFailed, result.RestoreOutcome);
     }
 
     [Fact]
@@ -119,7 +126,12 @@ public sealed class WmiSubscriptionReconcilerTests
     [Fact]
     public void Foreign_RebuildFails_ReportsFailure()
     {
-        var recorder = new Recorder { EnableResult = WmiSubscriptionEnableResult.Fail("恢复失败") };
+        var recorder = new Recorder
+        {
+            EnableResult = WmiSubscriptionEnableResult.Fail(
+                "恢复失败",
+                WmiSubscriptionRestoreOutcome.VerifyMismatch),
+        };
         var state = State(true, true, true, Query, "OLD-COMMAND-LINE");
 
         var result = Reconcile(state, targetCount: 1, recorder);
@@ -127,6 +139,7 @@ public sealed class WmiSubscriptionReconcilerTests
         Assert.Equal(WmiSubscriptionRefreshOutcome.Failed, result.Outcome);
         Assert.Contains("重建失败", result.Error);
         Assert.Contains("恢复失败", result.Error);
+        Assert.Equal(WmiSubscriptionRestoreOutcome.VerifyMismatch, result.RestoreOutcome);
     }
 
     // ---------- 目标列表为空：订阅不应存在 ----------
@@ -175,6 +188,8 @@ public sealed class WmiSubscriptionReconcilerTests
         Assert.Contains("禁用订阅失败", result.Error);
         Assert.Contains("绑定残留", result.Error);
         Assert.Contains("filter=True", result.Error);
+        // 移除路径不涉及快照恢复：结构化结局保持 NotAttempted。
+        Assert.Equal(WmiSubscriptionRestoreOutcome.NotAttempted, result.RestoreOutcome);
     }
 
     /// <summary>查询失败的状态不允许被当成"未开启"而跳过核对（防御性兜底：不猜、不写）。</summary>

@@ -49,7 +49,7 @@ public sealed class AntiCheatSubscriptionService
 
         return created.Succeeded
             ? WmiSubscriptionEnableResult.Success()
-            : WmiSubscriptionEnableResult.Fail(created.Error ?? "创建订阅失败");
+            : WmiSubscriptionEnableResult.Fail(created.Error ?? "创建订阅失败", created.RestoreOutcome);
     }
 
     /// <summary>精确移除反作弊进程自动优化订阅（幂等）。</summary>

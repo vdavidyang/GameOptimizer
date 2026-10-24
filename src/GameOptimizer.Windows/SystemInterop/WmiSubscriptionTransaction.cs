@@ -9,7 +9,8 @@ namespace GameOptimizer.Windows.SystemInterop;
 /// （验证新 WQL 与回调命令行能被 WMI 接受，此阶段旧订阅仍在线）→ 精确删除旧三要素
 /// （binding → filter → consumer）→ 按已验证内容重建 canonical 三要素 → 三要素组合验证 →
 /// 回收预创建对象。任一步失败都按快照把旧订阅恢复到原样，并把"恢复成功 / 恢复失败"写进错误文本
-/// （恢复失败明确提示需人工处理，不谎报成功、不静默留空）。
+/// （恢复失败明确提示需人工处理，不谎报成功、不静默留空）；同一结论同时以
+/// <see cref="WmiSubscriptionRestoreOutcome"/> 结构化返回，消费方不必解析中文（WMI-04）。
 /// 移除独立验证 binding 是否消失：绑定删除在真实实现里走"精确引用扫描 + 逐条删除"，
 /// 单条失败会被吞掉，因此这里重试后仍残留即报失败。
 /// 边界：只触碰精确命名的对象（不做子串清理）；跨进程串行化不在本类（见 LIFECYCLE-01）。
@@ -72,8 +73,9 @@ internal sealed class WmiSubscriptionTransaction
         }
         catch (Exception ex)
         {
+            var restore = RestoreSnapshot(snapshot, request.FilterName, request.ConsumerName);
             return WmiOperationResult.Fail(
-                $"{step}失败：{ex.Message}；{RestoreSnapshot(snapshot, request.FilterName, request.ConsumerName)}");
+                $"{step}失败：{ex.Message}；{restore.Message}", restore.Outcome);
         }
 
         // 步骤 3：组合验证（必须重新读取，不以"创建调用没抛异常"代替验证）。
@@ -84,16 +86,19 @@ internal sealed class WmiSubscriptionTransaction
         }
         catch (Exception ex)
         {
+            var restore = RestoreSnapshot(snapshot, request.FilterName, request.ConsumerName);
             return WmiOperationResult.Fail(
-                $"订阅创建后无法复核：{ex.Message}；{RestoreSnapshot(snapshot, request.FilterName, request.ConsumerName)}");
+                $"订阅创建后无法复核：{ex.Message}；{restore.Message}", restore.Outcome);
         }
 
         if (!Matches(verified, request))
         {
+            var restore = RestoreSnapshot(snapshot, request.FilterName, request.ConsumerName);
             return WmiOperationResult.Fail(
                 $"订阅创建验证失败：filter={verified.Filter is not null}，"
                 + $"consumer={verified.Consumer is not null}，binding={verified.BindingExists}；"
-                + RestoreSnapshot(snapshot, request.FilterName, request.ConsumerName));
+                + restore.Message,
+                restore.Outcome);
         }
 
         // 步骤 4：回收预创建对象（失败不改变结论：订阅已完整，残留可由下次创建精确回收）。
@@ -185,9 +190,9 @@ internal sealed class WmiSubscriptionTransaction
 
     /// <summary>
     /// 按快照恢复旧订阅：先读当前状态，只修正与快照不一致的要素（不做无谓重写），
-    /// 最后重新读取复核；任何一步失败或复核不一致都如实返回失败文本。
+    /// 最后重新读取复核；任何一步失败或复核不一致都如实返回失败文本与结构化结局（WMI-04）。
     /// </summary>
-    private string RestoreSnapshot(WmiSubscriptionSnapshot snapshot, string filterName, string consumerName)
+    private RestoreReport RestoreSnapshot(WmiSubscriptionSnapshot snapshot, string filterName, string consumerName)
     {
         WmiSubscriptionSnapshot current;
         try
@@ -196,7 +201,9 @@ internal sealed class WmiSubscriptionTransaction
         }
         catch (Exception ex)
         {
-            return $"旧订阅恢复失败：无法读取当前状态（{ex.Message}）（自动优化链路可能已断开，需人工处理）";
+            return new RestoreReport(
+                WmiSubscriptionRestoreOutcome.RestoreFailed,
+                $"旧订阅恢复失败：无法读取当前状态（{ex.Message}）（自动优化链路可能已断开，需人工处理）");
         }
 
         var failures = new List<string>();
@@ -240,7 +247,9 @@ internal sealed class WmiSubscriptionTransaction
 
         if (failures.Count > 0)
         {
-            return $"旧订阅恢复失败：{string.Join("；", failures)}（自动优化链路可能已断开，需人工处理）";
+            return new RestoreReport(
+                WmiSubscriptionRestoreOutcome.RestoreFailed,
+                $"旧订阅恢复失败：{string.Join("；", failures)}（自动优化链路可能已断开，需人工处理）");
         }
 
         try
@@ -248,16 +257,26 @@ internal sealed class WmiSubscriptionTransaction
             var restored = _store.Read(filterName, consumerName);
             if (!SnapshotEquals(restored, snapshot))
             {
-                return "旧订阅恢复后复核不一致（自动优化链路可能已断开，需人工处理）";
+                return new RestoreReport(
+                    WmiSubscriptionRestoreOutcome.VerifyMismatch,
+                    "旧订阅恢复后复核不一致（自动优化链路可能已断开，需人工处理）");
             }
 
-            return snapshot.IsEmpty ? "旧订阅原本不存在（已清理本次创建的对象）" : "旧订阅已按快照恢复";
+            return new RestoreReport(
+                WmiSubscriptionRestoreOutcome.Restored,
+                snapshot.IsEmpty ? "旧订阅原本不存在（已清理本次创建的对象）" : "旧订阅已按快照恢复");
         }
         catch (Exception ex)
         {
-            return $"旧订阅已重建但无法复核：{ex.Message}（请人工确认订阅状态）";
+            // 恢复动作已执行但读不到结果：无法证明链路完好，按"恢复失败"处理（需人工确认）。
+            return new RestoreReport(
+                WmiSubscriptionRestoreOutcome.RestoreFailed,
+                $"旧订阅已重建但无法复核：{ex.Message}（请人工确认订阅状态）");
         }
     }
+
+    /// <summary>恢复动作的结构化结局 + 中文结论文本（WMI-04：两者并存，互不替代）。</summary>
+    private readonly record struct RestoreReport(WmiSubscriptionRestoreOutcome Outcome, string Message);
 
     private static void TryStep(Action step, List<string> failures, string description)
     {

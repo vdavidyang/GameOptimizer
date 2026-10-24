@@ -27,7 +27,7 @@ Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造�
 
 - 只有 filter、consumer、binding 全部存在且检查结果完整时，订阅才算完整。
 - **创建是事务替换，不是"先删后建"（WMI-01 定案）**：① 读现网三要素快照（读失败即失败，绝不在"旧状态未知"的前提下写系统）；② 现网内容（WQL + 回调命令行 + 工作目录）与绑定都已一致时零写入返回；③ 在临时命名（`<稳定名>.staging`）下预创建新 filter / consumer，验证新 WQL 与回调命令行能被 WMI 接受 —— 此阶段旧订阅仍在线，预创建对象没有绑定因此不会触发回调；④ 精确删除本工具旧三要素（binding → filter → consumer）；⑤ 按已验证内容重建 canonical 三要素并做组合验证；⑥ 回收预创建对象（残留由下一次创建 / 移除按精确名称回收）。
-- **失败按快照恢复**：④⑤ 任一步失败都按快照把旧订阅恢复到原样（只修正与快照不一致的要素），并把"旧订阅已按快照恢复"或"旧订阅恢复失败（链路可能已断开，需人工处理）"写进失败文本 —— 不谎报成功、不静默留空。`migrate-wmi` 因此不再自行重建旧订阅，只透传该结论。
+- **失败按快照恢复**：④⑤ 任一步失败都按快照把旧订阅恢复到原样（只修正与快照不一致的要素），并把"旧订阅已按快照恢复"或"旧订阅恢复失败（链路可能已断开，需人工处理）"写进失败文本 —— 不谎报成功、不静默留空。同一结论另以 `WmiSubscriptionRestoreOutcome`（`NotAttempted` / `Restored` / `RestoreFailed` / `VerifyMismatch`）结构化返回，经 `WmiOperationResult` → `WmiSubscriptionEnableResult` / `WmiSubscriptionRefreshResult` → `SystemRepairItemResult` 透传（WMI-04），修复计划的失败汇总据此判断链路是否可能已断开，不解析中文文本：只在结构化结局为 `RestoreFailed` / `VerifyMismatch` 时提示"恢复未确认"，不笼统宣称目标保持原样。`migrate-wmi` 因此不再自行重建旧订阅，只透传该文本结论。
 - 删除顺序是先 binding，再 filter 和 consumer。Binding 依据被引用对象的 `__RELPATH` 精确匹配；禁止按子串广泛清理（WMI-03：`__FilterToConsumerBinding` 的枚举、后缀匹配与删除收敛在 `WmiSubscriptionBindings` 单点，检查器 / 旧订阅适配器 / 事务清理共用；`DeleteBindingsReferencing` 的语义是"删除引用任一对象的全部绑定"，精确配对判定只在快照的 `Exists`）。
 - 移除**独立验证 binding 已消失**：绑定删除在真实实现里走"精确引用扫描 + 逐条删除"，单条失败会被吞掉，因此残留时重试一次，仍残留即报失败（旧实现只看 filter / consumer）。
 - 部分创建或删除必须报告失败。“filter 存在”不能用来证明订阅已启用。

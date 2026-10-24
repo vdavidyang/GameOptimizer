@@ -2,6 +2,7 @@ using GameOptimizer.App.Tests.TestInfrastructure;
 using GameOptimizer.App.ViewModels;
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Repair;
 using GameOptimizer.Core.Status;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -119,6 +120,7 @@ public sealed class ToolsViewModelHealthRepairTests
         var harness = new AppTestHarness();
         SeedPartialAntiCheat(harness);
         harness.WmiManager.CreateError = "注入的创建失败";
+        harness.WmiManager.CreateRestoreOutcome = WmiSubscriptionRestoreOutcome.RestoreFailed;
         var vm = harness.CreateToolsViewModel();
 
         await vm.DiagnoseAndPlanCommand.ExecuteAsync(null);
@@ -127,6 +129,9 @@ public sealed class ToolsViewModelHealthRepairTests
 
         Assert.Contains("[失败]", vm.RepairResultText);
         Assert.Contains("注入的创建失败", vm.RepairResultText);
+        // WMI-04：汇总按结构化恢复结局提示链路风险，而不是笼统宣称"目标保持原样"。
+        Assert.Contains("旧订阅恢复未确认", vm.RepairResultText);
+        Assert.DoesNotContain("失败项的目标保持原样", vm.RepairResultText);
         Assert.Contains("部分修复失败", vm.LastMessage);
         // 计划已消费：复检后的最新状态要重新生成计划才能再次修复。
         Assert.False(vm.HasRepairPlan);
