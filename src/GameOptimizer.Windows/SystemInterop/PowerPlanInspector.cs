@@ -9,57 +9,65 @@ namespace GameOptimizer.Windows.SystemInterop;
 /// 电源计划检查器：调用 powercfg /list 与 /getactivescheme（需管理员权限的场景由调用方保证）。
 /// 只读；方案识别与 <see cref="PowerPlanService"/> 同一口径 —— **按固定 GUID**（PWR-01），
 /// 显示名称只用于说明"被改名 / 同名外部方案"，因此状态页与操作路径看到的是同一个对象。
-/// powercfg 子进程与输出解码复用 <see cref="PowerCfgRunner"/>（OEM 代码页）。
+/// PWR-03：查询失败返回 <see cref="PowerPlanStatus.Failed"/>（与适配器同一结构化口径），不再抛异常；
+/// 调用方（状态聚合 / 诊断报告）因此无需为电源计划单列 try/catch。
+/// powercfg 子进程参数、全路径启动与输出解码复用 <see cref="PowerCfgRunner"/>（OEM 代码页）。
 /// </summary>
 public sealed class PowerPlanInspector : IPowerPlanInspector
 {
+    private readonly Func<IReadOnlyList<string>, PowerCfgRunResult> _runPowerCfg;
+
+    public PowerPlanInspector()
+        : this(PowerCfgRunner.Run)
+    {
+    }
+
+    /// <summary>测试接缝：注入 powercfg 运行器，确定性验证查询失败通道（不触真实电源计划）。</summary>
+    internal PowerPlanInspector(Func<IReadOnlyList<string>, PowerCfgRunResult> runPowerCfg) => _runPowerCfg = runPowerCfg;
+
     public PowerPlanStatus GetStatus()
     {
-        var listRun = PowerCfgRunner.Run("/list");
-        if (listRun.Error is not null)
+        try
         {
-            throw new InvalidOperationException($"powercfg /list 未能执行：{listRun.Error}");
-        }
+            var listRun = _runPowerCfg(["/list"]);
+            if (PowerCfgRunner.DescribeFailure(listRun, "/list") is { } listFailure)
+            {
+                return PowerPlanStatus.Failed(listFailure);
+            }
 
-        if (listRun.ExitCode != 0)
-        {
-            throw new InvalidOperationException(
-                $"powercfg /list 退出码 {listRun.ExitCode}{(PowerCfgRunner.StderrDetail(listRun) is { } d ? $"：{d}" : string.Empty)}");
-        }
+            var activeRun = _runPowerCfg(["/getactivescheme"]);
+            if (PowerCfgRunner.DescribeFailure(activeRun, "/getactivescheme") is { } activeFailure)
+            {
+                return PowerPlanStatus.Failed(activeFailure);
+            }
 
-        var activeRun = PowerCfgRunner.Run("/getactivescheme");
-        if (activeRun.Error is not null)
-        {
-            throw new InvalidOperationException($"powercfg /getactivescheme 未能执行：{activeRun.Error}");
-        }
+            var activeGuid = PowerPlanOutputParser.ExtractGuid(activeRun.Output);
+            var schemes = new PowerPlanListResult(true, schemes: PowerPlanOutputParser.ParseSchemes(listRun.Output));
 
-        if (activeRun.ExitCode != 0)
-        {
-            throw new InvalidOperationException(
-                $"powercfg /getactivescheme 退出码 {activeRun.ExitCode}{(PowerCfgRunner.StderrDetail(activeRun) is { } d ? $"：{d}" : string.Empty)}");
-        }
+            var plan = schemes.FindByGuid(KnownIdentifiers.GamePowerPlanGuid);
+            if (plan is null)
+            {
+                // 本工具方案不存在：把同名但不同 GUID 的外部方案如实标注（不接管、不删除）。
+                return new PowerPlanStatus
+                {
+                    Exists = false,
+                    ForeignSameNameGuid = schemes.FindByName(KnownIdentifiers.PowerPlanName)?.Guid,
+                };
+            }
 
-        var activeGuid = PowerPlanOutputParser.ExtractGuid(activeRun.Output);
-        var schemes = new PowerPlanListResult(true, schemes: PowerPlanOutputParser.ParseSchemes(listRun.Output));
-
-        var plan = schemes.FindByGuid(KnownIdentifiers.GamePowerPlanGuid);
-        if (plan is null)
-        {
-            // 本工具方案不存在：把同名但不同 GUID 的外部方案如实标注（不接管、不删除）。
             return new PowerPlanStatus
             {
-                Exists = false,
-                ForeignSameNameGuid = schemes.FindByName(KnownIdentifiers.PowerPlanName)?.Guid,
+                Exists = true,
+                Guid = plan.Guid,
+                Name = plan.Name,
+                IsActive = activeGuid is not null && string.Equals(activeGuid, plan.Guid, StringComparison.OrdinalIgnoreCase),
             };
         }
-
-        return new PowerPlanStatus
+        catch (Exception ex)
         {
-            Exists = true,
-            Guid = plan.Guid,
-            Name = plan.Name,
-            IsActive = activeGuid is not null && string.Equals(activeGuid, plan.Guid, StringComparison.OrdinalIgnoreCase),
-        };
+            // 进程无法启动等运行层异常同样折算为结构化失败（检查器对调用方承诺不抛）。
+            return PowerPlanStatus.Failed(ex.Message);
+        }
     }
 }
 

@@ -173,6 +173,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Consistent power-plan error channel, argument passing and startup path
+  (engineering review PWR-03)**: the power-plan inspector now returns a
+  structured `QuerySucceeded = false` status for a failed `powercfg /list` or
+  `/getactivescheme` (non-zero exit, timeout, or a process that cannot start)
+  instead of throwing `InvalidOperationException` — the same channel the
+  adapter already used, so status aggregation and the diagnostics report no
+  longer need a power-plan-specific try/catch. Failure classification is
+  defined once in `PowerCfgRunner.DescribeFailure` (run-layer failures and
+  non-zero exits share one message shape, stderr folded in) instead of four
+  hand-written copies. `powercfg` now starts from its full
+  `%WINDIR%\System32\powercfg.exe` path rather than a bare file name resolved
+  through PATH, and arguments are passed item-by-item through `ArgumentList`,
+  so a scheme name containing `"` reaches `/changename` intact (the manual
+  quoting is gone). After a timeout the process tree is killed, the runner
+  waits for the exit **and** for the async output callbacks to drain before
+  returning, so the tail of stdout/stderr produced before the kill is
+  preserved. `SetActiveScheme` and `ApplyOptimizationSettings` validate the
+  GUID first and return a structured failure without any Power API call.
+  Covered by 17 new Windows.Tests cases (inspector 8 / adapter 6 / runner 3);
+  deterministic suite 861 → 878 passed + 10 skipped. The only observable text
+  change is the step-result failure suffix ("退出码 N" instead of "失败（退出码
+  N）"); nothing parses it. Real `/changename` with a quoted name,
+  SYSTEM-context startup and a hung `powercfg` remain on open-risk items 18 /
+  23 for the isolated VM.
+
 - **ACL repair keeps every Deny ACE; one hardened-baseline source (engineering
   review ACL-02)**: the data-directory repair (`DataDirectoryProvisioner`) now
   reads explicit **and** inherited ACEs and re-materializes every Deny rule as
