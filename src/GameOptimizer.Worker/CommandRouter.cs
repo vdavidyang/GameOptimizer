@@ -5,6 +5,7 @@ using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
 using GameOptimizer.Windows.IO;
 using Microsoft.Extensions.Logging;
@@ -23,14 +24,18 @@ internal static class WorkerExitCodes
     /// <summary>执行失败（用例如实报告失败或结构性拒绝）。</summary>
     public const int Failure = 1;
 
-    /// <summary>用法错误：未知命令，或参数不是恰好一个固定命令。</summary>
+    /// <summary>
+    /// 用法错误：未知命令，或参数不符合该命令的约定 —— 六个固定命令只接受命令本身；
+    /// <c>export-state [路径]</c>、<c>restore-state &lt;路径&gt; [--dry-run] [--include-foreign]</c>、
+    /// <c>verify-state &lt;路径&gt;</c> 按各自定义接受参数，无法识别 / 重复的参数同样折算为本值。
+    /// </summary>
     public const int Usage = 2;
 }
 
 /// <summary>
 /// 命令路由的可替换接缝（WORKER-01）。真实实现 <see cref="WorkerUseCases"/> 负责装配 Core 用例与
 /// Windows 适配器；接缝只返回结果对象，日志与退出码折算留在 <see cref="CommandRouter"/>，
-/// 使六命令的退出码矩阵可在测试中用假接缝锁定。
+/// 使命令 × 分支的退出码矩阵（含快照命令的参数形态）可在测试中用假接缝锁定。
 /// </summary>
 internal interface IWorkerUseCases
 {
@@ -54,15 +59,26 @@ internal interface IWorkerUseCases
 
     /// <summary>只读自检诊断报告（FEAT-04）：聚合 WMI 订阅 / IFEO 备份 / 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源。</summary>
     DiagnosticsReport SelfCheck();
+
+    /// <summary>捕获系统状态快照并写入文件（FEAT-06；path 为空时写入数据目录 snapshots 下的默认路径）。</summary>
+    StateSnapshotExportResult ExportState(string? path);
+
+    /// <summary>按快照文件恢复系统状态（FEAT-06；dry-run 只产出计划不写系统）。</summary>
+    StateSnapshotRestoreOutcome RestoreState(string path, StateRestoreOptions options);
+
+    /// <summary>把现网状态与快照文件只读比对（FEAT-06）。</summary>
+    StateSnapshotVerifyOutcome VerifyState(string path);
 }
 
 /// <summary>
 /// Worker 命令分发与退出码折算（从 <c>Program.Main</c> 提取，WORKER-01）。
-/// 只接受恰好一个固定命令：多参 / 无参 / 未知命令 → <see cref="WorkerExitCodes.Usage"/>；
-/// 命令语义经 Core 用例执行，用例如实失败 → <see cref="WorkerExitCodes.Failure"/>；流程完成 →
-/// <see cref="WorkerExitCodes.Success"/>。两个 WMI 回调命令共用同一结果折算
-/// （结构性拒绝 → 1；单进程失败逐条记录但流程完成 → 0，即回调与进程启动的天然竞态常态），
-/// 并在调用优化用例之前先用配置加载结局把关（配置不可读 → 1，且不触碰任何进程，CFG-01）。
+/// 六个固定命令只接受命令本身：多参 / 无参 / 未知命令 → <see cref="WorkerExitCodes.Usage"/>；
+/// 快照三命令（FEAT-06）按各自定义接受路径与开关参数。命令语义经 Core 用例执行，用例如实失败 →
+/// <see cref="WorkerExitCodes.Failure"/>；流程完成 → <see cref="WorkerExitCodes.Success"/>。
+/// 两个 WMI 回调命令共用同一结果折算（结构性拒绝 → 1；单进程失败逐条记录但流程完成 → 0，
+/// 即回调与进程启动的天然竞态常态），并在调用优化用例之前先用配置加载结局把关（配置不可读 → 1，
+/// 且不触碰任何进程，CFG-01）。<c>verify-state</c> 是核对不是修复：发现差异退出 1（供脚本判定），
+/// 用法错误仍是 2。
 /// </summary>
 internal sealed class CommandRouter
 {
@@ -70,6 +86,11 @@ internal sealed class CommandRouter
     private const string CommandSelfCheck = "selfcheck";
     private const string CommandMigrateWmi = "migrate-wmi";
     private const string CommandUninstall = "uninstall";
+    private const string CommandExportState = "export-state";
+    private const string CommandRestoreState = "restore-state";
+    private const string CommandVerifyState = "verify-state";
+    private const string FlagDryRun = "--dry-run";
+    private const string FlagIncludeForeign = "--include-foreign";
 
     private static readonly string[] AllowedCommands =
     [
@@ -79,6 +100,9 @@ internal sealed class CommandRouter
         KnownIdentifiers.WorkerCommandOptimizeGameAffinity,
         CommandMigrateWmi,
         CommandUninstall,
+        CommandExportState,
+        CommandRestoreState,
+        CommandVerifyState,
     ];
 
     /// <summary>
@@ -114,21 +138,28 @@ internal sealed class CommandRouter
 
     public int Run(IReadOnlyList<string> args)
     {
-        if (args.Count != 1)
+        if (args.Count == 0)
         {
-            _logger.LogError(
-                "用法错误：只接受一个固定命令，实际收到 {ArgumentCount} 个参数。允许的命令：{AllowedCommands}",
-                args.Count, string.Join("、", AllowedCommands));
-            return WorkerExitCodes.Usage;
+            return UsageError("缺少命令");
         }
 
         switch (args[0])
         {
             case CommandVersion:
+                if (args.Count != 1)
+                {
+                    return UsageError($"{CommandVersion} 不接受额外参数");
+                }
+
                 _logger.LogInformation("GameOptimizer.Worker 版本 {Version}", GetVersion());
                 return WorkerExitCodes.Success;
 
             case CommandSelfCheck:
+                if (args.Count != 1)
+                {
+                    return UsageError($"{CommandSelfCheck} 不接受额外参数");
+                }
+
                 _logger.LogInformation("selfcheck 开始：进程 {ProcessId}，版本 {Version}，用户 {User}，是否提升 {Elevated}",
                     Environment.ProcessId, GetVersion(), Environment.UserName, IsElevated());
                 LogSelfCheckReport(_useCases.SelfCheck());
@@ -137,22 +168,60 @@ internal sealed class CommandRouter
                 return WorkerExitCodes.Success;
 
             case KnownIdentifiers.WorkerCommandOptimizeAntiCheat:
-                return RunCallback(CallbackKind.AntiCheat);
+                return RunCallback(CallbackKind.AntiCheat, args.Count);
 
             case KnownIdentifiers.WorkerCommandOptimizeGameAffinity:
-                return RunCallback(CallbackKind.GameAffinity);
+                return RunCallback(CallbackKind.GameAffinity, args.Count);
 
             case CommandMigrateWmi:
+                if (args.Count != 1)
+                {
+                    return UsageError($"{CommandMigrateWmi} 不接受额外参数");
+                }
+
                 return RunMigrateWmi();
 
             case CommandUninstall:
+                if (args.Count != 1)
+                {
+                    return UsageError($"{CommandUninstall} 不接受额外参数");
+                }
+
                 return RunUninstall();
 
+            case CommandExportState:
+                return args.Count switch
+                {
+                    1 => RunExportState(null),
+                    2 => RunExportState(args[1]),
+                    _ => UsageError($"{CommandExportState} 只接受一个可选的快照文件路径参数"),
+                };
+
+            case CommandRestoreState:
+                return RunRestoreState(args);
+
+            case CommandVerifyState:
+                if (args.Count != 2)
+                {
+                    return UsageError($"{CommandVerifyState} 需要恰好一个快照文件路径参数");
+                }
+
+                return RunVerifyState(args[1]);
+
             default:
-                _logger.LogError("未知命令：{Command}。允许的命令：{AllowedCommands}",
-                    args[0], string.Join("、", AllowedCommands));
-                return WorkerExitCodes.Usage;
+                return UsageError($"未知命令：{args[0]}");
         }
+    }
+
+    /// <summary>统一用法错误出口：原因 + 允许的命令清单（含快照三命令的参数形态）。</summary>
+    private int UsageError(string problem)
+    {
+        _logger.LogError(
+            "用法错误：{Problem}。允许的命令：{AllowedCommands}；快照命令的参数形态："
+            + $"{CommandExportState} [路径]、{CommandRestoreState} <路径> [{FlagDryRun}] [{FlagIncludeForeign}]、"
+            + $"{CommandVerifyState} <路径>",
+            problem, string.Join("、", AllowedCommands));
+        return WorkerExitCodes.Usage;
     }
 
     /// <summary>
@@ -160,8 +229,13 @@ internal sealed class CommandRouter
     /// 就是本机基线；文件存在但读不到 / 损坏时本次回调不触碰任何进程，如实失败并留痕。
     /// 否则一次瞬时读取失败就会让用户已删除的游戏按内置默认重新被优化，界面上"删除"等于没生效。
     /// </summary>
-    private int RunCallback(CallbackKind kind)
+    private int RunCallback(CallbackKind kind, int argumentCount)
     {
+        if (argumentCount != 1)
+        {
+            return UsageError($"{kind.EventOperation} 不接受额外参数");
+        }
+
         var load = _useCases.LoadSettings();
         LogSettingsLoad(load);
 
@@ -416,6 +490,151 @@ internal sealed class CommandRouter
                 section, state.FilterExists, state.ConsumerExists, state.BindingExists);
         }
     }
+
+    // ---- FEAT-06：全量系统状态快照导出 / 恢复 / 核对 ----
+
+    private int RunExportState(string? path)
+    {
+        _logger.LogInformation("状态快照导出开始：目标 {Target}", path is null ? "默认路径（数据目录 snapshots）" : path);
+        var result = _useCases.ExportState(path);
+        if (!result.Succeeded)
+        {
+            _logger.LogError("状态快照导出失败：{Error}", result.Error);
+            return WorkerExitCodes.Failure;
+        }
+
+        LogSnapshotCapture(result.Snapshot!);
+        _logger.LogInformation("状态快照导出完成：{Path}", result.Path);
+        return WorkerExitCodes.Success;
+    }
+
+    private int RunRestoreState(IReadOnlyList<string> args)
+    {
+        if (args.Count < 2)
+        {
+            return UsageError($"{CommandRestoreState} 需要一个快照文件路径参数");
+        }
+
+        var dryRun = false;
+        var includeForeign = false;
+        foreach (var flag in args.Skip(2))
+        {
+            if (flag == FlagDryRun && !dryRun)
+            {
+                dryRun = true;
+            }
+            else if (flag == FlagIncludeForeign && !includeForeign)
+            {
+                includeForeign = true;
+            }
+            else
+            {
+                return UsageError($"无法识别或重复的参数：{flag}");
+            }
+        }
+
+        var outcome = _useCases.RestoreState(args[1], new StateRestoreOptions(dryRun, includeForeign));
+        if (!outcome.SnapshotLoaded)
+        {
+            _logger.LogError("读取状态快照失败：{Path}：{Error}", args[1], outcome.LoadError);
+            return WorkerExitCodes.Failure;
+        }
+
+        var result = outcome.Restore!;
+        _logger.LogInformation(
+            "状态快照恢复开始：{Path}（dry-run={DryRun}，含外部对象={IncludeForeign}）",
+            args[1], dryRun, includeForeign);
+        foreach (var item in result.Items)
+        {
+            var level = item.Status == StateRestoreItemStatus.Failed ? LogLevel.Error : LogLevel.Information;
+            _logger.Log(
+                level, "恢复[{Target}]：{Status}{Detail}",
+                item.Target, DescribeRestoreStatus(item.Status), FormatDetail(item.Detail));
+        }
+
+        if (result.DryRun)
+        {
+            _logger.LogInformation("状态快照恢复预览完成：{Count} 项待执行（dry-run 未写系统）", result.PlannedCount);
+            return WorkerExitCodes.Success;
+        }
+
+        _logger.LogInformation(
+            "状态快照恢复完成：执行 {Executed} 项，跳过 {Skipped} 项，失败 {Failed} 项",
+            result.ExecutedCount, result.SkippedCount, result.FailedCount);
+        return result.Succeeded ? WorkerExitCodes.Success : WorkerExitCodes.Failure;
+    }
+
+    private int RunVerifyState(string path)
+    {
+        var outcome = _useCases.VerifyState(path);
+        if (!outcome.SnapshotLoaded)
+        {
+            _logger.LogError("读取状态快照失败：{Path}：{Error}", path, outcome.LoadError);
+            return WorkerExitCodes.Failure;
+        }
+
+        var verification = outcome.Verification!;
+        _logger.LogInformation("状态快照核对开始：{Path}", path);
+        _logger.LogInformation("状态核对[配置]：{Status}", DescribeVerification(verification.Settings));
+        foreach (var entry in verification.Ifeo)
+        {
+            _logger.LogInformation("状态核对[IFEO {Process}]：{Status}", entry.Process, DescribeVerification(entry.Status));
+        }
+
+        foreach (var subscription in verification.Wmi)
+        {
+            _logger.LogInformation("状态核对[订阅 {Filter}]：{Status}", subscription.FilterName, DescribeVerification(subscription.Status));
+        }
+
+        _logger.LogInformation("状态核对[电源计划]：{Status}", DescribeVerification(verification.PowerPlan));
+
+        // verify-state 是核对不是修复：发现差异退出 1，脚本据此判定"现网是否回到了快照状态"。
+        if (verification.IsConsistent)
+        {
+            _logger.LogInformation("状态快照核对完成：现网与快照一致");
+            return WorkerExitCodes.Success;
+        }
+
+        _logger.LogWarning(
+            "状态快照核对完成：发现 {Differs} 处差异，{Unverifiable} 处无法核对",
+            verification.DifferCount, verification.UnverifiableCount);
+        return WorkerExitCodes.Failure;
+    }
+
+    private void LogSnapshotCapture(StateSnapshot snapshot)
+    {
+        var settings = snapshot.Settings.Outcome == SettingsLoadOutcome.Ok
+            ? "已捕获（games.json 内容内嵌）"
+            : $"未捕获内容（{snapshot.Settings.Outcome.Describe()}：{snapshot.Settings.FallbackReason}）";
+        _logger.LogInformation("快照[配置]：{Settings}", settings);
+        _logger.LogInformation("快照[IFEO]：{Count} 个进程", snapshot.Ifeo.Count);
+        foreach (var subscription in snapshot.WmiSubscriptions)
+        {
+            _logger.LogInformation("快照[订阅 {Filter}]：{Completeness}", subscription.FilterName, subscription.Completeness);
+        }
+
+        _logger.LogInformation("快照[电源计划]：{Power}", snapshot.PowerPlan.QuerySucceeded
+            ? snapshot.PowerPlan.Exists ? "已创建" : "未创建"
+            : $"查询失败：{snapshot.PowerPlan.Error}");
+    }
+
+    private static string DescribeRestoreStatus(StateRestoreItemStatus status) => status switch
+    {
+        StateRestoreItemStatus.Planned => "计划",
+        StateRestoreItemStatus.Executed => "完成",
+        StateRestoreItemStatus.Skipped => "跳过",
+        StateRestoreItemStatus.Failed => "失败",
+        _ => status.ToString(),
+    };
+
+    private static string DescribeVerification(StateVerificationStatus status) => status switch
+    {
+        StateVerificationStatus.Match => "一致",
+        StateVerificationStatus.Differs => "不一致",
+        StateVerificationStatus.SnapshotUnknown => "快照未捕获（无法核对）",
+        StateVerificationStatus.LiveQueryFailed => "现网查询失败（无法核对）",
+        _ => status.ToString(),
+    };
 
     private int RunMigrateWmi()
     {

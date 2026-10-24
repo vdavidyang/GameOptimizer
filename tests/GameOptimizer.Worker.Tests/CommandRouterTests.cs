@@ -5,6 +5,7 @@ using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
 using GameOptimizer.Windows.IO;
 using GameOptimizer.Worker.Tests.TestInfrastructure;
@@ -15,10 +16,10 @@ namespace GameOptimizer.Worker.Tests;
 
 /// <summary>
 /// WORKER-01：Worker 命令路由与退出码矩阵（确定性，不触碰 WMI / 注册表 / powercfg / 真实进程）。
-/// 锁定三件事：① 0 / 1 / 2 的取值与"只接受一个固定命令"的参数约定；② 六命令 × 关键分支的折算；
-/// ③ 两个 WMI 回调命令对"结构性拒绝"的对称语义（反作弊分支按 EnvironmentSupported 区分、
-/// 相关性分支过去恒返回 0，现共用同一路径）。失败留痕的日志契约（拒绝原因、迁移备注与条目、
-/// 卸载步骤结局、配置回退与逐项警告）经 <see cref="CollectingLogger"/> 同批钉住。
+/// 锁定：① 0 / 1 / 2 的取值与参数约定（六个固定命令只接受命令本身；快照三命令按各自定义接受
+/// 路径与开关）；② 六命令 × 关键分支的折算；③ 两个 WMI 回调命令对"结构性拒绝"的对称语义；
+/// ④ 快照三命令（FEAT-06）的参数解析与退出码（verify-state 发现差异 → 1）。失败留痕的日志契约
+/// 经 <see cref="CollectingLogger"/> 同批钉住。
 /// </summary>
 public sealed class CommandRouterTests
 {
@@ -29,6 +30,9 @@ public sealed class CommandRouterTests
     private const string GameAffinityCommand = "optimize-game-affinity";
     private const string MigrateCommand = "migrate-wmi";
     private const string UninstallCommand = "uninstall";
+    private const string ExportStateCommand = "export-state";
+    private const string RestoreStateCommand = "restore-state";
+    private const string VerifyStateCommand = "verify-state";
 
     private static int Run(FakeWorkerUseCases useCases, params string[] args) =>
         Run(new CollectingLogger(), useCases, args);
@@ -527,5 +531,198 @@ public sealed class CommandRouterTests
         Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, events, AntiCheatCommand));
 
         Assert.True(logger.Has(LogLevel.Warning, "优化事件记录写入失败（不影响本次回调结局）：磁盘不可用"), string.Join(" | ", logger.Entries));
+    }
+
+    // ---- FEAT-06：状态快照导出 / 恢复 / 核对 ----
+
+    [Fact]
+    public void Run_ExportState_DefaultPath_PassesNullThroughTheSeam()
+    {
+        var useCases = new FakeWorkerUseCases();
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, ExportStateCommand));
+
+        Assert.Equal([nameof(FakeWorkerUseCases.ExportState)], useCases.Calls);
+        Assert.Null(useCases.ReceivedExportPath);
+        Assert.True(logger.Has(LogLevel.Information, "状态快照导出开始：目标 默认路径（数据目录 snapshots）"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, $"状态快照导出完成：{FakeWorkerUseCases.ExportSucceeded().Path}"), string.Join(" | ", logger.Entries));
+    }
+
+    [Fact]
+    public void Run_ExportState_WithExplicitPath_PassesItThroughAndLogsCaptureSummary()
+    {
+        var useCases = new FakeWorkerUseCases();
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, ExportStateCommand, @"D:\backup\state.json"));
+
+        Assert.Equal(@"D:\backup\state.json", useCases.ReceivedExportPath);
+        Assert.True(logger.Has(LogLevel.Information, "快照[配置]：已捕获（games.json 内容内嵌）"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "快照[IFEO]：1 个进程"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, $"快照[订阅 {KnownIdentifiers.AntiCheatWmiFilterName}]：Absent"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "快照[电源计划]：已创建"), string.Join(" | ", logger.Entries));
+    }
+
+    [Fact]
+    public void Run_ExportState_WriteFailure_IsExecutionFailure()
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            ExportStateResult = new StateSnapshotExportResult(false, @"D:\backup\state.json", "写入状态快照失败：注入失败"),
+        };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Failure, Run(logger, useCases, ExportStateCommand, @"D:\backup\state.json"));
+        Assert.True(logger.Has(LogLevel.Error, "状态快照导出失败：写入状态快照失败：注入失败"), string.Join(" | ", logger.Entries));
+    }
+
+    [Theory]
+    [InlineData(ExportStateCommand, "a", "b")]
+    [InlineData(VerifyStateCommand)]
+    [InlineData(VerifyStateCommand, "a", "b")]
+    [InlineData(RestoreStateCommand)]
+    public void Run_SnapshotCommands_WithWrongArgumentShape_AreUsageErrors(params string[] args)
+    {
+        var useCases = new FakeWorkerUseCases();
+
+        Assert.Equal(WorkerExitCodes.Usage, Run(useCases, args));
+        Assert.Empty(useCases.Calls);
+    }
+
+    [Fact]
+    public void Run_RestoreState_PassesPathAndFlagsThroughTheSeam()
+    {
+        var useCases = new FakeWorkerUseCases();
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, RestoreStateCommand, @"C:\snap\state.json", "--dry-run", "--include-foreign"));
+
+        Assert.Equal(@"C:\snap\state.json", useCases.ReceivedRestorePath);
+        Assert.Equal(new StateRestoreOptions(DryRun: true, IncludeForeign: true), useCases.ReceivedRestoreOptions);
+    }
+
+    [Fact]
+    public void Run_RestoreState_FlagsInAnyOrder_AreAccepted()
+    {
+        var useCases = new FakeWorkerUseCases();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(useCases, RestoreStateCommand, @"C:\snap\state.json", "--include-foreign", "--dry-run"));
+
+        Assert.Equal(new StateRestoreOptions(DryRun: true, IncludeForeign: true), useCases.ReceivedRestoreOptions);
+    }
+
+    [Theory]
+    [InlineData("--bogus")]
+    [InlineData("--dry-run", "--dry-run")]
+    [InlineData("--dry-run", "--include-foreign", "--include-foreign")]
+    public void Run_RestoreState_UnknownOrDuplicateFlags_AreUsageErrors(params string[] flags)
+    {
+        var useCases = new FakeWorkerUseCases();
+
+        Assert.Equal(WorkerExitCodes.Usage, Run(useCases, [RestoreStateCommand, @"C:\snap\state.json", .. flags]));
+        Assert.Empty(useCases.Calls);
+    }
+
+    [Fact]
+    public void Run_RestoreState_LoadFailure_IsExecutionFailure()
+    {
+        var useCases = new FakeWorkerUseCases { RestoreStateOutcome = FakeWorkerUseCases.RestoreLoadFailed() };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Failure, Run(logger, useCases, RestoreStateCommand, @"C:\snap\missing.json"));
+
+        Assert.True(logger.Has(LogLevel.Error, "读取状态快照失败：C:\\snap\\missing.json：状态快照文件不存在：注入路径"), string.Join(" | ", logger.Entries));
+    }
+
+    [Fact]
+    public void Run_RestoreState_ItemsAreLoggedPerTargetAndSummarized()
+    {
+        var useCases = new FakeWorkerUseCases();
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, RestoreStateCommand, @"C:\snap\state.json"));
+
+        Assert.True(logger.Has(LogLevel.Information, "状态快照恢复开始：C:\\snap\\state.json（dry-run=False，含外部对象=False）"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "恢复[games.json]：完成 —— 已按快照写回配置"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "恢复[testgame.exe]：跳过 —— 现网已与快照一致，零写入"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "状态快照恢复完成：执行 1 项，跳过 1 项，失败 0 项"), string.Join(" | ", logger.Entries));
+    }
+
+    [Fact]
+    public void Run_RestoreState_FailedItem_IsExecutionFailure()
+    {
+        var useCases = new FakeWorkerUseCases { RestoreStateOutcome = FakeWorkerUseCases.RestoreFailed() };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Failure, Run(logger, useCases, RestoreStateCommand, @"C:\snap\state.json"));
+
+        Assert.True(logger.Has(LogLevel.Error, "恢复[testgame.exe]：失败 —— 按快照写入 IFEO 优先级失败（现网值保持原样）：注入失败"), string.Join(" | ", logger.Entries));
+    }
+
+    [Fact]
+    public void Run_RestoreState_DryRun_LogsPreviewWithoutExecutionSummary()
+    {
+        var useCases = new FakeWorkerUseCases { RestoreStateOutcome = FakeWorkerUseCases.RestorePreview() };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, RestoreStateCommand, @"C:\snap\state.json", "--dry-run"));
+
+        Assert.True(logger.Has(LogLevel.Information, "状态快照恢复开始：C:\\snap\\state.json（dry-run=True，含外部对象=False）"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "恢复[games.json]：计划 —— 将按快照内容写回 games.json（现有文件先备份）"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "状态快照恢复预览完成：2 项待执行（dry-run 未写系统）"), string.Join(" | ", logger.Entries));
+        Assert.DoesNotContain(logger.Entries, entry => entry.Message.Contains("状态快照恢复完成", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Run_VerifyState_Consistent_IsSuccess()
+    {
+        var useCases = new FakeWorkerUseCases();
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, VerifyStateCommand, @"C:\snap\state.json"));
+
+        Assert.Equal(@"C:\snap\state.json", useCases.ReceivedVerifyPath);
+        Assert.True(logger.Has(LogLevel.Information, "状态核对[配置]：一致"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "状态核对[IFEO testgame.exe]：一致"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "状态核对[电源计划]：一致"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "状态快照核对完成：现网与快照一致"), string.Join(" | ", logger.Entries));
+    }
+
+    [Fact]
+    public void Run_VerifyState_Diverged_IsExecutionFailureForScripting()
+    {
+        // verify-state 是核对不是修复：差异退出 1（与"执行失败"共用取值，供脚本判定），用法错误仍是 2。
+        var useCases = new FakeWorkerUseCases { VerifyStateOutcome = FakeWorkerUseCases.VerifyDiverged() };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Failure, Run(logger, useCases, VerifyStateCommand, @"C:\snap\state.json"));
+
+        Assert.True(logger.Has(LogLevel.Information, "状态核对[IFEO testgame.exe]：不一致"), string.Join(" | ", logger.Entries));
+        Assert.True(
+            logger.Has(LogLevel.Information, $"状态核对[订阅 {KnownIdentifiers.AntiCheatWmiFilterName}]：现网查询失败（无法核对）"),
+            string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Warning, "状态快照核对完成：发现 1 处差异，1 处无法核对"), string.Join(" | ", logger.Entries));
+    }
+
+    [Fact]
+    public void Run_VerifyState_LoadFailure_IsExecutionFailure()
+    {
+        var useCases = new FakeWorkerUseCases { VerifyStateOutcome = StateSnapshotVerifyOutcome.LoadFailed("状态快照文件不存在：注入路径") };
+
+        Assert.Equal(WorkerExitCodes.Failure, Run(new CollectingLogger(), useCases, VerifyStateCommand, @"C:\snap\missing.json"));
+    }
+
+    [Theory]
+    [InlineData(VersionCommand, "--extra")]
+    [InlineData(SelfCheckCommand, "--dry-run")]
+    [InlineData(MigrateCommand, "--include-foreign")]
+    [InlineData(AntiCheatCommand, "path.json")]
+    public void Run_FixedCommands_StillRejectAnyExtraArgument(params string[] args)
+    {
+        var useCases = new FakeWorkerUseCases();
+
+        Assert.Equal(WorkerExitCodes.Usage, Run(useCases, args));
+        Assert.Empty(useCases.Calls);
     }
 }
