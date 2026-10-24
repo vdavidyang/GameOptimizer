@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Legacy-settings import trust boundary (engineering review SEC-02)**: the
+  upgrade import enumerated `C:\Users\*` and merged every
+  `AppData\Local\GameOptimizer\games.json` it found into the machine-level
+  configuration, so any local user could plant that file before an
+  administrator's first launch and have their process list (and priorities)
+  handed to the SYSTEM Worker and to IFEO writes. Only the current user
+  (including a roaming profile outside `C:\Users`) and the old install directory
+  are auto-imported now; other profiles are discovered as metadata only
+  (path / owner / timestamp) and are neither read nor merged until an explicit
+  opt-in — the startup import never passes it and lists the pending sources in
+  `gui.log` instead, while an administrator who really wants such a file uses
+  the game-priority page's "import configuration" (file picker + per-item
+  preview + confirmation). Entries are admitted one by one: system-critical
+  processes (`smss`, `csrss`, `wininit`, `winlogon`, `services`, `lsass`,
+  `lsaiso`, `svchost`, `system`, `idle`, `registry`, `memory compression`;
+  case-insensitive, with or without `.exe`) and path-shaped or over-long process
+  names are rejected with a per-entry note that records the source, without
+  discarding the rest of the file; every merged entry records owner + source,
+  and a candidate with no accepted entry no longer writes the machine store or
+  renames its original. Covered by 11 net new deterministic cases (Core 8,
+  Windows 3); no system-write path was added, so the multi-user real-machine
+  scenario stays open (open-risk item 20).
 - **Uninstall/installer safety gates and 64-bit registry view (engineering review
   INS-01)**: an uninstall whose cleanup failed still deleted the Worker, leaving
   the surviving WMI subscriptions pointing at a binary that no longer existed —
