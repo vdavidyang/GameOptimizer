@@ -4,6 +4,7 @@ using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
 
 namespace GameOptimizer.Worker.Tests.TestInfrastructure;
@@ -33,6 +34,9 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
     public WmiMigrationResult MigrateResult { get; init; } = MigrationSucceeded();
     public UninstallResult UninstallResult { get; init; } = UninstallSucceeded();
     public DiagnosticsReport SelfCheckResult { get; init; } = HealthySelfCheck();
+    public StateSnapshotExportResult ExportStateResult { get; init; } = ExportSucceeded();
+    public StateSnapshotRestoreOutcome RestoreStateOutcome { get; init; } = RestoreSucceeded();
+    public StateSnapshotVerifyOutcome VerifyStateOutcome { get; init; } = VerifyConsistent();
 
     /// <summary>按调用顺序记录进入过的接缝方法。</summary>
     public IReadOnlyList<string> Calls => _calls;
@@ -40,6 +44,10 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
     public IReadOnlyList<AntiCheatDefinition>? ReceivedAntiCheatTargets { get; private set; }
     public IReadOnlyList<GameDefinition>? ReceivedGames { get; private set; }
     public string? ReceivedMigrateWorkerPath { get; private set; }
+    public string? ReceivedExportPath { get; private set; }
+    public string? ReceivedRestorePath { get; private set; }
+    public StateRestoreOptions? ReceivedRestoreOptions { get; private set; }
+    public string? ReceivedVerifyPath { get; private set; }
 
     /// <summary>selfcheck 的健康报告现场（分节可注入失败以锁定日志留痕）。</summary>
     public static DiagnosticsReport HealthySelfCheck(
@@ -112,6 +120,72 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
     public static UninstallResult UninstallFailed() =>
         new(false, [new UninstallStepResult("删除游戏电源计划并恢复原活动方案", false, "powercfg 失败（退出码 1）")]);
 
+    public static StateSnapshotExportResult ExportSucceeded() =>
+        new(true, @"C:\ProgramData\GameOptimizer\snapshots\state-20261024-120000.json", null, new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            ToolVersion = "1.0.0",
+            Settings = new SnapshotSettingsSection { Outcome = SettingsLoadOutcome.Ok },
+            Ifeo = [new SnapshotIfeoEntry { Process = "testgame.exe" }],
+            WmiSubscriptions = [new SnapshotWmiSubscription
+            {
+                FilterName = KnownIdentifiers.AntiCheatWmiFilterName,
+                ConsumerName = KnownIdentifiers.AntiCheatWmiConsumerName,
+            }],
+            PowerPlan = new SnapshotPowerPlan { Exists = true, IsActive = true },
+        });
+
+    public static StateSnapshotRestoreOutcome RestoreSucceeded() =>
+        new(true, null, new StateRestoreResult
+        {
+            Items =
+            [
+                StateRestoreItemResult.Executed("games.json", "已按快照写回配置"),
+                StateRestoreItemResult.Skipped("testgame.exe", "现网已与快照一致，零写入"),
+            ],
+        });
+
+    public static StateSnapshotRestoreOutcome RestorePreview() =>
+        new(true, null, new StateRestoreResult
+        {
+            DryRun = true,
+            Items =
+            [
+                StateRestoreItemResult.Planned("games.json", "将按快照内容写回 games.json（现有文件先备份）"),
+                StateRestoreItemResult.Planned("testgame.exe", "将按快照写入 IFEO 优先级（写前记录现网原值）"),
+            ],
+        });
+
+    public static StateSnapshotRestoreOutcome RestoreFailed() =>
+        new(true, null, new StateRestoreResult
+        {
+            Items = [StateRestoreItemResult.Fail("testgame.exe", "按快照写入 IFEO 优先级失败（现网值保持原样）：注入失败")],
+        });
+
+    public static StateSnapshotRestoreOutcome RestoreLoadFailed() =>
+        StateSnapshotRestoreOutcome.LoadFailed("状态快照文件不存在：注入路径");
+
+    public static StateSnapshotVerifyOutcome VerifyConsistent() =>
+        new(true, null, new StateSnapshotVerification
+        {
+            VerifiedAt = DateTimeOffset.Now,
+            Settings = StateVerificationStatus.Match,
+            Ifeo = [new StateIfeoVerification("testgame.exe", StateVerificationStatus.Match)],
+            Wmi = [new StateWmiVerification(KnownIdentifiers.AntiCheatWmiFilterName, StateVerificationStatus.Match)],
+            PowerPlan = StateVerificationStatus.Match,
+        });
+
+    public static StateSnapshotVerifyOutcome VerifyDiverged() =>
+        new(true, null, new StateSnapshotVerification
+        {
+            VerifiedAt = DateTimeOffset.Now,
+            Settings = StateVerificationStatus.Match,
+            Ifeo = [new StateIfeoVerification("testgame.exe", StateVerificationStatus.Differs)],
+            Wmi = [new StateWmiVerification(
+                KnownIdentifiers.AntiCheatWmiFilterName, StateVerificationStatus.LiveQueryFailed)],
+            PowerPlan = StateVerificationStatus.Match,
+        });
+
     public SettingsLoadResult LoadSettings()
     {
         _calls.Add(nameof(LoadSettings));
@@ -149,5 +223,27 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
     {
         _calls.Add(nameof(SelfCheck));
         return SelfCheckResult;
+    }
+
+    public StateSnapshotExportResult ExportState(string? path)
+    {
+        _calls.Add(nameof(ExportState));
+        ReceivedExportPath = path;
+        return ExportStateResult;
+    }
+
+    public StateSnapshotRestoreOutcome RestoreState(string path, StateRestoreOptions options)
+    {
+        _calls.Add(nameof(RestoreState));
+        ReceivedRestorePath = path;
+        ReceivedRestoreOptions = options;
+        return RestoreStateOutcome;
+    }
+
+    public StateSnapshotVerifyOutcome VerifyState(string path)
+    {
+        _calls.Add(nameof(VerifyState));
+        ReceivedVerifyPath = path;
+        return VerifyStateOutcome;
     }
 }

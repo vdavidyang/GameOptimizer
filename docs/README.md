@@ -21,14 +21,14 @@
 | [DESIGN](../DESIGN.md) | WinUI 视觉与交互规范（英文） | 现行 |
 | [架构总览](architecture.md) | 项目职责、依赖方向、App 与 Worker 流程、关键入口 | 现行 |
 | [Windows 系统集成](system-integration.md) | 权限、IFEO 所有权、WMI 订阅、亲和性、电源计划、安装与卸载 | 现行 |
-| [数据与迁移](data-and-migrations.md) | `games.json`、ProgramData 路径与 ACL、旧配置导入、迁移顺序和备份 | 现行 |
+| [数据与迁移](data-and-migrations.md) | `games.json`、ProgramData 路径与 ACL、旧配置导入、状态快照、迁移顺序和备份 | 现行 |
 | [测试与 VM 验收](testing-and-vm-acceptance.md) | 确定性测试、环境门控集成检查、安装与系统行为验收清单 | 现行 |
 | [VM-01 全链路验收记录（2026-10-07）](vm-acceptance-2026-10-07.md) | 开发机全链路验收矩阵结果、验收期间修复的缺陷、未验收项 | 历史快照 |
 | [故障排查](troubleshooting.md) | 症状、日志位置、只读诊断和后续处理 | 现行 |
 | [开发规格（dev-spec）](dev-spec.md) | 当前测试基线、文档事实来源归属、评审定案索引 | 现行 |
 | [测试基线历史](development/test-baseline-history.md) | 各次变更后的测试计数、构建门禁与"行为不变"证据 | 历史记录 |
 | [任务档案](development/review-tasks/README.md) | 工程评审任务定义与执行记录（按轮次索引） | 历史记录 |
-| [任务档案 2026-10-24](development/review-tasks/2026-10-24/INDEX.md) | 该轮任务与状态（P0 全部六项、P1 全部九项与 P2 全部五项已完成；完成状态以索引表为准） | 历史记录 |
+| [任务档案 2026-10-24](development/review-tasks/2026-10-24/INDEX.md) | 该轮任务与状态（P0 全部六项、P1 全部九项、P2 全部五项与功能候选 FEAT-05 / FEAT-06 已完成；完成状态以索引表为准） | 历史记录 |
 | [任务档案 2026-10-07](development/review-tasks/2026-10-07/INDEX.md) | 该轮任务与状态（P1 / P2 全部完成，COPY-01 维持挂起） | 历史记录 |
 | [任务档案 2026-10-06](development/review-tasks/2026-10-06/INDEX.md) | 该轮任务与状态（10 项；VM-01 验收见验收记录） | 历史记录 |
 | [开放风险登记表](development/open-risks.md) | 条件触发与已接受风险的统一检索面 | 现行 |

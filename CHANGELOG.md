@@ -9,6 +9,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Full system-state snapshot export / restore / verify with a CLI (engineering
+  review FEAT-06)**: the Worker gains three subcommands around a versioned
+  snapshot of every object this tool owns — `export-state [path]` captures the
+  configuration load outcome (with the embedded `games.json` content when it is
+  readable), the IFEO per-process value facts and ownership classification
+  (including processes known only through `PerfOptionsBackup`), both WMI
+  subscriptions' three-part completeness with their WQL and callback command
+  lines, and the power plan's existence / name / active-scheme record; it writes
+  a `schemaVersion: 1` JSON file (default
+  `%ProgramData%\GameOptimizer\snapshots\state-<timestamp>.json`, inheriting the
+  hardened directory ACL) atomically and read-only. `restore-state <path>
+  [--dry-run] [--include-foreign]` re-applies the snapshot **only through the
+  existing convergence paths** (IFEO set / remove with their ownership
+  semantics, the WMI-01 transactional replace, power-plan create-or-update /
+  remove, the atomic settings save): one item's failure never blocks the
+  others, an item already matching the snapshot is a zero-write skip, unknown
+  states on either side (snapshot-unknown or a failed live query) are
+  conservatively skipped, foreign IFEO values are skipped unless
+  `--include-foreign` is given, a settings restore backs the current file up as
+  `games.json.Restore-<timestamp>.bak` first (a failed backup cancels the
+  restore), and — the load-bearing decision — **the subscription callback
+  command line is always regenerated from the current Worker installation while
+  the WQL comes from the snapshot**, so a restore after upgrade / reinstall can
+  never point a subscription at a deleted binary. `--dry-run` produces the full
+  per-item `Planned` preview without calling any write interface, and
+  `verify-state <path>` compares live state against the snapshot per section
+  and exits `1` when anything differs or cannot be compared (the scriptable
+  "did the machine return to the snapshot" check). The commands are not WMI
+  callbacks: they write only `worker.log` and never touch
+  `optimize-events.jsonl`. Covered by 47 net new Core cases (format / store
+  round trip and the capture / verify / restore service incl. dry-run zero
+  writes, foreign handling, old-callback non-resurrection and per-section
+  failure isolation) and 23 net new Worker routing cases (argument shapes,
+  flags, exit-code matrix); deterministic suite 752 passed + 10 skipped → 822
+  passed + 10 skipped. Real-machine read-only evidence collected (export /
+  verify / dry-run exit codes, mutated-snapshot divergence, usage errors); the
+  real uninstall / reinstall restore sequence stays with the isolated VM
+  (open-risk entry 29).
+
 - **Health center / one-click repair (engineering review FEAT-05)**: the
   Tools page gains a closed loop around the read-only diagnostics report —
   diagnose → repair plan → per-item confirmation → execute → automatic

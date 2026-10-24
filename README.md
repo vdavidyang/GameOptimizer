@@ -33,6 +33,7 @@
 - 🕒 **优化事件面板**：无人值守的 WMI 回调跑在看不见的系统会话里，其最近结局（时间 / 操作 / 目标进程 / PID / 结果）现在直接列在界面上，可一键隐藏 PID 后截图反馈
 - 🩺 **一键自检诊断报告**：只读检查 WMI 订阅三要素、IFEO 备份、电源计划、Worker 可达性与数据目录 ACL，一键生成可复制的报告（可脱敏用户名与路径），不必逐个翻日志
 - 🏥 **健康中心 / 一键修复**：诊断发现的问题（订阅三要素损坏 / 内容漂移、数据目录 ACL 漂移）可一键生成修复计划，逐项勾选确认后修复并自动复检；每项展示目标、问题、动作、影响与回滚方式，不会自动执行
+- 💾 **全量状态快照 / 恢复（命令行）**：一条命令把本工具的全部系统状态（配置 / IFEO 优先级 / WMI 订阅 / 电源计划）导出为版本化 JSON 快照，升级、重装或排障后可按快照恢复或核对（支持 `--dry-run` 预览）；恢复只走既有的所有权 / 事务路径，外部写入不会被误删
 
 ## 🎮 支持游戏
 
@@ -108,8 +109,23 @@
 | `%ProgramData%\GameOptimizer\logs\gui.log` | 界面操作日志（含每次状态查询与修改结果） |
 | `%ProgramData%\GameOptimizer\logs\worker.log` | 后台 Worker 日志（WMI 回调、旧订阅迁移、卸载清理） |
 | `%ProgramData%\GameOptimizer\logs\optimize-events.jsonl` | 优化回调的结构化结局记录（一行一条 JSON），"优化事件"页读的就是它；与日志同样 5 MB 轮转 |
+| `%ProgramData%\GameOptimizer\snapshots\` | 状态快照目录（`state-<时间戳>.json`，继承数据目录 ACL；见下文"状态快照与恢复"） |
 
 后台的 `GameOptimizer.Worker.exe` 由 WMI 订阅在**系统上下文（Session 0）**中调用，不面向普通用户启动，因此不在开始菜单/桌面创建入口。
+
+### 状态快照与恢复（命令行）
+
+在升级、换机或故障排查前，可用管理员 PowerShell 把本工具的全部系统状态导出为一份 JSON 快照，之后恢复或核对：
+
+```powershell
+cd "C:\Program Files\GameOptimizer\Worker"
+.\GameOptimizer.Worker.exe export-state                 # 导出快照（默认写入 %ProgramData%\GameOptimizer\snapshots\）
+.\GameOptimizer.Worker.exe verify-state <快照路径>      # 核对现网与快照是否一致（有差异退出码 1，可用于脚本）
+.\GameOptimizer.Worker.exe restore-state <快照路径> --dry-run   # 预览恢复会做哪些事，不写任何系统状态
+.\GameOptimizer.Worker.exe restore-state <快照路径>     # 按快照恢复（外部写入默认跳过，--include-foreign 显式包含）
+```
+
+恢复只走与界面开关相同的所有权 / 事务路径：IFEO 外部值不会被误删、订阅按事务替换（回调始终指向**当前安装**的 Worker，旧路径不会复活）、电源计划按固定 GUID 认领、配置写回前自动备份为 `games.json.Restore-<时间戳>.bak`。快照只含进程名、优先级值、WQL 与电源计划 GUID，不含游戏文件与隐私数据。详见[数据与迁移 · 状态快照](docs/data-and-migrations.md#全量状态快照feat-06)。
 
 ## 🔄 升级与卸载
 

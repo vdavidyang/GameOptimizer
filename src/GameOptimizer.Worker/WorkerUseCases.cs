@@ -4,6 +4,7 @@ using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
 using GameOptimizer.Windows.IO;
 using GameOptimizer.Windows.SystemInterop;
@@ -58,4 +59,24 @@ internal sealed class WorkerUseCases : IWorkerUseCases
             _locations,
             new DataDirectoryAclInspector(),
             new WorkerInstallation(WorkerPath ?? string.Empty)).GetReport();
+
+    public StateSnapshotExportResult ExportState(string? path) =>
+        BuildStateSnapshotService().Export(path);
+
+    public StateSnapshotRestoreOutcome RestoreState(string path, StateRestoreOptions options) =>
+        BuildStateSnapshotService().Restore(path, options);
+
+    public StateSnapshotVerifyOutcome VerifyState(string path) =>
+        BuildStateSnapshotService().Verify(path);
+
+    /// <summary>快照用例的真实装配：捕获 / 核对 / 恢复复用与 selfcheck、卸载清理相同的系统适配器。</summary>
+    private StateSnapshotService BuildStateSnapshotService() =>
+        new(
+            new JsonGameSettingsStore(_locations.GamesJsonPath),
+            new IfeoPriorityStore(),
+            new WmiSubscriptionManager(),
+            new PowerPlanService(new PowerPlanAdapter(), new PowerPlanStateStore()),
+            new PowerPlanAdapter(),
+            _locations,
+            new WorkerInstallation(WorkerPath ?? string.Empty));
 }

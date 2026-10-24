@@ -1,0 +1,1107 @@
+using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.IO;
+using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.Operations;
+using GameOptimizer.Core.PowerPlan;
+using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Snapshot;
+using GameOptimizer.Core.Status;
+using Xunit;
+
+namespace GameOptimizer.Core.Tests;
+
+/// <summary>
+/// 状态快照用例（FEAT-06）：捕获的只读性与分节容错、核对的逐节比对（一致 / 差异 / 无法核对三态）、
+/// 恢复的往返一致性与逐类对象语义（IFEO 所有权、WMI 事务重建、电源计划、配置写回），
+/// 以及 dry-run 零写入与外部对象确认边界。全部经内存替身驱动，不触碰真实系统。
+/// </summary>
+public sealed class StateSnapshotServiceTests : IDisposable
+{
+    private const string WorkerPath = @"C:\GameOptimizer\Worker\GameOptimizer.Worker.exe";
+    private const string SettingsTarget = "games.json";
+
+    private static readonly WorkerCallbackCommand AntiCheatCallback =
+        WorkerCallbackCommand.Create(WorkerPath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat);
+
+    private static readonly WorkerCallbackCommand GameAffinityCallback =
+        WorkerCallbackCommand.Create(WorkerPath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity);
+
+    private static readonly string AntiCheatQuery = AntiCheatSubscriptionService.BuildQuery(
+        [new AntiCheatDefinition { Name = "反作弊A", Process = "sguard", Priority = AntiCheatPriority.Idle }]);
+
+    private readonly string _directory;
+
+    public StateSnapshotServiceTests()
+    {
+        _directory = Path.Combine(Path.GetTempPath(), "GameOptimizerSnapshotServiceTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_directory);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_directory, recursive: true);
+        }
+        catch
+        {
+            // 临时目录清理失败不影响用例结论。
+        }
+    }
+
+    private TestRig CreateRig()
+    {
+        var rig = new TestRig(_directory);
+        SeedHealthyMachine(rig);
+        return rig;
+    }
+
+    /// <summary>基线机器：1 个游戏 + 1 条反作弊，两者都有本工具写入的现网值，订阅齐全，电源计划已创建并激活。</summary>
+    private static void SeedHealthyMachine(TestRig rig)
+    {
+        rig.SettingsStore.LoadResult = HealthyLoad();
+        rig.Ifeo.Seed("gameA.exe", IfeoFacts("gameA.exe", cpuValue: 3, ioValue: 3, ownedBackup: true));
+        rig.Ifeo.BackedUpNames.Add("gameA.exe");
+        rig.Wmi.States[KnownIdentifiers.AntiCheatWmiFilterName] = CompleteState(
+            KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName,
+            AntiCheatQuery, AntiCheatCallback.CommandLine);
+        rig.Wmi.States[KnownIdentifiers.GameAffinityWmiFilterName] = CompleteState(
+            KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName,
+            GameAffinitySubscriptionService.BuildQuery(
+                [new GameDefinition { Name = "游戏A", Process = "gameA.exe", Cpu = CpuPriority.High, Io = IoPriority.High }]),
+            GameAffinityCallback.CommandLine);
+        rig.PowerAdapter.Schemes =
+        [
+            new PowerPlanScheme("11111111-2222-3333-4444-555555555555", "平衡", IsActive: false),
+            new PowerPlanScheme(KnownIdentifiers.GamePowerPlanGuid, KnownIdentifiers.PowerPlanName, IsActive: true),
+        ];
+        rig.PowerAdapter.ActiveSchemeGuid = KnownIdentifiers.GamePowerPlanGuid;
+    }
+
+    private static SettingsLoadResult HealthyLoad() => new()
+    {
+        Settings = new OptimizerSettings
+        {
+            Games = [new GameDefinition { Name = "游戏A", Process = "gameA.exe", Cpu = CpuPriority.High, Io = IoPriority.High }],
+            AntiCheat = [new AntiCheatDefinition { Name = "反作弊A", Process = "sguard", Priority = AntiCheatPriority.Idle }],
+        },
+    };
+
+    private static GamePriorityStatus IfeoFacts(string process, int? cpuValue, int? ioValue, bool ownedBackup) => new()
+    {
+        Process = process,
+        CpuPresent = cpuValue is not null,
+        IoPresent = ioValue is not null,
+        CpuValue = cpuValue,
+        IoValue = ioValue,
+        OwnedBackup = ownedBackup,
+    };
+
+    private static WmiSubscriptionState CompleteState(string filterName, string consumerName, string query, string commandLine) => new()
+    {
+        FilterName = filterName,
+        ConsumerName = consumerName,
+        FilterExists = true,
+        ConsumerExists = true,
+        BindingExists = true,
+        FilterQuery = query,
+        ConsumerCommandLine = commandLine,
+    };
+
+    private static string Describe(StateRestoreResult result) =>
+        string.Join(" | ", result.Items.Select(i => $"{i.Target}:{i.Status}:{i.Detail}"));
+
+    // ---- 捕获 ----
+
+    [Fact]
+    public void Capture_HealthyMachine_CapturesAllSectionsAndClassifiesOwnership()
+    {
+        var rig = CreateRig();
+
+        var snapshot = rig.Service.Capture();
+
+        Assert.Equal(StateSnapshot.CurrentSchemaVersion, snapshot.SchemaVersion);
+        Assert.False(string.IsNullOrEmpty(snapshot.ToolVersion));
+        Assert.Equal(SettingsLoadOutcome.Ok, snapshot.Settings.Outcome);
+        Assert.NotNull(snapshot.Settings.Content);
+
+        var entry = Assert.Single(snapshot.Ifeo);
+        Assert.Equal("gameA.exe", entry.Process);
+        Assert.True(entry.HasCompleteValues);
+        Assert.True(entry.OwnedBackup);
+        Assert.Equal(IfeoPriorityOwnership.Owned, entry.Ownership);
+
+        Assert.Equal(2, snapshot.WmiSubscriptions.Count);
+        Assert.All(snapshot.WmiSubscriptions, s => Assert.Equal(WmiSubscriptionCompleteness.Complete, s.Completeness));
+        Assert.Equal(AntiCheatQuery, snapshot.WmiSubscriptions[0].FilterQuery);
+        Assert.True(snapshot.PowerPlan.Exists);
+        Assert.True(snapshot.PowerPlan.IsActive);
+        Assert.Equal(KnownIdentifiers.GamePowerPlanGuid, snapshot.PowerPlan.ActiveSchemeGuid);
+
+        // 捕获全程只读：零写入调用。
+        Assert.Empty(rig.Ifeo.SetCalls);
+        Assert.Empty(rig.Ifeo.RemoveCalls);
+        Assert.Empty(rig.Wmi.CreateCalls);
+        Assert.Empty(rig.Wmi.RemoveCalls);
+        Assert.Empty(rig.PowerAdapter.SetActiveCalls);
+        Assert.Equal(0, rig.SettingsStore.SaveCalls);
+    }
+
+    [Fact]
+    public void Capture_BackupProcessOutsideConfig_IsIncludedWithoutOwnership()
+    {
+        var rig = CreateRig();
+        rig.Ifeo.BackedUpNames.Add("legacy.exe");
+        rig.Ifeo.Seed("legacy.exe", IfeoFacts("legacy.exe", cpuValue: 1, ioValue: 0, ownedBackup: true));
+
+        var snapshot = rig.Service.Capture();
+
+        Assert.Equal(2, snapshot.Ifeo.Count);
+        var legacy = snapshot.Ifeo.Single(e => e.Process == "legacy.exe");
+        // 不在当前配置内：不做归属归类（所有权分类只对配置内进程有意义）。
+        Assert.Null(legacy.Ownership);
+        Assert.True(legacy.HasCompleteValues);
+    }
+
+    [Fact]
+    public void Capture_ConfigUnusable_IfeoListComesFromBackupsOnly()
+    {
+        // CFG-01：配置损坏时内置默认不是用户列表，IFEO 分节不得按默认列表枚举进程。
+        var rig = CreateRig();
+        rig.SettingsStore.LoadResult = new SettingsLoadResult
+        {
+            Settings = DefaultSettings.Create(),
+            Outcome = SettingsLoadOutcome.Corrupt,
+            FallbackReason = "注入的解析失败",
+        };
+
+        var snapshot = rig.Service.Capture();
+
+        Assert.Equal(SettingsLoadOutcome.Corrupt, snapshot.Settings.Outcome);
+        Assert.Null(snapshot.Settings.Content);
+        Assert.Equal("注入的解析失败", snapshot.Settings.FallbackReason);
+        var entry = Assert.Single(snapshot.Ifeo);
+        Assert.Equal("gameA.exe", entry.Process);
+        Assert.Null(entry.Ownership);
+    }
+
+    [Fact]
+    public void Capture_ForeignValuesAreRecordedAsForeign()
+    {
+        var rig = CreateRig();
+        rig.Ifeo.Seed("gameA.exe", IfeoFacts("gameA.exe", cpuValue: 2, ioValue: 2, ownedBackup: false));
+
+        var snapshot = rig.Service.Capture();
+
+        var entry = Assert.Single(snapshot.Ifeo);
+        Assert.False(entry.OwnedBackup);
+        Assert.Equal(IfeoPriorityOwnership.Foreign, entry.Ownership);
+    }
+
+    [Fact]
+    public void Capture_SectionFailuresAreIsolated()
+    {
+        var rig = CreateRig();
+        rig.Wmi.ThrowOnInspect = true;
+        rig.PowerAdapter.ThrowOnList = true;
+
+        var snapshot = rig.Service.Capture();
+
+        Assert.All(snapshot.WmiSubscriptions, s => Assert.False(s.QuerySucceeded));
+        Assert.NotNull(snapshot.PowerPlan.Error);
+        Assert.False(snapshot.PowerPlan.QuerySucceeded);
+        // 其余分节照常捕获。
+        Assert.Equal(SettingsLoadOutcome.Ok, snapshot.Settings.Outcome);
+        Assert.Single(snapshot.Ifeo);
+    }
+
+    // ---- 核对 ----
+
+    [Fact]
+    public void Verify_ImmediatelyAfterCapture_IsConsistent()
+    {
+        var rig = CreateRig();
+        var snapshot = rig.Service.Capture();
+
+        var verification = rig.Service.Verify(snapshot);
+
+        Assert.True(verification.IsConsistent, $"差异 {verification.DifferCount}，无法核对 {verification.UnverifiableCount}");
+        Assert.Equal(StateVerificationStatus.Match, verification.Settings);
+        Assert.All(verification.Ifeo, i => Assert.Equal(StateVerificationStatus.Match, i.Status));
+        Assert.All(verification.Wmi, i => Assert.Equal(StateVerificationStatus.Match, i.Status));
+        Assert.Equal(StateVerificationStatus.Match, verification.PowerPlan);
+    }
+
+    [Fact]
+    public void Verify_MutatedSectionsAreReportedAsDifferences()
+    {
+        var rig = CreateRig();
+        var snapshot = rig.Service.Capture();
+
+        // 四类对象各自漂移。
+        rig.SettingsStore.LoadResult = new SettingsLoadResult
+        {
+            Settings = new OptimizerSettings
+            {
+                Games = [new GameDefinition { Name = "游戏B", Process = "gameB.exe", Cpu = CpuPriority.Normal, Io = IoPriority.Normal }],
+                AntiCheat = HealthyLoad().Settings.AntiCheat,
+            },
+        };
+        rig.Ifeo.Seed("gameA.exe", IfeoFacts("gameA.exe", cpuValue: null, ioValue: null, ownedBackup: false));
+        rig.Wmi.States.Remove(KnownIdentifiers.AntiCheatWmiFilterName);
+        rig.PowerAdapter.Schemes = [new PowerPlanScheme("11111111-2222-3333-4444-555555555555", "平衡", IsActive: true)];
+
+        var verification = rig.Service.Verify(snapshot);
+
+        Assert.False(verification.IsConsistent);
+        Assert.Equal(StateVerificationStatus.Differs, verification.Settings);
+        Assert.Equal(StateVerificationStatus.Differs, verification.Ifeo.Single().Status);
+        Assert.Contains(verification.Wmi, w => w.Status == StateVerificationStatus.Differs);
+        Assert.Equal(StateVerificationStatus.Differs, verification.PowerPlan);
+        Assert.Equal(0, rig.SettingsStore.SaveCalls);
+        Assert.Empty(rig.Ifeo.SetCalls);
+    }
+
+    [Fact]
+    public void Verify_LiveQueryFailureIsNotReportedAsDifference()
+    {
+        // ERR-01 同一口径："读不到"不是"不一致"，单独成态。
+        var rig = CreateRig();
+        var snapshot = rig.Service.Capture();
+        rig.Ifeo.Seed("gameA.exe", new GamePriorityStatus { Process = "gameA.exe", QuerySucceeded = false, Error = "注入失败" });
+
+        var verification = rig.Service.Verify(snapshot);
+
+        Assert.Equal(StateVerificationStatus.LiveQueryFailed, verification.Ifeo.Single().Status);
+        Assert.False(verification.IsConsistent);
+        Assert.Equal(0, verification.DifferCount);
+        Assert.Equal(1, verification.UnverifiableCount);
+    }
+
+    [Fact]
+    public void Verify_SnapshotUnknownSectionIsUnverifiable()
+    {
+        var rig = CreateRig();
+        var snapshot = rig.Service.Capture();
+        snapshot = new StateSnapshot
+        {
+            CreatedAt = snapshot.CreatedAt,
+            ToolVersion = snapshot.ToolVersion,
+            Settings = new SnapshotSettingsSection { Outcome = SettingsLoadOutcome.Transient, FallbackReason = "快照时读取失败" },
+            Ifeo = snapshot.Ifeo,
+            WmiSubscriptions = snapshot.WmiSubscriptions,
+            PowerPlan = snapshot.PowerPlan,
+        };
+
+        var verification = rig.Service.Verify(snapshot);
+
+        Assert.Equal(StateVerificationStatus.SnapshotUnknown, verification.Settings);
+        Assert.False(verification.IsConsistent);
+    }
+
+    [Fact]
+    public void Verify_SettingsSnapshotMissing_LiveStillMissing_IsMatch()
+    {
+        // 快照如实记录了"当时没有 games.json"：现网同样没有就是一致，而不是"无法核对"。
+        var rig = CreateRig();
+        var snapshot = rig.Service.Capture();
+        snapshot = new StateSnapshot
+        {
+            CreatedAt = snapshot.CreatedAt,
+            ToolVersion = snapshot.ToolVersion,
+            Settings = new SnapshotSettingsSection { Outcome = SettingsLoadOutcome.Missing },
+            Ifeo = snapshot.Ifeo,
+            WmiSubscriptions = snapshot.WmiSubscriptions,
+            PowerPlan = snapshot.PowerPlan,
+        };
+        rig.SettingsStore.LoadResult = new SettingsLoadResult
+        {
+            Settings = DefaultSettings.Create(),
+            Outcome = SettingsLoadOutcome.Missing,
+        };
+
+        var verification = rig.Service.Verify(snapshot);
+
+        Assert.Equal(StateVerificationStatus.Match, verification.Settings);
+        Assert.True(verification.IsConsistent);
+    }
+
+    [Fact]
+    public void Verify_SettingsSnapshotMissing_LiveFileAppeared_IsDiffers()
+    {
+        var rig = CreateRig();
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            Settings = new SnapshotSettingsSection { Outcome = SettingsLoadOutcome.Missing },
+        };
+
+        var verification = rig.Service.Verify(snapshot);
+
+        // 现网出现了配置文件（即使内容不可用）：与"快照时没有"就是差异，如实报告。
+        Assert.Equal(StateVerificationStatus.Differs, verification.Settings);
+    }
+
+    // ---- 恢复：往返一致 ----
+
+    [Fact]
+    public void Restore_RoundTrip_AfterAllSectionsMutated_MakesLiveMatchSnapshot()
+    {
+        var rig = CreateRig();
+        var snapshot = rig.Service.Capture();
+
+        // 现场漂移：配置换成别的列表、IFEO 值被清空、订阅被删、电源计划被删。
+        rig.SettingsStore.LoadResult = new SettingsLoadResult
+        {
+            Settings = new OptimizerSettings
+            {
+                Games = [new GameDefinition { Name = "游戏B", Process = "gameB.exe", Cpu = CpuPriority.Normal, Io = IoPriority.Normal }],
+                AntiCheat = [],
+            },
+        };
+        rig.Ifeo.Seed("gameA.exe", IfeoFacts("gameA.exe", cpuValue: null, ioValue: null, ownedBackup: false));
+        rig.Wmi.States.Clear();
+        rig.PowerAdapter.Schemes = [new PowerPlanScheme("11111111-2222-3333-4444-555555555555", "平衡", IsActive: true)];
+        rig.PowerAdapter.ActiveSchemeGuid = "11111111-2222-3333-4444-555555555555";
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        Assert.True(result.Succeeded, Describe(result));
+
+        // 配置写回（快照列表）、IFEO 重新写入、两类订阅重建、电源计划重建并激活。
+        Assert.Equal(1, rig.SettingsStore.SaveCalls);
+        Assert.NotNull(rig.SettingsStore.Saved);
+        Assert.Equal("gameA.exe", rig.SettingsStore.Saved.Games.Single().Process);
+        var setCall = Assert.Single(rig.Ifeo.SetCalls);
+        Assert.Equal(("gameA.exe", CpuPriority.High, IoPriority.High), (setCall.Process, setCall.Cpu, setCall.Io));
+        Assert.Contains(rig.Wmi.CreateCalls, c => c.FilterName == KnownIdentifiers.AntiCheatWmiFilterName);
+        Assert.Contains(rig.Wmi.CreateCalls, c => c.FilterName == KnownIdentifiers.GameAffinityWmiFilterName);
+        Assert.Contains(KnownIdentifiers.GamePowerPlanGuid, rig.PowerAdapter.SetActiveCalls);
+
+        // 复核：现网重新与快照一致。
+        var verification = rig.Service.Verify(snapshot);
+        Assert.True(verification.IsConsistent, $"差异 {verification.DifferCount}，无法核对 {verification.UnverifiableCount}");
+    }
+
+    [Fact]
+    public void Restore_DryRun_ProducesPlanWithoutWritingAnything()
+    {
+        var rig = CreateRig();
+        var snapshot = rig.Service.Capture();
+        rig.Ifeo.Seed("gameA.exe", IfeoFacts("gameA.exe", cpuValue: null, ioValue: null, ownedBackup: false));
+        rig.Wmi.States.Clear();
+        rig.PowerAdapter.Schemes = [];
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions(DryRun: true));
+
+        Assert.True(result.DryRun);
+        Assert.True(result.Succeeded, Describe(result));
+        Assert.All(result.Items, i => Assert.Equal(StateRestoreItemStatus.Planned, i.Status));
+        Assert.Equal(0, rig.SettingsStore.SaveCalls);
+        Assert.Empty(rig.Ifeo.SetCalls);
+        Assert.Empty(rig.Ifeo.RemoveCalls);
+        Assert.Empty(rig.Wmi.CreateCalls);
+        Assert.Empty(rig.Wmi.RemoveCalls);
+        Assert.Empty(rig.PowerAdapter.SetActiveCalls);
+    }
+
+    // ---- 恢复：IFEO ----
+
+    [Fact]
+    public void Restore_ForeignIfeoValue_IsSkippedWithoutExplicitConfirmation()
+    {
+        var rig = CreateRig();
+        rig.Ifeo.Seed("gameA.exe", IfeoFacts("gameA.exe", cpuValue: null, ioValue: null, ownedBackup: false));
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            Ifeo = [new SnapshotIfeoEntry
+            {
+                Process = "gameA.exe",
+                CpuPresent = true,
+                IoPresent = true,
+                CpuValue = 2,
+                IoValue = 2,
+                OwnedBackup = false,
+                Ownership = IfeoPriorityOwnership.Foreign,
+            }],
+        };
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        var item = Assert.Single(result.Items, i => i.Target == "gameA.exe");
+        Assert.Equal(StateRestoreItemStatus.Skipped, item.Status);
+        Assert.Contains("--include-foreign", item.Detail);
+        Assert.Empty(rig.Ifeo.SetCalls);
+    }
+
+    [Fact]
+    public void Restore_ForeignIfeoValue_WithConfirmation_IsWritten()
+    {
+        var rig = CreateRig();
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            Ifeo = [new SnapshotIfeoEntry
+            {
+                Process = "gameA.exe",
+                CpuPresent = true,
+                IoPresent = true,
+                CpuValue = 2,
+                IoValue = 1,
+                OwnedBackup = false,
+            }],
+        };
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions(IncludeForeign: true));
+
+        Assert.True(result.Succeeded, Describe(result));
+        var setCall = Assert.Single(rig.Ifeo.SetCalls);
+        Assert.Equal(("gameA.exe", CpuPriority.Normal, IoPriority.Low), (setCall.Process, setCall.Cpu, setCall.Io));
+    }
+
+    [Fact]
+    public void Restore_AbsentIfeoWithLiveOwnedValues_RestoresOriginalState()
+    {
+        var rig = CreateRig();
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            Ifeo = [new SnapshotIfeoEntry { Process = "gameA.exe" }],
+        };
+        rig.Ifeo.Seed("gameA.exe", IfeoFacts("gameA.exe", cpuValue: 3, ioValue: 3, ownedBackup: true));
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        Assert.True(result.Succeeded, Describe(result));
+        Assert.Equal(["gameA.exe"], rig.Ifeo.RemoveCalls);
+        Assert.Empty(rig.Ifeo.SetCalls);
+    }
+
+    [Fact]
+    public void Restore_AbsentIfeoWithLiveForeignValues_IsNotDeleted()
+    {
+        var rig = CreateRig();
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            Ifeo = [new SnapshotIfeoEntry { Process = "gameA.exe" }],
+        };
+        rig.Ifeo.Seed("gameA.exe", IfeoFacts("gameA.exe", cpuValue: 2, ioValue: 2, ownedBackup: false));
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        var item = Assert.Single(result.Items, i => i.Target == "gameA.exe");
+        Assert.Equal(StateRestoreItemStatus.Skipped, item.Status);
+        Assert.Empty(rig.Ifeo.RemoveCalls);
+    }
+
+    [Fact]
+    public void Restore_PartialRecordedValues_CannotBeRestoredAndIsReported()
+    {
+        var rig = CreateRig();
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            Ifeo = [new SnapshotIfeoEntry { Process = "gameA.exe", CpuPresent = true, CpuValue = 3 }],
+        };
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        var item = Assert.Single(result.Items, i => i.Target == "gameA.exe");
+        Assert.Equal(StateRestoreItemStatus.Skipped, item.Status);
+        Assert.Contains("不完整", item.Detail);
+        Assert.Empty(rig.Ifeo.SetCalls);
+    }
+
+    [Fact]
+    public void Restore_IfeoAlreadyConsistent_IsZeroWrite()
+    {
+        var rig = CreateRig();
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            Ifeo = [new SnapshotIfeoEntry
+            {
+                Process = "gameA.exe",
+                CpuPresent = true,
+                IoPresent = true,
+                CpuValue = 3,
+                IoValue = 3,
+                OwnedBackup = true,
+            }],
+        };
+        rig.Ifeo.Seed("gameA.exe", IfeoFacts("gameA.exe", cpuValue: 3, ioValue: 3, ownedBackup: true));
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        var item = Assert.Single(result.Items, i => i.Target == "gameA.exe");
+        Assert.Equal(StateRestoreItemStatus.Skipped, item.Status);
+        Assert.Contains("零写入", item.Detail);
+        Assert.Empty(rig.Ifeo.SetCalls);
+    }
+
+    // ---- 恢复：WMI 订阅 ----
+
+    [Fact]
+    public void Restore_CompleteSubscription_LiveAbsent_CreatesWithRecordedQueryAndCurrentCallback()
+    {
+        var rig = CreateRig();
+        rig.Wmi.States.Clear();
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            WmiSubscriptions = [SnapshotWmiSubscription.FromState(CompleteState(
+                KnownIdentifiers.AntiCheatWmiFilterName,
+                KnownIdentifiers.AntiCheatWmiConsumerName,
+                AntiCheatQuery,
+                @"""D:\OldInstall\Worker\GameOptimizer.Worker.exe"" optimize-anticheat"))],
+        };
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        Assert.True(result.Succeeded, Describe(result));
+        var created = Assert.Single(rig.Wmi.CreateCalls);
+        Assert.Equal(KnownIdentifiers.AntiCheatWmiFilterName, created.FilterName);
+        // WQL 取自快照，回调指向当前 Worker 安装（旧路径不复活）。
+        Assert.Equal(AntiCheatQuery, created.Query);
+        Assert.Equal(AntiCheatCallback.CommandLine, created.ConsumerCommandLineTemplate);
+        Assert.Equal(AntiCheatCallback.WorkingDirectory, created.WorkingDirectory);
+    }
+
+    [Fact]
+    public void Restore_CompleteSubscription_AlreadyConsistent_IsZeroWrite()
+    {
+        var rig = CreateRig();
+        var snapshot = rig.Service.Capture();
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        var items = result.Items.Where(i => i.Target == KnownIdentifiers.AntiCheatWmiFilterName).ToList();
+        Assert.All(items, i => Assert.Equal(StateRestoreItemStatus.Skipped, i.Status));
+        Assert.DoesNotContain(result.Items, i => i.Target == KnownIdentifiers.AntiCheatWmiFilterName && i.Status == StateRestoreItemStatus.Executed);
+        Assert.Empty(rig.Wmi.CreateCalls);
+    }
+
+    [Fact]
+    public void Restore_AbsentSubscription_LivePresent_RemovesIt()
+    {
+        var rig = CreateRig();
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            WmiSubscriptions = [new SnapshotWmiSubscription
+            {
+                FilterName = KnownIdentifiers.AntiCheatWmiFilterName,
+                ConsumerName = KnownIdentifiers.AntiCheatWmiConsumerName,
+            }],
+        };
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        Assert.True(result.Succeeded, Describe(result));
+        var removed = Assert.Single(rig.Wmi.RemoveCalls);
+        Assert.Equal((KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName), removed);
+    }
+
+    [Fact]
+    public void Restore_PartialSubscriptionAtSnapshot_LivePresent_CleansUpResidue()
+    {
+        // 快照时的不完整链路不会触发回调（等价"关"）：恢复收敛为干净的无订阅状态。
+        var rig = CreateRig();
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            WmiSubscriptions = [new SnapshotWmiSubscription
+            {
+                FilterName = KnownIdentifiers.AntiCheatWmiFilterName,
+                ConsumerName = KnownIdentifiers.AntiCheatWmiConsumerName,
+                FilterExists = true,
+                FilterQuery = AntiCheatQuery,
+            }],
+        };
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        Assert.True(result.Succeeded, Describe(result));
+        Assert.Single(rig.Wmi.RemoveCalls);
+    }
+
+    [Fact]
+    public void Restore_SubscriptionQueryFailedAtSnapshot_IsSkipped()
+    {
+        var rig = CreateRig();
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            WmiSubscriptions = [SnapshotWmiSubscription.FromState(WmiSubscriptionState.Failed(
+                KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName, "快照时注入失败"))],
+        };
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        var item = Assert.Single(result.Items, i => i.Target == KnownIdentifiers.AntiCheatWmiFilterName);
+        Assert.Equal(StateRestoreItemStatus.Skipped, item.Status);
+        Assert.Empty(rig.Wmi.CreateCalls);
+        Assert.Empty(rig.Wmi.RemoveCalls);
+    }
+
+    [Fact]
+    public void Restore_LiveWmiQueryFailed_IsSkippedConservatively()
+    {
+        // OC-01 同一取向：现网状态查不清时不写系统。
+        var rig = CreateRig();
+        rig.Wmi.States[KnownIdentifiers.AntiCheatWmiFilterName] = WmiSubscriptionState.Failed(
+            KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName, "现网注入失败");
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            WmiSubscriptions = [SnapshotWmiSubscription.FromState(CompleteState(
+                KnownIdentifiers.AntiCheatWmiFilterName,
+                KnownIdentifiers.AntiCheatWmiConsumerName,
+                AntiCheatQuery,
+                AntiCheatCallback.CommandLine))],
+        };
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        var item = Assert.Single(result.Items, i => i.Target == KnownIdentifiers.AntiCheatWmiFilterName);
+        Assert.Equal(StateRestoreItemStatus.Skipped, item.Status);
+        Assert.Empty(rig.Wmi.CreateCalls);
+    }
+
+    // ---- 恢复：电源计划 ----
+
+    [Fact]
+    public void Restore_PowerPlan_SnapshotExistsLiveMissing_CreatesAndActivates()
+    {
+        var rig = CreateRig();
+        var snapshot = rig.Service.Capture();
+        rig.PowerAdapter.Schemes = [new PowerPlanScheme("11111111-2222-3333-4444-555555555555", "平衡", IsActive: true)];
+        rig.PowerAdapter.ActiveSchemeGuid = "11111111-2222-3333-4444-555555555555";
+        rig.PowerAdapter.SetActiveCalls.Clear();
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        var item = Assert.Single(result.Items, i => i.Target == KnownIdentifiers.GamePowerPlanGuid);
+        Assert.Equal(StateRestoreItemStatus.Executed, item.Status);
+        // CreateOrUpdate 的完整创建路径：复制 → 改名 → 设置 → 记录原方案 → 激活。
+        Assert.Contains(KnownIdentifiers.GamePowerPlanGuid, rig.PowerAdapter.SetActiveCalls);
+        Assert.Equal("11111111-2222-3333-4444-555555555555", rig.PowerState.SavedPreviousActiveSchemeGuid);
+    }
+
+    [Fact]
+    public void Restore_PowerPlan_SnapshotAbsentLivePresent_RemovesIt()
+    {
+        var rig = CreateRig();
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            PowerPlan = new SnapshotPowerPlan { Exists = false },
+        };
+        // 删除路径需要能读到当前活动方案，且记录的原方案可用。
+        rig.PowerState.PreviousActiveSchemeGuid = "11111111-2222-3333-4444-555555555555";
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        Assert.True(result.Succeeded, Describe(result));
+        Assert.Equal([KnownIdentifiers.GamePowerPlanGuid], rig.PowerAdapter.DeletedSchemes);
+    }
+
+    [Fact]
+    public void Restore_PowerPlan_SnapshotNotActive_SwitchesBackToRecordedScheme()
+    {
+        var rig = CreateRig();
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            PowerPlan = new SnapshotPowerPlan
+            {
+                Exists = true,
+                Name = KnownIdentifiers.PowerPlanName,
+                IsActive = false,
+                ActiveSchemeGuid = "11111111-2222-3333-4444-555555555555",
+            },
+        };
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        Assert.True(result.Succeeded, Describe(result));
+        Assert.Equal(["11111111-2222-3333-4444-555555555555"], rig.PowerAdapter.SetActiveCalls);
+    }
+
+    [Fact]
+    public void Restore_PowerPlan_RecordedSchemeNoLongerExists_KeepsLiveStateAndReports()
+    {
+        var rig = CreateRig();
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            PowerPlan = new SnapshotPowerPlan
+            {
+                Exists = true,
+                IsActive = false,
+                ActiveSchemeGuid = "99999999-9999-9999-9999-999999999999",
+            },
+        };
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        var item = Assert.Single(result.Items, i => i.Target == KnownIdentifiers.GamePowerPlanGuid);
+        Assert.Equal(StateRestoreItemStatus.Skipped, item.Status);
+        Assert.Contains("快照未记录", item.Detail);
+        Assert.Empty(rig.PowerAdapter.SetActiveCalls);
+    }
+
+    [Fact]
+    public void Restore_PowerPlan_LiveListQueryFailed_IsSkippedConservatively()
+    {
+        var rig = CreateRig();
+        rig.PowerAdapter.ThrowOnList = true;
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            PowerPlan = new SnapshotPowerPlan { Exists = true, IsActive = true },
+        };
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        var item = Assert.Single(result.Items, i => i.Target == KnownIdentifiers.GamePowerPlanGuid);
+        Assert.Equal(StateRestoreItemStatus.Skipped, item.Status);
+        Assert.Empty(rig.PowerAdapter.SetActiveCalls);
+    }
+
+    // ---- 恢复：配置 ----
+
+    [Fact]
+    public void Restore_Settings_SnapshotMissing_LeavesCurrentConfigUntouched()
+    {
+        // 恢复不删除现有配置：快照时没有 games.json 不等于"应当删除现在这份"。
+        var rig = CreateRig();
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            Settings = new SnapshotSettingsSection { Outcome = SettingsLoadOutcome.Missing },
+        };
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        var item = Assert.Single(result.Items, i => i.Target == SettingsTarget);
+        Assert.Equal(StateRestoreItemStatus.Skipped, item.Status);
+        Assert.Equal(0, rig.SettingsStore.SaveCalls);
+    }
+
+    [Fact]
+    public void Restore_Settings_WritesBackWithBackupOfCurrentFile()
+    {
+        var rig = CreateRig();
+        var snapshot = rig.Service.Capture();
+        // 现场漂移：存储返回不同配置。
+        rig.SettingsStore.LoadResult = new SettingsLoadResult
+        {
+            Settings = new OptimizerSettings
+            {
+                Games = [new GameDefinition { Name = "游戏B", Process = "gameB.exe" }],
+                AntiCheat = [],
+            },
+        };
+        var gamesJsonPath = rig.Locations.GamesJsonPath;
+        File.WriteAllText(gamesJsonPath, "{\"schemaVersion\":1,\"games\":[],\"antiCheat\":[]}");
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        var item = Assert.Single(result.Items, i => i.Target == SettingsTarget);
+        Assert.Equal(StateRestoreItemStatus.Executed, item.Status);
+        Assert.Equal(1, rig.SettingsStore.SaveCalls);
+        // 备份保存的是恢复前的现场；快照列表经 Save 写回。
+        var backups = Directory.GetFiles(_directory, "games.json.Restore-*.bak");
+        Assert.Single(backups);
+        Assert.Contains("\"games\":[]", File.ReadAllText(backups[0]), StringComparison.Ordinal);
+        Assert.NotNull(rig.SettingsStore.Saved);
+        Assert.Equal("gameA.exe", rig.SettingsStore.Saved.Games.Single().Process);
+    }
+
+    [Fact]
+    public void Restore_Settings_BackupFailureCancelsTheRestore()
+    {
+        var rig = CreateRig();
+        var snapshot = rig.Service.Capture();
+        var gamesJsonPath = rig.Locations.GamesJsonPath;
+        File.WriteAllText(gamesJsonPath, "{}");
+        // 独占打开让备份复制失败：宁可本次不恢复，也不留下无法回退的覆盖。
+        using (new FileStream(gamesJsonPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+            var item = Assert.Single(result.Items, i => i.Target == SettingsTarget);
+            Assert.Equal(StateRestoreItemStatus.Failed, item.Status);
+            Assert.Contains("备份", item.Detail);
+            Assert.Equal(0, rig.SettingsStore.SaveCalls);
+        }
+    }
+
+    // ---- 恢复：失败隔离 ----
+
+    [Fact]
+    public void Restore_OneSectionFailure_DoesNotBlockOtherSections()
+    {
+        var rig = CreateRig();
+        rig.Ifeo.NextSetResult = OperationResult.Fail("注入的写入失败");
+        var snapshot = rig.Service.Capture();
+        rig.Ifeo.Seed("gameA.exe", IfeoFacts("gameA.exe", cpuValue: null, ioValue: null, ownedBackup: false));
+        rig.Wmi.States.Clear();
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        Assert.False(result.Succeeded);
+        Assert.Contains(result.Items, i => i.Target == "gameA.exe" && i.Status == StateRestoreItemStatus.Failed);
+        // 其余条目照常执行。
+        Assert.Equal(1, rig.SettingsStore.SaveCalls);
+        Assert.Contains(rig.Wmi.CreateCalls, c => c.FilterName == KnownIdentifiers.AntiCheatWmiFilterName);
+    }
+
+    [Fact]
+    public void Restore_WorkerPathUnresolvable_SubscriptionItemsFailButOtherSectionsProceed()
+    {
+        var rig = CreateRig();
+        var snapshot = rig.Service.Capture();
+        // Worker 路径解析不到（Environment.ProcessPath 为空的形态）：换一个空路径装配的服务执行恢复。
+        var serviceWithoutWorker = new StateSnapshotService(
+            rig.SettingsStore,
+            rig.Ifeo,
+            rig.Wmi,
+            new PowerPlanService(rig.PowerAdapter, rig.PowerState),
+            rig.PowerAdapter,
+            rig.Locations,
+            new WorkerInstallation(string.Empty));
+
+        var result = serviceWithoutWorker.Restore(snapshot, new StateRestoreOptions());
+
+        Assert.False(result.Succeeded);
+        Assert.All(
+            result.Items.Where(i => i.Target is KnownIdentifiers.AntiCheatWmiFilterName or KnownIdentifiers.GameAffinityWmiFilterName),
+            i => Assert.Equal(StateRestoreItemStatus.Failed, i.Status));
+        Assert.Empty(rig.Wmi.CreateCalls);
+        Assert.Equal(1, rig.SettingsStore.SaveCalls);
+    }
+
+    // ---- 替身与夹具 ----
+
+    private sealed class TestRig : IDisposable
+    {
+        public TestRig(string directory, string workerPath = @"C:\GameOptimizer\Worker\GameOptimizer.Worker.exe")
+        {
+            Locations = new FakeGameDataLocations(directory);
+            SettingsStore = new FakeSettingsStore();
+            Ifeo = new FakeIfeoStore();
+            Wmi = new FakeWmiManager();
+            PowerAdapter = new FakePowerPlanAdapter();
+            PowerState = new FakePowerPlanStateStore();
+            Service = new StateSnapshotService(
+                SettingsStore,
+                Ifeo,
+                Wmi,
+                new PowerPlanService(PowerAdapter, PowerState),
+                PowerAdapter,
+                Locations,
+                new WorkerInstallation(workerPath));
+        }
+
+        public FakeGameDataLocations Locations { get; }
+        public FakeSettingsStore SettingsStore { get; }
+        public FakeIfeoStore Ifeo { get; }
+        public FakeWmiManager Wmi { get; }
+        public FakePowerPlanAdapter PowerAdapter { get; }
+        public FakePowerPlanStateStore PowerState { get; }
+        public StateSnapshotService Service { get; }
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class FakeGameDataLocations(string root) : IGameDataLocations
+    {
+        public string DataDirectory => root;
+        public string GamesJsonPath => Path.Combine(root, "games.json");
+        public string LogsDirectory => Path.Combine(root, "logs");
+        public string GuiLogPath => Path.Combine(root, "logs", "gui.log");
+        public string WorkerLogPath => Path.Combine(root, "logs", "worker.log");
+        public string OptimizationEventsPath => Path.Combine(root, "logs", "optimize-events.jsonl");
+    }
+
+    private sealed class FakeSettingsStore : IGameSettingsStore
+    {
+        public SettingsLoadResult LoadResult { get; set; } = new() { Settings = DefaultSettings.Create() };
+
+        /// <summary>保存后的配置成为新的读取结果（模拟真实存储：恢复写回后核对读到的就是它）。</summary>
+        public OptimizerSettings? Saved { get; private set; }
+        public int SaveCalls { get; private set; }
+        public SettingsSaveResult NextSaveResult { get; set; } = SettingsSaveResult.Ok;
+
+        public SettingsLoadResult Load() =>
+            Saved is not null ? new SettingsLoadResult { Settings = Saved } : LoadResult;
+
+        public SettingsSaveResult Save(OptimizerSettings settings)
+        {
+            SaveCalls++;
+            Saved = settings;
+            return NextSaveResult;
+        }
+    }
+
+    private sealed class FakeIfeoStore : IProcessPriorityStore
+    {
+        private readonly Dictionary<string, GamePriorityStatus> _states = new(StringComparer.OrdinalIgnoreCase);
+
+        public List<string> BackedUpNames { get; } = [];
+        public List<(string Process, CpuPriority Cpu, IoPriority Io)> SetCalls { get; } = [];
+        public List<string> RemoveCalls { get; } = [];
+        public OperationResult NextSetResult { get; set; } = OperationResult.Ok;
+        public PriorityRemovalResult NextRemoveResult { get; set; } = PriorityRemovalResult.Removed;
+
+        public void Seed(string process, GamePriorityStatus status) => _states[process] = status;
+
+        public GamePriorityStatus GetPriorityState(string processName) =>
+            _states.TryGetValue(processName, out var state) ? state : new GamePriorityStatus { Process = processName };
+
+        public OperationResult SetPriority(string processName, CpuPriority cpu, IoPriority io)
+        {
+            SetCalls.Add((processName, cpu, io));
+            _states[processName] = new GamePriorityStatus
+            {
+                Process = processName,
+                CpuPresent = true,
+                IoPresent = true,
+                CpuValue = (int)cpu,
+                IoValue = (int)io,
+                OwnedBackup = true,
+            };
+            return NextSetResult;
+        }
+
+        public PriorityRemovalResult RemovePriority(string processName)
+        {
+            RemoveCalls.Add(processName);
+            _states[processName] = new GamePriorityStatus { Process = processName };
+            return NextRemoveResult;
+        }
+
+        public IReadOnlyList<string> GetBackedUpProcessNames() => BackedUpNames;
+    }
+
+    private sealed class FakeWmiManager : IWmiSubscriptionManager
+    {
+        public Dictionary<string, WmiSubscriptionState> States { get; } = new();
+        public List<WmiSubscriptionRequest> CreateCalls { get; } = [];
+        public List<(string Filter, string Consumer)> RemoveCalls { get; } = [];
+        public bool ThrowOnInspect { get; set; }
+        public WmiOperationResult NextCreateResult { get; set; } = WmiOperationResult.Ok;
+        public WmiOperationResult NextRemoveResult { get; set; } = WmiOperationResult.Ok;
+
+        public WmiSubscriptionState Inspect(string filterName, string consumerName)
+        {
+            if (ThrowOnInspect)
+            {
+                throw new InvalidOperationException("注入的 WMI 查询失败");
+            }
+
+            return States.TryGetValue(filterName, out var state)
+                ? state
+                : new WmiSubscriptionState { FilterName = filterName, ConsumerName = consumerName };
+        }
+
+        public WmiOperationResult Create(WmiSubscriptionRequest request)
+        {
+            CreateCalls.Add(request);
+            States[request.FilterName] = new WmiSubscriptionState
+            {
+                FilterName = request.FilterName,
+                ConsumerName = request.ConsumerName,
+                FilterExists = true,
+                ConsumerExists = true,
+                BindingExists = true,
+                FilterQuery = request.Query,
+                ConsumerCommandLine = request.ConsumerCommandLineTemplate,
+            };
+            return NextCreateResult;
+        }
+
+        public WmiOperationResult Remove(string filterName, string consumerName)
+        {
+            RemoveCalls.Add((filterName, consumerName));
+            States.Remove(filterName);
+            return NextRemoveResult;
+        }
+    }
+
+    private sealed class FakePowerPlanAdapter : IPowerPlanAdapter
+    {
+        public List<PowerPlanScheme> Schemes { get; set; } = [];
+        public string? ActiveSchemeGuid { get; set; }
+        public bool ThrowOnList { get; set; }
+        public List<string> SetActiveCalls { get; } = [];
+        public List<string> DeletedSchemes { get; } = [];
+
+        public PowerPlanListResult ListSchemes()
+        {
+            if (ThrowOnList)
+            {
+                throw new InvalidOperationException("注入的电源方案枚举失败");
+            }
+
+            return new PowerPlanListResult(true, null, Schemes);
+        }
+
+        public PowerPlanGuidResult GetActiveScheme() => new(true, 0, ActiveSchemeGuid);
+
+        public PowerPlanGuidResult DuplicateScheme(string templateGuid, string? newSchemeGuid = null)
+        {
+            var guid = newSchemeGuid ?? Guid.NewGuid().ToString();
+            Schemes.Add(new PowerPlanScheme(guid, "复制的方案", IsActive: false));
+            return new PowerPlanGuidResult(true, 0, guid);
+        }
+
+        public PowerPlanStepResult RenameScheme(string schemeGuid, string name)
+        {
+            var index = Schemes.FindIndex(s => string.Equals(s.Guid, schemeGuid, StringComparison.OrdinalIgnoreCase));
+            if (index >= 0)
+            {
+                Schemes[index] = Schemes[index] with { Name = name };
+            }
+
+            return PowerPlanStepResult.Ok;
+        }
+
+        public PowerPlanStepResult SetActiveScheme(string schemeGuid)
+        {
+            SetActiveCalls.Add(schemeGuid);
+            ActiveSchemeGuid = schemeGuid;
+            Schemes = Schemes
+                .Select(s => s with { IsActive = string.Equals(s.Guid, schemeGuid, StringComparison.OrdinalIgnoreCase) })
+                .ToList();
+            return PowerPlanStepResult.Ok;
+        }
+
+        public PowerPlanStepResult DeleteScheme(string schemeGuid)
+        {
+            DeletedSchemes.Add(schemeGuid);
+            Schemes.RemoveAll(s => string.Equals(s.Guid, schemeGuid, StringComparison.OrdinalIgnoreCase));
+            return PowerPlanStepResult.Ok;
+        }
+
+        public PowerPlanSettingsApplyResult ApplyOptimizationSettings(string schemeGuid) => PowerPlanSettingsApplyResult.Ok;
+    }
+
+    private sealed class FakePowerPlanStateStore : IPowerPlanStateStore
+    {
+        public string? PreviousActiveSchemeGuid { get; set; }
+        public string? SavedPreviousActiveSchemeGuid { get; private set; }
+
+        public string? GetPreviousActiveSchemeGuid() => PreviousActiveSchemeGuid;
+
+        public void SavePreviousActiveSchemeGuid(string guid) => SavedPreviousActiveSchemeGuid = guid;
+
+        public void ClearPreviousActiveSchemeGuid() => PreviousActiveSchemeGuid = null;
+    }
+}

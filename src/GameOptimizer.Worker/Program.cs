@@ -7,7 +7,9 @@ namespace GameOptimizer.Worker;
 
 /// <summary>
 /// Worker 命令行入口（计划 §3 P4）。按 LocalSystem/Session 0 非交互进程设计：
-/// 不加载 WinUI、不显示窗口、不读取交互输入，只接受固定命令且不接受额外参数。
+/// 不加载 WinUI、不显示窗口、不读取交互输入。六个固定命令（回调 / 维护）只接受命令本身；
+/// 状态快照三命令（FEAT-06）接受路径与开关参数（export-state [路径]、
+/// restore-state &lt;路径&gt; [--dry-run] [--include-foreign]、verify-state &lt;路径&gt;）。
 /// 本入口只负责数据目录供应与日志建立；命令分发和退出码折算见
 /// <see cref="CommandRouter"/>（约定见 <see cref="WorkerExitCodes"/>）。
 /// WMI 回调命令（optimize-anticheat / optimize-game-affinity）对齐旧版 PowerShell 的
