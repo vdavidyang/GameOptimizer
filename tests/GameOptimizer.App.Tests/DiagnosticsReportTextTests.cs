@@ -174,6 +174,82 @@ public sealed class DiagnosticsReportTextTests
     }
 
     /// <summary>
+    /// DIAG-01：回退原因 / 解析警告不是本工具生成的文案，可能携带异常消息里的绝对路径
+    /// 与运行用户名 —— 开启脱敏后报告中不得出现；关闭脱敏仍逐字保留可诊断信息。
+    /// </summary>
+    [Fact]
+    public void Build_MaskRemovesPathsAndUserNamesFromFallbackReasonAndWarnings()
+    {
+        var report = DiagnosticsReportFixtures.Report(settings: DiagnosticsSection<SettingsDiagnostics>.Ok(new SettingsDiagnostics(
+            SettingsSource.Defaults,
+            $"games.json 读取失败（拒绝访问）：{DiagnosticsReportFixtures.TesterDataDirectory}\\games.json（未按配置执行任何系统写入）",
+            [$"第 3 项进程名无效：C:\\Users\\{DiagnosticsReportFixtures.TesterName}\\evil.exe（已跳过）",
+             $"当前用户 {DiagnosticsReportFixtures.TesterName} 无读取权限"],
+            12,
+            3)));
+
+        var masked = DiagnosticsReportText.Build(report, mask: true);
+
+        Assert.DoesNotContain(DiagnosticsReportFixtures.TesterDataDirectory, masked);
+        Assert.DoesNotContain(@"C:\Users\", masked);
+        Assert.DoesNotContain(DiagnosticsReportFixtures.TesterName, masked);
+        // 已知数据目录路径保留"哪个文件出错"的尾部，其余路径与用户名整体替换。
+        Assert.Contains("回退原因：games.json 读取失败（拒绝访问）：（已隐藏）\\games.json（未按配置执行任何系统写入）", masked);
+        Assert.Contains("警告：第 3 项进程名无效：（已隐藏）（已跳过）", masked);
+        Assert.Contains("警告：当前用户 （已隐藏） 无读取权限", masked);
+
+        var plain = DiagnosticsReportText.Build(report, mask: false);
+        Assert.Contains($"games.json 读取失败（拒绝访问）：{DiagnosticsReportFixtures.TesterDataDirectory}\\games.json", plain);
+        Assert.Contains(@"C:\Users\tester\evil.exe", plain);
+        Assert.Contains("当前用户 tester 无读取权限", plain);
+    }
+
+    /// <summary>DIAG-01：分节查询失败的原因是原始异常消息，同样可能携带路径 —— 每条错误通道都要过脱敏。</summary>
+    [Fact]
+    public void Build_MaskRemovesPathsFromSectionErrors()
+    {
+        const string leak = @"C:\Users\other\leak.exe";
+        var report = DiagnosticsReportFixtures.Report(
+            system: DiagnosticsSection<SystemCapabilities>.Fail($"枚举逻辑处理器失败：{leak}"),
+            antiCheatWmi: WmiSubscriptionState.Failed(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName, $"WMI 查询失败：{leak}"),
+            powerPlan: PowerPlanStatus.Failed($"电源计划查询失败：{leak}"),
+            ifeoBackups: DiagnosticsSection<IReadOnlyList<string>>.Fail($"IFEO 备份枚举失败：{leak}"),
+            worker: DiagnosticsSection<WorkerDiagnostics>.Fail($"Worker 检查失败：{leak}"),
+            acl: DataDirectoryAclStatus.Failed($"ACL 查询失败：{leak}"),
+            settings: DiagnosticsSection<SettingsDiagnostics>.Fail($"配置读取失败：{leak}"));
+
+        var masked = DiagnosticsReportText.Build(report, mask: true);
+
+        Assert.DoesNotContain(@"C:\Users\other", masked);
+        // 分节失败标注保留，只有路径被替换。
+        Assert.Contains("查询失败：（已隐藏）", masked);
+        Assert.Contains("反作弊订阅：WMI 查询失败：（已隐藏）", masked);
+
+        var plain = DiagnosticsReportText.Build(report, mask: false);
+        Assert.Contains(leak, plain);
+        Assert.Contains("反作弊订阅：WMI 查询失败：C:\\Users\\other\\leak.exe", plain);
+    }
+
+    /// <summary>DIAG-01：games.json 文件 ACL 查询失败的原因同样经过脱敏（文件级独立通道）。</summary>
+    [Fact]
+    public void Build_MaskRemovesPathFromFileAclError()
+    {
+        var text = DiagnosticsReportText.Build(DiagnosticsReportFixtures.Report(
+            acl: new DataDirectoryAclStatus
+            {
+                DirectoryExists = true,
+                InheritanceDisabled = true,
+                SystemFullControl = true,
+                AdministratorsFullControl = true,
+                UsersReadOnly = true,
+                GamesJson = DataFileAclStatus.Failed(@"拒绝访问：C:\Users\other\games.json"),
+            }), mask: true);
+
+        Assert.Contains("games.json：查询失败：拒绝访问：（已隐藏）", text);
+        Assert.DoesNotContain(@"C:\Users\other", text);
+    }
+
+    /// <summary>
     /// CFG-01：配置存在但读不到 / 损坏时报告必须写明自动优化已暂停，
     /// 否则"来源：内置默认"会被读成"用户没有配置"。
     /// </summary>
