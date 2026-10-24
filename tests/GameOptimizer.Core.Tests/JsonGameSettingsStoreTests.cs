@@ -431,14 +431,15 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
         Assert.Equal("mine.exe", game.Process);
     }
 
-    /// <summary>瞬时占用（扫描窗口）在重试内结束后必须恢复为正常读取，而不是降级成"不可用"。</summary>
+    /// <summary>瞬时占用（扫描窗口）在重试内结束后必须恢复为正常读取，而不是降级成"不可用"。
+    /// 重试间隔取宽余量（500 ms ≫ 20 ms 释放延迟）：全量套件并行负载下计时线程可能被饿，窄窗口会偶发误报。</summary>
     [Fact]
     public async Task Load_TransientLockReleasedWithinRetryWindow_Recovers()
     {
         File.WriteAllText(_filePath, """
             { "schemaVersion": 1, "games": [ { "Name": "我的游戏", "Process": "mine.exe", "Cpu": 3, "Io": 3 } ], "antiCheat": [] }
             """);
-        var store = new JsonGameSettingsStore(_filePath, TimeSpan.FromMilliseconds(50));
+        var store = new JsonGameSettingsStore(_filePath, TimeSpan.FromMilliseconds(500));
         var lockHandle = new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.None);
         try
         {
