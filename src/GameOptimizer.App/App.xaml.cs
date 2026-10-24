@@ -139,9 +139,17 @@ public partial class App : Application
     {
         try
         {
+            // SEC-02：跨用户来源只做**元数据探测**并在导入器里保持"待确认"，绝不合并 ——
+            // 其他本地用户可以在管理员首次运行前放置 games.json，写入机器级配置即等于把该用户的
+            // 进程名 / 优先级交给 SYSTEM Worker 与 IFEO 写入。需要导入其他用户的配置时，
+            // 走游戏列表页的"导入配置"（用户选文件 + 差异预览 + 逐条确认）。
             var result = services.GetRequiredService<LegacyUserSettingsImporter>()
-                .Import(services.GetRequiredService<LegacyUserSettingsLocator>()
-                    .FindCandidates(installDirectory: AppContext.BaseDirectory));
+                .Import(
+                    services.GetRequiredService<LegacyUserSettingsLocator>()
+                        .FindCandidates(
+                            installDirectory: AppContext.BaseDirectory,
+                            includeOtherUserProfiles: true),
+                    allowOtherUserProfiles: false);
 
             if (result.Performed)
             {
@@ -152,6 +160,26 @@ public partial class App : Application
             else
             {
                 logger?.LogInformation("旧版用户配置导入跳过：{Reason}", result.Reason);
+            }
+
+            foreach (var origin in result.Origins)
+            {
+                logger?.LogInformation(
+                    "旧配置条目来源：{Kind} {Process} ← {Owner}（{Source}）",
+                    origin.Kind, origin.Process, origin.Owner,
+                    LegacySettingsImportPolicy.Describe(origin.Source));
+            }
+
+            foreach (var rejected in result.RejectedProcesses)
+            {
+                logger?.LogWarning("旧配置中的关键系统进程条目已拒绝：{Process}", rejected);
+            }
+
+            foreach (var pending in result.PendingOtherUserProfiles)
+            {
+                logger?.LogWarning(
+                    "其他用户的旧配置未导入（跨用户来源需显式确认，内容未读取）：{Owner} —— {Path}",
+                    pending.Owner, pending.FilePath);
             }
 
             foreach (var note in result.Notes)
