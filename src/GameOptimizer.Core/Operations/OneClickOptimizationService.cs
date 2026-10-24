@@ -55,7 +55,8 @@ public sealed record OneClickRevertPlan(IReadOnlyList<string> StepIds, IReadOnly
 /// <summary>一键全开整体结果：逐步骤结局 + 汇总（供 UI 展示进度与恢复入口）。</summary>
 public sealed record OneClickResult(IReadOnlyList<OneClickStepResult> Steps)
 {
-    public bool HasFailures => Steps.Any(s => s.Status == OperationStatus.Failed);
+    /// <summary>失败口径与批量结果一致（ERR-02）：<see cref="OperationStatusExtensions.IsFailure"/>，枚举失败计入失败。</summary>
+    public bool HasFailures => Steps.Any(s => s.Status.IsFailure());
 
     /// <summary>
     /// 撤销计划（OC-01）：只含一键前不存在、由本次一键创建的步骤（<see cref="OneClickStepChange.Changed"/>）；
@@ -181,7 +182,8 @@ public sealed class OneClickOptimizationService
                     OneClickStepChange.Changed)
                 : new StepOutcome(OperationItemResult.Failure(
                     OneClickStepIds.GamePriority,
-                    $"成功 {batch.SucceededCount} 项，失败 {batch.FailedCount} 项：{string.Join("；", batch.Items.Where(i => i.Status == OperationStatus.Failed).Select(i => $"{i.Target}：{i.Message}"))}"));
+                    // 明细与 FailedCount 同一口径（ERR-02）：枚举失败同样计入"失败 N 项"并列出。
+                    $"成功 {batch.SucceededCount} 项，失败 {batch.FailedCount} 项：{string.Join("；", batch.Items.Where(i => i.Status.IsFailure()).Select(i => $"{i.Target}：{i.Message}"))}"));
         }));
         progress?.Report(steps[^1]);
 

@@ -41,7 +41,13 @@ public sealed record OperationItemResult(string Target, OperationStatus Status, 
 public sealed record BatchOperationResult(IReadOnlyList<OperationItemResult> Items)
 {
     public int SucceededCount => Count(OperationStatus.Succeeded);
-    public int FailedCount => Count(OperationStatus.Failed);
+
+    /// <summary>失败条目数（ERR-02）：与 <see cref="OperationStatusExtensions.IsFailure"/> 同一口径，枚举失败计入失败。</summary>
+    public int FailedCount => Items.Count(i => i.Status.IsFailure());
+
+    /// <summary>失败条目中的枚举失败数（ERR-02）：是 <see cref="FailedCount"/> 的子集，供呈现细分。</summary>
+    public int EnumerationFailedCount => Count(OperationStatus.EnumerationFailed);
+
     public int SkippedCount => Count(OperationStatus.Skipped);
     public bool HasFailures => FailedCount > 0;
 

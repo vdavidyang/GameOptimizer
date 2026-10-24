@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Batch result aggregates now follow the `OperationStatus.IsFailure`
+  presentation rule (engineering review ERR-02)**:
+  `BatchOperationResult.FailedCount` counted only `Failed` items, so a batch
+  containing `EnumerationFailed` (the "could not look the processes up at
+  all" outcome) would have been silently presented as a success —
+  `HasFailures` derived from that same count, and `OneClickResult.HasFailures`
+  had the same flaw. `FailedCount` now counts items whose status `IsFailure()`
+  (a new `EnumerationFailedCount` carries the subset breakdown),
+  `OneClickResult.HasFailures` uses the same rule, and the one-click
+  game-priority step's failure detail list is filtered by the same predicate
+  as the `FailedCount` its message embeds, so the count and the listed items
+  can no longer disagree. No current producer emits `EnumerationFailed` into
+  a batch (IFEO writes, config writes and the import path only produce
+  Succeeded/Failed/Skipped), so every existing UI message stays
+  byte-identical; the Worker's `worker.log` aggregation and the
+  presentation-layer failure details already followed `IsFailure` (ERR-01) —
+  this change brings the Core records themselves in line with them. Covered
+  by 3 net new Core cases with reverse verification against the old counting
+  (deterministic suite 707 passed + 10 skipped → 710 passed + 10 skipped).
 - **Environment-gated integration tests now report as skipped instead of
   falsely passing (engineering review TEST-04)**: the ten
   `GAMEOPTIMIZER_ITEST`-gated tests in `GameOptimizer.Windows.Tests` (eight
