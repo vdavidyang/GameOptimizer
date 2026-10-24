@@ -92,6 +92,7 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<
 - 若原方案记录缺失、已不存在或切换失败，移除流程会回退到内置“平衡”方案；恢复 / 切换成功后才删除本工具方案。
 - 设置应用与激活经 **Power API**（`PowerWriteACValueIndex` / `PowerWriteDCValueIndex` / `PowerSetActiveScheme`，powrprof.dll）进程内完成（PWR-02）：应用一次优化设置不再启动 22 个 `powercfg` 子进程（启用一次方案合计约 4 个）。枚举 / 复制 / 改名 / 删除仍走 `powercfg` 子进程，每条命令检查退出码并把 stderr 并入失败详情；子进程超过 30 秒未退出时终止整个进程树并返回明确错误，不留残留进程；输出按**系统** OEM 代码页（`GetOEMCP`，与用户文化无关）解码，SYSTEM 上下文与中文方案名不受用户语言影响。PowerWrite* 的改动在方案**重新激活**时生效——两条启用路径都在设置写入之后调用激活，刷新时序不变。
 - `powercfg` 以固定全路径 `%WINDIR%\System32\powercfg.exe` 启动、参数逐项经 `ArgumentList` 传递（PWR-03）：不按 PATH / 工作目录解析（SYSTEM 上下文无歧义），方案名即使含 `"` 也作为单个参数原样到达。超时杀树后在确认进程退出的前提下等待异步输出回调排空，再返回已产生的 stdout / stderr，尾部输出不丢。
+- 原生调用统一硬化（SEC-04）：全库 P/Invoke 声明均为 `[LibraryImport]` 源生成封送并带 `[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]`——powrprof（`PowerWriteACValueIndex` / `PowerWriteDCValueIndex` / `PowerSetActiveScheme`）、kernel32（`GetOEMCP`）、user32（`MessageBoxW`）共 5 个声明；不依赖默认 DLL 搜索顺序（含工作目录等），`unsafe` 只存在于源生成桩内。签名、入口点与错误码语义不变；`MessageBoxW` 仍是启动期致命错误的可见报错路径。
 - 方案解析使用 GUID，不依赖本地化显示名称。
 - 状态查询（`PowerPlanInspector`）与用例同一口径：存在性按固定 GUID 判定，`Name` / `NameMatches` 说明当前显示名称，同名外部方案记为 `ForeignSameNameGuid`（不接管、不删除）。查询失败（退出码非 0 / 超时 / 进程无法启动）返回 `QuerySucceeded=false` 的结构化结果而不是抛异常（PWR-03），状态页与诊断报告因此与适配器共用同一错误通道；进入 Power API 前先校验 GUID，非法值折算为结构化失败且零写入。
 

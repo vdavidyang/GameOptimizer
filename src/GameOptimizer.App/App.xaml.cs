@@ -428,8 +428,13 @@ public partial class App : Application
     private const uint MbIconInformation = 0x40; // MB_ICONINFORMATION（"已在运行"提示）
     private const uint MbSystemModal = 0x1000;   // MB_SYSTEMMODAL：置顶显示，避免被其他窗口遮挡而再次"看不到报错"
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
+    /// <summary>
+    /// 启动期致命错误的可见报错（无窗口时 ContentDialog 不可用）。源生成 UTF-16 封送 + 只从 System32
+    /// 解析依赖（SEC-04：进程以 requireAdministrator 运行，默认 DLL 搜索顺序构成劫持面）。
+    /// </summary>
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
 
     private void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs args)
     {

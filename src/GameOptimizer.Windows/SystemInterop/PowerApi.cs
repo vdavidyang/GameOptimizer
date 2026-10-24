@@ -22,8 +22,12 @@ public interface IPowerApi
     int SetActiveScheme(Guid schemeGuid);
 }
 
-/// <summary>IPowerApi 的真实实现（P/Invoke powrprof.dll；RootPowerKey / UserPowerKey 按平台文档传 NULL）。</summary>
-public sealed class PowerApi : IPowerApi
+/// <summary>
+/// IPowerApi 的真实实现（P/Invoke powrprof.dll；RootPowerKey / UserPowerKey 按平台文档传 NULL）。
+/// 声明经源生成封送（<see cref="LibraryImportAttribute"/>）并只从 System32 解析依赖（SEC-04）：
+/// Worker 以 SYSTEM 完整性运行，默认 DLL 搜索顺序（含当前工作目录等）构成搜索劫持面。
+/// </summary>
+public sealed partial class PowerApi : IPowerApi
 {
     public static PowerApi Default { get; } = new();
 
@@ -36,14 +40,17 @@ public sealed class PowerApi : IPowerApi
     public int SetActiveScheme(Guid schemeGuid) =>
         (int)PowerSetActiveScheme(nint.Zero, schemeGuid);
 
-    [DllImport("powrprof.dll")]
-    private static extern uint PowerWriteACValueIndex(
+    [LibraryImport("powrprof.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial uint PowerWriteACValueIndex(
         nint rootPowerKey, in Guid schemeGuid, in Guid subGroupGuid, in Guid powerSettingGuid, uint acValueIndex);
 
-    [DllImport("powrprof.dll")]
-    private static extern uint PowerWriteDCValueIndex(
+    [LibraryImport("powrprof.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial uint PowerWriteDCValueIndex(
         nint rootPowerKey, in Guid schemeGuid, in Guid subGroupGuid, in Guid powerSettingGuid, uint dcValueIndex);
 
-    [DllImport("powrprof.dll")]
-    private static extern uint PowerSetActiveScheme(nint userPowerKey, in Guid schemeGuid);
+    [LibraryImport("powrprof.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial uint PowerSetActiveScheme(nint userPowerKey, in Guid schemeGuid);
 }

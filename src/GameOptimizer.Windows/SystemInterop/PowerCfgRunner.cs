@@ -26,7 +26,7 @@ internal sealed record PowerCfgRunResult(int ExitCode, string Output, string Sta
 ///   旧实现按 <c>CurrentCulture</c> 取页，SYSTEM / 服务的当前文化常为 en-US（OEM 437），
 ///   解码中文方案名必然乱码；解码失败以替换字符兜底，绝不因个别字节抛异常。
 /// </summary>
-internal static class PowerCfgRunner
+internal static partial class PowerCfgRunner
 {
     /// <summary>单次 powercfg 的最长等待：超时即终止进程树（正常调用远低于该值）。</summary>
     public const int TimeoutMilliseconds = 30_000;
@@ -212,6 +212,8 @@ internal static class PowerCfgRunner
         }
     }
 
-    [DllImport("kernel32.dll")]
-    private static extern uint GetOEMCP();
+    /// <summary>系统 OEM 代码页（源生成封送 + 只从 System32 解析，SEC-04：本进程可能以 SYSTEM 运行）。</summary>
+    [LibraryImport("kernel32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial uint GetOEMCP();
 }
