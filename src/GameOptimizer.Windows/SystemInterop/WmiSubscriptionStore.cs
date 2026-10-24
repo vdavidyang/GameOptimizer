@@ -43,7 +43,12 @@ internal interface IWmiSubscriptionStore
 
     void CreateBinding(string filterName, string consumerName);
 
-    void DeleteBinding(string filterName, string consumerName);
+    /// <summary>
+    /// 按对象删除全部引用：删除精确引用给定 filter / consumer 的 <c>__RELPATH</c> 的全部绑定
+    /// （任一对象不存在时按存在的一端匹配；两端都不存在时零操作）。不是"只删这一对"的精确配对删除
+    /// —— 配对存在性判定见 <see cref="WmiSubscriptionBindings.Exists"/>（WMI-03 语义命名）。
+    /// </summary>
+    void DeleteBindingsReferencing(string filterName, string consumerName);
 
     void DeleteFilter(string filterName);
 
@@ -83,7 +88,7 @@ internal sealed class WmiSubscriptionStore : IWmiSubscriptionStore
                     ReadProperty(consumer, "CommandLineTemplate") ?? string.Empty,
                     ReadProperty(consumer, "WorkingDirectory")),
             BindingExists = filter is not null && consumer is not null
-                && WmiSubscriptionInspector.BindingExists(
+                && WmiSubscriptionBindings.Exists(
                     _scope,
                     ReadProperty(filter, "__RELPATH"),
                     ReadProperty(consumer, "__RELPATH")),
@@ -130,11 +135,11 @@ internal sealed class WmiSubscriptionStore : IWmiSubscriptionStore
         binding.Put();
     }
 
-    public void DeleteBinding(string filterName, string consumerName)
+    public void DeleteBindingsReferencing(string filterName, string consumerName)
     {
         using var filter = GetInstance(WmiClasses.EventFilter, filterName);
         using var consumer = GetInstance(WmiClasses.CommandLineEventConsumer, consumerName);
-        WmiSubscriptionOperations.DeleteReferencingBindings(
+        WmiSubscriptionBindings.DeleteReferencing(
             _scope,
             ReadProperty(filter, "__RELPATH"),
             ReadProperty(consumer, "__RELPATH"));

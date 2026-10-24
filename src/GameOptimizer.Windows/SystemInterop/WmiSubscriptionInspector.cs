@@ -46,7 +46,10 @@ public sealed class WmiSubscriptionInspector : IWmiSubscriptionInspector
                 };
             }
 
-            var bindingExists = BindingExists(scope, filter.GetPropertyValue("__RELPATH") as string, consumer.GetPropertyValue("__RELPATH") as string);
+            var bindingExists = WmiSubscriptionBindings.Exists(
+                scope,
+                filter.GetPropertyValue("__RELPATH") as string,
+                consumer.GetPropertyValue("__RELPATH") as string);
 
             return new WmiSubscriptionState
             {
@@ -80,33 +83,6 @@ public sealed class WmiSubscriptionInspector : IWmiSubscriptionInspector
         }
 
         return null;
-    }
-
-    internal static bool BindingExists(ManagementScope scope, string? filterRelPath, string? consumerRelPath)
-    {
-        if (string.IsNullOrEmpty(filterRelPath) || string.IsNullOrEmpty(consumerRelPath))
-        {
-            return false;
-        }
-
-        using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {WmiClasses.FilterToConsumerBinding}"));
-        using var results = searcher.Get();
-        foreach (var binding in results)
-        {
-            using (binding)
-            {
-                var filterRef = binding.GetPropertyValue("Filter") as string;
-                var consumerRef = binding.GetPropertyValue("Consumer") as string;
-                var filterMatch = filterRef is not null && filterRef.EndsWith(filterRelPath, StringComparison.OrdinalIgnoreCase);
-                var consumerMatch = consumerRef is not null && consumerRef.EndsWith(consumerRelPath, StringComparison.OrdinalIgnoreCase);
-                if (filterMatch && consumerMatch)
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 }
 
