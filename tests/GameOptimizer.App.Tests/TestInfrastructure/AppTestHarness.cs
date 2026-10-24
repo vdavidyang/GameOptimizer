@@ -62,8 +62,9 @@ internal sealed class AppTestHarness
         Directory.CreateDirectory(TransferDirectory);
         SettingsStore.FilePath = Path.Combine(TransferDirectory, "games.json");
 
-        // 真实机器总有内置"平衡"方案（删除游戏计划时记录缺失的回退目标）。
+        // 真实机器总有内置"平衡"方案且一定处于活动状态（创建游戏计划前的原活动方案、删除时的回退目标）。
         PowerPlanAdapter.Schemes.Add(new FakePowerPlanAdapter.Scheme(KnownIdentifiers.BalancedPowerPlanGuid, "平衡"));
+        PowerPlanAdapter.ActiveGuid = KnownIdentifiers.BalancedPowerPlanGuid;
 
         PowerPlanInspector = new FakePowerPlanInspector(PowerPlanAdapter);
         SettingsService = new GameSettingsService(SettingsStore);

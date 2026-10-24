@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Status;
 
 namespace GameOptimizer.App.ViewModels;
 
@@ -33,11 +34,7 @@ internal static class DiagnosticsReportText
         builder.AppendLine($"相关性订阅：{ViewModelText.WmiSubscriptionDetail(report.GameAffinityWmi)}");
 
         AppendSectionHeader(builder, "电源计划");
-        builder.AppendLine(report.PowerPlan.QuerySucceeded
-            ? report.PowerPlan.Exists
-                ? report.PowerPlan.IsActive == true ? "已创建并激活" : "已创建（未激活）"
-                : "未创建"
-            : $"查询失败：{report.PowerPlan.Error}");
+        builder.AppendLine(DescribePowerPlan(report.PowerPlan));
 
         AppendSectionHeader(builder, "IFEO 备份");
         builder.AppendLine(report.IfeoBackups is { QuerySucceeded: true, Value: { } backupNames }
@@ -66,6 +63,21 @@ internal static class DiagnosticsReportText
     {
         builder.AppendLine();
         builder.AppendLine($"[{title}]");
+    }
+
+    /// <summary>电源计划分节：按固定 GUID 判定的存在 / 激活态，附改名与同名外部方案说明（PWR-01）。</summary>
+    private static string DescribePowerPlan(PowerPlanStatus plan)
+    {
+        if (!plan.QuerySucceeded)
+        {
+            return $"查询失败：{plan.Error}";
+        }
+
+        var text = plan.Exists
+            ? plan.IsActive == true ? "已创建并激活" : "已创建（未激活）"
+            : "未创建";
+        var notes = ViewModelText.PowerPlanNotes(plan);
+        return notes.Length == 0 ? text : $"{text}（{notes}）";
     }
 
     private static string DescribeAcl(DataDirectoryAclStatus acl) => !acl.QuerySucceeded

@@ -18,13 +18,19 @@ public static class KnownIdentifiers
     /// <summary>游戏进程 CPU 相关性：CommandLineEventConsumer 名称。</summary>
     public const string GameAffinityWmiConsumerName = "GameAffinityOptimizerConsumer";
 
-    /// <summary>游戏专用电源计划名称（创建/查询/删除标识）。</summary>
+    /// <summary>
+    /// 游戏专用电源计划的标准显示名称：**只用于创建 / 改回标准名称 / 同名冲突提示**。
+    /// 方案识别一律按 <see cref="GamePowerPlanGuid"/>（PWR-01）—— 用户改名或系统语言变化不能让本工具方案"消失"。
+    /// </summary>
     public const string PowerPlanName = "游戏专用高性能";
 
     /// <summary>Windows 内置"高性能"电源方案固定 GUID（跨语言环境可用的复制模板）。</summary>
     public const string HighPerformancePlanTemplateGuid = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
 
-    /// <summary>游戏专用电源计划的固定 GUID（duplicatescheme 的目标，沿用旧版实现）。</summary>
+    /// <summary>
+    /// 游戏专用电源计划的固定 GUID（duplicatescheme 的目标，沿用旧版实现）：方案所有权与识别判据。
+    /// 创建后 <c>/duplicatescheme</c> 若未返回该 GUID，说明这份方案无法被后续识别 / 删除，需要补偿删除。
+    /// </summary>
     public const string GamePowerPlanGuid = "af527407-532b-4391-90c8-5e943dd66c90";
 
     /// <summary>Windows 内置"平衡"方案固定 GUID（记录的原活动方案不可恢复时的兜底）。</summary>

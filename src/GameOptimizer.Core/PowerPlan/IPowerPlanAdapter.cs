@@ -32,6 +32,14 @@ public sealed record PowerPlanListResult
 
     public static PowerPlanListResult Fail(string error) => new(false, error);
 
+    /// <summary>
+    /// 按方案 GUID 精确查找 —— **本工具方案的唯一识别方式**（PWR-01）。显示名称可被用户改名、
+    /// 也随系统语言变化，不能作为所有权判据。
+    /// </summary>
+    public PowerPlanScheme? FindByGuid(string guid) =>
+        Schemes.FirstOrDefault(s => string.Equals(s.Guid, guid, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>按显示名称精确查找（只用于"同名不同 GUID"冲突提示，不用于识别本工具方案）。</summary>
     public PowerPlanScheme? FindByName(string name) =>
         Schemes.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.Ordinal));
 
@@ -42,7 +50,11 @@ public sealed record PowerPlanListResult
 /// <summary>从命令输出解析出方案 GUID 的结果（/getactivescheme、/duplicatescheme 共用）。</summary>
 public sealed record PowerPlanGuidResult(bool Succeeded, int ExitCode = 0, string? Guid = null, string? Error = null);
 
-/// <summary>应用"游戏专用高性能"优化设置的结果（每条命令均检查退出码，失败逐条收集）。</summary>
+/// <summary>
+/// 应用"游戏专用高性能"优化设置的结果（每条命令均检查退出码，失败逐条收集）。
+/// <see cref="Succeeded"/> 表示**全部**设置项都写入成功；个别设置项在当前 Windows 版本不存在时
+/// 由用例折算为警告而不是整体失败（PWR-01 的 best-effort 口径在 <see cref="PowerPlanService"/>）。
+/// </summary>
 public sealed record PowerPlanSettingsApplyResult(bool Succeeded, IReadOnlyList<string> Errors)
 {
     public static PowerPlanSettingsApplyResult Ok { get; } = new(true, []);

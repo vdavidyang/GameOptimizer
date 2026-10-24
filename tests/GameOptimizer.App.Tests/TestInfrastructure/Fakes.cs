@@ -293,7 +293,10 @@ internal sealed class FakePowerPlanAdapter : IPowerPlanAdapter
             return new PowerPlanGuidResult(false, 1, Error: GetActiveError);
         }
 
-        return new PowerPlanGuidResult(true, Guid: ActiveGuid);
+        // 与真实适配器同口径：解析不出 GUID 就是失败，不能返回"成功但没有 GUID"。
+        return ActiveGuid is null
+            ? new PowerPlanGuidResult(false, 1, Error: "无法从 /getactivescheme 输出解析方案 GUID")
+            : new PowerPlanGuidResult(true, Guid: ActiveGuid);
     }
 
     public PowerPlanGuidResult DuplicateScheme(string templateGuid, string? newSchemeGuid = null)
@@ -399,12 +402,12 @@ internal sealed class FakePowerPlanInspector(FakePowerPlanAdapter adapter) : IPo
             return PowerPlanStatus.Failed(InspectError);
         }
 
+        // 与 PowerPlanInspector 同口径（PWR-01）：按固定 GUID 认领，名称只用于说明。
         var list = adapter.ListSchemes();
-        var scheme = list.Schemes.FirstOrDefault(s =>
-            string.Equals(s.Guid, KnownIdentifiers.GamePowerPlanGuid, StringComparison.OrdinalIgnoreCase));
+        var scheme = list.FindByGuid(KnownIdentifiers.GamePowerPlanGuid);
         return scheme is null
-            ? new PowerPlanStatus { Exists = false }
-            : new PowerPlanStatus { Exists = true, Guid = scheme.Guid, IsActive = scheme.IsActive };
+            ? new PowerPlanStatus { Exists = false, ForeignSameNameGuid = list.FindByName(KnownIdentifiers.PowerPlanName)?.Guid }
+            : new PowerPlanStatus { Exists = true, Guid = scheme.Guid, Name = scheme.Name, IsActive = scheme.IsActive };
     }
 }
 

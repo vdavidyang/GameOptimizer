@@ -1,3 +1,4 @@
+using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
@@ -56,4 +57,28 @@ internal static class ViewModelText
     /// <summary>批量条目失败摘要："目标：消息"以"；"连接；无失败条目时为空字符串。</summary>
     public static string FailureDetails(IReadOnlyList<OperationItemResult> items) =>
         string.Join("；", items.Where(i => i.Status.IsFailure()).Select(i => $"{i.Target}：{i.Message}"));
+
+    /// <summary>
+    /// 电源计划的附加说明（PWR-01）：本工具方案被改名 / 存在同名但 GUID 不同的外部方案。
+    /// 识别按固定 GUID，这里只负责让"看起来像却不是本工具的方案"与"被改名的本工具方案"在界面上说清楚；
+    /// 无附加信息时返回空字符串，由调用方决定拼接方式。
+    /// </summary>
+    public static string PowerPlanNotes(PowerPlanStatus status)
+    {
+        if (!status.QuerySucceeded)
+        {
+            return string.Empty;
+        }
+
+        if (!status.Exists)
+        {
+            return status.ForeignSameNameGuid is { } foreign
+                ? $"存在同名但 GUID 不同的方案（{foreign}），不属于本工具"
+                : string.Empty;
+        }
+
+        return status.NameMatches || status.Name is not { } name
+            ? string.Empty
+            : $"当前显示名称：{name}（标准名称：{KnownIdentifiers.PowerPlanName}）";
+    }
 }

@@ -122,7 +122,7 @@ public partial class StatusViewModel : ObservableObject
             powerPlan.StateText = status.PowerPlan.Exists
                 ? (status.PowerPlan.IsActive == true ? "已创建并激活" : "已创建（未激活）")
                 : "未创建";
-            powerPlan.DetailText = status.PowerPlan.Guid is null ? string.Empty : $"GUID：{status.PowerPlan.Guid}";
+            powerPlan.DetailText = DescribePowerPlanDetail(status.PowerPlan);
         }
 
         Games.Clear();
@@ -177,4 +177,17 @@ public partial class StatusViewModel : ObservableObject
     private static string MapLevel(WmiSubscriptionState state) => !state.QuerySucceeded ? "Error" : state.IsComplete ? "Normal" : "Caution";
 
     private static string MapText(WmiSubscriptionState state) => !state.QuerySucceeded ? "查询失败" : state.IsComplete ? "已开启" : "未开启";
+
+    /// <summary>电源计划卡片详情：GUID（存在时）+ 改名 / 同名外部方案说明（PWR-01）。</summary>
+    private static string DescribePowerPlanDetail(PowerPlanStatus plan)
+    {
+        var detail = plan.Guid is null ? string.Empty : $"GUID：{plan.Guid}";
+        var notes = ViewModelText.PowerPlanNotes(plan);
+        if (notes.Length == 0)
+        {
+            return detail;
+        }
+
+        return detail.Length == 0 ? notes : $"{detail}；{notes}";
+    }
 }

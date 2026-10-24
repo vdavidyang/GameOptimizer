@@ -73,6 +73,39 @@ public sealed class AutoOptimizeViewModelTests
         Assert.Equal($"已创建（未激活；GUID：{KnownIdentifiers.GamePowerPlanGuid}）", vm.PowerPlanDetail);
     }
 
+    /// <summary>PWR-01：方案被改名仍按固定 GUID 认领，开关照常回填，详情说明当前显示名称。</summary>
+    [Fact]
+    public async Task RefreshStates_PowerPlanRenamed_StillRecognizedByGuid()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.PowerPlans.CreateOrUpdate();
+        harness.PowerPlanAdapter.Schemes
+            .Single(s => s.Guid == KnownIdentifiers.GamePowerPlanGuid)
+            .Name = "我的游戏方案";
+
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        Assert.True(vm.PowerPlanOn);
+        Assert.Contains($"GUID：{KnownIdentifiers.GamePowerPlanGuid}", vm.PowerPlanDetail);
+        Assert.Contains("当前显示名称：我的游戏方案", vm.PowerPlanDetail);
+    }
+
+    /// <summary>同名不同 GUID 的方案不是本工具的：开关不亮，详情说明归属（不接管、不删除）。</summary>
+    [Fact]
+    public async Task RefreshStates_ForeignSameNamePlan_ReportsNotOwned()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.PowerPlanAdapter.Schemes.Add(new FakePowerPlanAdapter.Scheme("foreign-guid", KnownIdentifiers.PowerPlanName));
+        harness.PowerPlanAdapter.ActiveGuid = "foreign-guid";
+
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        Assert.False(vm.PowerPlanOn);
+        Assert.Equal("未创建（存在同名但 GUID 不同的方案（foreign-guid），不属于本工具）", vm.PowerPlanDetail);
+    }
+
     [Fact]
     public async Task Toggle_IgnoredWhileStatesUnknown()
     {

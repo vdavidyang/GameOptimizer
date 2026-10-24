@@ -2,20 +2,61 @@ using GameOptimizer.Core.Domain;
 
 namespace GameOptimizer.Core.PowerPlan;
 
-/// <summary>电源计划操作结果（成功/失败 + 供 UI 展示的说明与恢复到的方案）。</summary>
-public sealed record PowerPlanOperationResult(bool Succeeded, string? Error = null, string? RestoredSchemeGuid = null, string? Message = null)
+/// <summary>
+/// 电源计划操作结果（成功 / 失败 + 供 UI 展示的说明与恢复到的方案）。
+/// <see cref="Warnings"/> 收集"未阻断成功"的降级事实（个别设置项在当前 Windows 版本不存在、
+/// 原活动方案读取 / 记录失败、被改名的方案改不回标准名称等）：它们不翻转 <see cref="Succeeded"/>，
+/// 但已并入 <see cref="Message"/> / <see cref="Error"/> 一起呈现 —— 不允许静默吞掉。
+/// </summary>
+public sealed record PowerPlanOperationResult
 {
-    public static PowerPlanOperationResult Ok(string message, string? restoredGuid = null) => new(true, Message: message, RestoredSchemeGuid: restoredGuid);
+    public bool Succeeded { get; init; }
 
-    public static PowerPlanOperationResult Fail(string error) => new(false, error);
+    /// <summary>失败原因（Succeeded=false 时非空，警告文本已并入）。</summary>
+    public string? Error { get; init; }
+
+    /// <summary>成功摘要（Succeeded=true 时非空，警告文本已并入）。</summary>
+    public string? Message { get; init; }
+
+    /// <summary>删除游戏方案时恢复到的原活动方案 GUID（未发生恢复时为 null）。</summary>
+    public string? RestoredSchemeGuid { get; init; }
+
+    /// <summary>未阻断成功的逐项警告（顺序即发生顺序，供 UI 呈现与测试逐条核对）。</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
+    public static PowerPlanOperationResult Ok(string message, string? restoredGuid = null, IReadOnlyList<string>? warnings = null) =>
+        new()
+        {
+            Succeeded = true,
+            Message = Compose(message, warnings),
+            RestoredSchemeGuid = restoredGuid,
+            Warnings = warnings ?? [],
+        };
+
+    public static PowerPlanOperationResult Fail(string error, IReadOnlyList<string>? warnings = null) =>
+        new()
+        {
+            Succeeded = false,
+            Error = Compose(error, warnings),
+            Warnings = warnings ?? [],
+        };
+
+    /// <summary>把警告并入展示文本：调用方只读 Error / Message，警告不能被漏掉。</summary>
+    private static string Compose(string text, IReadOnlyList<string>? warnings) =>
+        warnings is { Count: > 0 }
+            ? $"{text}（警告：{string.Join("；", warnings)}）"
+            : text;
 }
 
 /// <summary>
-/// 游戏专用电源计划用例（P3-4，系统行为对齐 旧版实现 New-/Remove-GamePowerPlan 的 P1 语义）：
-/// 创建基于内置"高性能"模板（固定目标 GUID），幂等复用已有方案（重复创建不产生多个同名方案）；
-/// 激活前把当前活动方案记录到状态存储（当前方案已是本工具方案时不覆盖）；
-/// 删除时优先恢复记录的原活动方案（校验其仍存在），记录缺失/无效回退内置"平衡"；
-/// 删除成功后清除记录。每条 powercfg 命令退出码均被检查，失败如实报告。
+/// 游戏专用电源计划用例（P3-4 / PWR-01，系统行为对齐旧版实现 New-/Remove-GamePowerPlan 的 P1 语义）：
+/// 方案**按固定 GUID 识别**（<see cref="KnownIdentifiers.GamePowerPlanGuid"/>），显示名称只用于创建 / 改名与同名冲突提示 ——
+/// 用户把方案改名不影响复用与删除，其他工具创建的同名方案不会被误改 / 误删；
+/// 同名但 GUID 不同的方案如实报冲突且不做任何写入；
+/// 创建是"复制模板 → 改名 → 应用设置 → 记录原活动方案 → 激活"的多步写入，任一步失败都删除本次复制出的方案；
+/// 个别设置项在当前 Windows 版本不存在时降级为逐项警告（best-effort），不放弃整份方案；
+/// 原活动方案读取 / 记录失败同样以警告报告，删除时如实回退内置“平衡”。
+/// 删除前无法确认当前活动方案时取消删除（盲删会把用户当前方案一起带走且无法恢复）。
 /// </summary>
 public sealed class PowerPlanService
 {
@@ -28,7 +69,7 @@ public sealed class PowerPlanService
         _stateStore = stateStore;
     }
 
-    /// <summary>创建游戏电源计划；已存在则幂等更新设置并重新激活。</summary>
+    /// <summary>创建游戏电源计划；已存在（按固定 GUID）则幂等更新设置并重新激活。</summary>
     public PowerPlanOperationResult CreateOrUpdate()
     {
         var list = _adapter.ListSchemes();
@@ -37,10 +78,20 @@ public sealed class PowerPlanService
             return PowerPlanOperationResult.Fail($"枚举电源方案失败：{list.Error}");
         }
 
-        var existing = list.FindByName(KnownIdentifiers.PowerPlanName);
+        // 1) 先按固定 GUID 认领：改名 / 本地化显示名称都不影响复用。
+        var existing = list.FindByGuid(KnownIdentifiers.GamePowerPlanGuid);
         if (existing is not null)
         {
-            return ActivateExisting(existing.Guid);
+            return ActivateExisting(existing);
+        }
+
+        // 2) 本工具方案不存在，但同名方案存在 → 冲突：不重命名、不覆盖、更不删除别人的方案。
+        var conflict = list.FindByName(KnownIdentifiers.PowerPlanName);
+        if (conflict is not null)
+        {
+            return PowerPlanOperationResult.Fail(
+                $"存在同名但 GUID 不同的电源方案“{KnownIdentifiers.PowerPlanName}”（GUID：{conflict.Guid}），未做任何修改；"
+                + "请先重命名或删除该方案，或确认它是否由其他工具创建");
         }
 
         return CreateNew();
@@ -55,58 +106,82 @@ public sealed class PowerPlanService
             return PowerPlanOperationResult.Fail($"枚举电源方案失败：{list.Error}");
         }
 
-        var plan = list.FindByName(KnownIdentifiers.PowerPlanName);
+        var warnings = new List<string>();
+        var plan = list.FindByGuid(KnownIdentifiers.GamePowerPlanGuid);
         if (plan is null)
         {
-            return PowerPlanOperationResult.Ok("未找到游戏电源计划，无需删除");
+            // 同名不同 GUID 的方案不属于本工具：只提示，不删除。
+            var foreign = list.FindByName(KnownIdentifiers.PowerPlanName);
+            if (foreign is not null)
+            {
+                warnings.Add($"存在同名但 GUID 不同的电源方案（GUID：{foreign.Guid}），不属于本工具，未删除");
+            }
+
+            return PowerPlanOperationResult.Ok("未找到游戏电源计划，无需删除", warnings: warnings);
         }
 
         var active = _adapter.GetActiveScheme();
         if (!active.Succeeded)
         {
             // 无法确认当前活动方案时拒绝删除：盲删可能把用户的当前方案一起带走且无法恢复。
-            return PowerPlanOperationResult.Fail($"无法确认当前活动方案，已取消删除：{active.Error}");
+            return PowerPlanOperationResult.Fail($"无法确认当前活动方案，已取消删除：{active.Error}", warnings);
         }
 
         string? restored = null;
         if (string.Equals(active.Guid, plan.Guid, StringComparison.OrdinalIgnoreCase))
         {
-            var restore = RestorePreviousActive(plan.Guid, list);
+            var restore = RestorePreviousActive(plan.Guid, list, warnings);
             if (!restore.Succeeded)
             {
-                return PowerPlanOperationResult.Fail($"恢复原活动方案失败，已取消删除：{restore.Error}");
+                return PowerPlanOperationResult.Fail($"恢复原活动方案失败，已取消删除：{restore.Error}", warnings);
             }
 
-            restored = restore.RestoredSchemeGuid;
+            restored = restore.Guid;
         }
 
         var delete = _adapter.DeleteScheme(plan.Guid);
         if (!delete.Succeeded)
         {
-            return PowerPlanOperationResult.Fail($"删除电源方案失败：{delete.Error}");
+            return PowerPlanOperationResult.Fail($"删除电源方案失败：{delete.Error}", warnings);
         }
 
-        _stateStore.ClearPreviousActiveSchemeGuid();
-        return PowerPlanOperationResult.Ok("已删除游戏电源计划", restored);
+        try
+        {
+            _stateStore.ClearPreviousActiveSchemeGuid();
+        }
+        catch (Exception ex)
+        {
+            // 删除已经生效：清除记录失败只降级为警告（下次删除时记录指向的方案已不存在，会走兜底）。
+            warnings.Add($"清除原活动方案记录失败：{ex.Message}");
+        }
+
+        return PowerPlanOperationResult.Ok("已删除游戏电源计划", restored, warnings);
     }
 
-    private PowerPlanOperationResult ActivateExisting(string guid)
+    private PowerPlanOperationResult ActivateExisting(PowerPlanScheme plan)
     {
-        var apply = _adapter.ApplyOptimizationSettings(guid);
-        if (!apply.Succeeded)
+        var warnings = new List<string>();
+
+        // 被改名的方案按 GUID 认领后改回标准名称；改名失败不阻断激活（下次启用会再试）。
+        if (!string.Equals(plan.Name, KnownIdentifiers.PowerPlanName, StringComparison.Ordinal))
         {
-            return PowerPlanOperationResult.Fail($"应用电源优化设置失败：{string.Join("；", apply.Errors)}");
+            var rename = _adapter.RenameScheme(plan.Guid, KnownIdentifiers.PowerPlanName);
+            if (!rename.Succeeded)
+            {
+                warnings.Add($"重命名回标准名称失败：{rename.Error}（方案仍按 GUID 复用）");
+            }
         }
 
-        SavePreviousActiveScheme(guid);
+        warnings.AddRange(ApplyOptimizationSettingsBestEffort(plan.Guid));
+        warnings.AddRange(RecordPreviousActiveScheme(plan.Guid));
 
-        var setActive = _adapter.SetActiveScheme(guid);
+        var setActive = _adapter.SetActiveScheme(plan.Guid);
         if (!setActive.Succeeded)
         {
-            return PowerPlanOperationResult.Fail($"激活电源方案失败：{setActive.Error}");
+            return PowerPlanOperationResult.Fail($"激活电源方案失败：{setActive.Error}", warnings);
         }
 
-        return PowerPlanOperationResult.Ok("电源方案已存在，已更新设置并激活");
+        return PowerPlanOperationResult.Ok("电源方案已存在，已更新设置并激活", warnings: warnings);
     }
 
     private PowerPlanOperationResult CreateNew()
@@ -118,52 +193,133 @@ public sealed class PowerPlanService
         }
 
         var guid = duplicate.Guid;
-
-        var rename = _adapter.RenameScheme(guid, KnownIdentifiers.PowerPlanName);
-        if (!rename.Succeeded)
+        try
         {
-            return PowerPlanOperationResult.Fail($"重命名电源方案失败：{rename.Error}");
-        }
+            if (!string.Equals(guid, KnownIdentifiers.GamePowerPlanGuid, StringComparison.OrdinalIgnoreCase))
+            {
+                // 复制出的 GUID 不是本工具的固定 GUID：这份方案无法被后续识别 / 删除，直接补偿掉。
+                return Rollback(guid, $"复制出的方案 GUID 与固定 GUID 不一致（实际 {guid}）");
+            }
 
-        var apply = _adapter.ApplyOptimizationSettings(guid);
-        if (!apply.Succeeded)
+            var rename = _adapter.RenameScheme(guid, KnownIdentifiers.PowerPlanName);
+            if (!rename.Succeeded)
+            {
+                return Rollback(guid, $"重命名电源方案失败：{rename.Error}");
+            }
+
+            var warnings = ApplyOptimizationSettingsBestEffort(guid);
+            warnings.AddRange(RecordPreviousActiveScheme(guid));
+
+            var setActive = _adapter.SetActiveScheme(guid);
+            if (!setActive.Succeeded)
+            {
+                return Rollback(guid, $"激活电源方案失败：{setActive.Error}", warnings);
+            }
+
+            return PowerPlanOperationResult.Ok("游戏电源计划已创建并激活", warnings: warnings);
+        }
+        catch (Exception ex)
         {
-            return PowerPlanOperationResult.Fail($"应用电源优化设置失败：{string.Join("；", apply.Errors)}");
+            // 适配器 / 状态存储抛出的异常同样要补偿：不把半创建的计划留在系统里。
+            return Rollback(guid, $"创建电源计划失败：{ex.Message}");
         }
-
-        SavePreviousActiveScheme(guid);
-
-        var setActive = _adapter.SetActiveScheme(guid);
-        if (!setActive.Succeeded)
-        {
-            return PowerPlanOperationResult.Fail($"激活电源方案失败：{setActive.Error}");
-        }
-
-        return PowerPlanOperationResult.Ok("游戏电源计划已创建并激活");
     }
 
-    private void SavePreviousActiveScheme(string gamePlanGuid)
+    /// <summary>删除本次复制出的方案（失败补偿）；补偿失败时如实指出可能残留的 GUID。</summary>
+    private PowerPlanOperationResult Rollback(string guid, string error, IReadOnlyList<string>? warnings = null)
     {
-        var active = _adapter.GetActiveScheme();
-        if (!active.Succeeded)
+        try
         {
-            // 记录失败不阻断：删除时将回退内置"平衡"（沿用旧版实现的告警语义）。
-            return;
+            var delete = _adapter.DeleteScheme(guid);
+            return delete.Succeeded
+                ? PowerPlanOperationResult.Fail($"{error}（已删除本次复制的方案）", warnings)
+                : PowerPlanOperationResult.Fail(
+                    $"{error}（补偿删除失败：{delete.Error}；可能残留方案 GUID：{guid}，请手工删除）",
+                    warnings);
         }
-
-        if (string.IsNullOrEmpty(active.Guid)
-            || string.Equals(active.Guid, gamePlanGuid, StringComparison.OrdinalIgnoreCase))
+        catch (Exception ex)
         {
-            return;
+            return PowerPlanOperationResult.Fail(
+                $"{error}（补偿删除时发生异常：{ex.Message}；可能残留方案 GUID：{guid}，请手工删除）",
+                warnings);
         }
-
-        _stateStore.SavePreviousActiveSchemeGuid(active.Guid);
     }
 
-    /// <summary>恢复记录的原活动方案；记录缺失/无效/切换失败时回退内置"平衡"。</summary>
-    private PowerPlanOperationResult RestorePreviousActive(string gamePlanGuid, PowerPlanListResult schemes)
+    /// <summary>
+    /// 应用设置是 best-effort：个别设置项在当前 Windows 版本不存在时逐项降级为警告，
+    /// 不放弃整份方案（旧实现一条失败即整体失败，把"复制了却没设置好"的计划留在系统里）。
+    /// </summary>
+    private List<string> ApplyOptimizationSettingsBestEffort(string guid)
     {
-        var recorded = _stateStore.GetPreviousActiveSchemeGuid();
+        var warnings = new List<string>();
+        try
+        {
+            var apply = _adapter.ApplyOptimizationSettings(guid);
+            if (!apply.Succeeded)
+            {
+                warnings.Add($"部分电源设置未应用（{apply.Errors.Count} 项）：{string.Join("；", apply.Errors)}");
+            }
+        }
+        catch (Exception ex)
+        {
+            warnings.Add($"应用电源设置时发生异常：{ex.Message}");
+        }
+
+        return warnings;
+    }
+
+    /// <summary>
+    /// 激活前记录当前活动方案（删除时恢复）。记录失败不阻断激活，但必须作为警告报告：
+    /// 旧实现在读取失败时静默返回，用户删除方案时才发现原方案没有被记住。
+    /// </summary>
+    private List<string> RecordPreviousActiveScheme(string gamePlanGuid)
+    {
+        var warnings = new List<string>();
+        try
+        {
+            var active = _adapter.GetActiveScheme();
+            if (!active.Succeeded || string.IsNullOrEmpty(active.Guid))
+            {
+                warnings.Add($"无法读取当前活动方案，未能记录原方案：{active.Error ?? "输出中没有方案 GUID"}（删除时将回退内置“平衡”方案）");
+                return warnings;
+            }
+
+            if (string.Equals(active.Guid, gamePlanGuid, StringComparison.OrdinalIgnoreCase))
+            {
+                // 已经是本工具方案：保留最初记录的原方案，不用本工具方案覆盖它。
+                return warnings;
+            }
+
+            try
+            {
+                _stateStore.SavePreviousActiveSchemeGuid(active.Guid);
+            }
+            catch (Exception ex)
+            {
+                warnings.Add($"记录原活动方案失败：{ex.Message}（删除时将回退内置“平衡”方案）");
+            }
+        }
+        catch (Exception ex)
+        {
+            warnings.Add($"读取当前活动方案时发生异常：{ex.Message}（删除时将回退内置“平衡”方案）");
+        }
+
+        return warnings;
+    }
+
+    /// <summary>恢复记录的原活动方案；记录缺失 / 无效 / 切换失败时回退内置“平衡”。</summary>
+    private RestoreOutcome RestorePreviousActive(string gamePlanGuid, PowerPlanListResult schemes, List<string> warnings)
+    {
+        string? recorded = null;
+        try
+        {
+            recorded = _stateStore.GetPreviousActiveSchemeGuid();
+        }
+        catch (Exception ex)
+        {
+            warnings.Add($"读取原活动方案记录失败：{ex.Message}（将回退内置“平衡”方案）");
+        }
+
         if (!string.IsNullOrEmpty(recorded)
             && !string.Equals(recorded, gamePlanGuid, StringComparison.OrdinalIgnoreCase)
             && schemes.ContainsGuid(recorded))
@@ -171,13 +327,17 @@ public sealed class PowerPlanService
             var setActive = _adapter.SetActiveScheme(recorded);
             if (setActive.Succeeded)
             {
-                return PowerPlanOperationResult.Ok("已恢复原活动方案", recorded);
+                return new RestoreOutcome(true, recorded, null);
             }
+
+            warnings.Add($"恢复原活动方案 {recorded} 失败：{setActive.Error}（将回退内置“平衡”方案）");
         }
 
         var fallback = _adapter.SetActiveScheme(KnownIdentifiers.BalancedPowerPlanGuid);
         return fallback.Succeeded
-            ? PowerPlanOperationResult.Ok("已回退内置“平衡”方案", KnownIdentifiers.BalancedPowerPlanGuid)
-            : PowerPlanOperationResult.Fail($"切换内置“平衡”方案失败：{fallback.Error}");
+            ? new RestoreOutcome(true, KnownIdentifiers.BalancedPowerPlanGuid, null)
+            : new RestoreOutcome(false, null, $"切换内置“平衡”方案失败：{fallback.Error}");
     }
+
+    private sealed record RestoreOutcome(bool Succeeded, string? Guid, string? Error);
 }
