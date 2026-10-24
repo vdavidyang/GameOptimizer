@@ -39,6 +39,40 @@ public sealed class StatusViewModelTests
         await vm.RefreshCommand.ExecuteAsync(null);
     }
 
+    /// <summary>
+    /// PWR-01：状态卡与操作路径同一口径（按固定 GUID 认领）—— 方案被改名仍显示"已创建"，
+    /// 并在详情说明当前显示名称；同名不同 GUID 的方案只会被说明为"不属于本工具"。
+    /// </summary>
+    [Fact]
+    public async Task Refresh_PowerPlanRenamedOrForeign_ExplainsOwnership()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateStatusViewModel();
+        harness.PowerPlans.CreateOrUpdate();
+        harness.PowerPlanAdapter.Schemes
+            .Single(s => s.Guid == KnownIdentifiers.GamePowerPlanGuid)
+            .Name = "我的游戏方案";
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.Equal("Normal", vm.Items[2].StateLevel);
+        Assert.Equal("已创建并激活", vm.Items[2].StateText);
+        Assert.Equal(
+            $"GUID：{KnownIdentifiers.GamePowerPlanGuid}；当前显示名称：我的游戏方案（标准名称：{KnownIdentifiers.PowerPlanName}）",
+            vm.Items[2].DetailText);
+
+        // 换成"只有同名外部方案"的机器：本工具方案不存在，但必须说清楚那个同名方案是谁的。
+        harness.PowerPlanAdapter.DeleteScheme(KnownIdentifiers.GamePowerPlanGuid);
+        harness.PowerPlanAdapter.Schemes.Add(new FakePowerPlanAdapter.Scheme("foreign-guid", KnownIdentifiers.PowerPlanName));
+        harness.PowerPlanAdapter.ActiveGuid = "foreign-guid";
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.Equal("Caution", vm.Items[2].StateLevel);
+        Assert.Equal("未创建", vm.Items[2].StateText);
+        Assert.Equal("存在同名但 GUID 不同的方案（foreign-guid），不属于本工具", vm.Items[2].DetailText);
+    }
+
     [Fact]
     public async Task Refresh_AllComplete_ShowsNormalCardsGamesAndFileSource()
     {

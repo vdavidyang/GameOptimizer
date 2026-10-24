@@ -7,6 +7,8 @@ namespace GameOptimizer.Windows.SystemInterop;
 
 /// <summary>
 /// 电源计划检查器：调用 powercfg /list 与 /getactivescheme（需管理员权限的场景由调用方保证）。
+/// 只读；方案识别与 <see cref="PowerPlanService"/> 同一口径 —— **按固定 GUID**（PWR-01），
+/// 显示名称只用于说明"被改名 / 同名外部方案"，因此状态页与操作路径看到的是同一个对象。
 /// powercfg 子进程与输出解码复用 <see cref="PowerCfgRunner"/>（OEM 代码页）。
 /// </summary>
 public sealed class PowerPlanInspector : IPowerPlanInspector
@@ -26,16 +28,26 @@ public sealed class PowerPlanInspector : IPowerPlanInspector
         }
 
         var activeGuid = PowerPlanOutputParser.ExtractGuid(activeOutput);
-        var plan = PowerPlanOutputParser.FindPlanByName(listOutput, KnownIdentifiers.PowerPlanName);
+        var schemes = new PowerPlanListResult(true, schemes: PowerPlanOutputParser.ParseSchemes(listOutput));
 
-        return plan is null
-            ? new PowerPlanStatus { Exists = false }
-            : new PowerPlanStatus
+        var plan = schemes.FindByGuid(KnownIdentifiers.GamePowerPlanGuid);
+        if (plan is null)
+        {
+            // 本工具方案不存在：把同名但不同 GUID 的外部方案如实标注（不接管、不删除）。
+            return new PowerPlanStatus
             {
-                Exists = true,
-                Guid = plan.Value.Guid,
-                IsActive = activeGuid is not null && string.Equals(activeGuid, plan.Value.Guid, StringComparison.OrdinalIgnoreCase),
+                Exists = false,
+                ForeignSameNameGuid = schemes.FindByName(KnownIdentifiers.PowerPlanName)?.Guid,
             };
+        }
+
+        return new PowerPlanStatus
+        {
+            Exists = true,
+            Guid = plan.Guid,
+            Name = plan.Name,
+            IsActive = activeGuid is not null && string.Equals(activeGuid, plan.Guid, StringComparison.OrdinalIgnoreCase),
+        };
     }
 }
 
@@ -54,45 +66,12 @@ public static class PowerPlanOutputParser
     }
 
     /// <summary>
-    /// 在 powercfg /list 输出中按名称查找方案。行形如：
-    /// 中文：  电源方案 GUID: 8c5e7fda-... (活动) 游戏专用高性能
-    /// 英文：  Power Scheme GUID: 8c5e7fda-... (Active) Game Plan
-    /// 返回 (GUID, 是否活动)；未找到返回 null。
-    /// </summary>
-    public static (string Guid, bool IsActive)? FindPlanByName(string listOutput, string planName)
-    {
-        foreach (var line in listOutput.Split('\n'))
-        {
-            var trimmed = line.TrimEnd('\r');
-            var match = GuidRegex.Match(trimmed);
-            if (!match.Success)
-            {
-                continue;
-            }
-
-            // 名称比较去除 (活动)/(Active) 标记前后空白后包含匹配，与旧版实现的行为等价。
-            var withoutGuid = trimmed.Remove(match.Index, match.Length);
-            var nameIndex = withoutGuid.IndexOf(planName, StringComparison.Ordinal);
-            if (nameIndex < 0)
-            {
-                continue;
-            }
-
-            var isActive = withoutGuid.Contains("(活动)", StringComparison.Ordinal)
-                || withoutGuid.Contains("(* 活动 *)", StringComparison.Ordinal)
-                || withoutGuid.Contains("(Active)", StringComparison.OrdinalIgnoreCase);
-            return (match.Groups[1].Value, isActive);
-        }
-
-        return null;
-    }
-
-    /// <summary>
     /// 解析 /list 输出中的全部方案（GUID + 名称 + 是否活动）。名称取 GUID 之后的行尾文本。
     /// 实测 Windows 输出有两种形态，名称一律被 ASCII 括号包裹：
     ///   Win10（zh-CN / en-US）：电源方案 GUID: xxx  (名称) [*]   —— 活动方案在名称括号后带尾部星号；
     ///   Win11（zh-CN）：        电源方案 GUID: xxx  ( * 名称 * )  —— 星号在括号内。
-    /// 必须剥掉括号与星号只留纯名称，否则按名称查找方案（重复启用复用 / 删除）会永远失配。
+    /// 必须剥掉括号与星号只留纯名称，否则按名称提示同名冲突会永远失配。
+    /// 方案识别不依赖本方法返回的名称（PWR-01：按 GUID 识别）。
     /// </summary>
     public static IReadOnlyList<PowerPlanScheme> ParseSchemes(string listOutput)
     {

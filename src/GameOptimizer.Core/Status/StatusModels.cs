@@ -1,3 +1,5 @@
+using GameOptimizer.Core.Domain;
+
 namespace GameOptimizer.Core.Status;
 
 /// <summary>
@@ -90,13 +92,29 @@ public sealed class WmiSubscriptionState
     };
 }
 
-/// <summary>游戏电源计划状态（存在性 + 是否为当前活动方案）。</summary>
+/// <summary>
+/// 游戏电源计划状态（存在性 + 是否为当前活动方案）。存在性**按固定 GUID 判定**（PWR-01）：
+/// 显示名称只用于说明"方案被改名"，同名不同 GUID 的外部方案不会被当成本工具方案。
+/// </summary>
 public sealed class PowerPlanStatus
 {
+    /// <summary>本工具方案（<see cref="KnownIdentifiers.GamePowerPlanGuid"/>）是否存在。</summary>
     public bool Exists { get; init; }
 
     /// <summary>电源方案 GUID（存在时非空）。</summary>
     public string? Guid { get; init; }
+
+    /// <summary>方案当前的显示名称（存在且查询成功时非空；被用户改名时为改后的名称）。</summary>
+    public string? Name { get; init; }
+
+    /// <summary>显示名称是否仍是标准名称（仅 <see cref="Exists"/> 为 true 时有意义；false 时下次启用会改回）。</summary>
+    public bool NameMatches => string.Equals(Name, KnownIdentifiers.PowerPlanName, StringComparison.Ordinal);
+
+    /// <summary>
+    /// 与本工具方案同名、但 GUID 不同的外部方案（存在时说明"看起来像、但不是本工具的"）：
+    /// 本工具不会重命名、覆盖或删除它，创建时如实报冲突。
+    /// </summary>
+    public string? ForeignSameNameGuid { get; init; }
 
     /// <summary>是否为当前活动方案（不存在时为 null）。</summary>
     public bool? IsActive { get; init; }

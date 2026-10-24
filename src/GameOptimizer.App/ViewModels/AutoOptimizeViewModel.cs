@@ -446,12 +446,15 @@ public partial class AutoOptimizeViewModel : ObservableObject
 
         if (!status.Exists)
         {
-            return "未创建";
+            var absentNotes = ViewModelText.PowerPlanNotes(status);
+            return absentNotes.Length == 0 ? "未创建" : $"未创建（{absentNotes}）";
         }
 
-        return status.IsActive == true
+        var text = status.IsActive == true
             ? $"已创建并激活（GUID：{status.Guid}）"
             : $"已创建（未激活；GUID：{status.Guid}）";
+        var notes = ViewModelText.PowerPlanNotes(status);
+        return notes.Length == 0 ? text : $"{text}；{notes}";
     }
 
     private static string DescribeRuntime(string kind, RuntimeOptimizationResult result)

@@ -9,6 +9,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Power-plan ownership by fixed GUID, with compensation when creation fails
+  (engineering review PWR-01)**: the game scheme was resolved by its localized
+  display name, so a user who renamed the plan could no longer re-enable it (and
+  the status page reported "not created"), while a same-named plan created by
+  another tool could be renamed, rewritten and activated as if it were ours.
+  Ownership is now decided by the fixed `af527407-…` GUID only; the name is used
+  for creation, renaming back to the canonical name (a failed rename is a
+  warning, not a failure) and same-name conflict reporting. A same-name plan with
+  a different GUID is reported as a conflict with **zero writes** on enable and is
+  never deleted on disable — it is only explained as "not owned by this tool".
+  Creation is a multi-step write (duplicate → rename → settings → record the
+  previous active scheme → activate) that now deletes the plan it duplicated on
+  any failure, including adapter exceptions and a `/duplicatescheme` result whose
+  GUID is not the fixed one (an unidentifiable orphan); when that compensation
+  delete fails, the failure text names the GUID that may remain, and an already
+  existing plan is never deleted when activation fails. Settings became
+  best-effort: a setting missing on the current Windows build is reported item by
+  item instead of failing the whole plan, so "the plan exists" no longer implies
+  "every setting was written". Reading or recording the previous active scheme no
+  longer fails silently (warning; delete falls back to Balanced), and clearing
+  the record after a successful delete is a warning too. Covered by 22 net new
+  deterministic cases (Core 15: renamed plan reused by GUID and renamed back,
+  rename / set-active / unexpected-GUID / adapter-throw compensation, failed
+  compensation names the residual GUID, settings and state-store failures
+  downgraded to warnings, remove-by-GUID keeps a foreign same-name plan and
+  reports it; App 7: one shared note formatter plus the Auto-optimize and Status
+  surfaces; Windows net 0: the dead name-based parser lookup was replaced by
+  GUID-resolution cases). Replacing the 22 `powercfg` launches with the Power API
+  stays in PWR-02, so the process model is unchanged.
 - **One instance, one writer, and a close that cannot truncate a write
   (engineering review LIFECYCLE-01)**: nothing serialized machine-level state
   across processes — two App launches each ran the startup import and

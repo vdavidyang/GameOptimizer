@@ -112,6 +112,40 @@ public sealed class ViewModelTextTests
                 Status(SettingsSource.Defaults, SettingsLoadOutcome.Missing, 2, null, []),
                 "来源"));
 
+    /// <summary>PWR-01：本工具方案（固定 GUID）存在时没有附加说明；被改名时说明当前名称。</summary>
+    [Fact]
+    public void PowerPlanNotes_OwnPlanWithCanonicalName_IsEmpty() =>
+        Assert.Empty(ViewModelText.PowerPlanNotes(new PowerPlanStatus
+        {
+            Exists = true,
+            Guid = KnownIdentifiers.GamePowerPlanGuid,
+            Name = KnownIdentifiers.PowerPlanName,
+            IsActive = true,
+        }));
+
+    [Fact]
+    public void PowerPlanNotes_RenamedOwnPlan_ReportsCurrentName() =>
+        Assert.Equal(
+            $"当前显示名称：我的游戏方案（标准名称：{KnownIdentifiers.PowerPlanName}）",
+            ViewModelText.PowerPlanNotes(new PowerPlanStatus
+            {
+                Exists = true,
+                Guid = KnownIdentifiers.GamePowerPlanGuid,
+                Name = "我的游戏方案",
+                IsActive = false,
+            }));
+
+    /// <summary>同名不同 GUID 的方案不是本工具方案：说明归属，避免被读成"未创建的方案不见了"。</summary>
+    [Fact]
+    public void PowerPlanNotes_ForeignSameNamePlan_ReportsNotOwned() =>
+        Assert.Equal(
+            "存在同名但 GUID 不同的方案（foreign-guid），不属于本工具",
+            ViewModelText.PowerPlanNotes(new PowerPlanStatus { Exists = false, ForeignSameNameGuid = "foreign-guid" }));
+
+    [Fact]
+    public void PowerPlanNotes_QueryFailed_StaysSilent() =>
+        Assert.Empty(ViewModelText.PowerPlanNotes(PowerPlanStatus.Failed("注入的电源查询失败")));
+
     [Fact]
     public void FailureDetails_JoinsFailedTargetsWithTheirMessageAndSkipsTheRest()
     {
