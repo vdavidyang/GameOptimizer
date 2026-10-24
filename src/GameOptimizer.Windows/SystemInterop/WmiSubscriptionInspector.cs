@@ -113,6 +113,7 @@ public sealed class WmiSubscriptionInspector : IWmiSubscriptionInspector
 internal static class WmiNamespaces
 {
     public const string Subscription = @"root\subscription";
+    public const string CimV2 = @"root\cimv2";
 
     /// <summary>
     /// 单次 WMI 操作的等待上限（LIFECYCLE-01）：WMI 服务停止、提供程序挂起时不允许无限等待 ——
@@ -124,6 +125,17 @@ internal static class WmiNamespaces
     public static ManagementScope OpenSubscription()
     {
         var scope = new ManagementScope(Subscription);
+        scope.Options.Timeout = OperationTimeout;
+        return scope;
+    }
+
+    /// <summary>
+    /// cimv2 命名空间的统一打开方式（RES-02）：与订阅命名空间共用同一操作超时。
+    /// 逻辑核心数读取位于反作弊优化回调热路径，不得绕过本工厂自行打开无界 scope。
+    /// </summary>
+    public static ManagementScope OpenCimV2()
+    {
+        var scope = new ManagementScope(CimV2);
         scope.Options.Timeout = OperationTimeout;
         return scope;
     }
