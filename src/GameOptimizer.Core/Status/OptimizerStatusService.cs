@@ -40,7 +40,7 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
         {
             foreach (var game in settingsResult.Settings.Games)
             {
-                priorities.Add(InspectPriority(game.Process));
+                priorities.Add(InspectPriority(game));
             }
         }
 
@@ -83,15 +83,20 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
         }
     }
 
-    private GamePriorityStatus InspectPriority(string processName)
+    /// <summary>
+    /// 逐游戏检查并归类 IFEO 所有权（IFEO-01）：适配器只返回现网事实（两值存在性 / 实际值 /
+    /// 本工具备份存在性），这里用该游戏的当前配置期望值归类 Owned / Drift / Foreign / Missing，
+    /// 因此消费方拿到的一律是已归类状态。
+    /// </summary>
+    private GamePriorityStatus InspectPriority(GameDefinition game)
     {
         try
         {
-            return _priorityInspector.GetPriorityState(processName);
+            return _priorityInspector.GetPriorityState(game.Process).Classify(game.Cpu, game.Io);
         }
         catch (Exception ex)
         {
-            return new GamePriorityStatus { Process = processName, QuerySucceeded = false, Error = ex.Message };
+            return new GamePriorityStatus { Process = game.Process, QuerySucceeded = false, Error = ex.Message };
         }
     }
 }

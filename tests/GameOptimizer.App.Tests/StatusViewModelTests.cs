@@ -115,6 +115,27 @@ public sealed class StatusViewModelTests
         Assert.Equal("来源：games.json（2 项）", vm.SettingsSummary);
     }
 
+    /// <summary>
+    /// IFEO-01：状态页按所有权呈现优先级列——外部写入不再显示为"已写入"，
+    /// 本工具写入但与当前配置不一致时明示漂移；两者都以 Caution 提请关注。
+    /// </summary>
+    [Fact]
+    public async Task Refresh_ForeignAndDriftPriorities_LabeledByOwnership()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateStatusViewModel();
+        harness.PriorityStore.SeedForeign("game1.exe");
+        // game2 配置 AboveNormal/Normal：现网是本工具写入的 Normal/Normal（配置变更前的旧值）→ 漂移。
+        harness.PriorityStore.SetPriority("game2.exe", CpuPriority.Normal, IoPriority.Normal);
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.Equal("外部写入", vm.Games[0].PriorityText);
+        Assert.Equal("Caution", vm.Games[0].PriorityLevel);
+        Assert.Equal("已写入（与配置不一致）", vm.Games[1].PriorityText);
+        Assert.Equal("Caution", vm.Games[1].PriorityLevel);
+    }
+
     [Fact]
     public async Task Refresh_IncompleteSubscription_ShowsCautionWithMissingParts()
     {

@@ -125,14 +125,101 @@ public sealed class PowerPlanStatus
     public static PowerPlanStatus Failed(string error) => new() { QuerySucceeded = false, Error = error };
 }
 
-/// <summary>单个游戏进程的 IFEO 优先级状态（语义沿用旧版实现的优先级状态判定：任一值存在即视为已写入）。</summary>
+/// <summary>
+/// 单个进程 IFEO 优先级的所有权归类（IFEO-01 定案）：把"现网有值"从"本工具写入"里拆开，
+/// 避免其他工具或用户手写的值被显示成本工具状态、关闭开关却因无备份（NotOwned）而无效。
+/// </summary>
+public enum IfeoPriorityOwnership
+{
+    /// <summary>两个目标值都不存在（本工具与外部都没有写入）。</summary>
+    Missing,
+
+    /// <summary>本工具写入（有快照备份）且现网两值与当前配置一致。</summary>
+    Owned,
+
+    /// <summary>本工具写入过（有快照备份）但现网值与当前配置不一致（配置变更 / 值被改写 / 只写了部分）。</summary>
+    Drift,
+
+    /// <summary>现网有值但没有本工具的快照备份（其他工具或用户手写）：不显示为本工具已写入，恢复时返回 NotOwned 不删除。</summary>
+    Foreign,
+}
+
+/// <summary>
+/// 单个游戏进程的 IFEO 优先级状态（IFEO-01 定案）：携带现网原始事实（两值存在性 / 实际值 /
+/// 本工具备份存在性）与按当前配置比对后的所有权归类。旧布尔 <c>On</c> 的"任一值存在即已写入"
+/// 被拆成两问：现网有没有值（事实）与值是不是本工具写的（所有权）。
+/// </summary>
 public sealed class GamePriorityStatus
 {
     public required string Process { get; init; }
 
-    /// <summary>PerfOptions 下是否已写入 CpuPriorityClass 或 IoPriority 任一值。</summary>
-    public bool On { get; init; }
+    /// <summary>PerfOptions 下 CpuPriorityClass 是否存在（现网事实，与归属无关）。</summary>
+    public bool CpuPresent { get; init; }
+
+    /// <summary>PerfOptions 下 IoPriority 是否存在（现网事实，与归属无关）。</summary>
+    public bool IoPresent { get; init; }
+
+    /// <summary>CpuPriorityClass 的实际值（存在且为整数值时非空；字符串等其他类型只记存在性，值不可比）。</summary>
+    public int? CpuValue { get; init; }
+
+    /// <summary>IoPriority 的实际值（存在且为整数值时非空）。</summary>
+    public int? IoValue { get; init; }
+
+    /// <summary>本工具是否记录过该进程的 IFEO 快照（HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup）。</summary>
+    public bool OwnedBackup { get; init; }
+
+    /// <summary>
+    /// 所有权归类（Core 用例按当前配置比对后填定；未归类的原始事实为 null，
+    /// 消费方不得把 null 当作任何一种已归类状态使用）。
+    /// </summary>
+    public IfeoPriorityOwnership? Ownership { get; init; }
+
+    /// <summary>
+    /// 本工具写入的优先级是否在现网生效（有快照备份且任一目标值存在）。外部值（Foreign）不算；
+    /// 界面开关以此回填，因此外部写入的进程开关显示为关，与"恢复返回 NotOwned"的行为一致。
+    /// </summary>
+    public bool On => OwnedBackup && (CpuPresent || IoPresent);
 
     public bool QuerySucceeded { get; init; } = true;
     public string? Error { get; init; }
+
+    /// <summary>按当前配置期望值归类所有权（Core 用例读取后调用）：返回带 <see cref="Ownership"/> 的新状态，原始事实不变。</summary>
+    public GamePriorityStatus Classify(CpuPriority expectedCpu, IoPriority expectedIo) => new()
+    {
+        Process = Process,
+        CpuPresent = CpuPresent,
+        IoPresent = IoPresent,
+        CpuValue = CpuValue,
+        IoValue = IoValue,
+        OwnedBackup = OwnedBackup,
+        Ownership = ClassifyOwnership(
+            CpuPresent, IoPresent, CpuValue, IoValue, OwnedBackup, (int)expectedCpu, (int)expectedIo),
+        QuerySucceeded = QuerySucceeded,
+        Error = Error,
+    };
+
+    /// <summary>
+    /// 所有权归类纯函数（IFEO-01）：无值 <see cref="IfeoPriorityOwnership.Missing"/>；
+    /// 有值无备份 <see cref="IfeoPriorityOwnership.Foreign"/>；有备份且两值都存在并与配置一致
+    /// <see cref="IfeoPriorityOwnership.Owned"/>；其余（值与配置不一致、非整数值、只存在一部分）为
+    /// <see cref="IfeoPriorityOwnership.Drift"/>。
+    /// </summary>
+    public static IfeoPriorityOwnership ClassifyOwnership(
+        bool cpuPresent, bool ioPresent, int? cpuValue, int? ioValue, bool ownedBackup,
+        int expectedCpu, int expectedIo)
+    {
+        if (!cpuPresent && !ioPresent)
+        {
+            return IfeoPriorityOwnership.Missing;
+        }
+
+        if (!ownedBackup)
+        {
+            return IfeoPriorityOwnership.Foreign;
+        }
+
+        return cpuPresent && cpuValue == expectedCpu && ioPresent && ioValue == expectedIo
+            ? IfeoPriorityOwnership.Owned
+            : IfeoPriorityOwnership.Drift;
+    }
 }

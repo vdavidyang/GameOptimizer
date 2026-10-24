@@ -27,9 +27,12 @@ public sealed partial class GamePriorityItem : ObservableObject
     [ObservableProperty]
     public partial string StateText { get; set; } = "未查询";
 
-    /// <summary>开关显示的 IFEO 真实写入状态；回填由 ViewModel 比对后忽略。</summary>
+    /// <summary>开关显示的本工具 IFEO 写入状态；外部写入（Foreign）显示为关。</summary>
     [ObservableProperty]
     public partial bool PriorityOn { get; set; }
+
+    /// <summary>最近一次状态回填的所有权归类（IFEO-01）：接管提示与状态文本的依据；仅由 ViewModel 回填。</summary>
+    public IfeoPriorityOwnership Ownership { get; internal set; } = IfeoPriorityOwnership.Missing;
 
     /// <summary>回填被忽略时强制通知，让控件回到与系统一致的显示。</summary>
     public void RefreshBinding() => OnPropertyChanged(nameof(PriorityOn));
@@ -138,18 +141,31 @@ public partial class GamePriorityViewModel : ObservableObject
         {
             item.StateText = "未查询";
             item.PriorityOn = false;
+            item.Ownership = IfeoPriorityOwnership.Missing;
         }
         else if (!state.QuerySucceeded)
         {
             item.StateText = "查询失败";
             item.PriorityOn = false;
+            item.Ownership = IfeoPriorityOwnership.Missing;
         }
         else
         {
-            item.StateText = state.On ? "已写入 IFEO" : "未写入";
+            // IFEO-01：未归类的状态不应到达界面（状态用例已归类）；防御折算为未写入。
+            item.Ownership = state.Ownership ?? IfeoPriorityOwnership.Missing;
+            item.StateText = DescribeOwnership(item.Ownership);
             item.PriorityOn = state.On;
         }
     }
+
+    /// <summary>IFEO 所有权状态文本（IFEO-01）：外部值不显示为"本工具已写入"，漂移明示与当前配置不一致。</summary>
+    private static string DescribeOwnership(IfeoPriorityOwnership ownership) => ownership switch
+    {
+        IfeoPriorityOwnership.Owned => "已写入 IFEO",
+        IfeoPriorityOwnership.Drift => "已写入 IFEO（与当前配置不一致）",
+        IfeoPriorityOwnership.Foreign => "外部写入（非本工具）",
+        _ => "未写入",
+    };
 
     // ---- 单游戏开关（页面 Toggled 事件转发；回填期间忽略） ----
 
@@ -166,9 +182,13 @@ public partial class GamePriorityViewModel : ObservableObject
         {
             if (enabled)
             {
+                // IFEO-01：覆盖外部写入的值属于"接管"——SetPriority 会先把外部原值记入快照备份，明确告诉用户可恢复。
+                var takeover = item.Ownership == IfeoPriorityOwnership.Foreign;
                 var result = await Task.Run(() => _priorities.SetSingle(item.Definition));
                 LastMessage = result.Status == OperationStatus.Succeeded
-                    ? $"已写入 {item.DisplayName} 的 CPU/I/O 优先级"
+                    ? takeover
+                        ? $"已接管 {item.DisplayName} 的 IFEO 优先级（外部原值已备份，可随时恢复）"
+                        : $"已写入 {item.DisplayName} 的 CPU/I/O 优先级"
                     : $"写入失败：{item.DisplayName} —— {result.Message}";
             }
             else

@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **IFEO priority status no longer confuses "a value exists" with "this tool wrote
+  it" (engineering review IFEO-01)**: the per-game status returned `On=true`
+  whenever either `CpuPriorityClass` or `IoPriority` existed — including values
+  written by other tools or by hand — while the restore path correctly returned
+  `NotOwned` for exactly those values, so the UI showed "written" and the switch
+  silently did nothing. The adapter now reports live facts only (presence and
+  actual value of the two target values — non-integer values report presence
+  without a comparable value — plus whether a `PerfOptionsBackup` snapshot
+  exists), and the Core status use case classifies every game against the
+  current configuration as `Missing` / `Owned` / `Drift` / `Foreign`: a value
+  present without a backup is `Foreign` even when it numerically matches the
+  configuration, is displayed as "外部写入（非本工具）" with the switch off, and is
+  never deleted (the `NotOwned` semantics are unchanged). A tool-written value
+  that no longer matches the configuration (or only partly exists, or is not an
+  integer) is `Drift` and is labelled "与当前配置不一致"; converging it reuses the
+  existing switch and "write all" actions. Flipping the switch over a foreign
+  value is a takeover — the pre-write snapshot records the foreign originals
+  (value and registry kind) and restore puts them back byte-exact, after which
+  the state returns to Foreign — and the page message says so. Covered by 20
+  net new deterministic cases (Windows: fact reporting, foreign/removed-value
+  `On=false`, non-integer presence, the takeover snapshot-restore round trip;
+  Core: the ten-row classification matrix plus service-level classification;
+  App: foreign rendering, takeover wording, takeover-restore loop, drift
+  rendering, status-page labels); real-registry takeover and foreign-value
+  evidence stays with the isolated VM (open-risk item 24). (2026-10-24)
 - **The power-plan runner no longer deadlocks on stderr, no longer orphans a
   timed-out child, decodes output with the system OEM code page, and applies
   settings in-process (engineering review PWR-02)**: `PowerCfgRunner` read only

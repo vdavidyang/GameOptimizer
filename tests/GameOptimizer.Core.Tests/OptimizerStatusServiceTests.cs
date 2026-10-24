@@ -5,7 +5,7 @@ using Xunit;
 
 namespace GameOptimizer.Core.Tests;
 
-/// <summary>状态用例编排测试：用假检查器验证分节隔离、汇总逻辑，不触碰系统。</summary>
+/// <summary>状态用例编排测试：用假检查器验证分节隔离、汇总逻辑与 IFEO 所有权归类（IFEO-01），不触碰系统。</summary>
 public sealed class OptimizerStatusServiceTests
 {
     private sealed class FakeWmiInspector(Func<string, string, WmiSubscriptionState> impl) : IWmiSubscriptionInspector
@@ -43,6 +43,31 @@ public sealed class OptimizerStatusServiceTests
         AntiCheat = [new AntiCheatDefinition { Name = "反作弊", Process = "ac.exe", Priority = AntiCheatPriority.Idle }],
     };
 
+    /// <summary>现网事实：本工具已写入两值（有备份，On=true）。</summary>
+    private static GamePriorityStatus OwnedFacts(string process, CpuPriority cpu, IoPriority io) => new()
+    {
+        Process = process,
+        CpuPresent = true,
+        IoPresent = true,
+        CpuValue = (int)cpu,
+        IoValue = (int)io,
+        OwnedBackup = true,
+    };
+
+    /// <summary>现网事实：外部写入的两值（无备份 → Foreign；IFEO-01）。</summary>
+    private static GamePriorityStatus ForeignFacts(string process, CpuPriority cpu, IoPriority io) => new()
+    {
+        Process = process,
+        CpuPresent = true,
+        IoPresent = true,
+        CpuValue = (int)cpu,
+        IoValue = (int)io,
+        OwnedBackup = false,
+    };
+
+    /// <summary>现网事实：两值都不存在。</summary>
+    private static GamePriorityStatus AbsentFacts(string process) => new() { Process = process };
+
     [Fact]
     public void GetStatus_CompleteSubscriptions_ReportedOn()
     {
@@ -58,7 +83,7 @@ public sealed class OptimizerStatusServiceTests
         var service = new OptimizerStatusService(
             new FakeWmiInspector(Complete),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = true, Guid = "0b7ba5e7-0000-0000-0000-000000000000", IsActive = true }),
-            new FakePriorityInspector(p => new GamePriorityStatus { Process = p, On = true }),
+            new FakePriorityInspector(p => OwnedFacts(p, CpuPriority.High, IoPriority.High)),
             new FixedStore(TestSettings));
 
         var status = service.GetStatus(StatusRequest.Default);
@@ -79,7 +104,7 @@ public sealed class OptimizerStatusServiceTests
         var service = new OptimizerStatusService(
             new FakeWmiInspector(Throwing),
             new FakePowerPlanInspector(() => throw new InvalidOperationException("powercfg 失败")),
-            new FakePriorityInspector(p => new GamePriorityStatus { Process = p, On = false }),
+            new FakePriorityInspector(AbsentFacts),
             new FixedStore(TestSettings));
 
         var status = service.GetStatus(new StatusRequest { IncludeGamePriorities = true });
@@ -110,7 +135,7 @@ public sealed class OptimizerStatusServiceTests
         var service = new OptimizerStatusService(
             new FakeWmiInspector(NoBinding),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = false }),
-            new FakePriorityInspector(_ => new GamePriorityStatus { Process = "?", On = false }),
+            new FakePriorityInspector(AbsentFacts),
             new FixedStore(TestSettings));
 
         var status = service.GetStatus(StatusRequest.Default);
@@ -126,8 +151,8 @@ public sealed class OptimizerStatusServiceTests
             new FakeWmiInspector((f, c) => new WmiSubscriptionState { FilterName = f, ConsumerName = c }),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = false }),
             new FakePriorityInspector(p => p == "game1.exe"
-                ? new GamePriorityStatus { Process = p, On = true }
-                : new GamePriorityStatus { Process = p, On = false }),
+                ? OwnedFacts(p, CpuPriority.High, IoPriority.High)
+                : AbsentFacts(p)),
             new FixedStore(TestSettings));
 
         var status = service.GetStatus(new StatusRequest { IncludeGamePriorities = true });
@@ -142,7 +167,7 @@ public sealed class OptimizerStatusServiceTests
         var service = new OptimizerStatusService(
             new FakeWmiInspector((f, c) => new WmiSubscriptionState { FilterName = f, ConsumerName = c }),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = false }),
-            new FakePriorityInspector(_ => new GamePriorityStatus { Process = "?", On = false }),
+            new FakePriorityInspector(AbsentFacts),
             new FixedStore(DefaultSettings.Create(), SettingsSource.Defaults, SettingsLoadOutcome.Missing));
 
         var status = service.GetStatus(StatusRequest.Default);
@@ -153,5 +178,70 @@ public sealed class OptimizerStatusServiceTests
         // FixedStore 不带 reason；JsonGameSettingsStore 的回退原因在存储测试中覆盖
         Assert.Equal(12, status.GameListCount);
         Assert.Equal(12, status.Games.Count);
+    }
+
+    // ---- IFEO-01：所有权归类（Owned / Drift / Foreign / Missing）----
+
+    /// <summary>归类纯函数矩阵：无值 Missing；有值无备份 Foreign；有备份且两值与配置一致 Owned；其余 Drift。</summary>
+    [Theory]
+    [InlineData(false, false, null, null, false, IfeoPriorityOwnership.Missing)]  // 无值无备份
+    [InlineData(false, false, null, null, true, IfeoPriorityOwnership.Missing)]    // 无值（备份残留，现网已被外部清空）
+    [InlineData(true, true, 3, 3, false, IfeoPriorityOwnership.Foreign)]           // 有值无备份（值与配置一致也不算本工具写入）
+    [InlineData(true, false, 3, null, false, IfeoPriorityOwnership.Foreign)]       // 单值无备份同样外部
+    [InlineData(true, true, 3, 3, true, IfeoPriorityOwnership.Owned)]              // 有备份且两值与配置一致
+    [InlineData(true, true, 2, 3, true, IfeoPriorityOwnership.Drift)]              // CPU 值与配置不一致
+    [InlineData(true, true, 3, 2, true, IfeoPriorityOwnership.Drift)]              // Io 值与配置不一致
+    [InlineData(true, false, 3, null, true, IfeoPriorityOwnership.Drift)]          // 有备份但只剩一个值
+    [InlineData(false, true, null, 2, true, IfeoPriorityOwnership.Drift)]          // 有备份但只剩 Io 值
+    [InlineData(true, true, null, 3, true, IfeoPriorityOwnership.Drift)]           // 值为非整数类型，不可比
+    public void ClassifyOwnership_SeparatesOwnedFromDriftForeignMissing(
+        bool cpuPresent, bool ioPresent, int? cpuValue, int? ioValue, bool ownedBackup,
+        IfeoPriorityOwnership expected)
+    {
+        Assert.Equal(
+            expected,
+            GamePriorityStatus.ClassifyOwnership(cpuPresent, ioPresent, cpuValue, ioValue, ownedBackup, expectedCpu: 3, expectedIo: 3));
+    }
+
+    /// <summary>状态用例按当前配置归类：一致 Owned，不一致 Drift（IFEO-01）。</summary>
+    [Fact]
+    public void GetStatus_GamePriorities_ClassifiedAgainstCurrentConfig()
+    {
+        var service = new OptimizerStatusService(
+            new FakeWmiInspector((f, c) => new WmiSubscriptionState { FilterName = f, ConsumerName = c }),
+            new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = false }),
+            new FakePriorityInspector(p => p switch
+            {
+                // game1 配置 High/High：现网两值一致 → Owned
+                "game1.exe" => OwnedFacts(p, CpuPriority.High, IoPriority.High),
+                // game2 配置 Normal/Low：现网 AboveNormal/Normal → Drift
+                "game2.exe" => OwnedFacts(p, CpuPriority.AboveNormal, IoPriority.Normal),
+                _ => AbsentFacts(p),
+            }),
+            new FixedStore(TestSettings));
+
+        var status = service.GetStatus(new StatusRequest { IncludeGamePriorities = true });
+
+        Assert.Equal(IfeoPriorityOwnership.Owned, status.GamePriorities.Single(p => p.Process == "game1.exe").Ownership);
+        Assert.Equal(IfeoPriorityOwnership.Drift, status.GamePriorities.Single(p => p.Process == "game2.exe").Ownership);
+    }
+
+    /// <summary>外部值即使与配置一致也不算本工具写入（所有权看备份，不看值）：开关回填为关（IFEO-01）。</summary>
+    [Fact]
+    public void GetStatus_GamePriorities_ForeignValuesNeverCountAsOwned()
+    {
+        var service = new OptimizerStatusService(
+            new FakeWmiInspector((f, c) => new WmiSubscriptionState { FilterName = f, ConsumerName = c }),
+            new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = false }),
+            new FakePriorityInspector(p => ForeignFacts(p, CpuPriority.High, IoPriority.High)),
+            new FixedStore(TestSettings));
+
+        var status = service.GetStatus(new StatusRequest { IncludeGamePriorities = true });
+
+        Assert.All(status.GamePriorities, p =>
+        {
+            Assert.Equal(IfeoPriorityOwnership.Foreign, p.Ownership);
+            Assert.False(p.On);
+        });
     }
 }

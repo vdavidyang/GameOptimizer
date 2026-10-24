@@ -14,7 +14,7 @@ public interface IPowerPlanInspector
     PowerPlanStatus GetStatus();
 }
 
-/// <summary>查询进程的 IFEO 优先级写入状态。实现位于 GameOptimizer.Windows。</summary>
+/// <summary>查询进程的 IFEO 优先级现网事实（两值存在性 / 实际值 / 本工具备份存在性）。实现位于 GameOptimizer.Windows；所有权归类（Owned / Drift / Foreign / Missing）由 Core 用例按当前配置比对（IFEO-01）。</summary>
 public interface IProcessPriorityInspector
 {
     GamePriorityStatus GetPriorityState(string processName);

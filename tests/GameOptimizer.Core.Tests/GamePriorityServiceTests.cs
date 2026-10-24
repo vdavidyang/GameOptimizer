@@ -29,8 +29,19 @@ public sealed class GamePriorityServiceTests
             return OnRemove(processName);
         }
 
-        public GamePriorityStatus GetPriorityState(string processName) =>
-            new() { Process = processName, On = SetCalls.Any(c => c.StartsWith(processName + ":", StringComparison.Ordinal)) };
+        public GamePriorityStatus GetPriorityState(string processName)
+        {
+            var written = SetCalls.Any(c => c.StartsWith(processName + ":", StringComparison.Ordinal));
+            return new GamePriorityStatus
+            {
+                Process = processName,
+                CpuPresent = written,
+                IoPresent = written,
+                CpuValue = written ? (int)CpuPriority.High : null,
+                IoValue = written ? (int)IoPriority.Normal : null,
+                OwnedBackup = written,
+            };
+        }
 
         public IReadOnlyList<string> GetBackedUpProcessNames() => RemoveCalls.ToList();
     }

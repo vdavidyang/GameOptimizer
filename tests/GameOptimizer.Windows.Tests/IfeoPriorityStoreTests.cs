@@ -141,13 +141,30 @@ public sealed class IfeoPriorityStoreTests
         Assert.False(state.On);
     }
 
-    /// <summary>任一目标值存在即视为已写入；两值皆无（含空 PerfOptions 键）视为未写入。</summary>
+    // ---- 现网事实与所有权（IFEO-01）----
+
+    /// <summary>本工具写入后的现网事实：两值存在、实际值与备份存在性齐全，On 为真。</summary>
+    [Fact]
+    public void GetPriorityState_AfterSetPriority_ReportsFactsAndOwnedBackup()
+    {
+        Assert.True(_store.SetPriority("game.exe", CpuPriority.High, IoPriority.Normal).Succeeded);
+
+        var state = _store.GetPriorityState("game.exe");
+
+        Assert.True(state.CpuPresent);
+        Assert.True(state.IoPresent);
+        Assert.Equal((int)CpuPriority.High, state.CpuValue);
+        Assert.Equal((int)IoPriority.Normal, state.IoValue);
+        Assert.True(state.OwnedBackup);
+        Assert.True(state.On);
+    }
+
+    /// <summary>外部写入（无备份）：事实照报，但不属于本工具——On 为假，不再显示为"已写入"（IFEO-01）。</summary>
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, true)]
-    [InlineData(false, true, true)]
-    [InlineData(true, true, true)]
-    public void GetPriorityState_EitherOwnedValuePresent_IsOn(bool cpuPresent, bool ioPresent, bool expectedOn)
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void GetPriorityState_ForeignValues_FactsReportedWithoutOwnedBackup(bool cpuPresent, bool ioPresent)
     {
         using (var perf = _registry.CreateSubKey(PerfPath("game.exe"), writable: true))
         {
@@ -162,7 +179,126 @@ public sealed class IfeoPriorityStoreTests
             }
         }
 
-        Assert.Equal(expectedOn, _store.GetPriorityState("game.exe").On);
+        var state = _store.GetPriorityState("game.exe");
+
+        Assert.Equal(cpuPresent, state.CpuPresent);
+        Assert.Equal(ioPresent, state.IoPresent);
+        Assert.False(state.OwnedBackup);
+        Assert.False(state.On);
+    }
+
+    /// <summary>备份存在但现网值被外部清空：On 为假（移除入口按备份仍可用）。</summary>
+    [Fact]
+    public void GetPriorityState_OwnedBackupWithValuesRemovedExternally_NotOn()
+    {
+        Assert.True(_store.SetPriority("game.exe", CpuPriority.High, IoPriority.Normal).Succeeded);
+        using (var perf = _registry.OpenSubKey(PerfPath("game.exe"), writable: true))
+        {
+            perf!.DeleteValue("CpuPriorityClass", throwOnMissingValue: false);
+            perf.DeleteValue("IoPriority", throwOnMissingValue: false);
+        }
+
+        var state = _store.GetPriorityState("game.exe");
+
+        Assert.False(state.CpuPresent);
+        Assert.False(state.IoPresent);
+        Assert.True(state.OwnedBackup);
+        Assert.False(state.On);
+    }
+
+    /// <summary>非整数值（字符串等）：只记存在性，值按不可比处理（Core 归类为 Drift）。</summary>
+    [Fact]
+    public void GetPriorityState_NonIntegerValue_PresentButValueNotComparable()
+    {
+        using (var perf = _registry.CreateSubKey(PerfPath("game.exe"), writable: true))
+        {
+            perf.SetValue("CpuPriorityClass", "2", RegistryValueKind.String);
+        }
+
+        var state = _store.GetPriorityState("game.exe");
+
+        Assert.True(state.CpuPresent);
+        Assert.Null(state.CpuValue);
+    }
+
+    /// <summary>值事实纯函数：DWord 报实际值，字符串等其他类型只报存在性，缺失值报不存在。</summary>
+    [Fact]
+    public void ReadValueFact_MapsPresenceAndIntegerValueOnly()
+    {
+        using var perf = _registry.CreateSubKey(PerfPath("game.exe"), writable: true);
+        perf.SetValue("CpuPriorityClass", 2, RegistryValueKind.DWord);
+        perf.SetValue("IoPriority", "1", RegistryValueKind.String);
+
+        var cpu = IfeoPriorityStore.ReadValueFact(perf, "CpuPriorityClass");
+        Assert.True(cpu.Present);
+        Assert.Equal(2, cpu.Value);
+
+        var io = IfeoPriorityStore.ReadValueFact(perf, "IoPriority");
+        Assert.True(io.Present);
+        Assert.Null(io.Value);
+
+        var absent = IfeoPriorityStore.ReadValueFact(perf, "Missing");
+        Assert.False(absent.Present);
+        Assert.Null(absent.Value);
+    }
+
+    /// <summary>
+    /// 接管验收（IFEO-01）：对外部值写入时快照记录外部原值与类型；移除后逐字还原外部原值
+    /// （他人内容保留、备份清理），随后回到"值在、备份不在"的外部状态。
+    /// </summary>
+    [Fact]
+    public void TakeOver_ForeignValues_BackupRecordsOriginalsAndRemovalRestoresThem()
+    {
+        using (var processKey = _registry.CreateSubKey(ProcessPath("game.exe"), writable: true))
+        {
+            processKey.SetValue("GlobalFlag", 0x100, RegistryValueKind.DWord);
+            using var perf = processKey.CreateSubKey("PerfOptions", writable: true);
+            perf.SetValue("CpuPriorityClass", 2, RegistryValueKind.DWord);
+            perf.SetValue("IoPriority", "1", RegistryValueKind.String);
+        }
+
+        // 接管：写入覆盖外部值，快照记录外部原值（含类型）。
+        Assert.True(_store.SetPriority("game.exe", CpuPriority.Realtime, IoPriority.VeryLow).Succeeded);
+        using (var backup = Open($@"{BackupRoot}\game.exe"))
+        {
+            Assert.NotNull(backup);
+            Assert.Equal(1, (int)backup!.GetValue("CpuExists")!);
+            Assert.Equal(2, (int)backup.GetValue("CpuValue")!);
+            Assert.Equal("DWord", backup.GetValue("CpuKind"));
+            Assert.Equal(1, (int)backup.GetValue("IoExists")!);
+            Assert.Equal("1", backup.GetValue("IoValue"));
+            Assert.Equal("String", backup.GetValue("IoKind"));
+        }
+
+        using (var perf = Open(PerfPath("game.exe")))
+        {
+            Assert.Equal((int)CpuPriority.Realtime, (int)perf!.GetValue("CpuPriorityClass")!);
+        }
+
+        // 恢复：外部原值逐字还原（类型精确），他人内容保留，备份清理。
+        Assert.Equal(PriorityRemovalStatus.Removed, _store.RemovePriority("game.exe").Status);
+        using (var perf = Open(PerfPath("game.exe")))
+        {
+            Assert.NotNull(perf);
+            Assert.Equal(2, (int)perf!.GetValue("CpuPriorityClass")!);
+            Assert.Equal(RegistryValueKind.DWord, perf.GetValueKind("CpuPriorityClass"));
+            Assert.Equal("1", perf.GetValue("IoPriority"));
+            Assert.Equal(RegistryValueKind.String, perf.GetValueKind("IoPriority"));
+        }
+
+        using (var process = Open(ProcessPath("game.exe")))
+        {
+            Assert.Equal(0x100, (int)process!.GetValue("GlobalFlag")!);
+        }
+
+        Assert.Null(Open($@"{BackupRoot}\game.exe"));
+
+        // 接管并恢复后回到外部状态：现网值在、备份不在（Core 归类为 Foreign，开关显示为关）。
+        var state = _store.GetPriorityState("game.exe");
+        Assert.True(state.CpuPresent);
+        Assert.True(state.IoPresent);
+        Assert.False(state.OwnedBackup);
+        Assert.False(state.On);
     }
 
     // ---- 全链路：还原 → 备份清理 ----

@@ -96,7 +96,10 @@ internal static class Program
                 case "ifeo-state":
                 {
                     var state = new IfeoPriorityStore().GetPriorityState(args[1]);
-                    Console.WriteLine($"ifeo-state: Process={state.Process} On={state.On} QuerySucceeded={state.QuerySucceeded} Error={state.Error}");
+                    Console.WriteLine(
+                        $"ifeo-state: Process={state.Process} On={state.On} CpuPresent={state.CpuPresent} CpuValue={state.CpuValue?.ToString() ?? "-"} "
+                        + $"IoPresent={state.IoPresent} IoValue={state.IoValue?.ToString() ?? "-"} OwnedBackup={state.OwnedBackup} "
+                        + $"QuerySucceeded={state.QuerySucceeded} Error={state.Error}");
                     return 0;
                 }
 

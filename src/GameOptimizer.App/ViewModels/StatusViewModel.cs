@@ -157,8 +157,15 @@ public partial class StatusViewModel : ObservableObject
         }
         else
         {
-            item.PriorityText = priority.On ? "已写入" : "未写入";
-            item.PriorityLevel = priority.On ? "Normal" : "Caution";
+            // IFEO-01：按所有权呈现——外部值不再显示为"已写入"，漂移明示与当前配置不一致。
+            item.PriorityText = priority.Ownership switch
+            {
+                IfeoPriorityOwnership.Owned => "已写入",
+                IfeoPriorityOwnership.Drift => "已写入（与配置不一致）",
+                IfeoPriorityOwnership.Foreign => "外部写入",
+                _ => "未写入",
+            };
+            item.PriorityLevel = priority.Ownership == IfeoPriorityOwnership.Owned ? "Normal" : "Caution";
         }
 
         return item;

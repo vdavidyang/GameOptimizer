@@ -167,13 +167,20 @@ internal sealed class FakeWmiSubscriptionManager : IWmiSubscriptionManager, IWmi
     }
 }
 
-/// <summary>内存版 IFEO 优先级存储：记录写入值，移除按所有权语义返回三态（Removed / NotOwned / Error）。</summary>
+/// <summary>
+/// 内存版 IFEO 优先级存储（IFEO-01 事实模型）：分别记录本工具写入值与外部写入值；
+/// 查询返回现网事实（两值存在性 / 实际值 / 备份存在性），移除按所有权语义返回三态
+/// （Removed / NotOwned / Error）。接管（对外部值写入）会把外部原值记入备份，移除时还原 ——
+/// 与真实实现的快照-恢复语义一致。
+/// </summary>
 internal sealed class FakeProcessPriorityStore : IProcessPriorityStore
 {
     private sealed record WrittenValue(CpuPriority Cpu, IoPriority Io);
 
     private readonly object _lock = new();
     private readonly Dictionary<string, WrittenValue> _written = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, WrittenValue> _foreign = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, WrittenValue> _backedUpForeign = new(StringComparer.OrdinalIgnoreCase);
 
     public string? SetError { get; set; }
     public string? RemoveError { get; set; }
@@ -187,6 +194,15 @@ internal sealed class FakeProcessPriorityStore : IProcessPriorityStore
     public List<(string Process, CpuPriority Cpu, IoPriority Io)> SetCalls { get; } = [];
     public List<string> RemoveCalls { get; } = [];
 
+    /// <summary>播种外部写入的现网值（无本工具备份 → Foreign；IFEO-01 场景）。</summary>
+    public void SeedForeign(string processName, CpuPriority cpu = CpuPriority.Normal, IoPriority io = IoPriority.Normal)
+    {
+        lock (_lock)
+        {
+            _foreign[processName] = new WrittenValue(cpu, io);
+        }
+    }
+
     public OperationResult SetPriority(string processName, CpuPriority cpu, IoPriority io)
     {
         SetCalls.Add((processName, cpu, io));
@@ -197,6 +213,12 @@ internal sealed class FakeProcessPriorityStore : IProcessPriorityStore
 
         lock (_lock)
         {
+            // 接管：外部原值进备份（真实实现由 PerfOptionsBackup 记录，移除时精确还原）。
+            if (_foreign.Remove(processName, out var foreign))
+            {
+                _backedUpForeign[processName] = foreign;
+            }
+
             _written[processName] = new WrittenValue(cpu, io);
         }
 
@@ -213,7 +235,18 @@ internal sealed class FakeProcessPriorityStore : IProcessPriorityStore
 
         lock (_lock)
         {
-            return _written.Remove(processName) ? PriorityRemovalResult.Removed : PriorityRemovalResult.NotOwned;
+            if (!_written.Remove(processName))
+            {
+                return PriorityRemovalResult.NotOwned;
+            }
+
+            // 接管后移除：把备份的外部原值还原为现网外部值（回到 Foreign）。
+            if (_backedUpForeign.Remove(processName, out var foreign))
+            {
+                _foreign[processName] = foreign;
+            }
+
+            return PriorityRemovalResult.Removed;
         }
     }
 
@@ -226,7 +259,19 @@ internal sealed class FakeProcessPriorityStore : IProcessPriorityStore
 
         lock (_lock)
         {
-            return new GamePriorityStatus { Process = processName, On = _written.ContainsKey(processName) };
+            // 现网值：最后一次写入（无论归属）就是现网值——本工具写入会清掉外部值，反之亦然。
+            var live = _foreign.TryGetValue(processName, out var foreign) ? foreign
+                : _written.TryGetValue(processName, out var written) ? written
+                : null;
+            return new GamePriorityStatus
+            {
+                Process = processName,
+                CpuPresent = live is not null,
+                IoPresent = live is not null,
+                CpuValue = live is null ? null : (int)live.Cpu,
+                IoValue = live is null ? null : (int)live.Io,
+                OwnedBackup = _written.ContainsKey(processName),
+            };
         }
     }
 
