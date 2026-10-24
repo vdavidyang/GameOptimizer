@@ -10,7 +10,8 @@ namespace GameOptimizer.Windows.Tests;
 
 /// <summary>
 /// P4 旧订阅迁移的真实 WMI 集成验证。含写操作（自建唯一命名的测试对象并在 finally 中清理），
-/// 按执行纪律（计划 §6：破坏性/系统级验收只在隔离环境执行）用 GAMEOPTIMIZER_ITEST=1 门控。
+/// 按执行纪律（计划 §6：破坏性/系统级验收只在隔离环境执行）用 GAMEOPTIMIZER_ITEST=1 门控；
+/// 未设置时在发现期报告为 skipped，不再以空方法计入通过（TEST-04）。
 /// 安全边界：测试订阅的 WQL 只匹配恒不存在的进程名，且消费者指向不存在的脚本，即使意外触发也无副作用。
 /// 验证内容：脚本引用识别（FindReferencing）、精确清理（Remover）、
 /// 消费者 WorkingDirectory / CommandLineTemplate 的写入与读取（Inspect 状态字段）。
@@ -31,15 +32,9 @@ public sealed class WmiMigrationIntegrationTests
 
     public WmiMigrationIntegrationTests(ITestOutputHelper output) => _output = output;
 
-    [Fact]
+    [IntegrationFact]
     public void LegacyFinder_FindsAndPreciselyRemovesScriptReferencingSubscription()
     {
-        if (!IntegrationEnabled)
-        {
-            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
-            return;
-        }
-
         var scope = new ManagementScope(@"root\subscription");
         try
         {
@@ -71,15 +66,9 @@ public sealed class WmiMigrationIntegrationTests
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public void WmiSubscriptionManager_Create_PersistsWorkingDirectoryAndIsReadBack()
     {
-        if (!IntegrationEnabled)
-        {
-            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
-            return;
-        }
-
         var callback = WorkerCallbackCommand.Create(
             @"C:\Program Files\GameOptimizer\Worker\GameOptimizer.Worker.exe",
             KnownIdentifiers.WorkerCommandOptimizeGameAffinity);
@@ -111,9 +100,6 @@ public sealed class WmiMigrationIntegrationTests
             manager.Remove(WorkingDirFilterName, WorkingDirConsumerName);
         }
     }
-
-    private static bool IntegrationEnabled =>
-        Environment.GetEnvironmentVariable("GAMEOPTIMIZER_ITEST") == "1";
 
     private static void CreateTestSubscription(ManagementScope scope, string filterName, string consumerName, string commandLine)
     {

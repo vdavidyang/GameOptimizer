@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Environment-gated integration tests now report as skipped instead of
+  falsely passing (engineering review TEST-04)**: the ten
+  `GAMEOPTIMIZER_ITEST`-gated tests in `GameOptimizer.Windows.Tests` (eight
+  read-only system checks plus two WMI-write migration checks) used to
+  `return` immediately when the gate variable was unset — the runner counted
+  them as passed, so the reported `0 skipped` never reflected that the real
+  WMI / registry / `powercfg` paths had not executed. A new
+  `IntegrationFactAttribute` (a custom xUnit `FactAttribute`) sets `Skip` at
+  discovery time when `GAMEOPTIMIZER_ITEST` is not `1`, so the report shows
+  the ten cases as skipped with the reason, and they run normally when the
+  variable is set on an isolated VM. No new package dependency (the xUnit v3
+  `Assert.Skip` route would require migrating the runner stack to
+  `xunit.v3`). The green count drops from 717 to 707 passed plus 10 skipped —
+  an accounting correction, not a coverage regression; isolated-VM batch runs
+  must set the variable and count the integration checks separately instead
+  of mixing skips into the passed total.
 - **Diagnostics report masking now covers all free text, not just the fixed
   fields (engineering review DIAG-01)**: the settings section of the copyable
   self-check report rendered `FallbackReason` and every parse `Warning`

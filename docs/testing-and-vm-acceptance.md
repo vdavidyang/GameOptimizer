@@ -10,11 +10,11 @@ GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常
 | App ViewModel 交互回归 | `tests/GameOptimizer.App.Tests` | 引用 WinUI App 工程但不实例化 XAML：内存假件驱动真实 Core 用例装配 ViewModel，确定性锁定状态回填、忙碌门控、订阅开关、一键全开/撤销、游戏编辑校验、优化事件面板的映射 / 排序 / 脱敏 / 只读边界、配置导出 / 导入的门控 / 结果文案 / 导入后订阅重建，以及自检诊断报告的渲染 / 脱敏只重画不重读 / 门控 / 零系统写（不触碰 WMI / 注册表 / powercfg） |
 | Windows 适配器测试 | `tests/GameOptimizer.Windows.Tests` | 解析、受控文件系统与进程间原语（命名互斥量：跨进程锁 / 单实例，每例独立名字、不触 WMI / 注册表 / powercfg）测试默认运行 |
 | Worker 命令路由测试 | `tests/GameOptimizer.Worker.Tests` | 确定性运行：假 `IWorkerUseCases` 与假 `IOptimizationEventLog` 注入真实 `CommandRouter`，锁定六命令 × 关键分支的退出码矩阵与"恰好一个固定命令"约定，并锁定回调结局 → 事件字段的折算（不触碰 WMI / 注册表 / powercfg / 真实进程） |
-| Windows 集成检查 | `tests/GameOptimizer.Windows.Tests` | 检查当前 Windows 环境的测试要求 `GAMEOPTIMIZER_ITEST=1`；这些是只读冒烟检查，不等于完整安装 / 升级验收 |
+| Windows 集成检查 | `tests/GameOptimizer.Windows.Tests` | 检查当前 Windows 环境的测试要求 `GAMEOPTIMIZER_ITEST=1`；未设置时在测试报告中显示为 skipped（`IntegrationFactAttribute` 发现期置 `Skip`，不混入通过数——TEST-04），设置后 10 例真实执行：`SystemIntegrationTests` 8 例是只读冒烟检查，`WmiMigrationIntegrationTests` 2 例含 WMI 写入（自建唯一命名对象并清理）；均不等于完整安装 / 升级验收 |
 | XAML 布局与真机 UI 自动化 | 未覆盖 | 页面布局、窄窗 / DPI / 高对比度仍需手工检查（见 [2026-10-06 轮 UI-01 档案](development/review-tasks/2026-10-06/UI-01.md)）；真机 UI 自动化留作 Windows CI/VM 后续工作 |
 | 安装与系统行为 | 隔离 Windows 10/11 x64 VM | 更改 WMI、IFEO、电源计划、迁移、ACL 或卸载行为时需要验证 |
 
-设置 `GAMEOPTIMIZER_ITEST=1` 前，先检查集成测试源码，并只在适合的测试机上运行。修改系统状态的验收使用可还原快照的 VM。
+设置 `GAMEOPTIMIZER_ITEST=1` 前，先检查集成测试源码，并只在适合的测试机上运行。修改系统状态的验收使用可还原快照的 VM。隔离 VM 批次运行 `dotnet test` 时把确定性用例与 10 例集成检查**分开计数**（报告中的 `skipped` 不混入通过数，未设置环境变量的运行不得记为"集成检查已执行"）。
 
 ## 仓库门禁
 
@@ -30,7 +30,8 @@ dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Rele
 dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
 dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo
 
-# 可选的只读 Windows 集成检查，仅在合适的测试机运行
+# 真实系统集成检查（8 例只读 + 2 例 WMI 写入验证），仅在隔离 VM 运行；
+# 未设置环境变量时报告为 skipped，不计入通过数
 $env:GAMEOPTIMIZER_ITEST = '1'
 dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
 Remove-Item Env:GAMEOPTIMIZER_ITEST

@@ -13,7 +13,8 @@ namespace GameOptimizer.Windows.Tests;
 /// <summary>
 /// 真实系统集成测试（只读：WMI 查询、注册表读取、powercfg /list /getactivescheme、目录路径）。
 /// 按执行纪律（计划 §6：破坏性/系统级验收只在隔离环境执行），这些测试用
-/// 环境变量 GAMEOPTIMIZER_ITEST=1 门控；未设置时自动跳过。不含任何写操作。
+/// 环境变量 GAMEOPTIMIZER_ITEST=1 门控；未设置时在发现期报告为 skipped，
+/// 不再以空方法计入通过（TEST-04）。不含任何写操作。
 /// </summary>
 public sealed class SystemIntegrationTests
 {
@@ -21,27 +22,9 @@ public sealed class SystemIntegrationTests
 
     public SystemIntegrationTests(ITestOutputHelper output) => _output = output;
 
-    private static bool IntegrationEnabled =>
-        Environment.GetEnvironmentVariable("GAMEOPTIMIZER_ITEST") == "1";
-
-    /// <summary>未显式启用集成验证时直接返回（记录跳过说明，视为通过）。</summary>
-    private void SkipIfDisabled()
-    {
-        if (!IntegrationEnabled)
-        {
-            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
-        }
-    }
-
-    [Fact]
+    [IntegrationFact]
     public void WmiSubscriptionInspector_QueriesRealSubscriptionNamespace()
     {
-        if (!IntegrationEnabled)
-        {
-            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
-            return;
-        }
-
         var inspector = new WmiSubscriptionInspector();
         var state = inspector.Inspect(
             KnownIdentifiers.AntiCheatWmiFilterName,
@@ -54,60 +37,36 @@ public sealed class SystemIntegrationTests
         _output.WriteLine($"antiCheatWmi: filter={state.FilterExists} consumer={state.ConsumerExists} binding={state.BindingExists} complete={state.IsComplete}");
     }
 
-    [Fact]
+    [IntegrationFact]
     public void PowerPlanInspector_QueriesRealPowercfg()
     {
-        if (!IntegrationEnabled)
-        {
-            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
-            return;
-        }
-
         var status = new PowerPlanInspector().GetStatus();
 
         Assert.True(status.QuerySucceeded, status.Error);
         _output.WriteLine($"powerPlan: exists={status.Exists} guid={status.Guid} active={status.IsActive}");
     }
 
-    [Fact]
+    [IntegrationFact]
     public void IfeoPriorityStore_UnknownProcess_ReturnsOff()
     {
-        if (!IntegrationEnabled)
-        {
-            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
-            return;
-        }
-
         var state = new IfeoPriorityStore().GetPriorityState("definitely-not-a-real-process.exe");
 
         Assert.True(state.QuerySucceeded, state.Error);
         Assert.False(state.On);
     }
 
-    [Fact]
+    [IntegrationFact]
     public void IfeoPriorityStore_RejectsPathLikeProcessNames()
     {
-        if (!IntegrationEnabled)
-        {
-            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
-            return;
-        }
-
         var state = new IfeoPriorityStore().GetPriorityState(@"..\evil\proc.exe");
 
         Assert.False(state.QuerySucceeded);
         Assert.NotNull(state.Error);
     }
 
-    [Fact]
+    [IntegrationFact]
     public void ProgramDataLocations_ResolvesUnderCommonApplicationData()
     {
-        if (!IntegrationEnabled)
-        {
-            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
-            return;
-        }
-
         IGameDataLocations locations = new ProgramDataLocations();
         var expectedRoot = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
 
@@ -119,30 +78,18 @@ public sealed class SystemIntegrationTests
     }
 
     /// <summary>P3 新适配器的只读集成验证（VM 上执行）：进程枚举与逻辑核心数。</summary>
-    [Fact]
+    [IntegrationFact]
     public void WindowsSystemInformation_ReturnsPositiveProcessorCount()
     {
-        if (!IntegrationEnabled)
-        {
-            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
-            return;
-        }
-
         var count = new WindowsSystemInformation().GetLogicalProcessorCount();
 
         Assert.InRange(count, 1, 4096);
         _output.WriteLine($"logical processors: {count}");
     }
 
-    [Fact]
+    [IntegrationFact]
     public void WindowsProcessController_FindsKnownProcessOrEmpty()
     {
-        if (!IntegrationEnabled)
-        {
-            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
-            return;
-        }
-
         var processes = new WindowsProcessController().FindByName("explorer");
 
         // 只断言调用成功且 PID 唯一；explorer 在最小化 VM 会话中可能不存在。
@@ -150,15 +97,9 @@ public sealed class SystemIntegrationTests
         _output.WriteLine($"explorer processes: {processes.Count}");
     }
 
-    [Fact]
+    [IntegrationFact]
     public void LoLPathProber_ProbesWithoutThrowing()
     {
-        if (!IntegrationEnabled)
-        {
-            _output.WriteLine("SKIPPED：需要 GAMEOPTIMIZER_ITEST=1（隔离环境执行）");
-            return;
-        }
-
         // 只断言多源探测不抛异常（本机是否安装 LoL 不断言）。
         var install = new LoLPathProber().FindInstallPathWithCross();
         _output.WriteLine($"lol install with Cross: {install ?? "<not found>"}");
