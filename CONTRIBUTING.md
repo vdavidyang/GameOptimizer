@@ -50,12 +50,12 @@ CI 的构建步骤单独带 `-warnaserror` 把警告折算为错误并以 `$LAST
 
 每项变更按以下顺序执行：
 
-1. 从 `main` 拉出短生命周期分支（命名见下文）
+1. 在 `main` 上直接修改（单人仓库的现行实践）；改动较大、有风险或需要隔离实验时，先拉短生命周期分支（命名见下文）
 2. 阅读 `AGENTS.md`、相关文档和架构文档（入口见 [docs/README.md](docs/README.md)）
 3. 实现改动并补充 / 更新测试；系统级行为改动先在隔离 VM 验证
 4. 迭代期运行相关模块的聚焦测试；收尾时在最终代码状态上运行一次 `dotnet build` + `dotnet test`（Release，零警告零错误）。安装包与全链路（publish + NSIS）只在发版前用 `scripts/build-winui.ps1` 验证
 5. 同步文档更新 `AGENTS.md`、`README.md`、`CHANGELOG.md` 和相关分域文档
-6. 按 Conventional Commits 提交（提交信息使用英文），完成后合并回 `main` 并删除分支
+6. 按 Conventional Commits 提交（提交信息使用英文）；若使用了分支，完成后合并回 `main` 并删除分支
 
 ## 文档地图
 
@@ -63,7 +63,7 @@ CI 的构建步骤单独带 `-warnaserror` 把警告折算为错误并以 `$LAST
 
 ## 分支规范
 
-从 `main` 拉出短生命周期分支，完成后合回 `main` 并删除分支。分支名使用清晰的短前缀：
+本仓库为单人维护，现行实践是**直接提交到 `main`**（历史保持线性）；Conventional Commits 与提交前检查清单是不变的要求。改动较大、有风险或需要隔离实验时，从 `main` 拉出短生命周期分支，完成后合回 `main` 并删除分支。分支名使用清晰的短前缀：
 
 ```text
 feature/game-edit-dialog     # 新功能
@@ -110,7 +110,7 @@ chore(ci): build the winui stack only
 - 一次 `dotnet build GameOptimizer.slnx -c Release` 与 `dotnet test GameOptimizer.slnx -c Release` 在待提交的代码状态上通过（零警告零错误）；代码未变化时不必为提交重复运行。要在本地复现 CI 的零警告机控，构建时加 `-warnaserror`
 - 触及 WMI / 注册表 / 电源计划的改动：隔离 VM 验收结果单独记录（未做时如实说明"留待隔离 VM"及原因）
 - 没有意外的 `bin/`、`obj/`、`artifacts/`、`dist/`、`temp/` 或临时日志（`pwsh scripts/check-repo-hygiene.ps1` 校验）
-- 文档和 CHANGELOG 已同步
+- 文档和 CHANGELOG 已同步；行为变更 / 功能落地时按 [dev-spec 文档事实来源](docs/dev-spec.md#文档事实来源)表同步对应分域文档——新增能力至少核对 `architecture.md`、`system-integration.md`（或 `data-and-migrations.md`）与 `troubleshooting.md`，测试计数更新 dev-spec 基线并在 `docs/development/test-baseline-history.md` 追加记录
 
 推荐流程：
 
@@ -141,4 +141,4 @@ git push
 | MINOR  | 新增功能 |
 | PATCH  | Bug修复  |
 
-发布时打 `vX.Y.Z` tag：CI 与 `scripts/build-winui.ps1` 取最新 `v*` tag（去掉 `v` 前缀）作为安装包版本，无 tag 时回退 `1.0.0`。
+发布时打 `vX.Y.Z` tag：CI 与 `scripts/build-winui.ps1` 取最新 `v*` tag（去掉 `v` 前缀）作为安装包版本，无 tag 时回退 `1.0.0`。旧版 PowerShell / WPF 时代的 `v2.x` tag 已于 2026-10-24 移除，不代表当前产品线；tag 只为当前 WinUI 3 版本线打。
