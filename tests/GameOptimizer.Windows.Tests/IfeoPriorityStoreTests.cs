@@ -10,7 +10,7 @@ namespace GameOptimizer.Windows.Tests;
 /// IfeoPriorityStore 的确定性行为测试（评审 TEST-03）：经 <see cref="IIfeoRegistryRoot"/> 接缝注入
 /// 内存注册表，在不触碰真实注册表的前提下锁定"写入 → 快照 → 还原 → 备份清理"全链路 ——
 /// 冻结的备份格式（9 值）、快照保留最初记录、无备份不动（NotOwned）、只删本工具两值
-/// （Debugger 等他人值保留）、原类型精确还原、空壳键清理范围与幂等；另锁定提取的
+/// （Debugger 等他人值保留）、原类型精确还原、空壳键清理范围与并发重建结局（IFEO-02）；另锁定提取的
 /// internal static 纯函数。真实系统行为仍由 GAMEOPTIMIZER_ITEST=1 门控的只读集成用例
 /// （SystemIntegrationTests）与隔离 VM 验收覆盖。
 /// </summary>
@@ -599,12 +599,12 @@ public sealed class IfeoPriorityStoreTests
         Assert.Equal(expected, IfeoPriorityStore.ResolveBackedUpProcessName(backupKeyName, recorded));
     }
 
-    /// <summary>仅删两值的键范围判定：只清"本工具创建（原始不存在）"的键；保留既有实现的 PerfOptions 重复尝试序列（幂等）。</summary>
+    /// <summary>仅删两值的键范围判定：只清"本工具创建（原始不存在）"的键；每路径只尝试一次（IFEO-02 去重）。</summary>
     [Theory]
     [InlineData(true, true, "")]           // 两键均原本存在：无清理范围
     [InlineData(false, true, "F")]         // PerfOptions 由本工具创建
-    [InlineData(true, false, "F,P")]       // 进程键由本工具创建（PerfOptions 补一次幂等尝试）
-    [InlineData(false, false, "F,F,P")]    // 两键均由本工具创建（保留既有重复尝试序列）
+    [InlineData(true, false, "F,P")]       // 进程键由本工具创建：先清 PerfOptions，再清进程键
+    [InlineData(false, false, "F,P")]      // 两键均由本工具创建：每路径一次（不再重复尝试 PerfOptions）
     public void GetEmptyShellCleanupPaths_CoversOnlyKeysCreatedByThisTool(
         bool perfOptionsKeyExisted, bool processKeyExisted, string expectedPathShape)
     {
@@ -617,6 +617,100 @@ public sealed class IfeoPriorityStoreTests
         var paths = IfeoPriorityStore.GetEmptyShellCleanupPaths(backup, processPath: "P", perfPath: "F");
 
         Assert.Equal(expectedPathShape, string.Join(',', paths.Select(p => p == "F" ? "F" : "P")));
+    }
+
+    // ---- 空壳删除的并发重建（IFEO-02）----
+
+    /// <summary>
+    /// 检查与删除之间他人写入子键：删除被拒按"已被他人重建"跳过——恢复结局仍为 Removed
+    /// （旧实现让异常冒到整体 catch 误报"恢复失败"），他人子键与键壳保留，备份照常清理。
+    /// </summary>
+    [Fact]
+    public void RemovePriority_SubKeyRebuiltBetweenCheckAndDelete_SkipsShellCleanupWithoutFailing()
+    {
+        Assert.True(_store.SetPriority("game.exe", CpuPriority.High, IoPriority.Normal).Succeeded);
+        var rebuilt = false;
+        _registry.BeforeDeleteSubKey = path =>
+        {
+            if (rebuilt || path != PerfPath("game.exe"))
+            {
+                return;
+            }
+
+            rebuilt = true;
+            using var child = _registry.CreateSubKey($@"{path}\ForeignChild", writable: true);
+        };
+
+        var removal = _store.RemovePriority("game.exe");
+
+        Assert.Equal(PriorityRemovalStatus.Removed, removal.Status);
+        using (var perf = Open(PerfPath("game.exe")))
+        {
+            Assert.NotNull(perf);
+            Assert.False(IfeoPriorityStore.ReadValueFact(perf!, "CpuPriorityClass").Present); // 两值已还原为不存在
+            Assert.False(IfeoPriorityStore.ReadValueFact(perf, "IoPriority").Present);
+            Assert.Equal(["ForeignChild"], perf.GetSubKeyNames()); // 他人重建的子键原样保留
+        }
+
+        using (var process = Open(ProcessPath("game.exe")))
+        {
+            Assert.NotNull(process); // 内含他人重建的 PerfOptions，进程键壳一并保留
+            Assert.Equal(["PerfOptions"], process!.GetSubKeyNames());
+        }
+
+        Assert.Null(Open($@"{BackupRoot}\game.exe"));
+        Assert.Equal(0, _registry.LiveHandleCount);
+    }
+
+    /// <summary>空壳删除结局如实细分：不存在 / 非空 / 已删除 / 并发重建四种互不混淆（IFEO-02）。</summary>
+    [Fact]
+    public void DeleteKeyIfEmpty_DistinguishesCleanupOutcomes()
+    {
+        const string root = @"SOFTWARE\GameOptimizer-IFEO02-Probe";
+        Assert.Equal(EmptyShellCleanupOutcome.AlreadyAbsent, _store.DeleteKeyIfEmpty($@"{root}\Absent"));
+
+        using (var nonEmpty = _registry.CreateSubKey($@"{root}\NonEmpty", writable: true))
+        {
+            nonEmpty.SetValue("Debugger", "windbg.exe", RegistryValueKind.String);
+        }
+
+        Assert.Equal(EmptyShellCleanupOutcome.NotEmpty, _store.DeleteKeyIfEmpty($@"{root}\NonEmpty"));
+        using (var nonEmptyAfter = Open($@"{root}\NonEmpty"))
+        {
+            Assert.NotNull(nonEmptyAfter); // 非空键不删除
+        }
+
+        using (var empty = _registry.CreateSubKey($@"{root}\Empty", writable: true))
+        {
+        }
+
+        Assert.Equal(EmptyShellCleanupOutcome.Deleted, _store.DeleteKeyIfEmpty($@"{root}\Empty"));
+        Assert.Null(Open($@"{root}\Empty"));
+
+        using (var rebuilt = _registry.CreateSubKey($@"{root}\Rebuilt", writable: true))
+        {
+        }
+
+        var injected = false;
+        _registry.BeforeDeleteSubKey = path =>
+        {
+            if (injected || path != $@"{root}\Rebuilt")
+            {
+                return;
+            }
+
+            injected = true;
+            using var child = _registry.CreateSubKey($@"{path}\Child", writable: true);
+        };
+
+        Assert.Equal(EmptyShellCleanupOutcome.RebuiltByOthers, _store.DeleteKeyIfEmpty($@"{root}\Rebuilt"));
+        using (var rebuilt = Open($@"{root}\Rebuilt"))
+        {
+            Assert.NotNull(rebuilt);
+            Assert.Equal(["Child"], rebuilt!.GetSubKeyNames());
+        }
+
+        Assert.Equal(0, _registry.LiveHandleCount);
     }
 
     // ---- 资源释放（RES-01）----
@@ -678,6 +772,9 @@ internal sealed class InMemoryRegistryRoot : IIfeoRegistryRoot
     /// <summary>当前已打开且尚未 Dispose 的键句柄数（真实 RegistryKey 句柄泄漏在此显形）。</summary>
     internal int LiveHandleCount => Volatile.Read(ref _liveHandles);
 
+    /// <summary>测试辅助：每次 DeleteSubKey 调用前触发（模拟"检查与删除之间"的并发写入，IFEO-02）。</summary>
+    internal Action<string>? BeforeDeleteSubKey { get; set; }
+
     public IRegistryKeyHandle? OpenSubKey(string path, bool writable)
     {
         var node = Navigate(path);
@@ -688,6 +785,7 @@ internal sealed class InMemoryRegistryRoot : IIfeoRegistryRoot
 
     public void DeleteSubKey(string path, bool throwOnMissingSubKey)
     {
+        BeforeDeleteSubKey?.Invoke(path);
         var (parent, name) = SplitParent(path);
         if (parent is null || !parent.Children.TryGetValue(name, out var node))
         {

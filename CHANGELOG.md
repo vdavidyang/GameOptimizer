@@ -173,6 +173,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **IFEO empty-key cleanup no longer misreports a concurrent rebuild as a
+  restore failure (engineering review IFEO-02)**: `IfeoPriorityStore` deleted an
+  empty `PerfOptions` shell by checking it and then deleting it in a separate
+  registry call. If another writer created a subkey in between,
+  `RegistryKey.DeleteSubKey` rejects the delete with
+  `InvalidOperationException`, which the top-level catch turned into an overall
+  "restore failed" even though both values had already been restored correctly.
+  The delete now catches that rejection and returns a structured
+  `EmptyShellCleanupOutcome` (`Deleted` / `AlreadyAbsent` / `NotEmpty` /
+  `RebuiltByOthers`), so a key rebuilt by others is skipped, its contents are
+  preserved, and `RemovePriority` still reports `Removed`. The cleanup path list
+  also no longer adds `PerfOptions` twice when both keys were created by this
+  tool; each path is attempted once (the duplicate pass had no locked semantics
+  and no additional effect). Covered by 2 new Windows.Tests cases (a subkey
+  created between check and delete: the outcome is a skip and the restore still
+  reports success, with the foreign subkey and shell preserved; the four
+  cleanup outcomes are asserted individually), and the existing IFEO-01
+  takeover / restore matrix is unchanged. Deterministic suite 878 → 880 passed
+  + 10 skipped. The `InvalidOperationException` contract was re-verified against
+  the real registry API on a disposable HKCU key; the concurrent window itself
+  is covered by the in-memory registry fake (no real IFEO writes on the
+  development machine).
+
 - **Consistent power-plan error channel, argument passing and startup path
   (engineering review PWR-03)**: the power-plan inspector now returns a
   structured `QuerySucceeded = false` status for a failed `powercfg /list` or

@@ -10,6 +10,22 @@ namespace GameOptimizer.Windows.SystemInterop;
 /// <summary>PerfOptions 单个注册表值的原始快照（值、类型；不存在则为 null）。</summary>
 internal sealed record RegistryValueSnapshot(object Value, RegistryValueKind Kind);
 
+/// <summary>空壳键清理结局（IFEO-02）：如实区分删除、已不存在、非空保留与"检查后删除前被他人重建"的跳过。</summary>
+internal enum EmptyShellCleanupOutcome
+{
+    /// <summary>键存在且为空壳，已删除。</summary>
+    Deleted,
+
+    /// <summary>键已不存在（被外部删除），未做任何修改。</summary>
+    AlreadyAbsent,
+
+    /// <summary>键含子键或值（非空壳），按所有权边界保留，未做任何修改。</summary>
+    NotEmpty,
+
+    /// <summary>检查后删除前他人写入子键，删除被拒；按"已被他人重建"跳过，不视为恢复失败。</summary>
+    RebuiltByOthers,
+}
+
 /// <summary>写入前记录的 PerfOptions 原始状态（键与两个目标值的存在性）。</summary>
 internal sealed record PerfOptionsSnapshot
 {
@@ -143,11 +159,12 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
             }
 
             // 仅清理本工具创建（原始不存在）的键，且只在完全为空时删除；他人内容一律保留。
+            // 并发重建（检查后删除前出现子键）由 DeleteKeyIfEmpty 按跳过区分，不折算为恢复失败（IFEO-02）。
             var processPath = $@"{IfeoRoot}\{processName}";
             var perfPath = $@"{processPath}\PerfOptions";
             foreach (var path in GetEmptyShellCleanupPaths(backup, processPath, perfPath))
             {
-                DeleteKeyIfEmpty(path);
+                _ = DeleteKeyIfEmpty(path);
             }
 
             DeleteBackupKey(processName);
@@ -197,20 +214,19 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
 
     /// <summary>
     /// 仅删两值的键范围判定：按备份记录的存在性给出 Remove 可尝试清空的键路径（有序，
-    /// 保留既有实现中 PerfOptions 的重复尝试序列；路径仅在"完全为空"时才会被删除）。
+    /// 每路径只尝试一次（IFEO-02 去重）；路径仅在"完全为空"时才会被删除）。
     /// </summary>
     internal static IReadOnlyList<string> GetEmptyShellCleanupPaths(
         PerfOptionsSnapshot backup, string processPath, string perfPath)
     {
         List<string> paths = [];
-        if (!backup.PerfOptionsKeyExists)
+        if (!backup.PerfOptionsKeyExists || !backup.ProcessKeyExists)
         {
             paths.Add(perfPath);
         }
 
         if (!backup.ProcessKeyExists)
         {
-            paths.Add(perfPath);
             paths.Add(processPath);
         }
 
@@ -430,19 +446,35 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
         }
     }
 
-    /// <summary>仅当键存在且不含任何子键与值时删除（清理本工具创建的空壳键）。</summary>
-    private void DeleteKeyIfEmpty(string path)
+    /// <summary>
+    /// 仅当键存在且不含任何子键与值时删除（清理本工具创建的空壳键）。
+    /// 检查与删除之间他人写入子键时，<see cref="IIfeoRegistryRoot.DeleteSubKey"/> 会拒绝删除；
+    /// 该竞争按"已被他人重建"跳过并返回 <see cref="EmptyShellCleanupOutcome.RebuiltByOthers"/>，
+    /// 不向上抛成整体恢复失败（IFEO-02）。
+    /// </summary>
+    internal EmptyShellCleanupOutcome DeleteKeyIfEmpty(string path)
     {
         using var key = _registry.OpenSubKey(path, writable: true);
         if (key is null)
         {
-            return;
+            return EmptyShellCleanupOutcome.AlreadyAbsent;
         }
 
-        if (IsEmptyShell(key.SubKeyCount, key.ValueCount))
+        if (!IsEmptyShell(key.SubKeyCount, key.ValueCount))
         {
-            key.Close();
+            return EmptyShellCleanupOutcome.NotEmpty;
+        }
+
+        key.Close();
+        try
+        {
             _registry.DeleteSubKey(path, throwOnMissingSubKey: false);
+            return EmptyShellCleanupOutcome.Deleted;
+        }
+        catch (InvalidOperationException)
+        {
+            // 键已含子键：检查与删除之间被他人重建 / 写入。键与其内容一律保留。
+            return EmptyShellCleanupOutcome.RebuiltByOthers;
         }
     }
 }
