@@ -28,11 +28,11 @@
 | [开发规格（dev-spec）](dev-spec.md) | 当前测试基线、文档事实来源归属、评审定案索引 | 现行 |
 | [测试基线历史](development/test-baseline-history.md) | 各次变更后的测试计数、构建门禁与"行为不变"证据 | 历史记录 |
 | [任务档案](development/review-tasks/README.md) | 工程评审任务定义与执行记录（按轮次索引） | 历史记录 |
-| [任务档案 2026-10-24](development/review-tasks/2026-10-24/INDEX.md) | 该轮任务与状态（P0 全部六项、P1 全部九项、P2 全部五项与功能候选 FEAT-05 / FEAT-06 已完成；完成状态以索引表为准） | 历史记录 |
+| [任务档案 2026-10-24](development/review-tasks/2026-10-24/INDEX.md) | 该轮任务与状态（P0 全部六项、P1 全部九项、P2 全部五项与功能候选 FEAT-05 / FEAT-06 / FEAT-07 已完成；完成状态以索引表为准） | 历史记录 |
 | [任务档案 2026-10-07](development/review-tasks/2026-10-07/INDEX.md) | 该轮任务与状态（P1 / P2 全部完成，COPY-01 维持挂起） | 历史记录 |
 | [任务档案 2026-10-06](development/review-tasks/2026-10-06/INDEX.md) | 该轮任务与状态（10 项；VM-01 验收见验收记录） | 历史记录 |
 | [开放风险登记表](development/open-risks.md) | 条件触发与已接受风险的统一检索面 | 现行 |
-| [工程评审执行计划 2026-10-24](engineering-review-execution-plan-2026-10-24.md) | 本轮 P0/P1/P2 问题、执行顺序与三项功能候选 | 现行 |
+| [工程评审执行计划 2026-10-24](archive/engineering-review-execution-plan-2026-10-24.md) | 评审结论、优先级矩阵、执行顺序与剩余风险（轮次骨架） | 已归档 |
 | [工程评审执行计划 2026-10-07](archive/engineering-review-execution-plan-2026-10-07.md) | 评审结论、优先级矩阵、执行顺序与剩余风险（轮次骨架） | 已归档 |
 | [工程评审执行计划 2026-10-06](archive/engineering-review-execution-plan-2026-10-06.md) | 评审结论、优先级矩阵、候选功能与剩余风险（轮次骨架） | 已归档 |
 | [重构执行计划](archive/refactor-execution-plan.md) | P0–P6 的重构方案与阶段划分（文内路径为归档前布局） | 已归档 |
