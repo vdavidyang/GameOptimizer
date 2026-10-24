@@ -84,6 +84,41 @@ public sealed class PowerCfgRunnerTests
     }
 
     [Fact]
+    public void Run_Timeout_DrainsOutputProducedBeforeKill()
+    {
+        // 先写 stderr 标记再挂起：超时杀树后仍须把已产生的尾部输出带回（PWR-03 排空收尾）。
+        var run = PowerCfgRunner.Run(
+            "cmd.exe",
+            "/c \"echo timeout-tail 1>&2 & ping -n 60 127.0.0.1 >nul\"",
+            timeoutMilliseconds: 1_500);
+
+        Assert.NotNull(run.Error);
+        Assert.Contains("已终止进程树", run.Error);
+        Assert.Contains("timeout-tail", run.StandardError);
+    }
+
+    [Fact]
+    public void ExecutablePath_IsRootedSystem32PowerCfg()
+    {
+        var path = PowerCfgRunner.ExecutablePath;
+
+        Assert.True(Path.IsPathRooted(path), path);
+        Assert.Equal("powercfg.exe", Path.GetFileName(path), ignoreCase: true);
+        Assert.Equal("System32", Path.GetFileName(Path.GetDirectoryName(path)), ignoreCase: true);
+        Assert.True(File.Exists(path), path);
+    }
+
+    [Fact]
+    public void Run_ArgumentListOverload_PassesArgumentsAndReturnsOutput()
+    {
+        var run = PowerCfgRunner.Run("cmd.exe", ["/c", "echo arg-list-ok"], PowerCfgRunner.TimeoutMilliseconds);
+
+        Assert.Null(run.Error);
+        Assert.Equal(0, run.ExitCode);
+        Assert.Contains("arg-list-ok", run.Output);
+    }
+
+    [Fact]
     public void Run_MissingExecutable_Throws()
     {
         // 启动失败保持既有契约：异常上抛，由调用方折算为失败（电源计划用例的补偿路径依赖它）。

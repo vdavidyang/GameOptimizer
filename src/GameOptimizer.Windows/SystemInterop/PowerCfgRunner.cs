@@ -14,9 +14,13 @@ namespace GameOptimizer.Windows.SystemInterop;
 internal sealed record PowerCfgRunResult(int ExitCode, string Output, string StandardError, string? Error = null, int ProcessId = 0);
 
 /// <summary>
-/// powercfg 子进程运行器（PWR-02）：
+/// powercfg 子进程运行器（PWR-02 / PWR-03）：
+/// - **以固定全路径启动** <c>%WINDIR%\System32\powercfg.exe</c>，不按 PATH 解析 —— 维护 / 卸载以管理员或 SYSTEM
+///   运行，工作目录与 PATH 均不可信，无路径的文件名可能被同名程序劫持；
+/// - 参数经 <see cref="ProcessStartInfo.ArgumentList"/> 逐项传递，不做手工引号拼接 ——
+///   方案名含 <c>"</c> 时不会被拆成多个参数或截断；
 /// - stdout / stderr 双管道异步排空 —— 旧实现只读 stdout，stderr 只重定向不读取，撑满管道缓冲即死锁；
-/// - 超时强制结束整个进程树并返回明确错误 —— 旧实现忽略 <c>WaitForExit</c> 返回值，
+/// - 超时强制结束整个进程树、等待退出并**排空输出回调**后返回明确错误 —— 旧实现忽略 <c>WaitForExit</c> 返回值，
 ///   超时后读 <c>ExitCode</c> 抛异常、子进程残留，电源计划可能停在半创建状态；
 /// - 输出按**系统** OEM 代码页解码（<c>GetOEMCP</c>，由"非 Unicode 程序的语言"决定），与用户文化无关 ——
 ///   旧实现按 <c>CurrentCulture</c> 取页，SYSTEM / 服务的当前文化常为 en-US（OEM 437），
@@ -27,23 +31,65 @@ internal static class PowerCfgRunner
     /// <summary>单次 powercfg 的最长等待：超时即终止进程树（正常调用远低于该值）。</summary>
     public const int TimeoutMilliseconds = 30_000;
 
+    /// <summary>
+    /// powercfg 的固定全路径（<c>%WINDIR%\System32\powercfg.exe</c>，由 <see cref="Environment.SpecialFolder.System"/>
+    /// 取得 System32 目录）：生产路径不依赖 PATH，也不依赖当前工作目录（PWR-03）。
+    /// </summary>
+    internal static string ExecutablePath { get; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "powercfg.exe");
+
     /// <summary>系统 OEM 代码页（GetOEMCP 的原始值；测试锁定"取系统页而非用户文化页"）。</summary>
     internal static uint OemCodePage { get; } = GetOemCodePageSafe();
 
     /// <summary>系统 OEM 代码页对应的编码（注册 CodePages provider + 替换兜底，首次访问时解析一次）。</summary>
     internal static Encoding ConsoleEncoding { get; } = ResolveConsoleEncoding();
 
-    /// <summary>运行 powercfg 并返回（退出码, stdout, stderr）；进程无法启动时抛异常（与既有契约一致）。</summary>
-    public static PowerCfgRunResult Run(string arguments) =>
-        Run(PowerCfgFileName, arguments, TimeoutMilliseconds);
+    /// <summary>以固定全路径运行 powercfg（参数逐项传递）；进程无法启动时抛异常（与既有契约一致）。</summary>
+    public static PowerCfgRunResult Run(IReadOnlyList<string> arguments) =>
+        Run(ExecutablePath, arguments, TimeoutMilliseconds);
 
-    /// <summary>测试接缝：注入可执行文件与超时，用真实子进程确定性构造 stderr 洪水 / 超时场景（不触真实 powercfg）。</summary>
+    /// <summary>
+    /// powercfg 失败文本（null = 成功）：运行层失败（超时 / 无法启动 / 未退出）与退出码非 0 收敛为同一形态，
+    /// stderr 非空时并入详情。适配器与状态检查器共用这一份判定（PWR-03），不再各自重复样板。
+    /// </summary>
+    internal static string? DescribeFailure(PowerCfgRunResult run, string command) =>
+        run.Error is not null
+            ? $"powercfg {command} 未能执行：{run.Error}"
+            : run.ExitCode != 0
+                ? $"powercfg {command} 退出码 {run.ExitCode}{StderrSuffix(run)}"
+                : null;
+
+    /// <summary>stderr 内容的失败详情片段（空 stderr 返回 null，避免在错误文本里留空片段）。</summary>
+    internal static string? StderrDetail(PowerCfgRunResult run) =>
+        string.IsNullOrWhiteSpace(run.StandardError) ? null : run.StandardError.TrimEnd();
+
+    /// <summary>测试接缝：注入可执行文件与参数列表，用真实子进程确定性构造 stderr 洪水 / 超时场景（不触真实 powercfg）。</summary>
+    internal static PowerCfgRunResult Run(string fileName, IReadOnlyList<string> arguments, int timeoutMilliseconds)
+    {
+        var startInfo = CreateStartInfo(fileName);
+        foreach (var argument in arguments)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        return Execute(startInfo, fileName, timeoutMilliseconds);
+    }
+
+    /// <summary>
+    /// 测试接缝：注入可执行文件与**原始命令行**（cmd.exe 的 <c>/c</c> 解析无法用 ArgumentList 稳定表达）。
+    /// 生产代码只走 <see cref="Run(IReadOnlyList{string})"/> 的 ArgumentList 路径。
+    /// </summary>
     internal static PowerCfgRunResult Run(string fileName, string arguments, int timeoutMilliseconds)
     {
-        var startInfo = new ProcessStartInfo
+        var startInfo = CreateStartInfo(fileName);
+        startInfo.Arguments = arguments;
+        return Execute(startInfo, fileName, timeoutMilliseconds);
+    }
+
+    private static ProcessStartInfo CreateStartInfo(string fileName) =>
+        new()
         {
             FileName = fileName,
-            Arguments = arguments,
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -52,6 +98,8 @@ internal static class PowerCfgRunner
             StandardErrorEncoding = ConsoleEncoding,
         };
 
+    private static PowerCfgRunResult Execute(ProcessStartInfo startInfo, string fileName, int timeoutMilliseconds)
+    {
         using var process = Process.Start(startInfo) ?? throw new InvalidOperationException($"无法启动 {fileName} 进程。");
         var stdout = new StringBuilder();
         var stderr = new StringBuilder();
@@ -62,6 +110,7 @@ internal static class PowerCfgRunner
 
         if (!process.WaitForExit(timeoutMilliseconds))
         {
+            // 终止后仍要排空回调（见 TerminateProcessTree），再读取已产生的尾部输出。
             TerminateProcessTree(process);
             return new PowerCfgRunResult(
                 ExitCode: -1,
@@ -77,9 +126,8 @@ internal static class PowerCfgRunner
         return new PowerCfgRunResult(process.ExitCode, stdout.ToString(), stderr.ToString(), ProcessId: process.Id);
     }
 
-    /// <summary>stderr 内容的失败详情片段（空 stderr 返回 null，避免在错误文本里留空片段）。</summary>
-    internal static string? StderrDetail(PowerCfgRunResult run) =>
-        string.IsNullOrWhiteSpace(run.StandardError) ? null : run.StandardError.TrimEnd();
+    private static string StderrSuffix(PowerCfgRunResult run) =>
+        StderrDetail(run) is { } detail ? $"：{detail}" : string.Empty;
 
     private static void AppendLine(StringBuilder target, string? line)
     {
@@ -107,7 +155,13 @@ internal static class PowerCfgRunner
 
         try
         {
-            process.WaitForExit(5_000);
+            // WaitForExit(int) 只等进程退出，不保证异步输出回调排空（PWR-03）。
+            // 先有界等待终止生效，确认退出后再用无参 WaitForExit 排空回调，
+            // 避免超时结果丢掉 kill 前已产生的尾部 stderr / stdout。
+            if (process.WaitForExit(5_000))
+            {
+                process.WaitForExit();
+            }
         }
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
         {
@@ -160,6 +214,4 @@ internal static class PowerCfgRunner
 
     [DllImport("kernel32.dll")]
     private static extern uint GetOEMCP();
-
-    private const string PowerCfgFileName = "powercfg";
 }
