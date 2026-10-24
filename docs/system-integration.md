@@ -5,12 +5,12 @@
 ## 权限与进程模型
 
 - 安装器要求管理员权限，以便安装到 64 位程序目录（NSIS 的 `$PROGRAMFILES64`，即 `C:\Program Files\GameOptimizer`）、写入机器级注册表、设置 ProgramData ACL 并注册 WMI 订阅。
-- App 清单要求管理员权限。UI 通过 Core 用例操作；Windows 适配器负责系统访问。
+- App 清单要求管理员权限（`requireAdministrator`）：**整个 App 进程**——WinUI 渲染、ViewModel、JSON 解析、文件选择器——都以高完整性运行，这是当前架构的诚实边界。特权操作的写入面收敛在 Core 用例之后：UI 不直接触碰系统，注册表 / WMI / 电源计划 / 进程 / ACL 访问全部经 Windows 适配器执行并受 `AGENTS.md` 冻结约束（所有权、快照恢复、精确匹配）。把 UI 降为中完整性、经 broker / Worker 窄接口提权执行系统写入的改造已单独立项，见[开放风险登记表条目 27](development/open-risks.md)。
 - 永久 WMI 命令行消费者在非交互式系统上下文（Session 0）启动 `GameOptimizer.Worker.exe`。WMI 回调不依赖 GUI 常驻。
 - Worker 是内部 WinExe；不要为它增加普通用户快捷方式、启动项、交互输入或控制台 UI。
 - Worker 日志位于 `%ProgramData%\GameOptimizer\logs\worker.log`，GUI 日志位于同目录的 `gui.log`；两条回调命令还把逐目标结局追加进同目录的 `optimize-events.jsonl`（结构化优化事件记录，供界面的"优化事件"页只读呈现）。
 
-当前发行说明称安装包尚未做 Authenticode 签名。由于产品要求提权并注册永久回调，建议评估代码签名与可验证的发布哈希，详见 [SEC-01 任务档案](development/review-tasks/2026-10-06/SEC-01.md)。
+安装包尚未做 Authenticode 签名：tag Release 由 CI 在打包后生成 `SHA256SUMS.txt` 安装包哈希清单并随附件发布（SEC-03，校验方式见 README）；哈希只保证分发完整性、不构成来源保证，来源验证（签名）待证书 / 托管签名服务立项，见[开放风险登记表条目 7](development/open-risks.md)。
 
 ## WMI 永久事件订阅
 

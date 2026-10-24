@@ -133,8 +133,9 @@ sequenceDiagram
 | `src/GameOptimizer.App/Pages/SettingsExportDialog.xaml(.cs)` / `SettingsImportDialog.xaml(.cs)` | 导出内容预览 / 导入差异预览对话框（确认前不写盘；文件位置选择由 `GamePriorityPage` 的 WinUI 选择器完成） |
 | `src/GameOptimizer.Core/Domain/KnownIdentifiers.cs` | 稳定 WMI / 电源计划标识；升级兼容名称不得随意改动 |
 | `src/Installer/GameOptimizer.nsi` | 安装、升级、运行中程序门禁、ACL、快捷方式、注册表双视图和卸载流程 |
-| `scripts/build-winui.ps1` | Release 构建、测试、发布和可选 NSIS 打包 |
-| `.github/workflows/build-release.yml` | CI 构建与 tag Release 打包 |
+| `scripts/build-winui.ps1` | Release 构建、测试、发布、可选 NSIS 打包与 SHA-256 校验清单 |
+| `scripts/build-release-checksums.ps1` | 发布产物 SHA-256 校验清单（`SHA256SUMS.txt`）生成，tag Release workflow 与 build-winui.ps1 共用 |
+| `.github/workflows/build-release.yml` | CI 构建与 tag Release 打包（`SHA256SUMS.txt` 随 Release 附件发布） |
 | `global.json` | .NET SDK 基线（10.0.400 及配置的 roll-forward） |
 | `Directory.Build.props` | 统一语言版本、Nullable、确定性构建和 x64 设置 |
 

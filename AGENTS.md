@@ -162,6 +162,7 @@ GameOptimizer/
 │   └── GameOptimizer.Worker.Tests/    # Command routing + exit-code matrix via faked IWorkerUseCases (no system state)
 ├── scripts/
 │   ├── build-winui.ps1                # build + test + publish + NSIS full pipeline
+│   ├── build-release-checksums.ps1    # Release artifact SHA-256 manifest (SHA256SUMS.txt; shared by the tag-release workflow)
 │   ├── check-repo-hygiene.ps1         # Repository hygiene gate (forbidden tracked files)
 │   ├── check-doc-links.ps1            # Docs gate: relative links + #anchors resolve, fences balanced
 │   └── vm-acceptance/                 # VM-01 acceptance harness + matrix batch scripts (see scripts/vm-acceptance/README.md)
@@ -184,6 +185,7 @@ GameOptimizer/
 | `Directory.Build.props` | Shared settings for all `GameOptimizer.*` projects: x64-only platform, `Nullable` enable, `LangVersion latest` |
 | `Directory.Packages.props` | Central NuGet versions (MAINT-01): introduce a package by adding a `PackageVersion` here; csproj `PackageReference` entries carry ids only, and version bumps must be reviewed explicitly (no accidental upgrades) |
 | `scripts/build-winui.ps1` | Version defaults to the latest `v*` git tag, falling back to `1.0.0`; finds `makensis.exe` on PATH or `D:\NSIS\` |
+| `scripts/build-release-checksums.ps1` | Release artifact SHA-256 manifest (`SHA256SUMS.txt`, sha256sum format); called by the tag-release workflow and by `build-winui.ps1` for local builds |
 | `scripts/check-repo-hygiene.ps1` | CI gate scanning `git ls-files` for tracked build outputs / logs / publish dirs (mirrors `.gitignore`) |
 | `scripts/check-doc-links.ps1` | CI + local gate: relative Markdown links resolve, `#fragment`s match GitHub heading slugs / HTML ids, fences balanced, one H1 per doc, no heading-level jumps (scans tracked + not-yet-added docs) |
 | `src/Installer/GameOptimizer.nsi` | Installs to `$PROGRAMFILES64\GameOptimizer`, Worker into `$INSTDIR\Worker\`, hardens `%ProgramData%` ACLs, runs `migrate-wmi`, defines uninstall cleanup |

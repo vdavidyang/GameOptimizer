@@ -76,11 +76,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Get-ChildItem -Path "." -Filter "GameOptimizer-*-Setup.exe" | Select-Object Name
 
+      - name: 生成 SHA-256 校验清单
+        shell: pwsh
+        run: ./scripts/build-release-checksums.ps1 -Path "GameOptimizer-*-Setup.exe"
+
       - name: 上传安装包为工作流产物
         uses: actions/upload-artifact@v4
         with:
           name: GameOptimizer-${{ github.ref_name }}
-          path: GameOptimizer-*-Setup.exe
+          path: |
+            GameOptimizer-*-Setup.exe
+            SHA256SUMS.txt
           if-no-files-found: error
 
       - name: 创建 Release 并上传附件
@@ -89,5 +95,7 @@ jobs:
         with:
           name: GameOptimizer ${{ github.ref_name }}
           tag_name: ${{ github.ref_name }}
-          files: GameOptimizer-*-Setup.exe
+          files: |
+            GameOptimizer-*-Setup.exe
+            SHA256SUMS.txt
           generate_release_notes: true
