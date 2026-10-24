@@ -11,7 +11,11 @@ namespace GameOptimizer.App.ViewModels;
 /// </summary>
 internal static class ViewModelText
 {
-    /// <summary>WMI 订阅状态详情：三要素齐全 / 缺失清单 / 查询失败原因。</summary>
+    /// <summary>
+    /// WMI 订阅状态详情：三要素齐全 / 缺失清单 / 查询失败原因。内容归类（FEAT-07）优先于结构口径：
+    /// 报告分节携带 <c>ContentCompleteness</c> 时按它呈现（Foreign = 同名订阅、旧版本残留或
+    /// 回调指向其他程序）；状态页的未归类状态保持原结构口径。
+    /// </summary>
     public static string WmiSubscriptionDetail(WmiSubscriptionState state)
     {
         if (!state.QuerySucceeded)
@@ -20,9 +24,15 @@ internal static class ViewModelText
             return state.Error ?? "查询失败";
         }
 
-        return state.IsComplete
-            ? "filter / consumer / binding 三要素齐全"
-            : $"三要素缺失：{state.DescribeParts()}";
+        return state.ContentCompleteness switch
+        {
+            WmiSubscriptionCompleteness.Foreign =>
+                "三要素齐全，但内容不是当前配置写入的（可能为同名订阅、旧版本残留或回调指向其他程序）",
+            WmiSubscriptionCompleteness.Complete => "filter / consumer / binding 三要素齐全，内容与当前配置一致",
+            _ => state.IsComplete
+                ? "filter / consumer / binding 三要素齐全"
+                : $"三要素缺失：{state.DescribeParts()}",
+        };
     }
 
     /// <summary>设置来源汇总：来源与条目数，附"配置不可读"提示、回退原因与解析警告条数。

@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Conflict detection in the read-only diagnostics report (engineering review
+  FEAT-07, detection half)**: the shared self-check report now classifies the
+  content ownership of both WMI subscriptions against the current
+  configuration — a structurally complete subscription whose WQL or callback
+  command line was not written by this tool (a same-named foreign subscription,
+  a stale version, or a callback pointing at a non-current Worker install) is
+  reported as `Foreign` — and adds an **IFEO ownership section** that
+  classifies every configured game process as Owned / Drift / Foreign / Missing
+  (IFEO-01 semantics), listing conflict entries per process. The Worker
+  `selfcheck` logs the same classifications (foreign subscriptions at Warning
+  with their live single-line WQL and callback command line) and now also logs
+  a same-name foreign power plan (PWR-01 fact) instead of reporting only
+  "not created". **Conflicts are report-only**: nothing is taken over, renamed
+  or deleted, and the repair plan (FEAT-05) keeps re-classifying against the
+  live configuration instead of trusting a report's stored verdict. Unreadable
+  configurations (CFG-01) skip classification explicitly instead of comparing
+  against the fallback list. The signing / updater half of FEAT-07 stays
+  registered as an open risk until a signing certificate exists (the SHA-256
+  release manifest and verification instructions shipped with SEC-03).
+
 - **Full system-state snapshot export / restore / verify with a CLI (engineering
   review FEAT-06)**: the Worker gains three subcommands around a versioned
   snapshot of every object this tool owns — `export-state [path]` captures the

@@ -86,6 +86,26 @@ public sealed class HealthRepairServiceTests
         Assert.False(item.IsContentDrift);
     }
 
+    /// <summary>
+    /// FEAT-07：诊断报告的订阅分节携带生成时的内容归类结论（ContentCompleteness），
+    /// 但计划一律按当前配置重新 <see cref="WmiSubscriptionState.Classify"/> —— 报告里
+    /// "当时一致"而现网内容已漂移时，修复项仍然给出。
+    /// </summary>
+    [Fact]
+    public void BuildPlan_StoredContentClassificationIsNotTrusted_ReclassifiesWithFreshConfig()
+    {
+        var service = CreateService(new FakeManager());
+        var stale = ReportParts.CompleteAntiCheat("现网已漂移的 WQL", AntiCheatCallback().CommandLine)
+            .WithContentClassification(ExpectedAntiCheatQuery, AntiCheatCallback().CommandLine);
+
+        var plan = service.BuildPlan(Report(stale));
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(HealthRepairService.AntiCheatWmiItemId, item.Id);
+        Assert.True(item.IsContentDrift);
+        Assert.Equal(1, item.TargetCount);
+    }
+
     [Fact]
     public void BuildPlan_HealthyMachine_ProducesEmptyPlan()
     {
@@ -427,6 +447,7 @@ public sealed class HealthRepairServiceTests
             },
             PowerPlan = powerPlan ?? new PowerPlanStatus(),
             IfeoBackups = DiagnosticsSection<IReadOnlyList<string>>.Ok([]),
+            IfeoOwnership = DiagnosticsSection<IfeoOwnershipDiagnostics>.Ok(new IfeoOwnershipDiagnostics { ConfigUsable = true }),
             Worker = DiagnosticsSection<WorkerDiagnostics>.Ok(worker ?? new WorkerDiagnostics(WorkerPath, true)),
             DataDirectoryAcl = dataDirectoryAcl ?? ReportParts.HardenedAcl(),
             Settings = DiagnosticsSection<SettingsDiagnostics>.Ok(new SettingsDiagnostics(

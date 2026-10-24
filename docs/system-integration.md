@@ -117,7 +117,7 @@ Worker 每次只接收一个固定命令：
 | `optimize-game-affinity` | WMI 回调；从进程当前亲和性掩码清除核心 0 |
 | `migrate-wmi` | NSIS 升级路径；把旧脚本订阅迁移为 Worker 回调 |
 | `uninstall` | NSIS 卸载路径；移除本工具 WMI 订阅、还原 IFEO 值、删除本工具电源计划，并在收尾复核两条订阅确实已不存在（任一步失败即退出 `1`，安装器据此保留 Worker） |
-| `selfcheck` | 只读诊断：版本 / 运行身份 / 系统能力（含 >64 判定）/ 两类订阅三要素 / IFEO 备份 / 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源与警告，逐节写入 `worker.log`（FEAT-04：经 `IWorkerUseCases` 与 App 生成报告共用同一只读聚合用例；报告产出即退出码 0，分节失败只在日志如实留痕） |
+| `selfcheck` | 只读诊断：版本 / 运行身份 / 系统能力（含 >64 判定）/ 两类订阅三要素与内容归属（FEAT-07 冲突检测：内容不是当前配置写入的按 Warning 留痕并单行记录现网 WQL / 回调）/ IFEO 备份与 IFEO 归属（配置内进程逐项按 IFEO-01 归类，外部值与漂移按 Warning 留痕）/ 电源计划（同名外部方案按 Warning 留痕）/ Worker 可达性 / 数据目录 ACL / 配置来源与警告，逐节写入 `worker.log`（FEAT-04：经 `IWorkerUseCases` 与 App 生成报告共用同一只读聚合用例；报告产出即退出码 0，分节失败只在日志如实留痕；冲突只报告，不接管） |
 | `export-state [路径]` | 全量状态快照导出（FEAT-06，只读）：捕获配置加载结局（可读时内嵌 `games.json` 内容）/ 每进程 IFEO 值事实与所有权（含仅见于备份键的进程）/ 两条订阅的完整度、WQL 与回调命令行 / 电源计划存在性与当时活动方案，写为 `schemaVersion: 1` 的 JSON；默认路径 `%ProgramData%\GameOptimizer\snapshots\state-<时间戳>.json`（继承数据目录 ACL），也可显式给路径；全程只读 |
 | `restore-state <路径> [--dry-run] [--include-foreign]` | 按快照恢复（FEAT-06）：**只经既有收敛路径**逐项执行——IFEO 走所有权语义的写入 / 还原（外部值默认跳过并逐条说明，`--include-foreign` 才接管）、订阅走 WMI-01 事务（WQL 取快照，**回调命令行永远按当前 Worker 安装生成**，旧路径不复活）、电源计划走 PWR-01 的创建 / 删除、配置写回前必备份 `games.json.Restore-<时间戳>.bak`（备份失败即取消该分节）；任一项失败不阻断其余项，已与快照一致的项零写入跳过，快照侧未知与现网查询失败一律保守跳过；`--dry-run` 完整逐项判定并输出待执行预览但不调用任何写接口 |
 | `verify-state <路径>` | 现网与快照逐分节核对（FEAT-06，只读）：一致退出 `0`；发现差异**或**任一分节无法核对（快照侧未知 / 现网查询失败）退出 `1`——这是给脚本用的"现网是否回到快照状态"判定，不是诊断报告（selfcheck 承担后者） |

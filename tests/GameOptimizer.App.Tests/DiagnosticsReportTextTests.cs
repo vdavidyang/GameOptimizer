@@ -28,6 +28,7 @@ public sealed class DiagnosticsReportTextTests
         Assert.Contains("相关性订阅：filter / consumer / binding 三要素齐全", text);
         Assert.Contains("已创建并激活", text);
         Assert.Contains("备份进程：2 个（game1.exe、game2.exe）", text);
+        Assert.Contains("配置中没有游戏条目", text);
         Assert.Contains($"缺失：{AppTestHarness.WorkerExePath}", text);
         Assert.Contains("已加固：SYSTEM / Administrators 完全控制，Users 只读，继承已关闭", text);
         Assert.Contains("来源：games.json（游戏 2 项，反作弊 1 项）", text);
@@ -296,5 +297,85 @@ public sealed class DiagnosticsReportTextTests
             ifeoBackups: DiagnosticsSection<IReadOnlyList<string>>.Ok([])), mask: false);
 
         Assert.Contains("无备份记录", text);
+    }
+
+    // ---- FEAT-07 冲突检测：报告呈现 ----
+
+    [Fact]
+    public void Build_ForeignWmiContent_ShowsTheConflictInsteadOfStructure()
+    {
+        // 现网回调指向旧安装路径、WQL 也不是当前配置生成的 → 归类 Foreign。
+        var foreign = new WmiSubscriptionState
+        {
+            FilterName = KnownIdentifiers.AntiCheatWmiFilterName,
+            ConsumerName = KnownIdentifiers.AntiCheatWmiConsumerName,
+            FilterExists = true,
+            ConsumerExists = true,
+            BindingExists = true,
+            FilterQuery = "别人的 WQL",
+            ConsumerCommandLine = @"D:\Old\Worker\GameOptimizer.Worker.exe"" optimize-anticheat",
+        }.WithContentClassification("期望 WQL", "期望回调");
+
+        var text = DiagnosticsReportText.Build(DiagnosticsReportFixtures.Report(antiCheatWmi: foreign), mask: false);
+
+        Assert.Contains("反作弊订阅：三要素齐全，但内容不是当前配置写入的（可能为同名订阅、旧版本残留或回调指向其他程序）", text);
+    }
+
+    /// <summary>
+    /// FEAT-07：IFEO 归属分节区分已写入 / 未写入聚合计数与冲突明细（外部值 / 漂移 / 逐条查询失败）；
+    /// 配置不可用时明示未归类（CFG-01）。冲突行的异常消息属于自由文本，脱敏后不得携带路径。
+    /// </summary>
+    [Fact]
+    public void Build_IfeoOwnership_ListsConflictsAndMasksTheirErrors()
+    {
+        var ownership = DiagnosticsSection<IfeoOwnershipDiagnostics>.Ok(new IfeoOwnershipDiagnostics
+        {
+            ConfigUsable = true,
+            Priorities =
+            [
+                new GamePriorityStatus { Process = "game1.exe", CpuPresent = true, IoPresent = true, CpuValue = 3, IoValue = 3, OwnedBackup = true, Ownership = IfeoPriorityOwnership.Owned },
+                new GamePriorityStatus { Process = "game2.exe", Ownership = IfeoPriorityOwnership.Missing },
+                new GamePriorityStatus { Process = "sguard.exe", Ownership = IfeoPriorityOwnership.Foreign },
+                new GamePriorityStatus { Process = "game3.exe", Ownership = IfeoPriorityOwnership.Drift },
+                new GamePriorityStatus { Process = "game4.exe", QuerySucceeded = false, Error = $"注册表访问被拒绝：C:\\Users\\other\\leak" },
+            ],
+        });
+
+        var text = DiagnosticsReportText.Build(DiagnosticsReportFixtures.Report(ifeoOwnership: ownership), mask: false);
+        Assert.Contains("已按当前配置归类 5 项：已写入 1 项，未写入 1 项；冲突 3 项：", text);
+        Assert.Contains("sguard.exe：外部写入（非本工具），本工具不会接管或删除", text);
+        Assert.Contains("game3.exe：已写入 IFEO（与当前配置不一致）", text);
+        Assert.Contains("game4.exe：查询失败：注册表访问被拒绝：C:\\Users\\other\\leak", text);
+
+        var masked = DiagnosticsReportText.Build(DiagnosticsReportFixtures.Report(ifeoOwnership: ownership), mask: true);
+        Assert.DoesNotContain(@"C:\Users\other", masked);
+        Assert.Contains("game4.exe：查询失败：注册表访问被拒绝：（已隐藏）", masked);
+    }
+
+    [Fact]
+    public void Build_IfeoOwnershipWithoutConflicts_ReportsCountsOnly()
+    {
+        var ownership = DiagnosticsSection<IfeoOwnershipDiagnostics>.Ok(new IfeoOwnershipDiagnostics
+        {
+            ConfigUsable = true,
+            Priorities =
+            [
+                new GamePriorityStatus { Process = "game1.exe", CpuPresent = true, IoPresent = true, CpuValue = 3, IoValue = 3, OwnedBackup = true, Ownership = IfeoPriorityOwnership.Owned },
+                new GamePriorityStatus { Process = "game2.exe", Ownership = IfeoPriorityOwnership.Missing },
+            ],
+        });
+
+        var text = DiagnosticsReportText.Build(DiagnosticsReportFixtures.Report(ifeoOwnership: ownership), mask: false);
+
+        Assert.Contains("已按当前配置归类 2 项：已写入 1 项，未写入 1 项，无冲突", text);
+    }
+
+    [Fact]
+    public void Build_UnusableConfigOwnership_StatesTheSkipExplicitly()
+    {
+        var text = DiagnosticsReportText.Build(DiagnosticsReportFixtures.Report(
+            ifeoOwnership: DiagnosticsSection<IfeoOwnershipDiagnostics>.Ok(new IfeoOwnershipDiagnostics { ConfigUsable = false })), mask: false);
+
+        Assert.Contains("配置不可读，未按当前配置逐项归类（自动优化已暂停）", text);
     }
 }
