@@ -1,12 +1,15 @@
 <Page
     x:Class="GameOptimizer.App.ToolsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:GameOptimizer.App.ViewModels">
 
-    <!-- 其他工具页（P5）：Cross 清理 + 一键自检诊断报告（FEAT-04）。
+    <!-- 其他工具页（P5）：Cross 清理 + 一键自检诊断报告（FEAT-04）+ 健康中心一键修复（FEAT-05）。
          Cross 清理是两阶段的（CROSS-01）：先预览目标 / 条目数 / 大小（零删除），确认后才删除；
          占用阻断时经用户明确确认才忽略重试。诊断报告全程只读，不写盘、不改系统状态，
          报告文本可选中复制（"复制报告"进剪贴板），脱敏开关隐藏用户名与路径且只重画不重读。
+         健康中心（FEAT-05）闭环：诊断 → 修复计划 → 逐项勾选确认 → 执行 → 自动复检；
+         修复项默认全部未勾选（不自动修复），每项展示问题 / 将执行 / 影响 / 回滚。
          UI-01 布局规则：手动路径输入占满星号列随窗口伸缩（无固定最小宽度），提示文本 Auto；
          卡片 / 标题 / 次要文本使用 Styles/AppStyles.xaml 共享样式。 -->
     <ScrollViewer Padding="20,16,20,16">
@@ -63,6 +66,45 @@
                              ScrollViewer.VerticalScrollBarVisibility="Auto"
                              ScrollViewer.HorizontalScrollBarVisibility="Auto"
                              Visibility="{x:Bind ToVisibility(ViewModel.HasReport), Mode=OneWay}" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="健康中心 / 一键修复" Style="{StaticResource AppCardTitleStyle}" />
+                    <TextBlock Text="根据自检诊断结果生成修复计划（WMI 订阅收敛、数据目录 ACL 加固）。不会自动执行：逐项勾选并确认后才会修复，执行后自动复检；无法自动修复的问题会给出手工处置建议。"
+                               Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Command="{x:Bind ViewModel.DiagnoseAndPlanCommand}" Content="诊断并生成修复计划"
+                                Style="{ThemeResource AccentButtonStyle}" />
+                        <Button Command="{x:Bind ViewModel.ExecuteRepairCommand}" Content="执行所选修复"
+                                Visibility="{x:Bind ToVisibility(ViewModel.HasRepairPlan), Mode=OneWay}" />
+                    </StackPanel>
+                    <ItemsControl ItemsSource="{x:Bind ViewModel.RepairItems, Mode=OneWay}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:RepairItemRow">
+                                <Grid ColumnSpacing="10" Padding="0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox IsChecked="{x:Bind IsSelected, Mode=TwoWay}" MinWidth="0"
+                                              VerticalAlignment="Top" />
+                                    <TextBlock Grid.Column="1" Text="{x:Bind Text, Mode=OneWay}"
+                                               TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                               LineHeight="22" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Text="{x:Bind ViewModel.RepairFindingsText, Mode=OneWay}" TextWrapping="Wrap"
+                               IsTextSelectionEnabled="True"
+                               Visibility="{x:Bind ToVisibility(ViewModel.HasRepairFindings), Mode=OneWay}" />
+                    <TextBox IsReadOnly="True" FontFamily="Consolas" IsSpellCheckEnabled="False"
+                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="0" MaxHeight="240"
+                             Text="{x:Bind ViewModel.RepairResultText, Mode=OneWay}"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             Visibility="{x:Bind ToVisibility(ViewModel.HasRepairResult), Mode=OneWay}" />
                 </StackPanel>
             </Border>
 

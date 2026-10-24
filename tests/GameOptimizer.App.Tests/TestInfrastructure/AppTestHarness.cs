@@ -7,6 +7,7 @@ using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
+using GameOptimizer.Core.Repair;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -48,8 +49,10 @@ internal sealed class AppTestHarness
     public CrossCacheService CrossCleaner { get; }
     public WorkerInstallation Worker { get; }
     public FakeDataDirectoryAclInspector AclInspector { get; } = new();
+    public FakeDataDirectoryAclRepairer AclRepairer { get; } = new();
     public FakeGameDataLocations Locations { get; } = new();
     public DiagnosticsService Diagnostics { get; }
+    public HealthRepairService HealthRepair { get; }
     public UiBusyTracker Tracker { get; } = new();
 
     /// <summary>配置导出 / 导入用例落盘的目录（一次性临时目录，不触碰 %ProgramData%）。</summary>
@@ -90,6 +93,9 @@ internal sealed class AppTestHarness
         Diagnostics = new DiagnosticsService(
             WmiManager, PowerPlanInspector, PriorityStore, SystemInformation,
             SettingsStore, Locations, AclInspector, Worker);
+        // FEAT-05：健康修复用例（与组合根同一批用例服务；ACL 修复为内存假件）。
+        HealthRepair = new HealthRepairService(
+            SettingsStore, Worker, AntiCheatRefresher, AffinityRefresher, AclRepairer, Locations);
     }
 
     public StatusViewModel CreateStatusViewModel() =>
@@ -104,7 +110,7 @@ internal sealed class AppTestHarness
             Tracker, NullLogger<GamePriorityViewModel>.Instance);
 
     public ToolsViewModel CreateToolsViewModel() =>
-        new(CrossCleaner, Diagnostics, Tracker, NullLogger<ToolsViewModel>.Instance);
+        new(CrossCleaner, Diagnostics, HealthRepair, Tracker, NullLogger<ToolsViewModel>.Instance);
 
     public LogViewModel CreateLogViewModel(IGameDataLocations locations) =>
         new(locations, Tracker, NullLogger<LogViewModel>.Instance);
