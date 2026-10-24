@@ -461,7 +461,9 @@ public partial class GamePriorityViewModel : ObservableObject
         }
 
         var backup = result.BackupPath is null ? "原配置不存在，无需备份" : $"原配置已备份为 {result.BackupPath}";
-        var text = $"配置已导入：游戏 {result.GamesImported} 项，反作弊 {result.AntiCheatImported} 项（按进程名合并，列表外的现有条目保持不变）；{backup}";
+        // SET-02：计数是本次导入的新增 / 覆盖条目数（与确认过的差异预览同口径），不再把合并后的配置总数说成"本次导入数"。
+        var text = $"配置已导入：新增 {result.AddedCount} 项，覆盖 {result.OverwrittenCount} 项"
+            + $"（按进程名合并，列表外的现有条目保持不变）；{backup}";
         return result.Notes.Count == 0 ? text : $"{text}；{string.Join("；", result.Notes)}";
     }
 

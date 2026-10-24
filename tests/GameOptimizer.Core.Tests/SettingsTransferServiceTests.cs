@@ -268,6 +268,87 @@ public sealed class SettingsTransferServiceTests : IDisposable
         Assert.Equal(0, preview.WritableCount);
     }
 
+    // ---- 导入边界（SET-02）：跨种类同名、大小 / schemaVersion / 条目数闸 ----
+
+    [Fact]
+    public void PreviewImport_SameProcessNameAcrossKinds_ClassifiedIndependently()
+    {
+        // 机器级 CRUD 的进程名去重按种类各自独立（游戏查游戏列表、反作弊查反作弊列表），
+        // 预览共用 seen 会把跨种类同名误报为"文件内重复"（SET-02）。
+        WriteImportFile("""
+            {"schemaVersion":1,
+             "games":[{"Name":"同名游戏","Process":"abc.exe","Cpu":3,"Io":3}],
+             "antiCheat":[{"Name":"同名反作弊","Process":"ABC.EXE","Priority":"Idle"}]}
+            """);
+
+        var preview = _service.PreviewImport(_importPath);
+
+        Assert.True(preview.Succeeded);
+        Assert.All(preview.Items.Items, item => Assert.Equal(OperationStatus.Succeeded, item.Status));
+        Assert.Equal(["abc.exe"], preview.Candidate.Games.Select(g => g.Process));
+        Assert.Equal(["ABC.EXE"], preview.Candidate.AntiCheat.Select(a => a.Process));
+        Assert.Equal(2, preview.WritableCount);
+    }
+
+    [Fact]
+    public void PreviewImport_FileAboveTheSizeCap_RejectedBeforeReading()
+    {
+        // 超过 5 MB 的文件在整读进内存之前就被拒绝：错误是"大小上限"而不是解析失败（内容甚至不必是合法 JSON）。
+        File.WriteAllText(_importPath, new string('x', (int)SettingsTransferService.MaxImportFileBytes + 1));
+
+        var preview = _service.PreviewImport(_importPath);
+
+        Assert.False(preview.Succeeded);
+        Assert.Contains("大小超过上限", preview.Error);
+        Assert.Empty(preview.Items.Items);
+        Assert.Equal(0, preview.WritableCount);
+    }
+
+    [Fact]
+    public void PreviewImport_FutureSchemaVersion_RejectedAsWhole()
+    {
+        // 导入是显式的数据注入路径：非当前 schema 的条目映射规则可能不同，整份拒绝而不是按当前规则"猜"。
+        WriteImportFile("""
+            {"schemaVersion":2,
+             "games":[{"Name":"未来版本","Process":"future.exe","Cpu":3,"Io":3}],"antiCheat":[]}
+            """);
+
+        var preview = _service.PreviewImport(_importPath);
+
+        Assert.False(preview.Succeeded);
+        Assert.Contains("schemaVersion=2 不是当前支持的版本 1", preview.Error);
+        Assert.Empty(preview.Items.Items);
+        Assert.Equal(0, preview.WritableCount);
+        Assert.False(File.Exists(_settingsPath));
+    }
+
+    [Fact]
+    public void PreviewImport_MissingSchemaVersion_RejectedAsWhole()
+    {
+        WriteImportFile("""{"games":[{"Name":"缺版本","Process":"no-version.exe","Cpu":3,"Io":3}],"antiCheat":[]}""");
+
+        var preview = _service.PreviewImport(_importPath);
+
+        Assert.False(preview.Succeeded);
+        Assert.Contains("缺少有效的 schemaVersion", preview.Error);
+        Assert.Empty(preview.Items.Items);
+    }
+
+    [Fact]
+    public void PreviewImport_SegmentAboveTheEntryCap_RejectedAsWhole()
+    {
+        var games = string.Join(",",
+            Enumerable.Range(0, SettingsTransferService.MaxImportEntriesPerSegment + 1)
+                .Select(i => $$"""{"Name":"游戏{{i}}","Process":"g{{i}}.exe","Cpu":3,"Io":3}"""));
+        WriteImportFile($$"""{"schemaVersion":1,"games":[{{games}}],"antiCheat":[]}""");
+
+        var preview = _service.PreviewImport(_importPath);
+
+        Assert.False(preview.Succeeded);
+        Assert.Contains($"games 段条目数（{SettingsTransferService.MaxImportEntriesPerSegment + 1}）超过上限", preview.Error);
+        Assert.Empty(preview.Items.Items);
+    }
+
     // ---- 导入应用：确认前不写、写前必备份 ----
 
     [Fact]
@@ -344,8 +425,10 @@ public sealed class SettingsTransferServiceTests : IDisposable
         Assert.Equal("游戏一改", merged.Games[0].Name);
         Assert.Equal(CpuPriority.Idle, merged.Games[0].Cpu);
         Assert.Equal(["sguard.exe", "newac.exe"], merged.AntiCheat.Select(a => a.Process));
-        Assert.Equal(3, result.GamesImported);
-        Assert.Equal(2, result.AntiCheatImported);
+        // 本次导入的写入计数（SET-02）：新增 2（new.exe 游戏 + newac.exe 反作弊）、覆盖 1（game1）——
+        // 不是合并后的机器配置总数（3 个游戏 / 2 个反作弊）。
+        Assert.Equal(2, result.AddedCount);
+        Assert.Equal(1, result.OverwrittenCount);
         // 备份在覆盖之前产生且内容是覆盖前的原文件。
         Assert.NotNull(result.BackupPath);
         Assert.Matches(@"games\.json\.Import-\d{8}-\d{6}\.bak$", result.BackupPath);

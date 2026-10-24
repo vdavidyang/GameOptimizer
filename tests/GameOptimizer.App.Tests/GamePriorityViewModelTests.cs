@@ -694,8 +694,9 @@ public sealed class GamePriorityViewModelTests
 
         Assert.Null(error);
         Assert.Equal(1, harness.SettingsStore.SaveCalls);
-        // 提示条含导入计数与备份路径；备份内容即覆盖前的现文件。
-        Assert.Contains("配置已导入：游戏 3 项，反作弊 2 项", vm.LastMessage);
+        // 提示条含导入计数与备份路径（SET-02：计数是本次新增 / 覆盖的条目数，不是合并后的配置总数）；
+        // 备份内容即覆盖前的现文件。
+        Assert.Contains("配置已导入：新增 2 项，覆盖 0 项", vm.LastMessage);
         Assert.Contains("原配置已备份为", vm.LastMessage);
         var backup = Assert.Single(Directory.GetFiles(harness.TransferDirectory, "games.json.Import-*.bak"));
         Assert.Equal("""{"schemaVersion":1,"games":[],"antiCheat":[]}""", File.ReadAllText(backup));

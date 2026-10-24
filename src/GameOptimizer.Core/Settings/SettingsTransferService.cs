@@ -20,8 +20,8 @@ public sealed record SettingsExportContent(string Text, int GamesExported, int A
 /// <c>Failed</c> = 无效条目（校验不通过或文件内重复进程名）。</item>
 /// <item><see cref="Candidate"/> 只含**需要写入的条目**（新增 + 同名但配置不同的）；同名同值的条目
 /// 与无效条目都不在内——确认后写入的正是这份候选，未确认时它不落盘。</item>
-/// <item><see cref="Error"/> 非空表示候选文件本身不可用（不存在 / 不可读 / 非当前 schema 的对象格式），
-/// 此时没有任何可确认的内容。</item>
+/// <item><see cref="Error"/> 非空表示候选文件本身不可用（不存在 / 不可读 / 超出大小或单段条目上限 /
+/// schemaVersion 非当前版本 / 非当前 schema 的对象格式），此时没有任何可确认的内容。</item>
 /// </list>
 /// </summary>
 public sealed record SettingsImportPreview
@@ -58,14 +58,16 @@ public sealed record SettingsImportPreview
 
 /// <summary>
 /// 导入应用结果（用户在差异预览上确认之后）。<see cref="Performed"/> 为 false 时
-/// <see cref="Reason"/> 说明原因且机器级配置未被修改；<see cref="BackupPath"/> 是覆盖前对现文件的备份
-/// （现文件不存在时为 null）；<see cref="Notes"/> 承载"导入已写入但后续步骤未完成"这类备注。
+/// <see cref="Reason"/> 说明原因且机器级配置未被修改；<see cref="AddedCount"/> / <see cref="OverwrittenCount"/>
+/// 是**本次导入**实际写入的条目数（新增 / 同名覆盖，与差异预览确认的同一口径——不是合并后的机器配置总数，
+/// SET-02）；<see cref="BackupPath"/> 是覆盖前对现文件的备份（现文件不存在时为 null）；
+/// <see cref="Notes"/> 承载"导入已写入但后续步骤未完成"这类备注。
 /// </summary>
 public sealed record SettingsImportResult(
     bool Performed,
     string? Reason,
-    int GamesImported,
-    int AntiCheatImported,
+    int AddedCount,
+    int OverwrittenCount,
     string? BackupPath,
     IReadOnlyList<string> Notes)
 {
@@ -82,6 +84,10 @@ public sealed record SettingsImportResult(
 /// <see cref="JsonGameSettingsStore.MapGame"/> / <see cref="JsonGameSettingsStore.MapAntiCheat"/>），
 /// 产出差异预览；用户确认后才写盘，且写盘前**先备份**现文件（<c>games.json.Import-&lt;时间戳&gt;.bak</c>，
 /// 与既有备份命名同一形态）；备份失败即取消导入，不留下无法回退的覆盖。</item>
+/// <item><b>导入边界（SET-02）</b>：候选文件在读取前按大小上限（<see cref="MaxImportFileBytes"/>）拒绝，
+/// 解析后按 schemaVersion 必须为当前版本、单段条目数上限（<see cref="MaxImportEntriesPerSegment"/>）整份拒绝；
+/// 游戏与反作弊两段的"文件内重复"各按各的进程名判定（机器级配置本就允许跨种类同名）；
+/// 导入结果携带本次新增 / 覆盖的条目计数，不是合并后的配置总数。</item>
 /// <item><b>合并语义</b>是按进程名（大小写不敏感）合并，不是整体替换：导入文件里没有的现有条目保持不变；
 /// 同名条目以导入文件的值为准（预览里如实标注为"覆盖"）；同名同值的条目不动；无效条目跳过并逐条回显原因。</item>
 /// <item><b>导入成功后</b>按新配置核对两类订阅（与页面保存同一条收敛路径：订阅开启且漂移才重建，
@@ -94,6 +100,15 @@ public sealed class SettingsTransferService
 {
     /// <summary>导入前备份的命名原因（<c>games.json.Import-&lt;时间戳&gt;.bak</c>）。</summary>
     public const string ImportBackupReason = "Import";
+
+    /// <summary>导入候选文件的大小上限：预览要把整个文件读进内存，超过即在读取前拒绝（SET-02）。</summary>
+    public const long MaxImportFileBytes = 5 * 1024 * 1024;
+
+    /// <summary>
+    /// 导入候选文件单段（games / antiCheat）的条目数上限：差异预览逐条回显，超过即整份拒绝（SET-02）。
+    /// 内置列表与预设库都是几十项的量级，任何真实配置都远在该上限之内。
+    /// </summary>
+    public const int MaxImportEntriesPerSegment = 1000;
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -155,6 +170,16 @@ public sealed class SettingsTransferService
         string raw;
         try
         {
+            // SET-02：大小在存在性检查之后、整读进内存之前判定（文件在这一瞬间消失按读取失败处理，与既有语义一致）。
+            if (new FileInfo(sourcePath).Length > MaxImportFileBytes)
+            {
+                return new SettingsImportPreview
+                {
+                    SourcePath = sourcePath,
+                    Error = $"导入文件大小超过上限（{MaxImportFileBytes / (1024 * 1024)} MB），已拒绝读取",
+                };
+            }
+
             raw = File.ReadAllText(sourcePath);
         }
         catch (Exception ex)
@@ -177,6 +202,13 @@ public sealed class SettingsTransferService
                     SourcePath = sourcePath,
                     Error = "导入文件不是当前 games.json 格式（根节点必须是对象；旧数组格式请交由升级导入处理）",
                 };
+            }
+
+            // SET-02：schemaVersion 与单段条目数在逐条映射之前判定，不按当前规则"猜"非当前 schema 的内容。
+            var structuralProblem = DescribeStructuralProblem(document.RootElement);
+            if (structuralProblem is not null)
+            {
+                return new SettingsImportPreview { SourcePath = sourcePath, Error = structuralProblem };
             }
 
             return BuildPreview(sourcePath, document.RootElement);
@@ -223,7 +255,7 @@ public sealed class SettingsTransferService
             }
         }
 
-        var merged = Merge(current, preview.Candidate);
+        var (merged, addedCount, overwrittenCount) = Merge(current, preview.Candidate);
         var save = _store.Save(merged);
         if (!save.Succeeded)
         {
@@ -239,7 +271,38 @@ public sealed class SettingsTransferService
 
         var notes = new List<string>();
         ReconcileSubscriptions(merged, notes);
-        return new SettingsImportResult(true, null, merged.Games.Count, merged.AntiCheat.Count, backupPath, notes);
+        return new SettingsImportResult(true, null, addedCount, overwrittenCount, backupPath, notes);
+    }
+
+    /// <summary>
+    /// 导入候选文件的结构闸（SET-02）：schemaVersion 必须是当前版本（缺失 / 非整数同视为不合格），
+    /// games / antiCheat 任一段条目数超上限即整份拒绝；返回 null 表示通过。
+    /// </summary>
+    private static string? DescribeStructuralProblem(JsonElement root)
+    {
+        var version = JsonGameSettingsStore.ReadSchemaVersion(root);
+        if (version != OptimizerSettings.CurrentSchemaVersion)
+        {
+            return version == 0
+                ? $"导入文件缺少有效的 schemaVersion（当前支持版本 {OptimizerSettings.CurrentSchemaVersion}），已拒绝导入"
+                : $"导入文件的 schemaVersion={version} 不是当前支持的版本 {OptimizerSettings.CurrentSchemaVersion}，已拒绝导入";
+        }
+
+        foreach (var segment in (ReadOnlySpan<string>)["games", "antiCheat"])
+        {
+            if (!root.TryGetProperty(segment, out var array) || array.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            var count = array.GetArrayLength();
+            if (count > MaxImportEntriesPerSegment)
+            {
+                return $"导入文件 {segment} 段条目数（{count}）超过上限 {MaxImportEntriesPerSegment}，已拒绝导入";
+            }
+        }
+
+        return null;
     }
 
     private SettingsImportPreview BuildPreview(string sourcePath, JsonElement root)
@@ -247,7 +310,10 @@ public sealed class SettingsTransferService
         var current = _store.Load().Settings;
         var candidate = new OptimizerSettings();
         var items = new List<OperationItemResult>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // SET-02：两段的"文件内重复"各按各的进程名判定——机器级配置本就允许游戏与反作弊同名共存
+        // （AddGame 只查游戏列表、AddAntiCheat 只查反作弊列表），共用 seen 会把跨种类同名误报为重复。
+        var seenGames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenAntiCheat = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var counts = new DifferenceCounts();
 
         Classify(
@@ -259,7 +325,7 @@ public sealed class SettingsTransferService
             game => game.Process,
             candidate.Games.Add,
             items,
-            seen,
+            seenGames,
             counts,
             SameGame);
         Classify(
@@ -271,7 +337,7 @@ public sealed class SettingsTransferService
             entry => entry.Process,
             candidate.AntiCheat.Add,
             items,
-            seen,
+            seenAntiCheat,
             counts,
             SameAntiCheat);
 
@@ -383,23 +449,32 @@ public sealed class SettingsTransferService
         string.Equals(existing.Name, candidate.Name, StringComparison.Ordinal)
         && existing.Priority == candidate.Priority;
 
-    /// <summary>按进程名（大小写不敏感）合并：导入文件的条目覆盖同名项、追加新项，其余现有条目保持原位。</summary>
-    private static OptimizerSettings Merge(OptimizerSettings current, OptimizerSettings candidate)
+    /// <summary>
+    /// 按进程名（大小写不敏感）合并：导入文件的条目覆盖同名项、追加新项，其余现有条目保持原位。
+    /// 同时给出本次导入的写入计数（SET-02）：追加的新条目计入 Added、覆盖的同名条目计入 Overwritten
+    /// —— 按合并时的实际落点计数，结果与用户确认过的差异预览同口径，但不再可能是"合并后的配置总数"。
+    /// </summary>
+    private static (OptimizerSettings Merged, int AddedCount, int OverwrittenCount) Merge(
+        OptimizerSettings current, OptimizerSettings candidate)
     {
         var merged = new OptimizerSettings { SchemaVersion = OptimizerSettings.CurrentSchemaVersion };
         merged.Games.AddRange(current.Games);
         merged.AntiCheat.AddRange(current.AntiCheat);
 
+        var added = 0;
+        var overwritten = 0;
         foreach (var game in candidate.Games)
         {
             var index = merged.Games.FindIndex(g => string.Equals(g.Process, game.Process, StringComparison.OrdinalIgnoreCase));
             if (index < 0)
             {
                 merged.Games.Add(game);
+                added++;
             }
             else
             {
                 merged.Games[index] = game;
+                overwritten++;
             }
         }
 
@@ -409,14 +484,16 @@ public sealed class SettingsTransferService
             if (index < 0)
             {
                 merged.AntiCheat.Add(entry);
+                added++;
             }
             else
             {
                 merged.AntiCheat[index] = entry;
+                overwritten++;
             }
         }
 
-        return merged;
+        return (merged, added, overwritten);
     }
 
     /// <summary>
