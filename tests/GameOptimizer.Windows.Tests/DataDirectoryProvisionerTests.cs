@@ -17,6 +17,9 @@ public sealed class DataDirectoryProvisionerTests
 {
     private static readonly SecurityIdentifier Everyone = new(WellKnownSidType.WorldSid, null);
 
+    // 用于携带 Deny 规则（ACL-02）：测试进程不属于 Guests，Deny 不影响用例自身的读写。
+    private static readonly SecurityIdentifier Guests = new(WellKnownSidType.BuiltinGuestsSid, null);
+
     [Fact]
     public void EnsureDataDirectory_MissingDirectory_IsCreatedAlreadyHardened()
     {
@@ -102,6 +105,90 @@ public sealed class DataDirectoryProvisionerTests
         Assert.DoesNotContain(
             new DataDirectoryAclInspector().Inspect(temp).UnexpectedGrants,
             grant => grant.StartsWith("S-1-1-0:", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// ACL-02 定案：修复在禁用继承时，上级继承的 Deny（例如 GPO 施加）必须回填为同主体 / 同权限的
+    /// 显式规则继续生效——否则"修复"反而放开权限；继承 Allow 仍按基线清零（只收紧不放开）。
+    /// </summary>
+    [Fact]
+    public void EnsureDataDirectory_InheritedDeny_IsPreservedAsExplicitRule()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"GameOptimizer.AclInheritedDeny.{Guid.NewGuid():N}");
+        var dataDirectory = Path.Combine(root, "data");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var rootInfo = new DirectoryInfo(root);
+            var rootSecurity = rootInfo.GetAccessControl();
+            rootSecurity.AddAccessRule(new FileSystemAccessRule(
+                Guests,
+                FileSystemRights.FullControl,
+                DataDirectoryAclBaseline.ChildObjectInheritance,
+                DataDirectoryAclBaseline.NoPropagation,
+                AccessControlType.Deny));
+            rootInfo.SetAccessControl(rootSecurity);
+
+            Directory.CreateDirectory(dataDirectory);
+            var inheritedDeny = Assert.Single(ReadRules(dataDirectory), rule =>
+                rule.AccessControlType == AccessControlType.Deny
+                && rule.IdentityReference.Equals(Guests));
+            Assert.True(inheritedDeny.IsInherited, "用例前置：Deny 应来自上级目录的继承");
+
+            var locations = new ProgramDataLocations(dataDirectory);
+            var result = new DataDirectoryProvisioner().EnsureDataDirectory(locations);
+
+            Assert.True(result.Succeeded, result.Error);
+            Assert.True(result.AclHardened, Describe(result));
+
+            var repaired = ReadRules(dataDirectory);
+            // 继承已关闭：DACL 中不再有继承 ACE；继承 Deny 已回填为显式 Deny。
+            Assert.DoesNotContain(repaired, rule => rule.IsInherited);
+            var preserved = Assert.Single(repaired, rule =>
+                rule.AccessControlType == AccessControlType.Deny
+                && rule.IdentityReference.Equals(Guests));
+            Assert.Equal(FileSystemRights.FullControl, preserved.FileSystemRights);
+            Assert.Equal(DataDirectoryAclBaseline.ChildObjectInheritance, preserved.InheritanceFlags);
+            Assert.Equal(DataDirectoryAclBaseline.NoPropagation, preserved.PropagationFlags);
+            // 继承 Allow 不在结果里（基线取代全部授权项）。
+            Assert.Empty(new DataDirectoryAclInspector().Inspect(locations).UnexpectedGrants);
+        }
+        finally
+        {
+            ResetAclForCleanup(dataDirectory);
+            ResetAclForCleanup(root);
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>ACL-02：显式 Deny 在修复后仍然是显式 Deny（不被继承关闭一并抹掉）。</summary>
+    [Fact]
+    public void EnsureDataDirectory_ExplicitDeny_IsPreserved()
+    {
+        using var temp = new TempDataDirectory();
+        Directory.CreateDirectory(temp.DataDirectory);
+        var directory = new DirectoryInfo(temp.DataDirectory);
+        var security = directory.GetAccessControl();
+        security.AddAccessRule(new FileSystemAccessRule(
+            Guests,
+            FileSystemRights.Delete,
+            DataDirectoryAclBaseline.ChildObjectInheritance,
+            DataDirectoryAclBaseline.NoPropagation,
+            AccessControlType.Deny));
+        directory.SetAccessControl(security);
+
+        var result = new DataDirectoryProvisioner().EnsureDataDirectory(temp);
+
+        Assert.True(result.DirectoryAclRepaired);
+        Assert.True(result.AclHardened, Describe(result));
+        var preserved = Assert.Single(ReadRules(temp.DataDirectory), rule =>
+            rule.AccessControlType == AccessControlType.Deny
+            && rule.IdentityReference.Equals(Guests));
+        Assert.Equal(FileSystemRights.Delete, preserved.FileSystemRights);
+        Assert.False(preserved.IsInherited);
     }
 
     [Fact]
@@ -213,6 +300,33 @@ public sealed class DataDirectoryProvisionerTests
 
         Assert.Contains(logger.Entries, entry =>
             entry.Level == LogLevel.Error && entry.Message.Contains("users-not-read-only", StringComparison.Ordinal));
+    }
+
+    private static List<FileSystemAccessRule> ReadRules(string path) =>
+        new DirectoryInfo(path).GetAccessControl()
+            .GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier))
+            .Cast<FileSystemAccessRule>()
+            .ToList();
+
+    /// <summary>清理时先恢复继承（并移除显式规则）再删除：加固后的 DACL 对测试进程只给读权。</summary>
+    private static void ResetAclForCleanup(string path)
+    {
+        if (!Directory.Exists(path))
+        {
+            return;
+        }
+
+        var directory = new DirectoryInfo(path);
+        var security = directory.GetAccessControl();
+        security.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
+        foreach (var rule in security
+            .GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier))
+            .Cast<FileSystemAccessRule>())
+        {
+            security.RemoveAccessRule(rule);
+        }
+
+        directory.SetAccessControl(security);
     }
 
     private static string Describe(ProvisioningResult result) => result.Acl is not { } acl

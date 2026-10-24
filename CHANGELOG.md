@@ -98,6 +98,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **ACL repair keeps every Deny ACE; one hardened-baseline source (engineering
+  review ACL-02)**: the data-directory repair (`DataDirectoryProvisioner`) now
+  reads explicit **and** inherited ACEs and re-materializes every Deny rule as
+  an explicit rule before inheritance is disabled — a parent GPO's inherited
+  Deny therefore still restricts the directory and its children after a repair,
+  where the previous code silently dropped it and loosened access. Inherited
+  Allow ACEs are still replaced by the hardened baseline (tighten-only), and
+  explicit Deny rules are carried over verbatim; identical explicit/inherited
+  duplicates collapse into one rule. The baseline itself (SYSTEM /
+  Administrators full control, Users read-only, all three declaring `(OI)(CI)`)
+  is now defined once in `DataDirectoryAclBaseline` and shared by the
+  provisioner and the ACL inspector, removing the two-copy drift surface. Two
+  Windows.Tests cases on real temporary directories lock the behaviour (an
+  inherited Deny becomes an explicit Deny with the same principal, rights and
+  inheritance/propagation flags; an explicit Deny survives the repair); the
+  inherited-Deny case fails against the old explicit-only repair. Deterministic
+  suite 844 → 846 passed (Windows 206 → 208), 10 integration checks still
+  skipped by default; real-GPO inherited-Deny evidence stays in open-risk item
+  22.
 - **Bounded `root\cimv2` reads on the anti-cheat callback path (engineering
   review RES-02)**: `WindowsSystemInformation` no longer opens an unbounded
   `ManagementScope`; the processor count now comes through the new

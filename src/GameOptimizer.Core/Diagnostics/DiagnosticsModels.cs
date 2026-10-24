@@ -134,7 +134,7 @@ public sealed record DataDirectoryAclStatus
     /// 基线之外的 Allow 授权项，形如 <c>S-1-1-0:FullControl</c>；基线主体缺少
     /// <c>(OI)(CI)</c> 继承声明时追加 <c>:no-inherit</c>（子对象收不到加固 ACE 同样算漂移）。
     /// 空表示没有额外授权。Deny 规则不授予任何权限，既不算漂移也不在修复中删除
-    /// （删除 Deny 等于放开权限）——判定只覆盖授权项。
+    /// （删除 Deny 等于放开权限；继承 Deny 在禁用继承后回填为显式，ACL-02）——判定只覆盖授权项。
     /// </summary>
     public IReadOnlyList<string> UnexpectedGrants { get; init; } = [];
 
