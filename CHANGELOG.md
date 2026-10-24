@@ -98,6 +98,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`StateSnapshotService` split into capture / verify / restore collaborators
+  (engineering review MAINT-05)**: the 1,066-line class becomes a 90-line facade
+  whose constructor and six public methods keep their exact signatures (the Worker
+  snapshot commands and every caller stay untouched). Capture, verification and
+  restore move to the internal `StateSnapshotCapture`, `StateSnapshotVerifier` and
+  `StateSnapshotRestorer` classes; the live-state reads shared by verify and restore
+  (IFEO facts, fact comparison, power-scheme enumeration) and the embedded-settings
+  parser move to `SnapshotLiveState` and `SnapshotSettingsContent`. `Verify` and
+  `Restore` can now be exercised independently for FEAT-05 rechecks / FEAT-11
+  reuse. `StateSnapshotServiceTests` passes with zero modifications (35 cases,
+  including the three FEAT-06 invariants: callback regenerated from the current
+  install, conservative skips on unknown states, settings backup failure cancels
+  the restore), the full suite stays at 861 passed + 10 skipped, and a string-literal
+  comparison shows no runtime text change.
+
 - **`CommandRouter` split into a command table and two collaborators (engineering
   review MAINT-04)**: `CommandRouter.cs` drops from 811 to 327 lines. Diagnostic
   report rendering moves to `SelfCheckReportLogger`, which consumes the structured
