@@ -98,6 +98,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Bounded `root\cimv2` reads on the anti-cheat callback path (engineering
+  review RES-02)**: `WindowsSystemInformation` no longer opens an unbounded
+  `ManagementScope`; the processor count now comes through the new
+  `WmiNamespaces.OpenCimV2()` factory with the shared 30 s operation timeout,
+  and the whole read is additionally capped at that timeout on a background
+  thread, so a hung WMI provider can never leave a Worker callback (one per
+  optimized process launch) blocked indefinitely. Timeout, query failure and
+  non-positive readings still fall back to `Environment.ProcessorCount`, so the
+  SYS-01 >64-logical-processor rejection is unchanged. The new
+  timeout-injection case (a hanging reader substitute returns at the injected
+  bound) and the shared timeout of both namespace factories are locked by six
+  Windows.Tests cases (838 → 844 total, 10 integration checks still skipped by
+  default).
 - **Resource lifetime and a bounded subscription-gate wait (engineering review
   RES-01)**: the IFEO store's two existence probes (`OpenSubKey(...) is not
   null` in the write-time snapshot and the backup-key check) leaked one
