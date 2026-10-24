@@ -34,7 +34,7 @@ App 和 Worker 在组合根中将 Core 服务与 Windows 适配器接线；Core 
 | `GameOptimizer.Core` | `net10.0` | 领域模型、校验、JSON 配置、用例、状态 DTO、操作结果与接口 |
 | `GameOptimizer.Windows` | `net10.0-windows10.0.19041.0` | WMI、IFEO 注册表、进程、处理器信息、电源计划、ProgramData ACL 和路径探测适配器 |
 | `GameOptimizer.App` | `net10.0-windows10.0.19041.0`，`win-x64` | 非 MSIX、自包含 WinUI 3 应用；组合根、NavigationView 外壳、页面和 ViewModel |
-| `GameOptimizer.Worker` | `net10.0-windows10.0.19041.0`，`win-x64` | WMI 回调、旧版迁移、卸载清理、自检和版本输出的无界面 WinExe |
+| `GameOptimizer.Worker` | `net10.0-windows10.0.19041.0`，`win-x64` | WMI 回调、旧版迁移、卸载清理、自检、状态快照导出 / 恢复 / 核对（FEAT-06）和版本输出的无界面 WinExe |
 | `GameOptimizer.Core.Tests` | `net10.0` | 不依赖系统状态的 Core 单元测试 |
 | `GameOptimizer.App.Tests` | `net10.0-windows10.0.19041.0` | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统 |
 | `GameOptimizer.Windows.Tests` | `net10.0-windows10.0.19041.0` | 适配器解析 / 文件系统测试，以及可选的只读系统集成检查 |
@@ -52,7 +52,7 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 | 自动优化 | 反作弊 / 游戏 WMI 订阅、电源计划、即时操作、一键启用与撤销 |
 | 优化事件 | 只读呈现 Worker 回调写进机器级事件记录的最近结局（时间 / 操作 / 目标 / PID / 结局），可按开关隐藏 PID |
 | 游戏优先级 | 按进程配置 IFEO CPU / I/O 优先级并显示写入状态；列表条目可手工新增 / 编辑 / 删除，可从内置预设库（`GamePresetCatalog`）勾选批量添加（预设只写 `games.json`，不启用订阅），也可导出 / 导入与 `games.json` 同 schema 的配置文件（先预览、确认后才写盘，导入前备份原配置） |
-| 其他工具 | 清理英雄联盟 Cross 缓存；一键自检诊断报告（只读聚合 WMI 订阅三要素、IFEO 备份、电源计划、Worker 可达性与数据目录 ACL，生成可复制文本，脱敏开关隐藏用户名与路径，仅进剪贴板不落盘） |
+| 其他工具 | 清理英雄联盟 Cross 缓存；一键自检诊断报告（只读聚合 WMI 订阅三要素与内容归属、IFEO 备份与归属、电源计划、Worker 可达性与数据目录 ACL，生成可复制文本，脱敏开关隐藏用户名与路径，仅进剪贴板不落盘）；健康中心 / 一键修复（FEAT-05：诊断 → 修复计划 → 逐项确认 → 执行 → 自动复检，只复用既有收敛路径，不自动执行） |
 | 日志 | 查看 `gui.log` 或 `worker.log`，打开日志目录 |
 | 关于 | 版本、项目、许可证和产品信息 |
 
@@ -96,7 +96,7 @@ sequenceDiagram
 ## Core 用例与设计模式
 
 - **端口与适配器**：Core 定义 `IProcessController`、`IWmiSubscriptionManager`、`IPowerPlanAdapter`、`IGameDataLocations` 等接口；Windows 项目提供实现。
-- **用例服务**：配置 CRUD、IFEO 优先级、运行时优化、订阅管理 / 刷新、状态查询、电源计划、缓存清理和卸载清理各自封装为服务。
+- **用例服务**：配置 CRUD、配置导出 / 导入（FEAT-03）、IFEO 优先级、运行时优化、订阅管理 / 刷新、状态查询、电源计划、缓存清理、卸载清理、只读诊断聚合（FEAT-04）、健康修复（FEAT-05）和状态快照（FEAT-06）各自封装为服务。
 - **带补偿的编排**：`OneClickOptimizationService` 顺序执行步骤，区分成功 / 跳过 / 失败，在步骤间响应取消，并只撤销本次实际改变过状态的步骤。
 - **按所有权还原**：IFEO 首次写入前保存快照；WMI 按本工具标识与对象引用精确删除。
 - **幂等协调**：订阅按完整度核对、电源计划按固定 GUID 认领（显示名只用于创建 / 改回标准名称 / 同名冲突提示），避免无控制地重复创建；电源计划创建失败会删除本次复制出的方案。
@@ -128,7 +128,7 @@ sequenceDiagram
 | `src/GameOptimizer.App/ViewModels/EventsViewModel.cs` | 优化事件面板：字段映射、最新在前排序、PID 脱敏与只读刷新门控 |
 | `src/GameOptimizer.Core/Settings/GamePresetCatalog.cs` | 内置游戏 / 反作弊预设候选（FEAT-02；与 `DefaultSettings` 兜底列表互不为来源，只作为"添加预设"的数据） |
 | `src/GameOptimizer.Core/Settings/SettingsTransferService.cs` | 配置导出 / 导入用例（FEAT-03）：导出用与存储同一写入器序列化后写用户选定路径、导入按进程名合并（写前必备份、备份失败即取消）、写入后按新列表核对两类订阅 |
-| `src/GameOptimizer.Core/Diagnostics/DiagnosticsService.cs` | 只读诊断聚合用例（FEAT-04）：版本 / 系统能力（含 >64 判定）/ WMI 订阅三要素 / IFEO 备份 / 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源逐节容错编排；Worker `selfcheck` 与 App 生成报告共用，报告为纯结构化模型（呈现文案在 App / Worker 侧） |
+| `src/GameOptimizer.Core/Diagnostics/DiagnosticsService.cs` | 只读诊断聚合用例（FEAT-04）：版本 / 系统能力（含 >64 判定）/ WMI 订阅三要素与内容归属（FEAT-07：齐全但 WQL / 回调不是当前配置生成的记 `Foreign`）/ IFEO 备份与逐配置进程归属（FEAT-07：Owned / Drift / Foreign / Missing）/ 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源逐节容错编排；Worker `selfcheck` 与 App 生成报告共用，报告为纯结构化模型（呈现文案在 App / Worker 侧） |
 | `src/GameOptimizer.Windows/IO/DataDirectoryAclInspector.cs` | 数据目录 ACL 只读检查（FEAT-04）：读 DACL 判定与安装器 `icacls` 同基线的加固口径，ACE 判定为 internal 纯函数（确定性测试对齐 `DataDirectoryProvisioner.CreateHardenedSecurity`） |
 | `src/GameOptimizer.Core/Snapshot/StateSnapshotService.cs` | 全量状态快照的捕获 / 核对 / 恢复用例（FEAT-06）：捕获全程只读，恢复只经既有收敛路径（IFEO / WMI-01 事务 / PWR-01 / 存储原子保存），回调命令行永远按当前 Worker 安装生成；同目录含版本化模型、手写 JSON 与原子文件存储（默认 `%ProgramData%\GameOptimizer\snapshots\`） |
 | `src/GameOptimizer.App/Pages/SettingsExportDialog.xaml(.cs)` / `SettingsImportDialog.xaml(.cs)` | 导出内容预览 / 导入差异预览对话框（确认前不写盘；文件位置选择由 `GamePriorityPage` 的 WinUI 选择器完成） |

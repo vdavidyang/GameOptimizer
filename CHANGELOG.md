@@ -27,7 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   configurations (CFG-01) skip classification explicitly instead of comparing
   against the fallback list. The signing / updater half of FEAT-07 stays
   registered as an open risk until a signing certificate exists (the SHA-256
-  release manifest and verification instructions shipped with SEC-03).
+  release manifest and verification instructions shipped with SEC-03). Covered
+  by 16 net new cases (Core 7 / App 5 / Worker 4); deterministic suite
+  822 passed + 10 skipped → 838 passed + 10 skipped.
 
 - **Full system-state snapshot export / restore / verify with a CLI (engineering
   review FEAT-06)**: the Worker gains three subcommands around a versioned

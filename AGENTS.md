@@ -86,7 +86,7 @@ makensis.exe /DVERSION=x.y.z /DROOT=<repo-root> src\Installer\GameOptimizer.nsi
 
 - **Default suite is deterministic and system-free**: `GameOptimizer.Core.Tests` is pure .NET and runs on any machine; it is the backbone of the commit gate.
 - **ViewModel interaction regression lives in `GameOptimizer.App.Tests`**: it references the WinUI App project but instantiates no XAML — ViewModels are wired to real Core use cases backed by in-memory fakes of every system-port interface (assembly mirrors `App.xaml.cs` DI), locking status backfill, busy gating, subscription toggles, one-click/revert, game edit validation, the preset batch write-once with only-if-enabled subscription reconcile (SET-01) and config export / import (preview writes nothing, import rebuilds both subscriptions, backup failure keeps the dialog open; the store fake carries a `FilePath` so the backup path is a real temp file). The csproj sets `CopyLocalLockFileAssemblies=true` because `UseWinUI=true` keeps the test project a Library, where package runtime assets are not copied by default (testhost would crash on startup).
-- **Worker command routing is covered without touching the system**: `GameOptimizer.Worker.Tests` injects a fake `IWorkerUseCases` and a fake `IOptimizationEventLog` into the real `CommandRouter`, locking the exit-code matrix of all six commands (including that both WMI callback branches map a structural refusal to `1` and per-process failures to `0`, and that an unusable configuration refuses before calling any optimization use case — CFG-01), and the callback → event-record field mapping (each command writes its own command name; a refusal writes one callback-wide row; non-callback commands write nothing; a failed append leaves the exit code alone).
+- **Worker command routing is covered without touching the system**: `GameOptimizer.Worker.Tests` injects a fake `IWorkerUseCases` and a fake `IOptimizationEventLog` into the real `CommandRouter`, locking the exit-code matrix of all nine commands (including that both WMI callback branches map a structural refusal to `1` and per-process failures to `0`, and that an unusable configuration refuses before calling any optimization use case — CFG-01), and the callback → event-record field mapping (each command writes its own command name; a refusal writes one callback-wide row; non-callback commands write nothing; a failed append leaves the exit code alone).
 - **Integration tests are environment-gated**: `GameOptimizer.Windows.Tests` runs its parsing/filesystem tests everywhere, but tests touching real WMI / registry / `powercfg` only execute when `GAMEOPTIMIZER_ITEST=1` is set — those belong on an isolated VM (8 read-only smoke checks; the 2 `WmiMigrationIntegrationTests` cases perform scoped WMI writes with cleanup). When the gate is unset, a custom `IntegrationFactAttribute` skips them at discovery time so the report shows `skipped` instead of counting the empty method bodies as passed (TEST-04); VM batch runs count them separately, never folding skips into the passed total.
 - **Publish layout is self-contained multi-file**: `PublishSingleFile` is not used (it breaks WinUI window subclassing with `DllNotFoundException`); the installer packages the publish directories as-is.
 
@@ -108,6 +108,7 @@ GameOptimizer/
 ├── README.md                      # User-facing product intro (Chinese)
 ├── CHANGELOG.md                   # Keep a Changelog format
 ├── CONTRIBUTING.md                # Branch / commit / review conventions
+├── DESIGN.md                      # WinUI visual & interaction spec (English)
 ├── GameOptimizer.slnx             # .NET 10 solution (XML format)
 ├── global.json                    # SDK pinned to 10.0.400
 ├── Directory.Build.props          # Shared GameOptimizer.* settings (x64-only, Nullable)
@@ -133,7 +134,7 @@ GameOptimizer/
 │   │   ├── Status/                # OptimizerStatusService + structured DTOs
 │   │   ├── Diagnostics/           # DiagnosticsService: read-only health-report aggregation with
 │   │   │                          #   per-section fault isolation (FEAT-04), pure structured report model,
-WMI content-ownership classification + IFEO ownership section (FEAT-07)
+│   │   │                          #   WMI content-ownership classification + IFEO ownership section (FEAT-07)
 │   │   ├── Repair/                # HealthRepairService + SystemChangePlan (FEAT-05 health center):
 │   │   │                          #   derive a repair plan from the diagnostics report (read-only),
 │   │   │                          #   execute only user-selected items via the existing convergence paths
