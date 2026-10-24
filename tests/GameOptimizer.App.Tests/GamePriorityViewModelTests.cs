@@ -497,8 +497,10 @@ public sealed class GamePriorityViewModelTests
 
         var addTask = vm.AddPresetsAsync(
             [new GameDefinition { Name = "预设一", Process = "preset1.exe", Cpu = CpuPriority.High, Io = IoPriority.High }], []);
-        // 门未开时批量写不可能完成：任务等待返回 false 说明调用线程没有被同步段占住（旧实现会在此阻塞到门超时）。
-        var returnedWhileGateClosed = !addTask.Wait(TimeSpan.FromMilliseconds(200));
+        // 门未开时批量写不可能完成：短暂等待后任务仍未完成，说明调用线程没有被同步段占住（旧实现会在此阻塞到门超时）。
+        // Load 门的等待上限是 10 秒，200ms 的观察窗内任务只会因"调用线程被同步段占用"而完成。
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
+        var returnedWhileGateClosed = !addTask.IsCompleted;
         harness.SettingsStore.LoadGate!.Set();
 
         var error = await addTask;

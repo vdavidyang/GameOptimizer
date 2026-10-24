@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
@@ -8,7 +9,9 @@ namespace GameOptimizer.App.ViewModels;
 
 /// <summary>
 /// 一键自检诊断报告的呈现文本（FEAT-04）：报告是结构化模型（Core 零中文字面量），
-/// 本类把它渲染为可复制的纯文本。脱敏开关只重画不重读 —— 隐藏运行用户名与绝对路径。
+/// 本类把它渲染为可复制的纯文本。脱敏开关只重画不重读 —— 除固定的用户名 / 数据目录 /
+/// Worker 路径字段外，**一切自由文本**（分节查询失败的异常消息、配置回退原因、解析警告，
+/// DIAG-01）都经过路径 / 用户名替换，因为它们不是本工具生成的文案，可能携带本机信息。
 /// </summary>
 internal static class DiagnosticsReportText
 {
@@ -17,6 +20,9 @@ internal static class DiagnosticsReportText
 
     public static string Build(DiagnosticsReport report, bool mask)
     {
+        // 自由文本统一经 T：不脱敏时恒等，脱敏时做路径 / 用户名替换（结构化事实不变）。
+        string? T(string? raw) => mask ? MaskFreeText(raw, report.DataDirectory, report.UserName) : raw;
+
         var builder = new StringBuilder();
         builder.AppendLine("GameOptimizer 自检诊断报告");
         builder.AppendLine($"生成时间：{report.GeneratedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}");
@@ -27,36 +33,69 @@ internal static class DiagnosticsReportText
         AppendSectionHeader(builder, "系统能力");
         builder.AppendLine(report.System is { QuerySucceeded: true, Value: { } system }
             ? $"逻辑处理器：{system.LogicalProcessorCount}（反作弊末核绑定：{(system.Exceeds64LogicalProcessors ? "不支持，超过 64 逻辑处理器" : "支持")}）"
-            : $"查询失败：{report.System.Error}");
+            : $"查询失败：{T(report.System.Error)}");
 
         AppendSectionHeader(builder, "WMI 订阅");
-        builder.AppendLine($"反作弊订阅：{ViewModelText.WmiSubscriptionDetail(report.AntiCheatWmi)}");
-        builder.AppendLine($"相关性订阅：{ViewModelText.WmiSubscriptionDetail(report.GameAffinityWmi)}");
+        builder.AppendLine($"反作弊订阅：{T(ViewModelText.WmiSubscriptionDetail(report.AntiCheatWmi))}");
+        builder.AppendLine($"相关性订阅：{T(ViewModelText.WmiSubscriptionDetail(report.GameAffinityWmi))}");
 
         AppendSectionHeader(builder, "电源计划");
-        builder.AppendLine(DescribePowerPlan(report.PowerPlan));
+        builder.AppendLine(T(DescribePowerPlan(report.PowerPlan)));
 
         AppendSectionHeader(builder, "IFEO 备份");
         builder.AppendLine(report.IfeoBackups is { QuerySucceeded: true, Value: { } backupNames }
             ? backupNames.Count == 0
                 ? "无备份记录"
                 : $"备份进程：{backupNames.Count} 个（{string.Join("、", backupNames)}）"
-            : $"查询失败：{report.IfeoBackups.Error}");
+            : $"查询失败：{T(report.IfeoBackups.Error)}");
 
         AppendSectionHeader(builder, "Worker");
         builder.AppendLine(report.Worker is { QuerySucceeded: true, Value: { } worker }
             ? $"{(worker.Exists ? "存在" : "缺失")}：{(mask ? MaskedText : worker.ExePath ?? "（无法确定路径）")}"
-            : $"查询失败：{report.Worker.Error}");
+            : $"查询失败：{T(report.Worker.Error)}");
 
         AppendSectionHeader(builder, "数据目录 ACL");
-        builder.AppendLine(DescribeAcl(report.DataDirectoryAcl));
+        builder.AppendLine(T(DescribeAcl(report.DataDirectoryAcl)));
 
         AppendSectionHeader(builder, "配置");
         builder.AppendLine(report.Settings is { QuerySucceeded: true, Value: { } settings }
-            ? DescribeSettings(settings)
-            : $"查询失败：{report.Settings.Error}");
+            ? T(DescribeSettings(settings))
+            : $"查询失败：{T(report.Settings.Error)}");
 
         return builder.ToString().TrimEnd();
+    }
+
+    /// <summary>
+    /// 自由文本里的绝对路径形态（DIAG-01）：UNC（\\server\share\…）与盘符（C:\…）。
+    /// 路径体不含空白、引号、Windows 文件名非法字符与常见全角标点 —— 遇到即视为路径结束，
+    /// 截断残留不含盘符与用户名；`S-1-1-0:FullControl` 这类 SID:权限串没有反斜杠，不受影响。
+    /// </summary>
+    private static readonly Regex AbsolutePathPattern = new(
+        @"\\\\[^\s\\/""'*?<>|：，。；、！？（）]+\\[^\s/""'*?<>|：，。；、！？（）]+"
+        + @"|[A-Za-z]:\\[^\s/""'*?<>|：，。；、！？（）]+",
+        RegexOptions.Compiled);
+
+    /// <summary>
+    /// 自由文本脱敏（DIAG-01）：异常消息 / 回退原因 / 解析警告可能携带本机绝对路径与运行用户名。
+    /// 顺序有讲究 —— 先按已知值精确替换数据目录（保留 <c>\games.json</c> 之类的尾部，
+    /// 保留"哪个文件出错"的可诊断性），再对剩余的盘符 / UNC 形态路径整体替换，
+    /// 最后替换独立出现的用户名：若用户名先替换，路径中的用户名会变成全角括号文本，
+    /// 正则会在括号处截断，留下双重替换与路径残尾。
+    /// </summary>
+    private static string? MaskFreeText(string? raw, string dataDirectory, string userName)
+    {
+        if (string.IsNullOrEmpty(raw))
+        {
+            return raw;
+        }
+
+        var masked = dataDirectory.Length > 0
+            ? raw.Replace(dataDirectory, MaskedText, StringComparison.OrdinalIgnoreCase)
+            : raw;
+        masked = AbsolutePathPattern.Replace(masked, MaskedText);
+        return userName.Length > 0
+            ? masked.Replace(userName, MaskedText, StringComparison.OrdinalIgnoreCase)
+            : masked;
     }
 
     private static void AppendSectionHeader(StringBuilder builder, string title)

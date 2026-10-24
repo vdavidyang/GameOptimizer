@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Diagnostics report masking now covers all free text, not just the fixed
+  fields (engineering review DIAG-01)**: the settings section of the copyable
+  self-check report rendered `FallbackReason` and every parse `Warning`
+  verbatim regardless of the "mask sensitive info" switch, and every failed
+  section embeds the raw exception message — both can carry absolute paths and
+  the running user name (for example a denied-read exception on `games.json`),
+  so a report the user believed was safe to paste into a public issue could
+  leak machine details. All free text now goes through one masking pass: the
+  data directory is replaced exactly (keeping the tail such as `\games.json`
+  so "which file failed" stays readable), remaining drive-letter and UNC
+  absolute paths are replaced whole (the path body stops at whitespace,
+  quotes, invalid-filename characters and common full-width punctuation), and
+  a standalone user name is replaced last (masking inside a path first would
+  leave a double replacement and a truncated tail around full-width
+  parentheses). Structured facts (counts, booleans, IFEO backup process names,
+  `SID:rights` grant strings) are untouched — process names cannot contain
+  path separators by validation, and the SID strings carry no drive paths.
+  With masking off everything stays verbatim, and the copy button still copies
+  the same text the page renders. Covered by 3 net new App cases (warnings
+  with absolute paths, every section-error channel, the file-ACL error
+  channel; deterministic suite 714 → 717). Also fixes a pre-existing red
+  `-warnaserror` build on main (xUnit1031 in the SET-01 no-blocking test: the
+  `Wait(200ms)` observation became `await Task.Delay` + `IsCompleted` with
+  the same semantics).
 - **Preset batch adds now write the configuration once and converge enabled
   subscriptions immediately (engineering review SET-01)**: adding presets went
   through the per-item use cases, so a 30-preset selection performed 30 loads
