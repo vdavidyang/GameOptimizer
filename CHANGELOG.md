@@ -552,6 +552,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gate) and SEC-02 (import trust boundary), so no product code changed in
   this task and the deterministic test counts are unchanged.
 
+### Documentation
+
+- **The three documented promises are contract-pinned and the 2026-10-24 review
+  round is fully closed (engineering review DOC-03)**: the round's last item
+  verified the "documented promise ↔ implementation ↔ contract test" triangle
+  for the three drifts named at review time — power plans resolved by the fixed
+  GUID ("方案解析使用 GUID，不依赖本地化显示名称"), the installer's data-directory
+  ACL message ("应用启动时会校验并修复") actually backed by a provisioner that
+  validates and repairs on every start, and "the final WQL matches the final
+  configuration after every App launch". All three implementations had already
+  been fixed and their docs rewritten by PWR-01 / ACL-01 / WMI-02; DOC-03 mapped
+  each promise to its implementation and to the named regression tests that pin
+  it (5 Core + 2 Windows cases for GUID resolution incl. renamed-plan claim and
+  same-name conflict, 7 Windows cases for ACL repair / zero-write / audit
+  logging, and the reconciler + refresher case sets for startup convergence incl.
+  "an unreadable configuration never rebuilds toward defaults"), re-ran the
+  directly pinning cases green (62 Core + 17 Windows), and made **zero code
+  changes** — deterministic counts unchanged at 722 passed + 10 skipped. The
+  anti-drift mechanism is registered in the dev-spec decision index: every
+  behavioral promise in the docs must be traceable to a contract test or an
+  implementation reference, re-checked per review round; a doc-text-scanning
+  gate was deliberately rejected, since a scanner over shifting prose would
+  itself become the drift source. The composition-root "on every launch" wiring
+  stays untested by design (same policy as ACL-01 / WMI-02), with real-system
+  convergence evidence still tracked by open-risk items 15 / 16 / 18 / 22.
+
 ## [1.0.0] - 2026-10-24
 
 > First release after the WinUI 3 / .NET 10 rewrite. Entries are newest-first
