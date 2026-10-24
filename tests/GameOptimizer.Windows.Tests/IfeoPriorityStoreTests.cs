@@ -619,6 +619,40 @@ public sealed class IfeoPriorityStoreTests
         Assert.Equal(expectedPathShape, string.Join(',', paths.Select(p => p == "F" ? "F" : "P")));
     }
 
+    // ---- 资源释放（RES-01）----
+
+    /// <summary>
+    /// 全链路操作不得泄漏注册表句柄（RES-01）：内存替身按"未 Dispose 的句柄数"计数，
+    /// 覆盖快照探测 / 备份键探测两条旧实现中"OpenSubKey(...) is not null"形态的泄漏点
+    /// （真实 RegistryKey 句柄只靠终结器兜底，长会话累积）。
+    /// </summary>
+    [Fact]
+    public void SetGetRemoveCycle_LeavesNoRegistryHandlesOpen()
+    {
+        Assert.True(_store.SetPriority("game.exe", CpuPriority.High, IoPriority.Low).Succeeded);
+        Assert.True(_store.GetPriorityState("game.exe").On);
+        // 第二次写入命中"备份键已存在"的探测路径（旧实现在此泄漏句柄）。
+        Assert.True(_store.SetPriority("game.exe", CpuPriority.Normal, IoPriority.Normal).Succeeded);
+        Assert.Equal(PriorityRemovalStatus.Removed, _store.RemovePriority("game.exe").Status);
+        _store.GetBackedUpProcessNames();
+
+        Assert.Equal(0, _registry.LiveHandleCount);
+    }
+
+    /// <summary>查询与移除不触碰系统的路径（键不存在 / 外部值无备份）同样零句柄残留（RES-01）。</summary>
+    [Fact]
+    public void QueryAndRemoveWithoutOwnedBackup_LeaveNoRegistryHandlesOpen()
+    {
+        Assert.False(_store.GetPriorityState("absent.exe").On);
+        Assert.Equal(PriorityRemovalStatus.NotOwned, _store.RemovePriority("absent.exe").Status);
+
+        SeedForeignContent("foreign.exe");
+        Assert.False(_store.GetPriorityState("foreign.exe").On);
+        Assert.Equal(PriorityRemovalStatus.NotOwned, _store.RemovePriority("foreign.exe").Status);
+
+        Assert.Equal(0, _registry.LiveHandleCount);
+    }
+
     // ---- 现场构造 ----
 
     private void SeedForeignContent(string process)
@@ -634,18 +668,23 @@ public sealed class IfeoPriorityStoreTests
 /// 内存注册表树（TEST-03 测试替身）：镜像 <see cref="IIfeoRegistryRoot"/> / <see cref="IRegistryKeyHandle"/>
 /// 的使用面语义 —— 键名大小写不敏感、缺失值 GetValue 返回 null / GetValueKind 抛出、
 /// DeleteValue / DeleteSubKey 的 throwOnMissing 语义、含子键的 DeleteSubKey 拒绝。
+/// 另按"未 Dispose 的句柄数"计数（RES-01 泄漏回归）：操作完成后 <see cref="LiveHandleCount"/> 应归零。
 /// </summary>
 internal sealed class InMemoryRegistryRoot : IIfeoRegistryRoot
 {
     private readonly Node _root = new();
+    private int _liveHandles;
+
+    /// <summary>当前已打开且尚未 Dispose 的键句柄数（真实 RegistryKey 句柄泄漏在此显形）。</summary>
+    internal int LiveHandleCount => Volatile.Read(ref _liveHandles);
 
     public IRegistryKeyHandle? OpenSubKey(string path, bool writable)
     {
         var node = Navigate(path);
-        return node is null ? null : OpenHandle(node);
+        return node is null ? null : OpenHandle(node, this);
     }
 
-    public IRegistryKeyHandle CreateSubKey(string path, bool writable) => new Handle(NavigateOrCreate(path));
+    public IRegistryKeyHandle CreateSubKey(string path, bool writable) => new Handle(NavigateOrCreate(path), this);
 
     public void DeleteSubKey(string path, bool throwOnMissingSubKey)
     {
@@ -683,14 +722,14 @@ internal sealed class InMemoryRegistryRoot : IIfeoRegistryRoot
         node.Broken = true;
     }
 
-    internal static IRegistryKeyHandle OpenHandle(Node node)
+    internal static IRegistryKeyHandle OpenHandle(Node node, InMemoryRegistryRoot root)
     {
         if (node.Broken)
         {
             throw new InvalidOperationException("模拟键读取失败");
         }
 
-        return new Handle(node);
+        return new Handle(node, root);
     }
 
     private Node? Navigate(string path)
@@ -747,45 +786,56 @@ internal sealed class InMemoryRegistryRoot : IIfeoRegistryRoot
 
     internal sealed record ValueEntry(object Value, RegistryValueKind Kind);
 
-    private sealed class Handle(Node node) : IRegistryKeyHandle
+    private sealed class Handle : IRegistryKeyHandle
     {
+        private readonly Node _node;
+        private readonly InMemoryRegistryRoot _root;
+        private int _disposed;
+
+        public Handle(Node node, InMemoryRegistryRoot root)
+        {
+            _node = node;
+            _root = root;
+            Interlocked.Increment(ref root._liveHandles);
+        }
+
         public object? GetValue(string name) =>
-            node.Values.TryGetValue(name, out var entry) ? entry.Value : null;
+            _node.Values.TryGetValue(name, out var entry) ? entry.Value : null;
 
         public RegistryValueKind GetValueKind(string name) =>
-            node.Values.TryGetValue(name, out var entry)
+            _node.Values.TryGetValue(name, out var entry)
                 ? entry.Kind
                 : throw new InvalidOperationException($"值不存在：{name}");
 
         public void SetValue(string name, object value, RegistryValueKind kind) =>
-            node.Values[name] = new ValueEntry(value, kind);
+            _node.Values[name] = new ValueEntry(value, kind);
 
         public void DeleteValue(string name, bool throwOnMissingValue)
         {
-            if (!node.Values.Remove(name) && throwOnMissingValue)
+            if (!_node.Values.Remove(name) && throwOnMissingValue)
             {
                 throw new ArgumentException($"值不存在：{name}");
             }
         }
 
-        public int SubKeyCount => node.Children.Count;
+        public int SubKeyCount => _node.Children.Count;
 
-        public int ValueCount => node.Values.Count;
+        public int ValueCount => _node.Values.Count;
 
-        public IReadOnlyList<string> GetSubKeyNames() => node.Children.Keys.ToArray();
+        public IReadOnlyList<string> GetSubKeyNames() => _node.Children.Keys.ToArray();
 
         public IRegistryKeyHandle? OpenSubKey(string name, bool writable) =>
-            node.Children.TryGetValue(name, out var child) ? InMemoryRegistryRoot.OpenHandle(child) : null;
+            _node.Children.TryGetValue(name, out var child) ? InMemoryRegistryRoot.OpenHandle(child, _root) : null;
 
         public IRegistryKeyHandle CreateSubKey(string name, bool writable)
         {
-            if (!node.Children.TryGetValue(name, out var child))
+            if (!_node.Children.TryGetValue(name, out var child))
             {
                 child = new Node();
-                node.Children[name] = child;
+                _node.Children[name] = child;
             }
 
-            return InMemoryRegistryRoot.OpenHandle(child);
+            return InMemoryRegistryRoot.OpenHandle(child, _root);
         }
 
         public void Close()
@@ -794,6 +844,10 @@ internal sealed class InMemoryRegistryRoot : IIfeoRegistryRoot
 
         public void Dispose()
         {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                Interlocked.Decrement(ref _root._liveHandles);
+            }
         }
     }
 }

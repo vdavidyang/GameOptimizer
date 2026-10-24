@@ -56,17 +56,22 @@ internal sealed class WmiSubscriptionOperations : IWmiSubscriptionOperations
         }
 
         using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {WmiClasses.FilterToConsumerBinding}"));
-        foreach (var binding in searcher.Get().Cast<ManagementObject>().ToList())
+        // 先全量取出再删除：删除与枚举同一类的 WMI 对象可能使枚举器失效（订阅数量极小）。
+        using var results = searcher.Get();
+        foreach (var binding in results.Cast<ManagementObject>().ToList())
         {
-            var filterRef = binding.GetPropertyValue("Filter") as string;
-            var consumerRef = binding.GetPropertyValue("Consumer") as string;
-            var filterMatch = filterRelPath is not null && filterRef is not null
-                && filterRef.EndsWith(filterRelPath, StringComparison.OrdinalIgnoreCase);
-            var consumerMatch = consumerRelPath is not null && consumerRef is not null
-                && consumerRef.EndsWith(consumerRelPath, StringComparison.OrdinalIgnoreCase);
-            if (filterMatch || consumerMatch)
+            using (binding)
             {
-                TryDelete(binding);
+                var filterRef = binding.GetPropertyValue("Filter") as string;
+                var consumerRef = binding.GetPropertyValue("Consumer") as string;
+                var filterMatch = filterRelPath is not null && filterRef is not null
+                    && filterRef.EndsWith(filterRelPath, StringComparison.OrdinalIgnoreCase);
+                var consumerMatch = consumerRelPath is not null && consumerRef is not null
+                    && consumerRef.EndsWith(consumerRelPath, StringComparison.OrdinalIgnoreCase);
+                if (filterMatch || consumerMatch)
+                {
+                    TryDelete(binding);
+                }
             }
         }
     }

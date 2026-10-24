@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Resource lifetime and a bounded subscription-gate wait (engineering review
+  RES-01)**: the IFEO store's two existence probes (`OpenSubKey(...) is not
+  null` in the write-time snapshot and the backup-key check) leaked one
+  registry handle per probe — both now release the handle deterministically;
+  every `ManagementObject` enumerated or returned across the WMI subscription
+  surfaces (inspector, transactional store, legacy finder) and every
+  `ManagementObjectCollection` behind a query is disposed instead of waiting
+  for finalizers. The WMI subscription manager's in-process gate wait is now
+  bounded at 60 seconds (the cross-process lock wait plus one WMI operation
+  timeout, so a writer legitimately waiting for the installer to release the
+  global lock never trips it): a caller that cannot acquire the gate gets a
+  structured failure without the operation running (writes) or a
+  query-failed state (status reads) instead of hanging forever behind a
+  stuck WMI call. The App's DI container — with its logger factory and file
+  logger provider — is disposed when the main window closes instead of
+  relying on process teardown, and the two global exception handlers no
+  longer touch a disposed container. Two of the six review facts needed no
+  change: the power-plan state store keeps throwing (the PWR-01 Core use
+  case already converts the throw into a visible warning; swallowing it in
+  the adapter would silence that report), and the unused
+  `JsonGameSettingsStore.JsonOptions` field no longer exists. Covered by 4
+  net new Windows cases (a registry-handle leak regression — verified to
+  fail against the old probe code with exactly 2 live handles — and the two
+  gate-timeout cases); deterministic suite 718 passed + 10 skipped → 722
+  passed + 10 skipped. No successful-path system-write semantics changed.
 - **Config import boundaries and import-result counts (engineering review
   SET-02)**: the import diff preview shared one "seen process names" set
   between the `games` and `antiCheat` segments, so a candidate file
