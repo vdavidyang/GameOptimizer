@@ -18,7 +18,8 @@ scripts/vm-acceptance/
 ├── batch3-subs-ifeo-power-cross.ps1# 订阅三件套与第三方保护 / IFEO 精确还原 / 电源计划生命周期 / Cross 清理 / §5 配置导出导入（FEAT-03）
 ├── batch4-callbacks.ps1            # WMI 回调端到端：Idle+末核 / 清 bit 0 / 仅核 0 跳过 / Session 0 证据 / §6b 优化事件记录（FEAT-01）
 ├── batch5-failure-injection.ps1    # 升级失败注入：WMI 停服 → 门禁保留旧文件 → 重试成功 → 幂等
-└── batch6g-observer.ps1            # 卸载决定性观察：NSIS 临时副本监视 + 静默卸载弹窗行为取证
+├── batch6g-observer.ps1            # 卸载决定性观察：NSIS 临时副本监视 + 静默卸载弹窗行为取证
+└── batch7-install-uninstall-gate.ps1 # INS-01：运行中程序门禁 / 卸载失败保留 Worker / 双视图清理 / /FORCE
 ```
 
 被 6g 取代的早期卸载迭代脚本（batch6 / 6c / 6d / 6e / 6f）未收编；其结论写在验收记录里
@@ -32,7 +33,7 @@ pwsh scripts/build-winui.ps1
 dotnet build scripts/vm-acceptance/AcceptanceHarness/AcceptanceHarness.csproj -c Release
 
 # 2. 提权运行批次（会写 WMI / 注册表 / powercfg / 安装卸载；先做快照！）
-pwsh scripts/vm-acceptance/batch1-install-uninstall.ps1   # 依批次顺序 1 → 6g
+pwsh scripts/vm-acceptance/batch1-install-uninstall.ps1   # 依批次顺序 1 → 7（batch7 需已安装状态）
 ```
 
 - 批次脚本自动把 transcript 写到 `temp\vmevidence\batch*.log`（本地不跟踪证据），以
@@ -51,7 +52,7 @@ pwsh scripts/vm-acceptance/batch1-install-uninstall.ps1   # 依批次顺序 1 �
 | --- | --- | --- |
 | `$baselinePlanGuid` | `batch3` 顶部 | 验收前快照的活动电源方案 GUID（2026-10-07 验收机为 b3700455-…）；换机器/VM 先改为实际值 |
 | 掩码 / 逻辑处理器 | `batch4` 动态计算 | 末核 / 全掩码按 `ProcessorCount` 推导；>64 逻辑处理器矩阵行仍需专用机器 |
-| 安装目录 / 数据目录 | 动态探测 | 32 位视图注册表 `InstallDir` 优先，回退 Program Files (x86) 等候选 |
+| 安装目录 / 数据目录 | 动态探测 | 64 位视图注册表 `InstallDir` 优先（INS-01 起安装器写 64 位视图），回退 32 位视图与 Program Files 等候选 |
 
 ## 卸载双路径的运行方式（对应矩阵"卸载和用户数据"）
 
@@ -59,3 +60,15 @@ pwsh scripts/vm-acceptance/batch1-install-uninstall.ps1   # 依批次顺序 1 �
 - 删除数据：静默模式不弹确认（NSIS 无 `/SD` 的 MessageBox 行为，见验收记录"观察 ④"），
   需以**交互式卸载**人工应答"是"，随后核对 `%ProgramData%\GameOptimizer` 整体删除——
   该行没有全自动脚本，属已知限制。
+
+## INS-01 门禁（batch7）
+
+安装器 / 卸载器的两侧门禁都有自动化证据，`batch7` 一次跑完：
+
+- 运行中程序：静默模式下安装器请求 App 正常退出（`taskkill` 不带 `/F`，走 App 自己的关闭保护）
+  后继续；交互模式改为"请关闭后重试"弹窗，**弹窗本身无法自动断言**，属真机人工核对项。
+  静默模式在 30 秒内等不到退出即以退出码 `3` 中止，绝不强制结束用户程序。
+- 卸载清理失败（停 WMI 注入）：卸载器以退出码 `1` 中止并**保留全部安装文件与 Worker**，
+  卸载注册表项与快捷方式同样保留（用户可"程序和功能"重试）；WMI 恢复后两条订阅仍完整。
+- 卸载后校验：再次卸载退出码 `0`，两条订阅移除，32 / 64 位注册表视图均无残留壳。
+- `/FORCE`：同一注入下退出码 `0` 并删除安装文件（放弃残留订阅的修复能力），收尾按精确名移除订阅。

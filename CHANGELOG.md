@@ -9,6 +9,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Uninstall/installer safety gates and 64-bit registry view (engineering review
+  INS-01)**: an uninstall whose cleanup failed still deleted the Worker, leaving
+  the surviving WMI subscriptions pointing at a binary that no longer existed —
+  a permanent broken chain with no UI entry left to repair it. `Worker uninstall`
+  now ends with an independent re-read of the live state: a subscription that is
+  still present *or one it cannot confirm* fails the command (the removal call's
+  own success report is no longer accepted as proof), and the installer keeps
+  **every program file — including the Worker — plus the uninstall registration
+  and shortcuts** on a non-zero exit, prints the log path, the usual causes and
+  how to retry (the cleanup is idempotent), and only deletes them when the user
+  passes an explicit `/FORCE` (which says what is being given up). Installation,
+  upgrade and uninstallation now check for a running `GameOptimizer.App.exe` /
+  `GameOptimizer.Worker.exe` first (image-name detection, independent of display
+  language): interactive mode shows a "close it, then retry" prompt, silent mode
+  requests a graceful close (`taskkill` without `/F`, so the App's own close
+  guard still defers until maintenance finishes) and waits up to 30 s before
+  aborting with exit code `3` — a running executable is never overwritten and
+  never force-killed. Registry writes moved to the **64-bit view**
+  (`SetRegView 64`), the same view the App/Worker keep `PerfOptionsBackup` and
+  `PowerPlan` in, so `HKLM\SOFTWARE\GameOptimizer` no longer splits across
+  `WOW6432Node`; in-place upgrades still read the legacy 32-bit `InstallDir`
+  (via `.onInit`, since `InstallDirRegKey` runs before any `SetRegView`), and the
+  old keys are removed by exact name on install and on uninstall, closing
+  open-risk item 5 (no empty shell in either view). Covered by 2 net new Core
+  cases (subscription surviving removal, and an inconclusive query reported as
+  "cannot confirm" instead of success); the installer (`makensis`) compiles, and
+  the VM-side evidence is scripted in `scripts/vm-acceptance/batch7-install-uninstall-gate.ps1`
+  (open-risk item 19).
 - **Power-plan ownership by fixed GUID, with compensation when creation fails
   (engineering review PWR-01)**: the game scheme was resolved by its localized
   display name, so a user who renamed the plan could no longer re-enable it (and

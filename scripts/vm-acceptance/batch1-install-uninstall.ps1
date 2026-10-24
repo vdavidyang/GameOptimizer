@@ -1,6 +1,8 @@
 # VM-01 批次1（修订版）：基线快照 + 全新安装验证 + Worker 自检 + 静默卸载（保留数据）
-# 修订：NSIS 为 32 位安装器，但 InstallDir 使用 $PROGRAMFILES64 —— 全新安装默认落在
-# Program Files；注册表仍写入 32 位视图，脚本按 32 位视图 InstallDir 动态探测（并兼容 x86 旧目录）。
+# 修订：
+#   1) NSIS 为 32 位安装器，但 InstallDir 使用 $PROGRAMFILES64 —— 全新安装默认落在 Program Files。
+#   2) INS-01 起注册表统一写 64 位视图（与 App / Worker 的 PerfOptionsBackup / PowerPlan 同视图），
+#      脚本按 64 位视图 InstallDir 动态探测，同时保留 32 位视图读取以兼容旧版安装（并断言旧视图已清空）。
 $ErrorActionPreference = 'Continue'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $evd  = "$repo\temp\vmevidence"
@@ -14,12 +16,16 @@ function Check([string]$name, [bool]$ok, [string]$detail = '') {
 }
 function Section([string]$t) { Write-Output "`n========== $t ==========" }
 
-# 32 位视图注册表（NSIS 32 位安装器写入位置）
+# 注册表视图：本版本安装器写 64 位视图（INS-01），旧版 32 位安装器写 WOW6432Node —— 两条读取路径都保留。
+function Get-Reg64([string]$path) {
+    return [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64').OpenSubKey($path)
+}
 function Get-Reg32([string]$path) {
     return [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry32').OpenSubKey($path)
 }
 function Get-InstalledDir {
-    $d = (Get-Reg32 'SOFTWARE\GameOptimizer')?.GetValue('InstallDir')
+    $d = (Get-Reg64 'SOFTWARE\GameOptimizer')?.GetValue('InstallDir')
+    if (-not $d) { $d = (Get-Reg32 'SOFTWARE\GameOptimizer')?.GetValue('InstallDir') }
     if ($d -and (Test-Path $d)) { return $d }
     foreach ($c in @("$env:ProgramFiles\GameOptimizer", "${env:ProgramFiles(x86)}\GameOptimizer", 'D:\GameOptimizer')) {
         if (Test-Path "$c\GameOptimizer.App.exe") { return $c }
@@ -35,12 +41,14 @@ Write-Output "--- powercfg /getactivescheme ---"; powercfg /getactivescheme
 Write-Output "--- WMI root\subscription（安装前）---"
 Get-CimInstance -Namespace root/subscription -ClassName __EventFilter | Select-Object Name | Out-String
 Get-CimInstance -Namespace root/subscription -ClassName CommandLineEventConsumer | Select-Object Name | Out-String
-Write-Output "--- 32 位视图注册表（安装前）---"
+Write-Output "--- 注册表（安装前，两个视图）---"
+$k64 = Get-Reg64 'SOFTWARE\GameOptimizer'
+Write-Output ("SOFTWARE\GameOptimizer(64): " + $(if ($k64) { $k64.GetValue('InstallDir') } else { '<不存在>' }))
 $k = Get-Reg32 'SOFTWARE\GameOptimizer'
 Write-Output ("SOFTWARE\GameOptimizer(32): " + $(if ($k) { $k.GetValue('InstallDir') } else { '<不存在>' }))
 $k2 = Get-Reg32 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer'
 Write-Output ("Uninstall\GameOptimizer(32): " + $(if ($k2) { $k2.GetValue('UninstallString') } else { '<不存在>' }))
-Write-Output "--- HKLM\SOFTWARE\GameOptimizer（64 位视图）---"
+Write-Output "--- HKLM\SOFTWARE\GameOptimizer（64 位视图，reg query）---"
 if (Test-Path 'HKLM:\SOFTWARE\GameOptimizer') { reg query 'HKLM\SOFTWARE\GameOptimizer' /s } else { Write-Output '<不存在>' }
 Write-Output "--- ProgramData\GameOptimizer（安装前）---"
 if (Test-Path "$env:ProgramData\GameOptimizer") { (Get-ChildItem -Recurse "$env:ProgramData\GameOptimizer" | Select-Object -ExpandProperty FullName | Out-String).Trim() } else { Write-Output '<不存在>' }
@@ -73,10 +81,14 @@ Check 'Worker\GameOptimizer.Worker.exe 存在' (Test-Path "$inst\Worker\GameOpti
 Check 'Uninstall.exe 存在' (Test-Path "$inst\Uninstall.exe")
 Write-Output "--- 安装目录顶层内容 ---"
 (Get-ChildItem $inst | Select-Object -ExpandProperty Name | Out-String).Trim()
-$k3 = Get-Reg32 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer'
-Check '卸载注册表键存在（32 位视图）' ($null -ne $k3) "UninstallString=$($k3?.GetValue('UninstallString')) Version=$($k3?.GetValue('DisplayVersion'))"
-$k4 = Get-Reg32 'SOFTWARE\GameOptimizer'
-Check 'HKLM(32)\Software\GameOptimizer\InstallDir 记录安装目录' ($k4?.GetValue('InstallDir') -eq $inst) "InstallDir=$($k4?.GetValue('InstallDir'))"
+$k3 = Get-Reg64 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer'
+Check '卸载注册表键存在（64 位视图）' ($null -ne $k3) "UninstallString=$($k3?.GetValue('UninstallString')) Version=$($k3?.GetValue('DisplayVersion'))"
+$k4 = Get-Reg64 'SOFTWARE\GameOptimizer'
+Check 'HKLM(64)\Software\GameOptimizer\InstallDir 记录安装目录' ($k4?.GetValue('InstallDir') -eq $inst) "InstallDir=$($k4?.GetValue('InstallDir'))"
+# INS-01：安装器在写入 64 位视图后按精确名清理旧版 32 位视图，避免两个视图同名分裂 /
+# "程序和功能"出现两条记录。
+Check '32 位视图无本工具键（旧版残留已清理）' ($null -eq (Get-Reg32 'SOFTWARE\GameOptimizer')) 'HKLM\SOFTWARE\WOW6432Node\GameOptimizer'
+Check '32 位视图无卸载项（旧版残留已清理）' ($null -eq (Get-Reg32 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer')) 'HKLM\SOFTWARE\WOW6432Node\...\Uninstall\GameOptimizer'
 Check '开始菜单快捷方式 GameOptimizer.lnk（当前用户）' (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\GameOptimizer\GameOptimizer.lnk")
 Check '开始菜单快捷方式 卸载 GameOptimizer.lnk（当前用户）' (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\GameOptimizer\卸载 GameOptimizer.lnk")
 Check '桌面快捷方式 GameOptimizer.lnk（当前用户）' (Test-Path "$env:USERPROFILE\Desktop\GameOptimizer.lnk")
@@ -138,8 +150,11 @@ Start-Sleep -Seconds 2
 Check "安装目录已删除（$inst）" (-not (Test-Path $inst))
 Check '开始菜单 GameOptimizer 目录已删除' (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\GameOptimizer"))
 Check '桌面快捷方式已删除' (-not (Test-Path "$env:USERPROFILE\Desktop\GameOptimizer.lnk"))
-Check '卸载注册表键已删除（32 位视图）' ($null -eq (Get-Reg32 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer'))
-Check 'HKLM(32)\Software\GameOptimizer 已删除' ($null -eq (Get-Reg32 'SOFTWARE\GameOptimizer'))
+Check '卸载注册表键已删除（64 位视图）' ($null -eq (Get-Reg64 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer'))
+Check 'HKLM(64)\Software\GameOptimizer 已删除（含 PerfOptionsBackup / PowerPlan）' ($null -eq (Get-Reg64 'SOFTWARE\GameOptimizer'))
+# INS-01 验收：卸载后 32 / 64 位两个视图都不留空壳（旧版 32 位安装器的残留键一并清理）
+Check '卸载后 32 位视图无残留壳' ($null -eq (Get-Reg32 'SOFTWARE\GameOptimizer')) 'WOW6432Node\GameOptimizer'
+Check '卸载后 32 位视图无卸载项残留' ($null -eq (Get-Reg32 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer')) 'WOW6432Node\...\Uninstall\GameOptimizer'
 Check '用户数据保留（keep-data 路径）' (Test-Path "$data\logs\worker.log")
 Write-Output '--- worker.log 卸载清理记录（本次新增）---'
 try {
