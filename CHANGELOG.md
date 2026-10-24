@@ -9,6 +9,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Cross cache cleanup is preview-first and only inside a real League install
+  (engineering review CROSS-01)**: the cleaner accepted any directory that was
+  absolute, existed and was named `Cross`, then recursively deleted its contents
+  as administrator on a single click — a wrong manual path (or a junction
+  pointing elsewhere) was enough to delete unrelated data. A target now has to
+  clear four checks before anything is touched: absolute path with the leaf
+  directory named `Cross`, the directory exists, **the target itself is not a
+  reparse point** (a junction there would redirect the recursive delete), and
+  **the parent carries the League install markers** `LeagueClient.exe` or
+  `Game\League of Legends.exe` — the marker check is exact-name, not a "path
+  mentions League" guess, because a loose match would reopen exactly this hole;
+  drive roots and UNC share roots are rejected as well. Deletion became two
+  phases: a call without `Confirmed` is a dry run that resolves and validates the
+  target, enumerates the top-level entries and sums their size, and returns
+  `RequiresConfirmation` + `EntryCount` + `TotalBytes` **without deleting
+  anything**; only the confirmed call re-resolves, re-validates, re-enumerates and
+  deletes. Reparse points inside the directory are never followed and never
+  deleted (the second attributes check at delete time catches an entry swapped
+  for a link between preview and confirm) and are reported as
+  `SkippedReparsePoints`, separately from `FailedItems`; an entry whose
+  attributes cannot be read is not deleted either and is listed in
+  `UnreadableItems`. The tools page therefore shows the target, entry count and
+  size first and deletes only on the new "确认清理（不可恢复）" button; "ignore
+  running processes" releases the process block only and no longer doubles as the
+  delete confirmation, and editing the manual path drops the pending
+  confirmation. File-system access moved behind an `ICrossFileSystem` seam (BCL
+  implementation in Core) so reparse points, unreadable entries and delete
+  failures are injectable — Core keeps zero Windows dependencies. Covered by 14
+  net new deterministic cases (Core 9 incl. the marker matrix, a reparse target,
+  a skipped reparse entry and the preview/confirm split; App 5 incl. the non-LoL
+  rejection, the two-phase wording and the stale-preview invalidation), with
+  three reverse-verification rounds (weakened marker check, removed confirm gate,
+  reparse flag forced off) failing 1 / 3 / 3 cases respectively before being
+  restored. Real League installs, real junctions and the two-step click still
+  need the isolated VM / a real machine (open-risk item 21). (2026-10-24)
 - **Legacy-settings import trust boundary (engineering review SEC-02)**: the
   upgrade import enumerated `C:\Users\*` and merged every
   `AppData\Local\GameOptimizer\games.json` it found into the machine-level

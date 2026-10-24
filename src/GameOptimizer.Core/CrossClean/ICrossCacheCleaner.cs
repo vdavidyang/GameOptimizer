@@ -8,12 +8,24 @@ public sealed record CrossCleanRequest
 
     /// <summary>检测到 League 客户端进程运行时是否仍继续（UI 明确确认后才置 true）。</summary>
     public bool IgnoreRunningProcesses { get; init; }
+
+    /// <summary>
+    /// 用户已看过预览（目标 / 条目数 / 大小）并确认删除。
+    /// 为 <c>false</c> 时是 dry-run：解析并校验目标、统计待删内容，但**不删除任何文件**；
+    /// 结果以 <see cref="CrossCleanResult.RequiresConfirmation"/> 标记"等待确认"。
+    /// </summary>
+    public bool Confirmed { get; init; }
 }
 
 /// <summary>
 /// Cross 清理结果：失败/被阻断时 <see cref="Succeeded"/>=false 并说明原因；
 /// 部分删除失败时 <see cref="FailedItems"/> 逐项列出（不谎报成功）。
 /// </summary>
+/// <remarks>
+/// 三种成功形态必须分开读：<see cref="WasEmpty"/>（没有条目，未删除任何东西）、
+/// <see cref="RequiresConfirmation"/>（预览完成，**尚未删除**，等待用户确认）、
+/// 其余成功（已按计划删除，<see cref="DeletedCount"/> 为实际删除的顶层条目数）。
+/// </remarks>
 public sealed record CrossCleanResult
 {
     public bool Succeeded { get; init; }
@@ -33,11 +45,33 @@ public sealed record CrossCleanResult
     /// <summary>删除失败的项目完整路径。</summary>
     public IReadOnlyList<string> FailedItems { get; init; } = [];
 
+    /// <summary>预览（dry-run）结果：目标已校验、待删内容已统计，**未删除任何文件**，等待用户确认。</summary>
+    public bool RequiresConfirmation { get; init; }
+
+    /// <summary>待删除 / 已删除的顶层条目数。</summary>
+    public int EntryCount { get; init; }
+
+    /// <summary>待删除内容的字节数（递归求和；不跟随 reparse point，不可读项不计入）。</summary>
+    public long TotalBytes { get; init; }
+
+    /// <summary>被跳过的链接（reparse point）条目：不跟随、不删除。</summary>
+    public IReadOnlyList<string> SkippedReparsePoints { get; init; } = [];
+
+    /// <summary>读不到属性的条目：无法安全判断是否为链接，因此不删除。</summary>
+    public IReadOnlyList<string> UnreadableItems { get; init; } = [];
+
+    /// <summary>确认后实际删除的顶层条目数。</summary>
+    public int DeletedCount { get; init; }
+
     public static CrossCleanResult Fail(string error) => new() { Succeeded = false, Error = error };
 }
 
 /// <summary>英雄联盟 Cross 缓存清理（P3-5）。路径探测（适配器）与删除（本用例）分离。</summary>
 public interface ICrossCacheCleaner
 {
+    /// <summary>
+    /// 校验目标并清理：<see cref="CrossCleanRequest.Confirmed"/> 为 <c>false</c> 时只返回预览，
+    /// 为 <c>true</c> 时才真正删除（确认与删除之间会重新解析并重新校验目标）。
+    /// </summary>
     CrossCleanResult Clean(CrossCleanRequest request);
 }

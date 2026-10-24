@@ -116,16 +116,21 @@ internal static class Program
 
                 case "cross-clean":
                 {
-                    var result = new CrossCacheService(new LoLPathProber(), new RunningProcessScanner()).Clean(
-                        new CrossCleanRequest
-                        {
-                            ManualInstallPath = args.Length > 1 ? args[1] : null,
-                            IgnoreRunningProcesses = args.Length > 2 && args[2] == "ignore-running",
-                        });
-                    Console.WriteLine($"cross-clean: Succeeded={result.Succeeded} CrossPath={result.CrossPath} WasEmpty={result.WasEmpty}");
+                    // 两阶段（CROSS-01）：不带 confirm 只预览（零删除），带 confirm 才真正删除。
+                    var request = new CrossCleanRequest
+                    {
+                        ManualInstallPath = args.Length > 1 ? args[1] : null,
+                        IgnoreRunningProcesses = args.Any(a => a == "ignore-running"),
+                        Confirmed = args.Any(a => a == "confirm"),
+                    };
+                    var result = new CrossCacheService(new LoLPathProber(), new RunningProcessScanner()).Clean(request);
+                    Console.WriteLine($"cross-clean: Succeeded={result.Succeeded} CrossPath={result.CrossPath} WasEmpty={result.WasEmpty} "
+                        + $"RequiresConfirmation={result.RequiresConfirmation} EntryCount={result.EntryCount} TotalBytes={result.TotalBytes} DeletedCount={result.DeletedCount}");
                     Console.WriteLine($"  Error={result.Error}");
                     Console.WriteLine($"  RunningProcesses=[{string.Join(", ", result.RunningProcesses)}]");
                     Console.WriteLine($"  FailedItems=[{string.Join(", ", result.FailedItems)}]");
+                    Console.WriteLine($"  SkippedReparsePoints=[{string.Join(", ", result.SkippedReparsePoints)}]");
+                    Console.WriteLine($"  UnreadableItems=[{string.Join(", ", result.UnreadableItems)}]");
                     return result.Succeeded ? 0 : 1;
                 }
 

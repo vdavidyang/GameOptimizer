@@ -109,7 +109,7 @@ sequenceDiagram
 - 优化事件记录（`logs\optimize-events.jsonl`）由 Worker 回调追加、"优化事件"页只读；格式与文件读写在 `GameOptimizer.Core.Events`（与 `games.json` 的 `JsonGameSettingsStore` 同一形态：Core 拥有格式，路径来自 `IGameDataLocations`）。
 - App 与 Worker 共享同一配置；Worker 不依赖交互用户配置文件。
 - 系统写入范围为 IFEO `PerfOptions`、WMI 永久订阅、进程调度 / 亲和性和电源计划。
-- 产品不读写游戏内存。Cross 缓存清理是用户主动发起、受目标路径校验保护的文件操作；不得扩大为游戏安装目录或配置目录清理。
+- 产品不读写游戏内存。Cross 缓存清理是用户主动发起、受目标路径校验保护的文件操作：目标必须是英雄联盟安装目录（含 `LeagueClient.exe` 或 `Game\League of Legends.exe`）下的真实 `Cross` 目录，删除前只预览目标 / 条目数 / 大小，确认后才删除，链接（reparse point）不跟随也不删除；不得扩大为游戏安装目录或配置目录清理。
 - 卸载用例清理本工具订阅、还原本工具拥有的 IFEO 值、删除本工具电源计划，并复核两条订阅确实已移除（残留或查不清即失败，安装器据此保留 Worker）；配置和日志由安装器按用户选择保留或删除。
 
 ## 入口与关键配置
