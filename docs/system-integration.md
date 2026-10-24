@@ -65,7 +65,7 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<
 
 首次写入前，适配器把两个值的原有存在状态、内容、注册表类型，以及相关键的存在状态，保存到 `HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup`。已有快照不会被之后再次写入的值覆盖。
 
-还原时只触及本工具拥有的两个值，并精确恢复原类型。不得递归删除进程键；其他工具写入的 `Debugger`、`GlobalFlag` 等内容必须保留。本工具创建的键只有在为空时才删除。没有本工具备份时返回 `NotOwned`，不执行写入。
+还原时只触及本工具拥有的两个值，并精确恢复原类型。不得递归删除进程键；其他工具写入的 `Debugger`、`GlobalFlag` 等内容必须保留。本工具创建的键只有在为空时才删除。没有本工具备份时返回 `NotOwned`，不执行写入。空壳键的"检查"与"删除"之间若被他人写入子键，删除会被注册表拒绝：适配器按"已被他人重建"跳过并保留对方内容，恢复结局仍为成功，不会误报"恢复失败"（IFEO-02）。
 
 ### 所有权状态分类（IFEO-01 定案）
 
