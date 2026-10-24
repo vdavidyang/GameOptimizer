@@ -123,7 +123,8 @@ sequenceDiagram
 | `src/GameOptimizer.Windows/SystemInterop/GlobalSystemStateLock.cs` | 命名互斥量实现的跨进程锁与 App 单实例守卫（LIFECYCLE-01） |
 | `src/GameOptimizer.App/MainWindow.xaml` / `.xaml.cs` | 导航外壳和页面选择 |
 | `src/GameOptimizer.Worker/Program.cs` | Worker 入口：数据目录供应 + 日志建立，随后交给命令路由 |
-| `src/GameOptimizer.Worker/CommandRouter.cs` | 固定命令分发与退出码契约（`IWorkerUseCases` 接缝可替换，矩阵由 `Worker.Tests` 锁定）；回调结局同时追加进优化事件记录 |
+| `src/GameOptimizer.Worker/CommandRouter.cs` | 命令表分发与退出码契约（`IWorkerUseCases` 接缝可替换，矩阵由 `Worker.Tests` 锁定）：六个固定命令经 `RunFixedCommand` 单点校验"只接受命令本身"；回调结局同时追加进优化事件记录（MAINT-04） |
+| `src/GameOptimizer.Worker/SelfCheckReportLogger.cs` / `StateSnapshotCommandRunner.cs` | MAINT-04 从 `CommandRouter` 外提：前者把纯结构化 `DiagnosticsReport` 渲染为八分节日志行（可直接注入测试），后者承载 FEAT-06 三命令的参数形态、逐项留痕与退出码折算 |
 | `src/GameOptimizer.Worker/WorkerUseCases.cs` | Worker 组合根：逐命令装配 Core 用例与 Windows 适配器 |
 | `src/GameOptimizer.Core/Events/JsonOptimizationEventLog.cs` | 优化事件记录的格式、追加与尾部读取（FEAT-01；`logs\optimize-events.jsonl`） |
 | `src/GameOptimizer.App/ViewModels/EventsViewModel.cs` | 优化事件面板：字段映射、最新在前排序、PID 脱敏与只读刷新门控 |

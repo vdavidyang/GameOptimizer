@@ -98,6 +98,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`CommandRouter` split into a command table and two collaborators (engineering
+  review MAINT-04)**: `CommandRouter.cs` drops from 811 to 327 lines. Diagnostic
+  report rendering moves to `SelfCheckReportLogger`, which consumes the structured
+  `DiagnosticsReport`, writes the same eight sections at the same levels, and can be
+  tested directly (4 new Worker tests cover branches the router tests did not). The
+  FEAT-06 snapshot commands move to `StateSnapshotCommandRunner`; the six fixed
+  commands are now a command-name → handler table whose single `RunFixedCommand`
+  guard validates "the command only", replacing five duplicated `args.Count` checks.
+  `WorkerExitCodes`, `IWorkerUseCases`, `WorkerCommands` (frozen literals) and
+  `WorkerLogFormat` live in their own files. The exit-code contract is unchanged
+  (0 / 1 / 2, including the multiple meanings of 1): the existing 71 Worker tests
+  and the exit-code matrix pass with zero modifications, and the original log
+  literals were compared verbatim against the extracted renderer. No VM evidence
+  item was added; the local CLI exit-code matrix passed against the Release build.
+
 - **One binding-query surface and an honest deletion name (engineering review
   WMI-03)**: every `__FilterToConsumerBinding` enumeration — the inspector's
   exact-pair existence check, the legacy finder's bound-filter resolution and
