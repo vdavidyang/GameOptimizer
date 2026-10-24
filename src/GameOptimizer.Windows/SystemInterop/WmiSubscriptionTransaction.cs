@@ -118,7 +118,7 @@ internal sealed class WmiSubscriptionTransaction
             {
                 // 绑定删除失败会被逐条删除逻辑吞掉：重试一次再判定，不把一次瞬时失败报成永久残留，
                 // 也不把残留报成成功（旧实现只检查 filter / consumer）。
-                _store.DeleteBinding(filterName, consumerName);
+                _store.DeleteBindingsReferencing(filterName, consumerName);
                 left = _store.Read(filterName, consumerName);
                 if (left.IsEmpty)
                 {
@@ -139,7 +139,7 @@ internal sealed class WmiSubscriptionTransaction
     /// <summary>删除绑定 → filter → consumer；绑定仅按 __RELPATH 后缀精确引用匹配（P1 纪律）。</summary>
     private void DeleteCanonical(string filterName, string consumerName)
     {
-        _store.DeleteBinding(filterName, consumerName);
+        _store.DeleteBindingsReferencing(filterName, consumerName);
         _store.DeleteFilter(filterName);
         _store.DeleteConsumer(consumerName);
     }
@@ -149,7 +149,7 @@ internal sealed class WmiSubscriptionTransaction
     {
         var stagedFilter = StagingName(filterName);
         var stagedConsumer = StagingName(consumerName);
-        TryIgnore(() => _store.DeleteBinding(stagedFilter, stagedConsumer));
+        TryIgnore(() => _store.DeleteBindingsReferencing(stagedFilter, stagedConsumer));
         TryIgnore(() => _store.DeleteFilter(stagedFilter));
         TryIgnore(() => _store.DeleteConsumer(stagedConsumer));
     }
@@ -234,7 +234,7 @@ internal sealed class WmiSubscriptionTransaction
             }
             else if (!snapshot.BindingExists && current.BindingExists)
             {
-                TryStep(() => _store.DeleteBinding(filterName, consumerName), failures, "移除多余绑定");
+                TryStep(() => _store.DeleteBindingsReferencing(filterName, consumerName), failures, "移除多余绑定");
             }
         }
 

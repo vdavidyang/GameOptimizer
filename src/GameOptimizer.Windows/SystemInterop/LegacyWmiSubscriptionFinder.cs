@@ -78,8 +78,8 @@ public sealed class LegacyWmiSubscriptionFinder : ILegacyWmiSubscriptionFinder, 
             }
 
             var consumerRelPath = consumer.GetPropertyValue("__RELPATH") as string;
-            WmiSubscriptionOperations.DeleteReferencingBindings(scope, null, consumerRelPath);
-            WmiSubscriptionOperations.TryDelete(consumer);
+            WmiSubscriptionBindings.DeleteReferencing(scope, null, consumerRelPath);
+            WmiSubscriptionBindings.TryDelete(consumer);
 
             // 与该消费者绑定的筛选器：已无任何绑定引用才删除（保守保留共享筛选器）。
             foreach (var filter in subscription.Filters)
@@ -109,30 +109,19 @@ public sealed class LegacyWmiSubscriptionFinder : ILegacyWmiSubscriptionFinder, 
         }
 
         var allFilters = ListFilters(scope);
-        using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {WmiClasses.FilterToConsumerBinding}"));
-        using var instances = searcher.Get();
-        foreach (var binding in instances.Cast<ManagementObject>().ToList())
+        foreach (var binding in WmiSubscriptionBindings.List(scope))
         {
-            using (binding)
+            if (!WmiSubscriptionBindings.References(binding.Consumer, consumerRelPath)
+                || binding.Filter is null)
             {
-                var consumerRef = binding.GetPropertyValue("Consumer") as string;
-                if (consumerRef is null || !consumerRef.EndsWith(consumerRelPath, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
+                continue;
+            }
 
-                var filterRef = binding.GetPropertyValue("Filter") as string;
-                if (filterRef is null)
-                {
-                    continue;
-                }
-
-                var filter = allFilters.FirstOrDefault(f =>
-                    filterRef.EndsWith(f.RelPath, StringComparison.OrdinalIgnoreCase));
-                if (filter is not null)
-                {
-                    filters.Add(new LegacyWmiFilterInfo(filter.Name, filter.Query));
-                }
+            var filter = allFilters.FirstOrDefault(f =>
+                WmiSubscriptionBindings.References(binding.Filter, f.RelPath));
+            if (filter is not null)
+            {
+                filters.Add(new LegacyWmiFilterInfo(filter.Name, filter.Query));
             }
         }
 
@@ -148,36 +137,12 @@ public sealed class LegacyWmiSubscriptionFinder : ILegacyWmiSubscriptionFinder, 
         }
 
         var filterRelPath = filter.GetPropertyValue("__RELPATH") as string;
-        if (HasBindingReferencing(scope, filterRelPath))
+        if (WmiSubscriptionBindings.HasReference(scope, filterRelPath, null))
         {
             return; // 仍被其他订阅引用（可能是共享筛选器），保守保留。
         }
 
-        WmiSubscriptionOperations.TryDelete(filter);
-    }
-
-    private static bool HasBindingReferencing(ManagementScope scope, string? filterRelPath)
-    {
-        if (string.IsNullOrEmpty(filterRelPath))
-        {
-            return false;
-        }
-
-        using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {WmiClasses.FilterToConsumerBinding}"));
-        using var instances = searcher.Get();
-        foreach (var binding in instances.Cast<ManagementObject>())
-        {
-            using (binding)
-            {
-                var filterRef = binding.GetPropertyValue("Filter") as string;
-                if (filterRef is not null && filterRef.EndsWith(filterRelPath, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
+        WmiSubscriptionBindings.TryDelete(filter);
     }
 
     private sealed record FilterInstance(string RelPath, string Name, string? Query);

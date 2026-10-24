@@ -96,6 +96,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   + 10 skipped. Real-partial-subscription and real-ACL-drift end-to-end
   sequences are pending isolated-VM evidence (open-risks entry 28).
 
+### Changed
+
+- **One binding-query surface and an honest deletion name (engineering review
+  WMI-03)**: every `__FilterToConsumerBinding` enumeration — the inspector's
+  exact-pair existence check, the legacy finder's bound-filter resolution and
+  "still referenced" check, and the transaction path's binding cleanup — now
+  goes through `WmiSubscriptionBindings` (one `SELECT`, one `__RELPATH`
+  suffix-ignoring-case match, one disposal discipline; callers still supply the
+  30-second `WmiNamespaces` scope). The raw store no longer calls back into the
+  orchestration layer: `WmiSubscriptionOperations` keeps composing the store,
+  but `WmiSubscriptionStore` uses the shared helper directly, so the dependency
+  stays one-way. `IWmiSubscriptionStore.DeleteBinding` is renamed to
+  `DeleteBindingsReferencing`, matching what its four production call sites
+  actually need — delete every binding referencing **either** object; the
+  exact-pair question is now answered only by `WmiSubscriptionBindings.Exists`.
+  Behaviour is unchanged: the existing WMI-01 failure-injection matrix and all
+  Windows cases pass with assertions untouched (only the in-memory store double
+  follows the renamed member and its real "either reference" semantics), one
+  real-WMI read-only inspector check and a deleted one-off read-only probe
+  resolved live subscriptions through the new helper, and 4 direct cases pin the
+  match rules (suffix-only, case-insensitive, pair-vs-either). Suite 846 passed
+  + 10 skipped → 850 passed + 10 skipped (Windows +4). WMI-write integration
+  cases still require an elevated isolated-VM run (open-risks entry 26).
+
 ### Fixed
 
 - **ACL repair keeps every Deny ACE; one hardened-baseline source (engineering

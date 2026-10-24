@@ -382,11 +382,16 @@ public sealed class WmiSubscriptionTransactionTests
             }
         }
 
-        public void DeleteBinding(string filterName, string consumerName)
+        public void DeleteBindingsReferencing(string filterName, string consumerName)
         {
+            // 与真实实现同语义：删除引用这两个对象中任一者的全部绑定（WMI-03 语义命名）。
+            var matches = Bindings
+                .Where(binding => binding.Filter == filterName || binding.Consumer == consumerName)
+                .ToList();
+
             // 没有可删对象时真实实现直接返回（不产生 WMI 写入）：不消耗失败注入次数，
             // 注入因此只会落在真正的删除上，而不是回收预创建对象的空操作上。
-            if (!Bindings.Contains((filterName, consumerName)))
+            if (matches.Count == 0)
             {
                 return;
             }
@@ -397,8 +402,11 @@ public sealed class WmiSubscriptionTransactionTests
                 return;
             }
 
-            Bindings.Remove((filterName, consumerName));
-            Journal.Add("delete-binding");
+            foreach (var match in matches)
+            {
+                Bindings.Remove(match);
+                Journal.Add("delete-binding");
+            }
         }
 
         public void DeleteFilter(string filterName)

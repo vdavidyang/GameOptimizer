@@ -1,4 +1,3 @@
-using System.Management;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Status;
 
@@ -15,6 +14,8 @@ namespace GameOptimizer.Windows.SystemInterop;
 ///   不清理其他订阅或归属不可判定的悬空绑定；幂等（本就不存在也返回成功），
 ///   并独立验证 binding 已消失 —— 绑定残留必须报失败。
 /// 回调命令行与工作目录由调用方提供（P4 起为 Worker 绝对路径与其安装目录）。
+/// 依赖方向单向（WMI-03）：本类构造并调用 <see cref="IWmiSubscriptionStore"/>，原始对象操作面
+/// 与旧订阅清理经 <see cref="WmiSubscriptionBindings"/> 共用绑定查询，不再反向调用本类。
 /// </summary>
 internal interface IWmiSubscriptionOperations
 {
@@ -46,45 +47,4 @@ internal sealed class WmiSubscriptionOperations : IWmiSubscriptionOperations
 
     public WmiOperationResult Remove(string filterName, string consumerName) =>
         _transaction.Remove(filterName, consumerName);
-
-    /// <summary>删除精确引用给定 filter/consumer __RELPATH 的绑定（供旧订阅清理复用；P1 纪律：不用子串通配）。</summary>
-    internal static void DeleteReferencingBindings(ManagementScope scope, string? filterRelPath, string? consumerRelPath)
-    {
-        if (string.IsNullOrEmpty(filterRelPath) && string.IsNullOrEmpty(consumerRelPath))
-        {
-            return;
-        }
-
-        using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {WmiClasses.FilterToConsumerBinding}"));
-        // 先全量取出再删除：删除与枚举同一类的 WMI 对象可能使枚举器失效（订阅数量极小）。
-        using var results = searcher.Get();
-        foreach (var binding in results.Cast<ManagementObject>().ToList())
-        {
-            using (binding)
-            {
-                var filterRef = binding.GetPropertyValue("Filter") as string;
-                var consumerRef = binding.GetPropertyValue("Consumer") as string;
-                var filterMatch = filterRelPath is not null && filterRef is not null
-                    && filterRef.EndsWith(filterRelPath, StringComparison.OrdinalIgnoreCase);
-                var consumerMatch = consumerRelPath is not null && consumerRef is not null
-                    && consumerRef.EndsWith(consumerRelPath, StringComparison.OrdinalIgnoreCase);
-                if (filterMatch || consumerMatch)
-                {
-                    TryDelete(binding);
-                }
-            }
-        }
-    }
-
-    internal static void TryDelete(ManagementObject instance)
-    {
-        try
-        {
-            instance.Delete();
-        }
-        catch (Exception)
-        {
-            // 删除失败由最终验证兜底报告（验证不过则整体失败），不在逐对象删除处中断流程。
-        }
-    }
 }
