@@ -44,8 +44,9 @@ public sealed record ProvisioningResult
 /// Users 只读（禁用继承）、无基线外授权，关键配置文件 games.json 仍继承该目录。
 /// <para>计划 §3 P2 的要求是普通用户不可篡改 SYSTEM 回调读取的机器级配置；安装器 icacls 失败时
 /// 应用首次运行会重试（这条承诺由本类的"校验 → 修复 → 复核"落实，而不只是"目录不存在才创建"）。
-/// 已达标时零写入；修复只收敛到基线：移除基线外的 Allow 授权、补齐缺失的基线授权，
-/// 显式 Deny 规则原样保留（删除 Deny 等于放开权限）。</para>
+/// 已达标时零写入；修复只收敛到基线且**只收紧不放开**：移除基线外的 Allow 授权、补齐缺失的
+/// 基线授权，Deny 规则一律保留——显式 Deny 原样带入，继承 Deny（如上级 GPO 施加）在禁用继承后
+/// 回填为显式规则（ACL-02 定案：删除 Deny 等于放开权限，继承 Deny 也不随继承关闭一起消失）。</para>
 /// </summary>
 public sealed class DataDirectoryProvisioner
 {
@@ -203,30 +204,15 @@ public sealed class DataDirectoryProvisioner
     internal static DirectorySecurity CreateHardenedSecurity()
     {
         var security = new DirectorySecurity();
-        // 禁用继承并移除继承的 ACE：默认 ProgramData 允许普通用户创建/改写文件，对本目录过宽。
+        // 禁用继承并移除继承的 Allow ACE：默认 ProgramData 允许普通用户创建/改写文件，对本目录过宽。
+        // 新建目录以受保护 DACL 一步创建，上级继承 ACE 不参与；已存在目录的继承 Deny 由
+        // CreateRepairSecurity 回填（ACL-02）。
         security.SetAccessRuleProtection(true, false);
 
-        security.AddAccessRule(new FileSystemAccessRule(
-            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
-            FileSystemRights.FullControl,
-            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
-            PropagationFlags.None,
-            AccessControlType.Allow));
-
-        security.AddAccessRule(new FileSystemAccessRule(
-            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
-            FileSystemRights.FullControl,
-            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
-            PropagationFlags.None,
-            AccessControlType.Allow));
-
-        // 普通用户只读（最小 ACL：可查看状态/诊断，不可写入）。
-        security.AddAccessRule(new FileSystemAccessRule(
-            new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null),
-            FileSystemRights.ReadAndExecute,
-            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
-            PropagationFlags.None,
-            AccessControlType.Allow));
+        foreach (var rule in DataDirectoryAclBaseline.CreateAllowRules())
+        {
+            security.AddAccessRule(rule);
+        }
 
         return security;
     }
@@ -281,21 +267,38 @@ public sealed class DataDirectoryProvisioner
     }
 
     /// <summary>
-    /// 修复用的 DACL：基线三条授权 + 现网的显式 Deny 规则。Allow 规则一律由基线取代
-    /// （基线外主体的授权因此消失），Deny 规则保留 —— 删除 Deny 属于放开权限。
+    /// 修复用的 DACL：基线三条授权 + 现网的全部 Deny 规则。Allow 规则一律由基线取代
+    /// （继承 Allow 与基线外的显式 Allow 因此消失）；Deny 规则保留——显式 Deny 原样带入，
+    /// 继承 Deny 以显式规则回填（ACL-02：禁用继承后继承 ACE 不再生效，不回填等于把继承 Deny 一并删除）。
     /// </summary>
     private static DirectorySecurity CreateRepairSecurity(string path)
     {
         var security = CreateHardenedSecurity();
+        var seen = new HashSet<(string Sid, FileSystemRights Rights, InheritanceFlags Inheritance, PropagationFlags Propagation)>();
 
         foreach (var rule in new DirectoryInfo(path).GetAccessControl()
-            .GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier))
+            .GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier))
             .Cast<FileSystemAccessRule>())
         {
-            if (rule.AccessControlType == AccessControlType.Deny)
+            if (rule.AccessControlType != AccessControlType.Deny)
             {
-                security.AddAccessRule(rule);
+                continue;
             }
+
+            // 规范化成新的显式规则（继承读回的 rule 不能直接复用），并按主体 / 权限 / 继承声明去重：
+            // 显式 Deny 与完全同形的继承 Deny 同时存在时只写一条。
+            if (!seen.Add((rule.IdentityReference.Value, rule.FileSystemRights,
+                rule.InheritanceFlags, rule.PropagationFlags)))
+            {
+                continue;
+            }
+
+            security.AddAccessRule(new FileSystemAccessRule(
+                rule.IdentityReference,
+                rule.FileSystemRights,
+                rule.InheritanceFlags,
+                rule.PropagationFlags,
+                AccessControlType.Deny));
         }
 
         return security;

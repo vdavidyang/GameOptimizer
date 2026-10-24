@@ -68,13 +68,14 @@ public sealed class DataDirectoryAclInspector : IDataDirectoryAclInspector
     /// 的加固基线）：只认 Allow 规则；SYSTEM / Administrators 需 FullControl；Users 需有读权且无任何写权
     /// （写含 Modify / FullControl / Delete / ChangePermissions / TakeOwnership 等提升权）；
     /// 三个基线主体之外的主体的 Allow 规则、以及基线主体缺少 <c>(OI)(CI)</c> 继承声明的 Allow 规则，
-    /// 一律计入额外授权（ACL-01：白名单校验所有 ACE）。
+    /// 一律计入额外授权（ACL-01：白名单校验所有 ACE）。主体与继承声明取自
+    /// <see cref="DataDirectoryAclBaseline"/>，与供应器共用同一来源（ACL-02）。
     /// </summary>
     internal static DataDirectoryAclStatus Evaluate(bool directoryExists, bool rulesProtected, IEnumerable<FileSystemAccessRule> rules)
     {
-        var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
-        var administrators = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-        var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+        var system = DataDirectoryAclBaseline.System;
+        var administrators = DataDirectoryAclBaseline.Administrators;
+        var users = DataDirectoryAclBaseline.Users;
 
         var systemFullControl = false;
         var administratorsFullControl = false;
@@ -84,7 +85,8 @@ public sealed class DataDirectoryAclInspector : IDataDirectoryAclInspector
 
         foreach (var rule in rules)
         {
-            // Deny 不授予任何权限：既不算漂移，也不在修复中删除（删 Deny 等于放开）。
+            // Deny 不授予任何权限：既不算漂移，也不在修复中删除（删 Deny 等于放开）——
+            // 显式 Deny 与继承 Deny 都由修复路径保留（ACL-02）。
             if (rule.AccessControlType != AccessControlType.Allow)
             {
                 continue;
@@ -157,8 +159,8 @@ public sealed class DataDirectoryAclInspector : IDataDirectoryAclInspector
     }
 
     private static bool DeclaresContainerAndObjectInheritance(FileSystemAccessRule rule) =>
-        rule.InheritanceFlags == (InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit)
-        && rule.PropagationFlags == PropagationFlags.None;
+        rule.InheritanceFlags == DataDirectoryAclBaseline.ChildObjectInheritance
+        && rule.PropagationFlags == DataDirectoryAclBaseline.NoPropagation;
 
     /// <summary>授权项的稳定描述（SID + 权限位，语言无关）：报告与日志共用，不翻译主体名称。</summary>
     internal static string Describe(FileSystemAccessRule rule, bool inheritanceMissing) =>
