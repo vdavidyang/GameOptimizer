@@ -125,7 +125,7 @@ cd "C:\Program Files\GameOptimizer\Worker"
 .\GameOptimizer.Worker.exe restore-state <快照路径>     # 按快照恢复（外部写入默认跳过，--include-foreign 显式包含）
 ```
 
-恢复只走与界面开关相同的所有权 / 事务路径：IFEO 外部值不会被误删、订阅按事务替换（回调始终指向**当前安装**的 Worker，旧路径不会复活）、电源计划按固定 GUID 认领、配置写回前自动备份为 `games.json.Restore-<时间戳>.bak`。快照只含进程名、优先级值、WQL 与电源计划 GUID，不含游戏文件与隐私数据。详见[数据与迁移 · 状态快照](docs/data-and-migrations.md#全量状态快照feat-06)。
+恢复只走与界面开关相同的所有权 / 事务路径：IFEO 外部值不会被误删、订阅按事务替换（回调始终指向**当前安装**的 Worker，旧路径不会复活）、电源计划按固定 GUID 认领、配置写回前自动备份为 `games.json.Restore-<时间戳>.bak`。快照是结构化的事实记录（配置、IFEO 值、订阅 WQL 与回调命令行、电源计划状态），不含游戏文件、PID 与用户名；回调命令行含 Worker 安装路径，分享快照文件前请留意。字段明细见[数据与迁移 · 状态快照](docs/data-and-migrations.md#全量状态快照feat-06)。
 
 ## 🔄 升级与卸载
 

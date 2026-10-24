@@ -30,7 +30,7 @@
 | --- | --- | --- |
 | `timestamp` | 往返格式（含本地偏移） | 事件写入时刻 |
 | `operation` | `optimize-anticheat` / `optimize-game-affinity` | 即 `KnownIdentifiers` 里的回调命令名，字节稳定、与区域无关 |
-| `target` | 配置条目名 | 空串表示"本次回调整体"（环境结构性拒绝，未触碰任何进程） |
+| `target` | 配置条目名 | 空串表示"本次回调整体"（整体拒绝：环境结构性不支持或配置不可读 CFG-01，均未触碰任何进程） |
 | `processId` | 整数 | 未定位到进程时为 `0` |
 | `status` | `OperationStatus` 成员名 | `Succeeded` / `Skipped` / `Failed` / `EnumerationFailed` |
 
@@ -82,7 +82,7 @@ GUI"游戏优先级"页提供两条路径，把机器级游戏列表带出 / 带
 2. 用户在预览对话框上确认后，才弹出保存位置选择器并写入（UTF-8 无 BOM、非 ASCII 不转义）。
    导出文件与 `games.json` 的 schema 逐字节同形（`schemaVersion` / `games` / `antiCheat`，
    根小写、条目 PascalCase），因此既可直接分享，也可直接手编后走导入。
-3. 文件里只有条目名 / 进程名 / 优先级三元组——不含 PID、用户名、路径或任何本机标识。
+3. 文件里只有条目名 / 进程名 / 优先级值（游戏条目为 `Name` / `Process` / `Cpu` / `Io` 四字段，反作弊为 `Name` / `Process` / `Priority` 三字段）——不含 PID、用户名、路径或任何本机标识。
 
 **导入**（"导入配置"按钮）：
 
@@ -179,7 +179,7 @@ sequenceDiagram
 
 ## 全量状态快照（FEAT-06）
 
-Worker 的三个维护命令围绕一份**版本化机器基线快照**工作：`export-state` 只读导出，`restore-state` 按快照恢复，`verify-state` 核对现网与快照（命令契约见[系统集成](system-integration.md#worker-命令契约)）。快照覆盖本工具拥有（或明确标记的外部）系统对象，**不含游戏文件、PID、用户名、路径等隐私数据**。
+Worker 的三个维护命令围绕一份**版本化机器基线快照**工作：`export-state` 只读导出，`restore-state` 按快照恢复，`verify-state` 核对现网与快照（命令契约见[系统集成](system-integration.md#worker-命令契约)）。快照覆盖本工具拥有（或明确标记的外部）系统对象的事实：配置内容、IFEO 值与归属、订阅 WQL 与回调命令行、电源计划状态——不含游戏文件、PID、用户名等隐私数据；注意**回调命令行含 Worker 的绝对安装路径**，对外分享快照文件前请留意。
 
 文件默认写入 `%ProgramData%\GameOptimizer\snapshots\state-<yyyyMMdd-HHmmss>.json`（也可显式给路径），UTF-8 带缩进，原子写（临时文件 + 替换）。目录在数据目录之下，继承加固 ACL；读取有与配置导入同口径的结构闸——**大小上限 5 MB**、`schemaVersion` 必须是当前版本（`1`），否则按 `TooLarge` / `UnsupportedVersion` 结构化拒绝，解析失败按 `Corrupt`，都不驱动任何写入。
 
@@ -194,7 +194,9 @@ Worker 的三个维护命令围绕一份**版本化机器基线快照**工作：
   "ifeo": [ { "process": "ExampleGame.exe", "querySucceeded": true, "cpuPresent": true, "ioPresent": true,
               "cpuValue": 3, "ioValue": 3, "ownedBackup": true, "ownership": "Owned" } ],
   "wmiSubscriptions": [ { "filterName": "SGuardProcessCreated", "consumerName": "SGuardOptimizerConsumer",
-                          "query": "…", "callbackCommand": "…", "completeness": "Complete" } ],
+                          "querySucceeded": true, "error": null,
+                          "filterExists": true, "consumerExists": true, "bindingExists": true,
+                          "filterQuery": "…", "consumerCommandLine": "…" } ],
   "powerPlan": { "querySucceeded": true, "exists": false, "name": null, "isActive": null, "activeSchemeGuid": "…" }
 }
 ```
@@ -203,8 +205,8 @@ Worker 的三个维护命令围绕一份**版本化机器基线快照**工作：
 
 - **配置**：记录加载结局；只有 `Ok` 内嵌 `games.json` 全文（与落盘同 schema），`Missing` 明确记录"当时内置默认即基线"，`Corrupt` / `Transient` 只记原因不猜内容。恢复前把现文件备份为 `games.json.Restore-<时间戳>.bak`（与 `*.Import-*.bak` 同一命名形态），备份失败即取消该分节；恢复是**整体替换**（"回到当时的机器基线"，与导入的按名合并语义不同），现文件不存在时无需备份。
 - **IFEO**：每进程记录两值存在性 / 实际值 / `PerfOptionsBackup` 备份存在性；配置内进程的 `ownership` 按 IFEO-01 归类（`Missing` / `Owned` / `Drift` / `Foreign`），配置外进程（来自备份键）`ownership` 为空但值事实照记。恢复：外部值默认跳过并逐条说明，`--include-foreign` 才接管（接管前外部原值先入快照备份）；快照记录"当时不存在"的本工具条目恢复为移除。
-- **订阅**：按 filter / consumer 对记录完整度、WQL 与回调命令行。恢复时 **WQL 取快照、回调命令行永远按当前 Worker 安装生成**——照抄快照回调会把订阅指向已删除的旧程序（卸载清理正是要避免的断链）；Worker 路径解析不到时订阅项如实失败，绝不写出指向未知程序的回调。已与快照一致（WQL + 当前回调 + 绑定）的项零写入跳过；快照侧查询失败与现网查询失败都保守跳过。
-- **电源计划**：记录存在性 / 名称 / 是否激活 / 当时活动方案 GUID。存在则经 PWR-01 创建或更新并按记录的活动方案恢复激活（记录缺失时按删除语义回退"平衡"），当时不存在则移除（同名外部方案照旧永不触碰）；列举失败保守跳过。
+- **订阅**：按 filter / consumer 对记录三要素存在性（filter / consumer / binding）、WQL 与回调命令行；完整度由存在性在读取时推算，不落盘。恢复时 **WQL 取快照、回调命令行永远按当前 Worker 安装生成**——照抄快照回调会把订阅指向已删除的旧程序（卸载清理正是要避免的断链）；Worker 路径解析不到时订阅项如实失败，绝不写出指向未知程序的回调。已与快照一致（WQL + 当前回调 + 绑定）的项零写入跳过；快照侧查询失败与现网查询失败都保守跳过。
+- **电源计划**：记录存在性 / 名称 / 是否激活 / 当时活动方案 GUID。存在则经 PWR-01 创建或更新并按记录的活动方案恢复激活（记录缺失或该方案已不存在时**保持现网激活状态**——回退“平衡”只属于删除路径），当时不存在则移除（同名外部方案照旧永不触碰）；列举失败保守跳过。
 
 三命令的边界：`export-state` 全程只读；`restore-state --dry-run` 完整逐项判定并输出待执行预览但**不调用任何写接口**；任一项失败不阻断其余项，逐项结局与汇总写入 `worker.log`。快照命令不是回调，不写优化事件记录。真实卸载 / 重装后的恢复序列（含真实 WMI 重建与回调触发）待隔离 VM（[开放风险登记表条目 29](development/open-risks.md)）。
 
