@@ -10,6 +10,7 @@ using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Repair;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
+using GameOptimizer.Core.Updates;
 
 namespace GameOptimizer.App.Tests.TestInfrastructure;
 
@@ -849,4 +850,58 @@ internal static class DiagnosticsReportFixtures
         ConsumerExists = true,
         BindingExists = true,
     };
+}
+
+/// <summary>
+/// 发布源替身（FEAT-10）：返回注入的结构化结果并计数；<see cref="Block"/> 为 true 时在查询内阻塞，
+/// 用来验证"检查在背景线程执行且界面门控不重入"。
+/// </summary>
+internal sealed class FakeReleaseFeed : IReleaseFeed
+{
+    public ReleaseFeedResult Result { get; set; } =
+        ReleaseFeedResult.Failed(ReleaseFeedFailure.NetworkFailure, "未设置");
+
+    public bool Block { get; set; }
+
+    public int Calls { get; private set; }
+
+    public ManualResetEventSlim Entered { get; } = new(false);
+
+    public ManualResetEventSlim Release { get; } = new(false);
+
+    public ReleaseFeedResult QueryLatestRelease()
+    {
+        Calls++;
+        if (!Block)
+        {
+            return Result;
+        }
+
+        Entered.Set();
+        Release.Wait(TimeSpan.FromSeconds(10));
+        return Result;
+    }
+}
+
+/// <summary>启动检查偏好替身（FEAT-10）：默认关；可注入保存失败以验证开关回退与说明文案。</summary>
+internal sealed class FakeUpdateCheckPreferences : IUpdateCheckPreferences
+{
+    public bool CheckOnStartup { get; set; }
+
+    public bool ThrowOnSave { get; set; }
+
+    public int SaveCalls { get; private set; }
+
+    public bool GetCheckOnStartup() => CheckOnStartup;
+
+    public void SaveCheckOnStartup(bool enabled)
+    {
+        SaveCalls++;
+        if (ThrowOnSave)
+        {
+            throw new UnauthorizedAccessException("对注册表项 GameOptimizer 的访问被拒绝");
+        }
+
+        CheckOnStartup = enabled;
+    }
 }

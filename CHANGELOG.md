@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Read-only update checker on the About page (engineering review FEAT-10)**:
+  a manual "check for updates" button and an opt-in (default off) once-per-process
+  startup check compare the running version with the highest `vX.Y.Z` tag in the
+  public GitHub Releases list. The check is a single unauthenticated `GET` with a
+  10-second timeout that honors the system proxy and sends no machine identifiers
+  (the `User-Agent` carries only the product name and version); drafts,
+  prereleases, unparseable tags and non-`github.com` URLs are ignored, and
+  network failure / timeout / unusable response degrade to a plain "cannot check"
+  message without blocking startup or window close. It never downloads, installs,
+  runs a background loop, or changes system state. The new-version text points to
+  the release page and repeats the SEC-03 SHA-256 verification instructions
+  (`SHA256SUMS.txt` + `Get-FileHash`). The startup preference is one machine-level
+  app setting under `HKLM\SOFTWARE\GameOptimizer\UpdateCheck` (removed by the
+  uninstaller's existing whole-key delete); a failed save reverts the toggle with
+  a message.
 - **Session view for the optimization-event log (engineering review FEAT-09)**:
   the read-only Events page now groups the tail of
   `logs\optimize-events.jsonl` into approximate "one game launch" session cards

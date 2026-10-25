@@ -54,7 +54,7 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 | 游戏优先级 | 按进程配置 IFEO CPU / I/O 优先级并显示写入状态；列表条目可手工新增 / 编辑 / 删除，可从内置预设库（`GamePresetCatalog`）勾选批量添加（预设只写 `games.json`，不启用订阅），也可导出 / 导入与 `games.json` 同 schema 的配置文件（先预览、确认后才写盘，导入前备份原配置） |
 | 其他工具 | 清理英雄联盟 Cross 缓存；一键自检诊断报告（只读聚合 WMI 订阅三要素与内容归属、IFEO 备份与归属、电源计划、Worker 可达性与数据目录 ACL，生成可复制文本，脱敏开关隐藏用户名与路径，仅进剪贴板不落盘）；健康中心 / 一键修复（FEAT-05：诊断 → 修复计划 → 逐项确认 → 执行 → 自动复检，只复用既有收敛路径，不自动执行） |
 | 日志 | 查看 `gui.log` 或 `worker.log`，打开日志目录 |
-| 关于 | 版本、项目、许可证和产品信息 |
+| 关于 | 版本、项目、许可证和产品信息；只读检查 GitHub Releases 上的最新版本号（FEAT-10：手动按钮 + 默认关的启动时一次检查），可打开发布页，不下载 / 不安装 / 不改变系统状态 |
 
 页面和 ViewModel 不包含注册表、WMI、`powercfg` 或进程控制代码。XAML 事件处理器只把控件事件交给 ViewModel；系统行为由用例和适配器接口负责。优化事件页是**只读页**：它的唯一动作是读取 `IOptimizationEventLog`（格式与文件读写在 `GameOptimizer.Core.Events`，与 `JsonGameSettingsStore` 同一形态），页面上没有任何写系统状态的入口。
 
@@ -69,6 +69,7 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 3. 在显示窗口前尝试一次性导入旧用户配置。
 4. 解析并激活 `MainWindow`。
 5. 后台执行旧 WMI 迁移，并按最终配置核对已启用的订阅：每次启动都执行，一致时只读跳过，WQL 或回调命令行漂移时才幂等重建。这一步在窗口出现前就登记为**在途工作**（`UiBusyTracker`），因此启动后立刻关窗会被延迟到维护结束，不会把 WMI 替换截断在中间。
+6. 窗口激活后按机器级偏好发起一次更新检查（FEAT-10，默认关）：组合根 fire-and-forget 调用"关于"页 ViewModel，每进程最多一次、不登记在途，网络失败或超时只更新关于页文案，不阻塞启动或关窗。
 
 升级时 NSIS 还会在删除旧入口文件前调用 `Worker.exe migrate-wmi`。安装期迁移与 App 首次启动顺序都属于当前实现的一部分；其与冻结迁移契约的关系见[数据与迁移](data-and-migrations.md)与 [MIG-01 任务档案](development/review-tasks/2026-10-06/MIG-01.md)。
 
@@ -95,13 +96,14 @@ sequenceDiagram
 
 ## Core 用例与设计模式
 
-- **端口与适配器**：Core 定义 `IProcessController`、`IWmiSubscriptionManager`、`IPowerPlanAdapter`、`IGameDataLocations` 等接口；Windows 项目提供实现。
-- **用例服务**：配置 CRUD、配置导出 / 导入（FEAT-03）、IFEO 优先级、运行时优化、订阅管理 / 刷新、状态查询、电源计划、游戏退出还原（FEAT-08）、缓存清理、卸载清理、只读诊断聚合（FEAT-04）、健康修复（FEAT-05）和状态快照（FEAT-06）各自封装为服务。
+- **端口与适配器**：Core 定义 `IProcessController`、`IWmiSubscriptionManager`、`IPowerPlanAdapter`、`IGameDataLocations`、`IReleaseFeed`、`IUpdateCheckPreferences` 等接口；Windows 项目提供实现（更新检查的 HTTP 适配器同样在 Windows 层，App 只做组合根）。
+- **用例服务**：配置 CRUD、配置导出 / 导入（FEAT-03）、IFEO 优先级、运行时优化、订阅管理 / 刷新、状态查询、电源计划、游戏退出还原（FEAT-08）、缓存清理、卸载清理、只读诊断聚合（FEAT-04）、健康修复（FEAT-05）、状态快照（FEAT-06）和只读更新检查（FEAT-10）各自封装为服务。
 - **带补偿的编排**：`OneClickOptimizationService` 顺序执行步骤，区分成功 / 跳过 / 失败，在步骤间响应取消，并只撤销本次实际改变过状态的步骤。
 - **按所有权还原**：IFEO 首次写入前保存快照；WMI 按本工具标识与对象引用精确删除。
 - **绑定查询单点（WMI-03）**：`__FilterToConsumerBinding` 的枚举、`__RELPATH` 后缀精确匹配与删除收敛在 Windows 适配器的 `WmiSubscriptionBindings`，检查器 / 旧订阅适配器 / 事务清理共用；原始 Store 不再反向调用编排层，依赖方向固定为"编排 → 原始操作面"。
 - **幂等协调**：订阅按完整度核对、电源计划按固定 GUID 认领（显示名只用于创建 / 改回标准名称 / 同名冲突提示），避免无控制地重复创建；电源计划创建失败会删除本次复制出的方案。
 - **结构化状态与故障隔离**：Inspector 将状态输入 `OptimizerStatusService`；单个检查器失败不应抹掉其他区块的结果。
+- **只读外发检查（FEAT-10）**：`UpdateCheckService` 只消费 `IReleaseFeed` 的结构化结果（新版本 / 无更新 / 网络失败 / 超时 / 响应不可解析），不抛异常、不下载、不改系统状态；适配器对公开 Releases 列表发一次 GET（10 秒超时、系统代理、无认证 / Cookie / 机器标识），按共享的 `ReleaseVersion.TryParseTag` 选最高 `vX.Y.Z` 并跳过草稿 / 预发布。启动检查偏好经 `IUpdateCheckPreferences` 存为机器级应用设置（`HKLM\SOFTWARE\GameOptimizer\UpdateCheck`，默认关），与 IFEO / WMI / 电源计划等系统调度状态相互独立。
 - **读侧纯函数聚合（FEAT-09）**：优化事件页不解析记录里的自由文本，也不新增写入面；消费侧的会话分组是 `OptimizationEventSessions` 的纯函数（时间窗切段 + 会话内目标聚类），规则版本化，界面把"约 N 分钟"与版本一起标注。分组只作用于已读尾部，不回填历史，也不推断"游戏结束"语义。
 - **并发与生命周期（LIFECYCLE-01）**：单实例互斥量挡住第二个 App；跨进程机器级写入锁（Core 定义 `ISystemStateLock`，Windows 提供命名互斥量实现）串行化多步的 WMI 订阅写入，锁顺序固定为"进程内门闩 → 全局锁"；启动维护登记在 `UiBusyTracker` 里参与"关闭延迟"；事件记录用文件句柄的共享模式做跨进程追加互斥。拿不到锁时一律如实失败、绝不无锁写入；被强杀的进程不在此保护内，由 WMI 事务的快照恢复与下次启动的核对收敛。
 
@@ -110,7 +112,7 @@ sequenceDiagram
 - 机器配置与日志位于 `%ProgramData%\GameOptimizer`；`ProgramDataLocations` 为 App 和 Worker 提供一致路径。
 - 优化事件记录（`logs\optimize-events.jsonl`）由 Worker 回调追加、"优化事件"页只读；格式与文件读写在 `GameOptimizer.Core.Events`（与 `games.json` 的 `JsonGameSettingsStore` 同一形态：Core 拥有格式，路径来自 `IGameDataLocations`）。
 - App 与 Worker 共享同一配置；Worker 不依赖交互用户配置文件。
-- 系统写入范围为 IFEO `PerfOptions`、WMI 永久订阅、进程调度 / 亲和性和电源计划。
+- 系统写入范围为 IFEO `PerfOptions`、WMI 永久订阅、进程调度 / 亲和性和电源计划；另有机器级应用偏好 `HKLM\SOFTWARE\GameOptimizer\UpdateCheck`（仅存更新检查开关，默认关，卸载随 `Software\GameOptimizer` 整键删除）。
 - 产品不读写游戏内存。Cross 缓存清理是用户主动发起、受目标路径校验保护的文件操作：目标必须是英雄联盟安装目录（含 `LeagueClient.exe` 或 `Game\League of Legends.exe`）下的真实 `Cross` 目录，删除前只预览目标 / 条目数 / 大小，确认后才删除，链接（reparse point）不跟随也不删除；不得扩大为游戏安装目录或配置目录清理。
 - 卸载用例清理本工具订阅（三条）、还原本工具拥有的 IFEO 值、删除本工具电源计划，并复核三条订阅确实已移除（残留或查不清即失败，安装器据此保留 Worker）；配置和日志由安装器按用户选择保留或删除。
 
@@ -130,6 +132,9 @@ sequenceDiagram
 | `src/GameOptimizer.Core/Events/JsonOptimizationEventLog.cs` | 优化事件记录的格式、追加与尾部读取（FEAT-01；`logs\optimize-events.jsonl`） |
 | `src/GameOptimizer.Core/Events/OptimizationEventSessions.cs` | 事件记录的消费侧会话分组（FEAT-09）：纯函数、规则版本化；按空闲窗口切段并在会话内按目标聚类，只对已读尾部生效 |
 | `src/GameOptimizer.App/ViewModels/EventsViewModel.cs` | 优化事件面板：会话卡片映射、会话 / 行排序、PID 脱敏与只读刷新门控 |
+| `src/GameOptimizer.Core/Updates/UpdateCheckService.cs` | 只读更新检查用例（FEAT-10）：消费 `IReleaseFeed` 的结构化结果并比较版本，五种结局不抛异常；`ReleaseVersion.TryParseTag` 与适配器共用标签解析口径 |
+| `src/GameOptimizer.Windows/Updates/GitHubReleaseFeed.cs` | GitHub Releases 适配器（FEAT-10）：单次 GET 发布列表、10 秒超时、系统代理、无认证 / Cookie / 机器标识，跳过草稿 / 预发布并按最高 `vX.Y.Z` 选取，失败折算为结构化结局 |
+| `src/GameOptimizer.Windows/IO/RegistryUpdateCheckPreferences.cs` / `src/GameOptimizer.App/ViewModels/AboutViewModel.cs` | 更新检查偏好存储与关于页消费（FEAT-10）：`HKLM\SOFTWARE\GameOptimizer\UpdateCheck` 默认关、构造期不写回、保存失败回退开关；手动检查在途门控、启动检查每进程一次 |
 | `src/GameOptimizer.Core/Settings/GamePresetCatalog.cs` | 内置游戏 / 反作弊预设候选（FEAT-02；与 `DefaultSettings` 兜底列表互不为来源，只作为"添加预设"的数据） |
 | `src/GameOptimizer.Core/Settings/SettingsTransferService.cs` | 配置导出 / 导入用例（FEAT-03）：导出用与存储同一写入器序列化后写用户选定路径、导入按进程名合并（写前必备份、备份失败即取消）、写入后按新列表核对三类订阅 |
 | `src/GameOptimizer.Core/Diagnostics/DiagnosticsService.cs` | 只读诊断聚合用例（FEAT-04）：版本 / 系统能力（含 >64 判定）/ WMI 订阅三要素与内容归属（FEAT-07：齐全但 WQL / 回调不是当前配置生成的记 `Foreign`）/ IFEO 备份与逐配置进程归属（FEAT-07：Owned / Drift / Foreign / Missing）/ 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源逐节容错编排；Worker `selfcheck` 与 App 生成报告共用，报告为纯结构化模型（呈现文案在 App / Worker 侧） |

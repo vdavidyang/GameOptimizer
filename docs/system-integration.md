@@ -145,7 +145,7 @@ App 启动时，程序在窗口显示前导入旧用户设置（仅当机器级�
 
 - **运行中的程序先关闭**：安装、升级、卸载都会先检测 `GameOptimizer.App.exe` / `GameOptimizer.Worker.exe`（`tasklist` 按映像名过滤 + `findstr` 精确匹配，判定与显示语言无关）。交互模式弹"请关闭后重试"（`MB_RETRYCANCEL`，10 次上限）；静默模式请求 App 正常退出（`taskkill` 不带 `/F`，因此 App 自己的关闭保护仍然生效——正在进行的启动维护会先完成）并最多等待 30 秒。等不到即中止并返回退出码 `3`：不覆盖运行中的文件，也不强制结束用户程序。Worker 是无界面的短命回调进程，只等待、不关闭。
 - **清理失败不删 Worker**：`Worker.exe uninstall` 退出码非 0 时，安装器**保留全部程序文件（含 Worker）、卸载注册表项与快捷方式**，给出日志路径、常见原因与重跑说明后以退出码 `1` 中止。理由：删掉 Worker 会让残留订阅的回调永久断链，用户失去自动优化且没有修复入口（App 已不在）。清理步骤幂等，修好原因后重跑卸载即可；确认要放弃残留订阅的修复能力时才用 `Uninstall.exe /FORCE`（此时如实说明后果）。静默模式不弹窗，只留日志与退出码。
-- **注册表视图统一为 64 位**：`InstallDir` 与卸载项写在 `HKLM\SOFTWARE\GameOptimizer` / `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer` 的 64 位视图，与 App / Worker 写的 `PerfOptionsBackup` / `PowerPlan` 同一处。覆盖升级仍兼容旧版 32 位安装器：`.onInit` 先读 64 位视图、再读 `WOW6432Node`，安装成功后按精确名清理旧键（`DeleteRegValue` + `DeleteRegKey /ifempty`），卸载时两个视图各清一次，因此 32 / 64 位都不会留下空壳（开放风险 5 由此关闭）。
+- **注册表视图统一为 64 位**：`InstallDir` 与卸载项写在 `HKLM\SOFTWARE\GameOptimizer` / `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer` 的 64 位视图，与 App / Worker 写的 `PerfOptionsBackup` / `PowerPlan` / `UpdateCheck` 同一处（`UpdateCheck` 仅存"启动时自动检查更新"开关，默认关，随卸载的整键删除一并清理）。覆盖升级仍兼容旧版 32 位安装器：`.onInit` 先读 64 位视图、再读 `WOW6432Node`，安装成功后按精确名清理旧键（`DeleteRegValue` + `DeleteRegKey /ifempty`），卸载时两个视图各清一次，因此 32 / 64 位都不会留下空壳（开放风险 5 由此关闭）。
 - **不依赖 PowerShell**：安装器只用系统自带命令（`icacls` / `tasklist` / `findstr` / `taskkill`）与 Worker 的退出码，WMI 相关判断全部留在 Worker 侧。
 
 ## Cross 缓存清理
