@@ -585,6 +585,8 @@ public sealed class DiagnosticsServiceTests
 
         public string GamesJsonPath => Path.Combine(TempRoot, "games.json");
 
+        public string ProfilesJsonPath => Path.Combine(TempRoot, "profiles.json");
+
         public string LogsDirectory => Path.Combine(TempRoot, "logs");
 
         public string GuiLogPath => Path.Combine(LogsDirectory, "gui.log");

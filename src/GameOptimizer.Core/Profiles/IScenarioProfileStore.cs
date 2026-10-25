@@ -1,0 +1,18 @@
+namespace GameOptimizer.Core.Profiles;
+
+/// <summary>
+/// 场景配置档目录（<c>profiles.json</c>）的读取与保存。实现方负责原子写入与解析容错，
+/// 失败时回退空目录并说明原因、不抛异常打断调用方（与 <see cref="Settings.IGameSettingsStore"/> 同形）。
+/// </summary>
+public interface IScenarioProfileStore
+{
+    /// <summary>
+    /// 读取档案目录。结局为 <see cref="Domain.SettingsLoadOutcome.Corrupt"/> /
+    /// <see cref="Domain.SettingsLoadOutcome.Transient"/> 时目录不可作为切换依据
+    /// （<see cref="ScenarioProfileLoadResult.CanApplyToSystem"/> 为 false）。
+    /// </summary>
+    ScenarioProfileLoadResult Load();
+
+    /// <summary>原子保存整份档案目录（先写临时文件再替换）。</summary>
+    ScenarioProfileSaveResult Save(ScenarioProfileCatalog catalog);
+}

@@ -48,6 +48,9 @@ public sealed record PowerPlanOperationResult
             : text;
 }
 
+/// <summary>方案存在性的结构化查询结果（枚举失败时 <see cref="Succeeded"/> 为 false、<see cref="Error"/> 非空）。</summary>
+public sealed record PowerPlanExistenceResult(bool Succeeded, bool Exists, string? Error = null);
+
 /// <summary>
 /// 游戏专用电源计划用例（P3-4 / PWR-01，系统行为对齐旧版实现 New-/Remove-GamePowerPlan 的 P1 语义）：
 /// 方案**按固定 GUID 识别**（<see cref="KnownIdentifiers.GamePowerPlanGuid"/>），显示名称只用于创建 / 改名与同名冲突提示 ——
@@ -103,8 +106,20 @@ public sealed class PowerPlanService
     /// </summary>
     public bool GamePlanExists()
     {
+        var existence = InspectExistence();
+        return !existence.Succeeded || existence.Exists;
+    }
+
+    /// <summary>
+    /// 结构化的存在性查询（FEAT-11 场景配置档捕获"上一档"用）：枚举失败必须能被调用方看见 ——
+    /// 捕获必须是可信的快照，不能按 <see cref="GamePlanExists"/> 的保守口径猜一个值。
+    /// </summary>
+    public PowerPlanExistenceResult InspectExistence()
+    {
         var list = _adapter.ListSchemes();
-        return !list.Succeeded || list.FindByGuid(KnownIdentifiers.GamePowerPlanGuid) is not null;
+        return list.Succeeded
+            ? new PowerPlanExistenceResult(true, list.FindByGuid(KnownIdentifiers.GamePowerPlanGuid) is not null)
+            : new PowerPlanExistenceResult(false, false, $"枚举电源方案失败：{list.Error}");
     }
 
     /// <summary>删除游戏电源计划；不存在视为成功（幂等）。激活中先恢复记录的原活动方案再删除。</summary>

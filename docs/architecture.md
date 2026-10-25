@@ -49,7 +49,7 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 | 页面 | 主要职责 |
 | --- | --- |
 | 状态总览 | 只读显示配置和当前系统状态 |
-| 自动优化 | 反作弊 / 游戏 WMI 订阅、游戏退出还原订阅（FEAT-08，默认关）、电源计划、即时操作、一键启用与撤销 |
+| 自动优化 | 反作弊 / 游戏 WMI 订阅、游戏退出还原订阅（FEAT-08，默认关）、电源计划、即时操作、一键启用与撤销；场景配置档（FEAT-11：把游戏列表与四个开关保存为命名档案，一键在"游戏 / 日常"之间切换，切换前自动保存"上一档"） |
 | 优化事件 | 只读呈现 Worker 回调写进机器级事件记录的最近结局（时间 / 操作 / 目标 / PID / 结局），按"一次游戏启动"的时间窗近似会话以卡片呈现（含目标与结局汇总），可按开关隐藏 PID |
 | 游戏优先级 | 按进程配置 IFEO CPU / I/O 优先级并显示写入状态；列表条目可手工新增 / 编辑 / 删除，可从内置预设库（`GamePresetCatalog`）勾选批量添加（预设只写 `games.json`，不启用订阅），也可导出 / 导入与 `games.json` 同 schema 的配置文件（先预览、确认后才写盘，导入前备份原配置） |
 | 其他工具 | 清理英雄联盟 Cross 缓存；一键自检诊断报告（只读聚合 WMI 订阅三要素与内容归属、IFEO 备份与归属、电源计划、Worker 可达性与数据目录 ACL，生成可复制文本，脱敏开关隐藏用户名与路径，仅进剪贴板不落盘）；健康中心 / 一键修复（FEAT-05：诊断 → 修复计划 → 逐项确认 → 执行 → 自动复检，只复用既有收敛路径，不自动执行） |
@@ -58,7 +58,7 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 
 页面和 ViewModel 不包含注册表、WMI、`powercfg` 或进程控制代码。XAML 事件处理器只把控件事件交给 ViewModel；系统行为由用例和适配器接口负责。优化事件页是**只读页**：它的唯一动作是读取 `IOptimizationEventLog`（格式与文件读写在 `GameOptimizer.Core.Events`，与 `JsonGameSettingsStore` 同一形态），页面上没有任何写系统状态的入口。
 
-各页面对异步系统操作使用忙碌门控，并在 UI 线程外运行。门控样板（忙碌拒绝、在途登记、异常折算成用户提示、命令可用性刷新）只有一份实现 `ExclusiveOperationRunner`，`IsBusy` 与提示文本仍是各 ViewModel 的观察属性，因此 XAML 绑定不变；两页共用的呈现文本（WMI 三要素详情、设置来源汇总、批量失败摘要）集中在 `ViewModels/ViewModelText.cs`。操作期间 `UiBusyTracker` 阻止关闭窗口中断系统写入，操作结束后允许关闭；状态页的只读刷新不登记在途。
+各页面对异步系统操作使用忙碌门控，并在 UI 线程外运行。门控样板（忙碌拒绝、在途登记、异常折算成用户提示、命令可用性刷新）只有一份实现 `ExclusiveOperationRunner`，`IsBusy` 与提示文本仍是各 ViewModel 的观察属性，因此 XAML 绑定不变；自动优化页的档位区块（`ScenarioProfileViewModel`）复用页面的同一个执行器，档位切换与开关 / 一键全开因此互斥（MAINT-01 的"按档案方向拆分辅助类型"在 FEAT-11 落地：区块状态与命令独立成类，`AutoOptimizeViewModel` 只多一个注入与属性）；两页共用的呈现文本（WMI 三要素详情、设置来源汇总、批量失败摘要）集中在 `ViewModels/ViewModelText.cs`。操作期间 `UiBusyTracker` 阻止关闭窗口中断系统写入，操作结束后允许关闭；状态页的只读刷新不登记在途。
 
 ## 主要运行流程
 
@@ -97,7 +97,8 @@ sequenceDiagram
 ## Core 用例与设计模式
 
 - **端口与适配器**：Core 定义 `IProcessController`、`IWmiSubscriptionManager`、`IPowerPlanAdapter`、`IGameDataLocations`、`IReleaseFeed`、`IUpdateCheckPreferences` 等接口；Windows 项目提供实现（更新检查的 HTTP 适配器同样在 Windows 层，App 只做组合根）。
-- **用例服务**：配置 CRUD、配置导出 / 导入（FEAT-03）、IFEO 优先级、运行时优化、订阅管理 / 刷新、状态查询、电源计划、游戏退出还原（FEAT-08）、缓存清理、卸载清理、只读诊断聚合（FEAT-04）、健康修复（FEAT-05）、状态快照（FEAT-06）和只读更新检查（FEAT-10）各自封装为服务。
+- **用例服务**：配置 CRUD、配置导出 / 导入（FEAT-03）、IFEO 优先级、运行时优化、订阅管理 / 刷新、状态查询、电源计划、游戏退出还原（FEAT-08）、场景配置档（FEAT-11）、缓存清理、卸载清理、只读诊断聚合（FEAT-04）、健康修复（FEAT-05）、状态快照（FEAT-06）和只读更新检查（FEAT-10）各自封装为服务。
+- **配置档是薄层而非第三条写路径（FEAT-11）**：`ScenarioProfileService` 只做"捕获当前 → 备份 → 按档案顺序调用既有入口"（存储原子保存、三条订阅的 `Enable` / `Disable`、电源计划的 `CreateOrUpdate` / `Remove`），不新增写语义；准备阶段任一失败即零系统写入，开始后各步互不阻断并把失败如实计入逐步骤结局（半切换可幂等重试），不做静默回滚。
 - **带补偿的编排**：`OneClickOptimizationService` 顺序执行步骤，区分成功 / 跳过 / 失败，在步骤间响应取消，并只撤销本次实际改变过状态的步骤。
 - **按所有权还原**：IFEO 首次写入前保存快照；WMI 按本工具标识与对象引用精确删除。
 - **绑定查询单点（WMI-03）**：`__FilterToConsumerBinding` 的枚举、`__RELPATH` 后缀精确匹配与删除收敛在 Windows 适配器的 `WmiSubscriptionBindings`，检查器 / 旧订阅适配器 / 事务清理共用；原始 Store 不再反向调用编排层，依赖方向固定为"编排 → 原始操作面"。
@@ -135,6 +136,8 @@ sequenceDiagram
 | `src/GameOptimizer.Core/Updates/UpdateCheckService.cs` | 只读更新检查用例（FEAT-10）：消费 `IReleaseFeed` 的结构化结果并比较版本，五种结局不抛异常；`ReleaseVersion.TryParseTag` 与适配器共用标签解析口径 |
 | `src/GameOptimizer.Windows/Updates/GitHubReleaseFeed.cs` | GitHub Releases 适配器（FEAT-10）：单次 GET 发布列表、10 秒超时、系统代理、无认证 / Cookie / 机器标识，跳过草稿 / 预发布并按最高 `vX.Y.Z` 选取，失败折算为结构化结局 |
 | `src/GameOptimizer.Windows/IO/RegistryUpdateCheckPreferences.cs` / `src/GameOptimizer.App/ViewModels/AboutViewModel.cs` | 更新检查偏好存储与关于页消费（FEAT-10）：`HKLM\SOFTWARE\GameOptimizer\UpdateCheck` 默认关、构造期不写回、保存失败回退开关；手动检查在途门控、启动检查每进程一次 |
+| `src/GameOptimizer.Core/Profiles/ScenarioProfileService.cs` | 场景配置档用例（FEAT-11）：保存当前为命名档案、按档案切换（上一档捕获 → `games.json` 写前备份 → 配置写入 → 三条订阅既有开关路径 → 电源计划既有创建 / 删除）、半切换逐步骤如实上报；`JsonScenarioProfileStore` 拥有 `profiles.json`（`schemaVersion=1`）的原子写与四档读取结局，内嵌配置与 `games.json` 共用同一份条目映射与序列化 |
+| `src/GameOptimizer.App/ViewModels/ScenarioProfileViewModel.cs` | 自动优化页的档位区块（FEAT-11）：档案列表 / 当前档标记 / 保存当前 / 切换 / 重试 / 删除与三种如实口径（未执行 / 已切换 / 半切换），复用页面 `ExclusiveOperationRunner` 做互斥门控 |
 | `src/GameOptimizer.Core/Settings/GamePresetCatalog.cs` | 内置游戏 / 反作弊预设候选（FEAT-02；与 `DefaultSettings` 兜底列表互不为来源，只作为"添加预设"的数据） |
 | `src/GameOptimizer.Core/Settings/SettingsTransferService.cs` | 配置导出 / 导入用例（FEAT-03）：导出用与存储同一写入器序列化后写用户选定路径、导入按进程名合并（写前必备份、备份失败即取消）、写入后按新列表核对三类订阅 |
 | `src/GameOptimizer.Core/Diagnostics/DiagnosticsService.cs` | 只读诊断聚合用例（FEAT-04）：版本 / 系统能力（含 >64 判定）/ WMI 订阅三要素与内容归属（FEAT-07：齐全但 WQL / 回调不是当前配置生成的记 `Foreign`）/ IFEO 备份与逐配置进程归属（FEAT-07：Owned / Drift / Foreign / Missing）/ 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源逐节容错编排；Worker `selfcheck` 与 App 生成报告共用，报告为纯结构化模型（呈现文案在 App / Worker 侧） |

@@ -7,6 +7,7 @@ using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
+using GameOptimizer.Core.Profiles;
 using GameOptimizer.Core.Repair;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
@@ -651,6 +652,8 @@ internal sealed class FakeGameDataLocations : IGameDataLocations
 
     public string GamesJsonPath { get; set; }
 
+    public string ProfilesJsonPath { get; set; }
+
     public string LogsDirectory { get; set; }
 
     public string GuiLogPath { get; set; }
@@ -663,6 +666,7 @@ internal sealed class FakeGameDataLocations : IGameDataLocations
     {
         LogsDirectory = Path.Combine(DataDirectory, "logs");
         GamesJsonPath = Path.Combine(DataDirectory, "games.json");
+        ProfilesJsonPath = Path.Combine(DataDirectory, "profiles.json");
         GuiLogPath = Path.Combine(LogsDirectory, "gui.log");
         WorkerLogPath = Path.Combine(LogsDirectory, "worker.log");
         OptimizationEventsPath = Path.Combine(LogsDirectory, "optimize-events.jsonl");
@@ -903,5 +907,42 @@ internal sealed class FakeUpdateCheckPreferences : IUpdateCheckPreferences
         }
 
         CheckOnStartup = enabled;
+    }
+}
+
+/// <summary>
+/// 内存版场景配置档存储（FEAT-11）：目录整体读写、结局可控（模拟损坏 / 读取失败）、保存可注入失败。
+/// 不落盘：切换用例的"写前备份 games.json"由 <see cref="FakeSettingsStore.FilePath"/> 指向的临时文件决定。
+/// </summary>
+internal sealed class FakeScenarioProfileStore : IScenarioProfileStore
+{
+    public ScenarioProfileCatalog Catalog { get; set; } = ScenarioProfileCatalog.Empty;
+
+    public SettingsLoadOutcome Outcome { get; set; } = SettingsLoadOutcome.Ok;
+
+    public string? FallbackReason { get; set; }
+
+    /// <summary>注入保存失败（非 null 时返回该错误，目录不变）。</summary>
+    public string? SaveError { get; set; }
+
+    public int SaveCalls { get; private set; }
+
+    public ScenarioProfileLoadResult Load() => new()
+    {
+        Catalog = Outcome.CanApplyToSystem() ? Catalog : ScenarioProfileCatalog.Empty,
+        Outcome = Outcome,
+        FallbackReason = FallbackReason,
+    };
+
+    public ScenarioProfileSaveResult Save(ScenarioProfileCatalog catalog)
+    {
+        SaveCalls++;
+        if (SaveError is not null)
+        {
+            return ScenarioProfileSaveResult.Fail(SaveError);
+        }
+
+        Catalog = catalog;
+        return ScenarioProfileSaveResult.Ok;
     }
 }

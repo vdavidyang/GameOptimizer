@@ -105,6 +105,7 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<
 
 ```text
 %ProgramData%\GameOptimizer\games.json
+%ProgramData%\GameOptimizer\profiles.json
 %ProgramData%\GameOptimizer\logs\gui.log
 %ProgramData%\GameOptimizer\logs\worker.log
 %ProgramData%\GameOptimizer\logs\optimize-events.jsonl
@@ -157,6 +158,26 @@ App 启动时，程序在窗口显示前导入旧用户设置（仅当机器级�
 删除是两阶段的：`Confirmed=false` 的调用是 dry-run —— 解析并校验目标、枚举顶层条目、递归求和字节数，返回 `RequiresConfirmation` / `EntryCount` / `TotalBytes` / `SkippedReparsePoints` / `UnreadableItems` 且**不删除任何文件**；只有 `Confirmed=true` 的调用才在重新校验后删除。目录内的 reparse point 不跟随、不删除并逐条上报（确认阶段逐项复核属性，预览到确认之间被换成链接的条目同样跳过），属性读不到的条目也不删除；两者与"删除失败项"分开呈现。运行中的英雄联盟进程仍会阻断清理，"忽略占用"只解除进程阻断，不跳过确认。
 
 该文件操作与调度、WMI、IFEO 和电源计划分开。界面必须明确显示目标、条目数与大小并在确认后才删除；不得扩展到游戏安装目录或配置目录。
+
+## 场景配置档切换（FEAT-11）
+
+切换只发生在 App 内、且只能由用户点击触发（没有定时 / 自动切档，也没有 Worker 命令）：Worker 从不读 `profiles.json`，
+机器级配置仍是所有回调的唯一依据。写路径**不新增任何系统写语义**，顺序固定为：
+
+1. 读取 `profiles.json`（`Corrupt` / `Transient` 即拒绝，零写入）；
+2. **捕获当前状态**（只读）：`games.json` 必须可作为写入依据（CFG-01）、三条订阅的 `Inspect` 必须查得清、电源方案必须枚举得出来——任一处"查不到"都拒绝捕获并取消切换；
+3. 把当前配置 + 四个开关写入固定标识 `previous` 的"上一档"槽（目标就是它本身时跳过，避免覆盖）
+   并把现文件备份为 `games.json.Profile-<时间戳>.bak`；备份失败即取消；
+4. 原子写入档案的 `games.json`（失败即停止，其余步骤不执行）；
+5. 三条订阅按档案开关走既有开关路径（`Enable` 内容一致时零写入 / `Disable` 精确移除；空列表按 WMI-02 改为禁用）；
+6. 电源计划按档案开关走既有创建 / 删除（PWR-01，同名外部方案永不触碰）；
+7. 以上全部无失败才把 `activeProfileId` 改为目标档。
+
+各步之间没有事务包裹：切换不是原子操作，中途失败会留下"半切换"状态，界面如实列出失败步骤并提供重试
+（重试 = 再走一次同一档案，第 5 / 6 步幂等），不做静默回滚。每一步的 WMI 写入仍由订阅管理器自己取
+`Global\GameOptimizer.SystemState` 跨进程锁，因此安装器 / Worker 的订阅写入不会被切换打断；切换本身不再加第二把锁
+（它没有跨步骤必须原子化的组合写）。IFEO **不在切换的写入面内**：档案只换游戏列表，IFEO 的写入 / 恢复仍由游戏优先级页的逐项开关驱动。
+档案删除与"保存当前为档案"都只动 `profiles.json`，零系统写入。
 
 ## 手动只读检查
 

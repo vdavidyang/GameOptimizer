@@ -25,6 +25,13 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
+    /// <summary>紧凑排版（内嵌进 <c>profiles.json</c> 的场景配置档快照用）：编码器与缩进口径同上。</summary>
+    private static readonly JsonWriterOptions CompactWriterOptions = new()
+    {
+        Indented = false,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
     private readonly string _filePath;
     private readonly TimeSpan _readRetryDelay;
 
@@ -170,7 +177,11 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
     /// FEAT-03 导入候选文件的结构闸复用同一读取（SET-02），两处对"什么算有效 schemaVersion"不可能漂移。
     /// </summary>
     internal static int ReadSchemaVersion(JsonElement root) =>
-        root.TryGetProperty("schemaVersion", out var versionElement)
+        root.ValueKind == JsonValueKind.Object
+        && root.TryGetProperty("schemaVersion", out var versionElement)
+        // 明确的 Number 判定：手写成字符串的 "schemaVersion": "1" 按缺失处理，
+        // 而不是让 TryGetInt32 在非数字节点上抛异常把"可如实报告损坏"变成"调用方崩溃"。
+        && versionElement.ValueKind == JsonValueKind.Number
         && versionElement.TryGetInt32(out var parsedVersion)
             ? parsedVersion
             : 0;
@@ -443,11 +454,13 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
     /// <summary>
     /// 按当前 games.json 格式序列化为文本（FEAT-03 配置导出复用同一写入器：导出格式与存储格式
     /// 共用一份实现，不可能各自漂移）。写入器与 <see cref="Save"/> 完全同源。
+    /// <paramref name="indented"/> 只影响排版（场景配置档把这份文本作为内嵌对象写入 <c>profiles.json</c>，
+    /// 用紧凑排版避免嵌套缩进错位）；字段名与取值不受影响。
     /// </summary>
-    internal static string Serialize(OptimizerSettings settings)
+    internal static string Serialize(OptimizerSettings settings, bool indented = true)
     {
         using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream, WriterOptions))
+        using (var writer = new Utf8JsonWriter(stream, indented ? WriterOptions : CompactWriterOptions))
         {
             WriteJson(writer, settings);
         }

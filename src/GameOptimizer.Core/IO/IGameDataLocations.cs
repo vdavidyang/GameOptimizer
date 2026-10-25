@@ -12,6 +12,9 @@ public interface IGameDataLocations
     /// <summary>games.json 完整路径。</summary>
     string GamesJsonPath { get; }
 
+    /// <summary>profiles.json 完整路径（FEAT-11 场景配置档：games.json 之上的薄层，只由 App 读写）。</summary>
+    string ProfilesJsonPath { get; }
+
     /// <summary>日志目录。</summary>
     string LogsDirectory { get; }
 
