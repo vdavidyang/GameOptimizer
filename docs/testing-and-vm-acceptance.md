@@ -56,6 +56,11 @@ pwsh scripts/check-doc-links.ps1
 仍不带该开关——警告照常报告、不中断迭代。该工作流只在推送 `v*` tag 或手动触发时运行，所以机控在这两处
 生效：怀疑某分支带警告时对其执行一次 `workflow_dispatch` 即可得到红/绿结论。
 
+CI-02 起，构建 job 设 60 分钟超时；NuGet 还原缓存 `~/.nuget/packages`（键为 `global.json` +
+`Directory.Packages.props` 的内容哈希，未命中或缓存损坏时照常全量还原，正确性不依赖缓存）；四段测试
+逐项目写 trx，失败时上传 `test-results` 产物（保留 7 天，成功运行不上传）；NSIS 固定 Chocolatey 版本
+`3.13.0`。远端 `workflow_dispatch` 的实际缓存命中与产物上传待在可运行的远端复核（开放风险条目 34）。
+
 ## 最近一次记录的基线
 
 当前确定性门禁的测试计数统一维护在 [dev-spec 当前测试基线](dev-spec.md#当前测试基线)；本节保留历史与验收记录，不重复维护计数。

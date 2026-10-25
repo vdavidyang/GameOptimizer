@@ -98,6 +98,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **CI pipeline hardening (engineering review CI-02)**: the release workflow now
+  caches `~/.nuget/packages` with a key derived from `global.json` and
+  `Directory.Packages.props` content hashes (OS-prefixed `restore-keys` keep the
+  cache useful after version bumps; a miss still restores fully, so correctness
+  never depends on the cache), caps the build job at 60 minutes, and writes one
+  trx per test project, uploading `test-results` as a 7-day artifact only when the
+  job fails. NSIS is pinned to Chocolatey `3.13.0` (`--no-progress`) so upstream
+  package upgrades cannot silently change installer output; the installed
+  directory is deliberately not cached, and coverlet coverage was evaluated and
+  not adopted (no consumer or threshold yet). The workflow passes `actionlint
+  1.7.12`; locally the exact CI commands keep the suite at 880 passed + 10 skipped
+  and produce four `Completed` trx files, while a temporary failing probe produced
+  a `Failed` trx and exit code 1 before being removed. The GitHub-hosted
+  `workflow_dispatch` verification (cache hit, artifact upload, duration
+  comparison) is pending: the configured origin tracks an unrelated 2025 history
+  and git transport is unavailable (open-risks entry 34).
+
 - **`StateSnapshotService` split into capture / verify / restore collaborators
   (engineering review MAINT-05)**: the 1,066-line class becomes a 90-line facade
   whose constructor and six public methods keep their exact signatures (the Worker
