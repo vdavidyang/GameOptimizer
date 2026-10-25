@@ -9,6 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Automatic power-plan restore when configured games exit (engineering review
+  FEAT-08)**: a third, independent WMI permanent subscription
+  (`GameProcessExited` / `GameExitPowerPlanRestoreConsumer`, callback
+  `restore-power-plan`) watches process **deletion** for the configured games
+  (`__InstanceDeletionEvent WITHIN 10`, same `.exe` normalization, quote
+  escaping and empty-list rejection as the creation queries). It is **off by
+  default**, has its own toggle on the Auto-Optimize page, and its lifecycle
+  reuses the WMI-01 transactional replacement and WMI-02 completeness dispatch
+  without touching the two creation subscriptions. The callback only writes when
+  **all** configured game processes are gone *and* the active scheme is this
+  tool's fixed game GUID: it restores the scheme recorded before the game plan
+  was activated, and falls back to the built-in "Balanced" plan when that record
+  is missing, equal to the game GUID, deleted, or fails to switch (PWR-01
+  semantics); process-enumeration, active-scheme-query and scheme-list failures
+  are treated as "cannot confirm" and write nothing (keeping the game plan is
+  safer than switching to an unknown scheme). The previous-scheme record is
+  deliberately not cleared. No exact session tracking: crashes / forced kills
+  that miss the event converge on the next game-start callback or a manual
+  toggle. The Worker command shares the CFG-01 gate, maps "skipped = nothing to
+  do" to exit code `0` and failed safety checks / writes to `1`, and appends one
+  callback-wide (`target` empty, PID 0) row to `optimize-events.jsonl`. Startup
+  and post-import reconciliation cover the third subscription, uninstall now
+  precisely removes and re-verifies all three, and snapshots capture / restore
+  it on the existing ownership rules. Covered by 55 net new cases (Core 39 /
+  App 4 / Worker 12); deterministic suite 880 passed + 10 skipped → 935 passed
+  + 10 skipped.
+
 - **Conflict detection in the read-only diagnostics report (engineering review
   FEAT-07, detection half)**: the shared self-check report now classifies the
   content ownership of both WMI subscriptions against the current

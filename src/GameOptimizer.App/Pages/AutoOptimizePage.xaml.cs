@@ -43,6 +43,14 @@ public sealed partial class AutoOptimizePage : Page
         }
     }
 
+    private void OnGameExitToggled(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleSwitch toggle)
+        {
+            ViewModel.ApplyGameExitToggle(toggle.IsOn);
+        }
+    }
+
     private Visibility ToVisibility(bool value) =>
         value ? Visibility.Visible : Visibility.Collapsed;
 }

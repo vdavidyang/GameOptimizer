@@ -26,6 +26,9 @@ public sealed class StateSnapshotServiceTests : IDisposable
     private static readonly WorkerCallbackCommand GameAffinityCallback =
         WorkerCallbackCommand.Create(WorkerPath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity);
 
+    private static readonly WorkerCallbackCommand GameExitCallback =
+        WorkerCallbackCommand.Create(WorkerPath, KnownIdentifiers.WorkerCommandRestorePowerPlan);
+
     private static readonly string AntiCheatQuery = AntiCheatSubscriptionService.BuildQuery(
         [new AntiCheatDefinition { Name = "反作弊A", Process = "sguard", Priority = AntiCheatPriority.Idle }]);
 
@@ -70,6 +73,12 @@ public sealed class StateSnapshotServiceTests : IDisposable
             GameAffinitySubscriptionService.BuildQuery(
                 [new GameDefinition { Name = "游戏A", Process = "gameA.exe", Cpu = CpuPriority.High, Io = IoPriority.High }]),
             GameAffinityCallback.CommandLine);
+        // FEAT-08：基线机器上退出还原订阅已开启时也如实捕获。
+        rig.Wmi.States[KnownIdentifiers.GameExitWmiFilterName] = CompleteState(
+            KnownIdentifiers.GameExitWmiFilterName, KnownIdentifiers.GameExitWmiConsumerName,
+            GameExitSubscriptionService.BuildQuery(
+                [new GameDefinition { Name = "游戏A", Process = "gameA.exe", Cpu = CpuPriority.High, Io = IoPriority.High }]),
+            GameExitCallback.CommandLine);
         rig.PowerAdapter.Schemes =
         [
             new PowerPlanScheme("11111111-2222-3333-4444-555555555555", "平衡", IsActive: false),
@@ -131,9 +140,11 @@ public sealed class StateSnapshotServiceTests : IDisposable
         Assert.True(entry.OwnedBackup);
         Assert.Equal(IfeoPriorityOwnership.Owned, entry.Ownership);
 
-        Assert.Equal(2, snapshot.WmiSubscriptions.Count);
+        // FEAT-08：第三条订阅（退出还原）无论开关状态都纳入快照（未开启时完整度 Absent）。
+        Assert.Equal(3, snapshot.WmiSubscriptions.Count);
         Assert.All(snapshot.WmiSubscriptions, s => Assert.Equal(WmiSubscriptionCompleteness.Complete, s.Completeness));
         Assert.Equal(AntiCheatQuery, snapshot.WmiSubscriptions[0].FilterQuery);
+        Assert.Equal(KnownIdentifiers.GameExitWmiFilterName, snapshot.WmiSubscriptions[2].FilterName);
         Assert.True(snapshot.PowerPlan.Exists);
         Assert.True(snapshot.PowerPlan.IsActive);
         Assert.Equal(KnownIdentifiers.GamePowerPlanGuid, snapshot.PowerPlan.ActiveSchemeGuid);

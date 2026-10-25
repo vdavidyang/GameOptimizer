@@ -28,7 +28,9 @@ public sealed class AutoOptimizeViewModelTests
         Assert.False(vm.AntiCheatOn);
         Assert.False(vm.GameAffinityOn);
         Assert.False(vm.PowerPlanOn);
-        Assert.All(new[] { vm.AntiCheatDetail, vm.GameAffinityDetail, vm.PowerPlanDetail }, d => Assert.Equal("检测中…", d));
+        Assert.False(vm.GameExitOn);
+        Assert.All(new[] { vm.AntiCheatDetail, vm.GameAffinityDetail, vm.PowerPlanDetail, vm.GameExitDetail },
+            d => Assert.Equal("检测中…", d));
         Assert.Empty(vm.LastMessage);
         Assert.Empty(vm.OneClickSteps);
         Assert.False(vm.OneClickRunning);
@@ -180,6 +182,81 @@ public sealed class AutoOptimizeViewModelTests
 
         Assert.Equal("开启反作弊自动优化订阅失败：注入的创建失败", vm.LastMessage);
         Assert.False(vm.AntiCheatOn);
+    }
+
+    [Fact]
+    public async Task RefreshStates_GameExitSubscription_BackfillsFourthToggle()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.GameExitSubscriptions.Enable(
+            harness.SettingsService.Load().Settings.Games,
+            Callback(KnownIdentifiers.WorkerCommandRestorePowerPlan));
+
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        Assert.True(vm.GameExitOn);
+        Assert.Equal("filter / consumer / binding 三要素齐全", vm.GameExitDetail);
+    }
+
+    [Fact]
+    public async Task Toggle_EnableGameExit_CreatesDeletionEventSubscription()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        vm.ApplyGameExitToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "退出还原开关操作收敛");
+
+        var create = Assert.Single(harness.WmiManager.CreateCalls);
+        Assert.Equal(KnownIdentifiers.GameExitWmiFilterName, create.FilterName);
+        Assert.Equal(KnownIdentifiers.GameExitWmiConsumerName, create.ConsumerName);
+        Assert.StartsWith("SELECT * FROM __InstanceDeletionEvent WITHIN 10", create.Query, StringComparison.Ordinal);
+        Assert.Contains("game1.exe", create.Query);
+        Assert.Equal(
+            $"\"{AppTestHarness.WorkerExePath}\" {KnownIdentifiers.WorkerCommandRestorePowerPlan}",
+            create.ConsumerCommandLineTemplate);
+        Assert.Equal("开启游戏退出还原电源计划成功", vm.LastMessage);
+        Assert.True(vm.GameExitOn);
+    }
+
+    [Fact]
+    public async Task Toggle_EnableGameExitWithEmptyGameList_DisablesInsteadOfCreating()
+    {
+        var harness = new AppTestHarness(new OptimizerSettings());
+        var vm = harness.CreateAutoOptimizeViewModel();
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        vm.ApplyGameExitToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "空列表退出还原开关操作收敛");
+
+        Assert.Empty(harness.WmiManager.CreateCalls);
+        Assert.Equal(
+            [(KnownIdentifiers.GameExitWmiFilterName, KnownIdentifiers.GameExitWmiConsumerName)],
+            harness.WmiManager.RemoveCalls);
+        Assert.Contains("列表为空", vm.LastMessage);
+        Assert.False(vm.GameExitOn);
+    }
+
+    [Fact]
+    public async Task Toggle_DisableGameExit_RemovesExactSubscription()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.GameExitSubscriptions.Enable(
+            harness.SettingsService.Load().Settings.Games,
+            Callback(KnownIdentifiers.WorkerCommandRestorePowerPlan));
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        vm.ApplyGameExitToggle(false);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "关闭退出还原开关操作收敛");
+
+        Assert.Equal(
+            [(KnownIdentifiers.GameExitWmiFilterName, KnownIdentifiers.GameExitWmiConsumerName)],
+            harness.WmiManager.RemoveCalls);
+        Assert.Equal("关闭游戏退出还原电源计划成功", vm.LastMessage);
+        Assert.False(vm.GameExitOn);
     }
 
     [Fact]

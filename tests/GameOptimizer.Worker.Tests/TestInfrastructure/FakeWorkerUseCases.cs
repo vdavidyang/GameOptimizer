@@ -3,6 +3,7 @@ using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
+using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
@@ -31,6 +32,8 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
     public SettingsLoadResult SettingsResult { get; init; } = new() { Settings = SampleSettings };
     public RuntimeOptimizationResult AntiCheatResult { get; init; } = OptimizationCompleted();
     public RuntimeOptimizationResult GameAffinityResult { get; init; } = OptimizationCompleted();
+    public GameExitPowerPlanResult RestorePowerPlanResult { get; init; } = new(
+        GameExitPowerPlanOutcome.SkippedPlanNotActive, "当前活动方案不是游戏专用电源计划；无需还原");
     public WmiMigrationResult MigrateResult { get; init; } = MigrationSucceeded();
     public UninstallResult UninstallResult { get; init; } = UninstallSucceeded();
     public DiagnosticsReport SelfCheckResult { get; init; } = HealthySelfCheck();
@@ -43,6 +46,7 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
 
     public IReadOnlyList<AntiCheatDefinition>? ReceivedAntiCheatTargets { get; private set; }
     public IReadOnlyList<GameDefinition>? ReceivedGames { get; private set; }
+    public IReadOnlyList<GameDefinition>? ReceivedRestoreGames { get; private set; }
     public string? ReceivedMigrateWorkerPath { get; private set; }
     public string? ReceivedExportPath { get; private set; }
     public string? ReceivedRestorePath { get; private set; }
@@ -209,6 +213,13 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
         _calls.Add(nameof(OptimizeGameAffinity));
         ReceivedGames = games;
         return GameAffinityResult;
+    }
+
+    public GameExitPowerPlanResult RestorePowerPlanOnGameExit(IReadOnlyList<GameDefinition> games)
+    {
+        _calls.Add(nameof(RestorePowerPlanOnGameExit));
+        ReceivedRestoreGames = games;
+        return RestorePowerPlanResult;
     }
 
     public WmiMigrationResult MigrateWmi(string workerPath)

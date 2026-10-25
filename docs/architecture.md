@@ -49,7 +49,7 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 | 页面 | 主要职责 |
 | --- | --- |
 | 状态总览 | 只读显示配置和当前系统状态 |
-| 自动优化 | 反作弊 / 游戏 WMI 订阅、电源计划、即时操作、一键启用与撤销 |
+| 自动优化 | 反作弊 / 游戏 WMI 订阅、游戏退出还原订阅（FEAT-08，默认关）、电源计划、即时操作、一键启用与撤销 |
 | 优化事件 | 只读呈现 Worker 回调写进机器级事件记录的最近结局（时间 / 操作 / 目标 / PID / 结局），可按开关隐藏 PID |
 | 游戏优先级 | 按进程配置 IFEO CPU / I/O 优先级并显示写入状态；列表条目可手工新增 / 编辑 / 删除，可从内置预设库（`GamePresetCatalog`）勾选批量添加（预设只写 `games.json`，不启用订阅），也可导出 / 导入与 `games.json` 同 schema 的配置文件（先预览、确认后才写盘，导入前备份原配置） |
 | 其他工具 | 清理英雄联盟 Cross 缓存；一键自检诊断报告（只读聚合 WMI 订阅三要素与内容归属、IFEO 备份与归属、电源计划、Worker 可达性与数据目录 ACL，生成可复制文本，脱敏开关隐藏用户名与路径，仅进剪贴板不落盘）；健康中心 / 一键修复（FEAT-05：诊断 → 修复计划 → 逐项确认 → 执行 → 自动复检，只复用既有收敛路径，不自动执行） |
@@ -96,7 +96,7 @@ sequenceDiagram
 ## Core 用例与设计模式
 
 - **端口与适配器**：Core 定义 `IProcessController`、`IWmiSubscriptionManager`、`IPowerPlanAdapter`、`IGameDataLocations` 等接口；Windows 项目提供实现。
-- **用例服务**：配置 CRUD、配置导出 / 导入（FEAT-03）、IFEO 优先级、运行时优化、订阅管理 / 刷新、状态查询、电源计划、缓存清理、卸载清理、只读诊断聚合（FEAT-04）、健康修复（FEAT-05）和状态快照（FEAT-06）各自封装为服务。
+- **用例服务**：配置 CRUD、配置导出 / 导入（FEAT-03）、IFEO 优先级、运行时优化、订阅管理 / 刷新、状态查询、电源计划、游戏退出还原（FEAT-08）、缓存清理、卸载清理、只读诊断聚合（FEAT-04）、健康修复（FEAT-05）和状态快照（FEAT-06）各自封装为服务。
 - **带补偿的编排**：`OneClickOptimizationService` 顺序执行步骤，区分成功 / 跳过 / 失败，在步骤间响应取消，并只撤销本次实际改变过状态的步骤。
 - **按所有权还原**：IFEO 首次写入前保存快照；WMI 按本工具标识与对象引用精确删除。
 - **绑定查询单点（WMI-03）**：`__FilterToConsumerBinding` 的枚举、`__RELPATH` 后缀精确匹配与删除收敛在 Windows 适配器的 `WmiSubscriptionBindings`，检查器 / 旧订阅适配器 / 事务清理共用；原始 Store 不再反向调用编排层，依赖方向固定为"编排 → 原始操作面"。
@@ -111,7 +111,7 @@ sequenceDiagram
 - App 与 Worker 共享同一配置；Worker 不依赖交互用户配置文件。
 - 系统写入范围为 IFEO `PerfOptions`、WMI 永久订阅、进程调度 / 亲和性和电源计划。
 - 产品不读写游戏内存。Cross 缓存清理是用户主动发起、受目标路径校验保护的文件操作：目标必须是英雄联盟安装目录（含 `LeagueClient.exe` 或 `Game\League of Legends.exe`）下的真实 `Cross` 目录，删除前只预览目标 / 条目数 / 大小，确认后才删除，链接（reparse point）不跟随也不删除；不得扩大为游戏安装目录或配置目录清理。
-- 卸载用例清理本工具订阅、还原本工具拥有的 IFEO 值、删除本工具电源计划，并复核两条订阅确实已移除（残留或查不清即失败，安装器据此保留 Worker）；配置和日志由安装器按用户选择保留或删除。
+- 卸载用例清理本工具订阅（三条）、还原本工具拥有的 IFEO 值、删除本工具电源计划，并复核三条订阅确实已移除（残留或查不清即失败，安装器据此保留 Worker）；配置和日志由安装器按用户选择保留或删除。
 
 ## 入口与关键配置
 
@@ -123,13 +123,13 @@ sequenceDiagram
 | `src/GameOptimizer.Windows/SystemInterop/GlobalSystemStateLock.cs` | 命名互斥量实现的跨进程锁与 App 单实例守卫（LIFECYCLE-01） |
 | `src/GameOptimizer.App/MainWindow.xaml` / `.xaml.cs` | 导航外壳和页面选择 |
 | `src/GameOptimizer.Worker/Program.cs` | Worker 入口：数据目录供应 + 日志建立，随后交给命令路由 |
-| `src/GameOptimizer.Worker/CommandRouter.cs` | 命令表分发与退出码契约（`IWorkerUseCases` 接缝可替换，矩阵由 `Worker.Tests` 锁定）：六个固定命令经 `RunFixedCommand` 单点校验"只接受命令本身"；回调结局同时追加进优化事件记录（MAINT-04） |
+| `src/GameOptimizer.Worker/CommandRouter.cs` | 命令表分发与退出码契约（`IWorkerUseCases` 接缝可替换，矩阵由 `Worker.Tests` 锁定）：七个固定命令经 `RunFixedCommand` 单点校验"只接受命令本身"；回调结局同时追加进优化事件记录（MAINT-04） |
 | `src/GameOptimizer.Worker/SelfCheckReportLogger.cs` / `StateSnapshotCommandRunner.cs` | MAINT-04 从 `CommandRouter` 外提：前者把纯结构化 `DiagnosticsReport` 渲染为八分节日志行（可直接注入测试），后者承载 FEAT-06 三命令的参数形态、逐项留痕与退出码折算 |
 | `src/GameOptimizer.Worker/WorkerUseCases.cs` | Worker 组合根：逐命令装配 Core 用例与 Windows 适配器 |
 | `src/GameOptimizer.Core/Events/JsonOptimizationEventLog.cs` | 优化事件记录的格式、追加与尾部读取（FEAT-01；`logs\optimize-events.jsonl`） |
 | `src/GameOptimizer.App/ViewModels/EventsViewModel.cs` | 优化事件面板：字段映射、最新在前排序、PID 脱敏与只读刷新门控 |
 | `src/GameOptimizer.Core/Settings/GamePresetCatalog.cs` | 内置游戏 / 反作弊预设候选（FEAT-02；与 `DefaultSettings` 兜底列表互不为来源，只作为"添加预设"的数据） |
-| `src/GameOptimizer.Core/Settings/SettingsTransferService.cs` | 配置导出 / 导入用例（FEAT-03）：导出用与存储同一写入器序列化后写用户选定路径、导入按进程名合并（写前必备份、备份失败即取消）、写入后按新列表核对两类订阅 |
+| `src/GameOptimizer.Core/Settings/SettingsTransferService.cs` | 配置导出 / 导入用例（FEAT-03）：导出用与存储同一写入器序列化后写用户选定路径、导入按进程名合并（写前必备份、备份失败即取消）、写入后按新列表核对三类订阅 |
 | `src/GameOptimizer.Core/Diagnostics/DiagnosticsService.cs` | 只读诊断聚合用例（FEAT-04）：版本 / 系统能力（含 >64 判定）/ WMI 订阅三要素与内容归属（FEAT-07：齐全但 WQL / 回调不是当前配置生成的记 `Foreign`）/ IFEO 备份与逐配置进程归属（FEAT-07：Owned / Drift / Foreign / Missing）/ 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源逐节容错编排；Worker `selfcheck` 与 App 生成报告共用，报告为纯结构化模型（呈现文案在 App / Worker 侧） |
 | `src/GameOptimizer.Windows/IO/DataDirectoryAclInspector.cs` / `DataDirectoryAclBaseline.cs` | 数据目录 ACL 只读检查（FEAT-04）：读 DACL 判定与安装器 `icacls` 同基线的加固口径，ACE 判定为 internal 纯函数（确定性测试对齐 `DataDirectoryProvisioner.CreateHardenedSecurity`）；加固基线（三个主体 + `(OI)(CI)`）由 `DataDirectoryAclBaseline` 单点维护、供应器与检查器共用（ACL-02） |
 | `src/GameOptimizer.Core/Snapshot/StateSnapshotService.cs` | 全量状态快照的用例门面（FEAT-06）：公共签名冻结、只做入口编排与按路径读写；捕获 / 核对 / 恢复分别由同目录 `StateSnapshotCapture` / `StateSnapshotVerifier` / `StateSnapshotRestorer` 承担（MAINT-05），捕获全程只读，恢复只经既有收敛路径（IFEO / WMI-01 事务 / PWR-01 / 存储原子保存），回调命令行永远按当前 Worker 安装生成；同目录含版本化模型、手写 JSON 与原子文件存储（默认 `%ProgramData%\GameOptimizer\snapshots\`）及 verify / restore 共用的现网读取与配置内容解析辅助 |

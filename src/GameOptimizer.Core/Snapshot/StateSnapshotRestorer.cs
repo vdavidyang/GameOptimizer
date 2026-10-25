@@ -504,6 +504,7 @@ internal sealed class StateSnapshotRestorer
         {
             KnownIdentifiers.AntiCheatWmiFilterName => KnownIdentifiers.WorkerCommandOptimizeAntiCheat,
             KnownIdentifiers.GameAffinityWmiFilterName => KnownIdentifiers.WorkerCommandOptimizeGameAffinity,
+            KnownIdentifiers.GameExitWmiFilterName => KnownIdentifiers.WorkerCommandRestorePowerPlan,
             _ => null,
         };
 

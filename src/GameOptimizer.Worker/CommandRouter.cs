@@ -2,6 +2,7 @@ using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Windows.IO;
 using Microsoft.Extensions.Logging;
@@ -10,15 +11,15 @@ namespace GameOptimizer.Worker;
 
 /// <summary>
 /// Worker 命令分发与退出码折算（从 <c>Program.Main</c> 提取，WORKER-01；MAINT-04 收敛为
-/// 命令名 → 处理器表）：六个固定命令由表统一校验"只接受命令本身"，快照三命令（FEAT-06）交给
+/// 命令名 → 处理器表）：七个固定命令由表统一校验"只接受命令本身"，快照三命令（FEAT-06）交给
 /// <see cref="StateSnapshotCommandRunner"/> 按各自定义解析路径与开关参数，诊断报告渲染交给
 /// <see cref="SelfCheckReportLogger"/>。
 /// 多参 / 无参 / 未知命令 → <see cref="WorkerExitCodes.Usage"/>；命令语义经 Core 用例执行，
 /// 用例如实失败 → <see cref="WorkerExitCodes.Failure"/>；流程完成 → <see cref="WorkerExitCodes.Success"/>。
-/// 两个 WMI 回调命令共用同一结果折算（结构性拒绝 → 1；单进程失败逐条记录但流程完成 → 0，
-/// 即回调与进程启动的天然竞态常态），并在调用优化用例之前先用配置加载结局把关（配置不可读 → 1，
-/// 且不触碰任何进程，CFG-01）。<c>verify-state</c> 是核对不是修复：发现差异退出 1（供脚本判定），
-/// 用法错误仍是 2。
+/// 三个 WMI 回调命令共用同一配置门禁（CFG-01 配置不可读 → 1，且不触碰系统），其中两个优化回调
+/// 共用同一结果折算（结构性拒绝 → 1；单进程失败逐条记录但流程完成 → 0，即回调与进程启动的天然竞态常态），
+/// 退出还原回调按 <see cref="GameExitPowerPlanResult.Succeeded"/> 折算（跳过 = 确认无事可做 → 0）。
+/// <c>verify-state</c> 是核对不是修复：发现差异退出 1（供脚本判定），用法错误仍是 2。
 /// </summary>
 internal sealed class CommandRouter
 {
@@ -28,6 +29,7 @@ internal sealed class CommandRouter
         WorkerCommands.SelfCheck,
         KnownIdentifiers.WorkerCommandOptimizeAntiCheat,
         KnownIdentifiers.WorkerCommandOptimizeGameAffinity,
+        KnownIdentifiers.WorkerCommandRestorePowerPlan,
         WorkerCommands.MigrateWmi,
         WorkerCommands.Uninstall,
         WorkerCommands.ExportState,
@@ -47,6 +49,9 @@ internal sealed class CommandRouter
 
         public static readonly CallbackKind GameAffinity =
             new("游戏相关性", KnownIdentifiers.WorkerCommandOptimizeGameAffinity);
+
+        public static readonly CallbackKind RestorePowerPlan =
+            new("游戏退出还原", KnownIdentifiers.WorkerCommandRestorePowerPlan);
     }
 
     private readonly ILogger _logger;
@@ -77,6 +82,8 @@ internal sealed class CommandRouter
                 KnownIdentifiers.WorkerCommandOptimizeAntiCheat, args, () => RunCallback(CallbackKind.AntiCheat)),
             [KnownIdentifiers.WorkerCommandOptimizeGameAffinity] = args => RunFixedCommand(
                 KnownIdentifiers.WorkerCommandOptimizeGameAffinity, args, () => RunCallback(CallbackKind.GameAffinity)),
+            [KnownIdentifiers.WorkerCommandRestorePowerPlan] = args => RunFixedCommand(
+                KnownIdentifiers.WorkerCommandRestorePowerPlan, args, () => RunCallback(CallbackKind.RestorePowerPlan)),
             [WorkerCommands.MigrateWmi] = args => RunFixedCommand(WorkerCommands.MigrateWmi, args, RunMigrateWmi),
             [WorkerCommands.Uninstall] = args => RunFixedCommand(WorkerCommands.Uninstall, args, RunUninstall),
             [WorkerCommands.ExportState] = snapshots.RunExport,
@@ -130,9 +137,9 @@ internal sealed class CommandRouter
     }
 
     /// <summary>
-    /// 两个回调命令的共同入口（CFG-01）：先确认配置可以作为系统写入依据 —— 文件不存在时内置默认
-    /// 就是本机基线；文件存在但读不到 / 损坏时本次回调不触碰任何进程，如实失败并留痕。
-    /// 否则一次瞬时读取失败就会让用户已删除的游戏按内置默认重新被优化，界面上"删除"等于没生效。
+    /// 三个回调命令的共同入口（CFG-01）：先确认配置可以作为系统写入依据 —— 文件不存在时内置默认
+    /// 就是本机基线；文件存在但读不到 / 损坏时本次回调不触碰任何系统状态，如实失败并留痕。
+    /// 否则一次瞬时读取失败就会让用户已删除的游戏按内置默认重新被优化（或触发退出还原），界面上"删除"等于没生效。
     /// </summary>
     private int RunCallback(CallbackKind kind)
     {
@@ -142,16 +149,62 @@ internal sealed class CommandRouter
         if (!load.CanApplyToSystem)
         {
             _logger.LogError(
-                "{Operation}未执行：配置不可作为系统写入依据（{Outcome}：{Reason}）。本次回调未触碰任何进程；"
+                "{Operation}未执行：配置不可作为系统写入依据（{Outcome}：{Reason}）。本次回调未触碰任何系统状态；"
                 + "请检查 {Path} 后重新保存配置，下一次回调会重新收敛",
                 kind.LogOperation, load.Outcome.Describe(), load.FallbackReason, _locations.GamesJsonPath);
             RecordCallbackFailure(kind.EventOperation);
             return WorkerExitCodes.Failure;
         }
 
-        return kind == CallbackKind.AntiCheat
-            ? RunOptimization(kind, _useCases.OptimizeAntiCheat(load.Settings.AntiCheat))
-            : RunOptimization(kind, _useCases.OptimizeGameAffinity(load.Settings.Games));
+        if (kind == CallbackKind.AntiCheat)
+        {
+            return RunOptimization(kind, _useCases.OptimizeAntiCheat(load.Settings.AntiCheat));
+        }
+
+        return kind == CallbackKind.GameAffinity
+            ? RunOptimization(kind, _useCases.OptimizeGameAffinity(load.Settings.Games))
+            : RunPowerPlanRestore(kind, load.Settings.Games);
+    }
+
+    /// <summary>
+    /// 游戏退出还原回调的结算（FEAT-08）：Core 用例已完成"全部游戏退出 + 当前是游戏方案"的安全判定，
+    /// 这里只做留痕与退出码折算 —— 恢复成功 / 确认无需处理 → 0，安全检查或写入失败 → 1。
+    /// 逐条警告（原方案记录不可用、回退“平衡”等）如实写入日志，事件记录只留结构化结局。
+    /// </summary>
+    private int RunPowerPlanRestore(CallbackKind kind, IReadOnlyList<GameDefinition> games)
+    {
+        var result = _useCases.RestorePowerPlanOnGameExit(games);
+
+        foreach (var warning in result.WarningList)
+        {
+            _logger.LogWarning("{Operation}警告：{Warning}", kind.LogOperation, warning);
+        }
+
+        if (result.Succeeded)
+        {
+            _logger.LogInformation("{Operation}完成[{Outcome}]：{Message}",
+                kind.LogOperation, result.Outcome, result.Message);
+        }
+        else
+        {
+            _logger.LogError("{Operation}失败[{Outcome}]：{Message}",
+                kind.LogOperation, result.Outcome, result.Message);
+        }
+
+        AppendEvents([new OptimizationEvent(
+            DateTimeOffset.Now,
+            kind.EventOperation,
+            string.Empty,
+            0,
+            result.Outcome switch
+            {
+                GameExitPowerPlanOutcome.Failed => OperationStatus.Failed,
+                GameExitPowerPlanOutcome.Restored or GameExitPowerPlanOutcome.RestoredBalanced
+                    => OperationStatus.Succeeded,
+                _ => OperationStatus.Skipped,
+            })]);
+
+        return result.Succeeded ? WorkerExitCodes.Success : WorkerExitCodes.Failure;
     }
 
     /// <summary>
