@@ -14,6 +14,8 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    # 挂死任务不能占满 runner 的六小时配额；正常全链路（构建 + 测试 + 发布 + NSIS）远低于该上限。
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -22,6 +24,16 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+
+      # NuGet 包缓存：键含 SDK 钉版与应用包版本的哈希；还原失败或缓存损坏时
+      # NuGet 会退化为全量还原，正确性不受影响（CI-02）。
+      - name: 缓存 NuGet 包（~/.nuget/packages）
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', 'Directory.Packages.props') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
 
       - name: 仓库卫生检查（不跟踪构建产物/临时日志）
         shell: pwsh
@@ -42,14 +54,25 @@ jobs:
       - name: 测试（Core + App + Windows + Worker；集成组默认跳过）
         shell: pwsh
         run: |
-          dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo
+          # 每段单独产出 trx，失败时由下一步上传；项目名写入文件名便于区分。
+          dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo --logger "trx;LogFileName=core-tests.trx" --results-directory artifacts/test-results
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo
+          dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo --logger "trx;LogFileName=app-tests.trx" --results-directory artifacts/test-results
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
+          dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo --logger "trx;LogFileName=windows-tests.trx" --results-directory artifacts/test-results
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo
+          dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo --logger "trx;LogFileName=worker-tests.trx" --results-directory artifacts/test-results
           if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      # 测试失败时只有控制台日志不够：上传 trx 供逐用例定位（CI-02）。
+      - name: 上传测试结果（失败时）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: artifacts/test-results/**/*.trx
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: 发布 App 与 Worker（自包含 win-x64）
         shell: pwsh
@@ -58,10 +81,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           dotnet publish src/GameOptimizer.Worker/GameOptimizer.Worker.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -o artifacts/publish/worker --nologo
 
-      - name: 安装 NSIS
+      # 固定 NSIS 版本，避免 choco 上游升级悄然改变安装包产物（CI-02）。
+      # 未缓存安装目录：choco 安装耗时远小于构建 / 发布，且缓存系统安装目录
+      # 会把 PATH 与插件目录的安装状态一并冻结，收益不足以抵消失效风险。
+      - name: 安装 NSIS（固定版本 3.13.0）
         shell: pwsh
         run: |
-          choco install nsis -y
+          choco install nsis -y --version=3.13.0 --no-progress
           echo "C:\Program Files (x86)\NSIS" >> $env:GITHUB_PATH
 
       - name: 打包 NSIS 安装包

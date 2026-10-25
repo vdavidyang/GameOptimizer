@@ -114,7 +114,7 @@ GameOptimizer/
 ├── Directory.Build.props          # Shared GameOptimizer.* settings (x64-only, Nullable)
 ├── Directory.Packages.props       # Central NuGet package versions (ManagePackageVersionsCentrally)
 ├── .github/workflows/
-│   └── build-release.yml          # CI: hygiene → doc links → build (-warnaserror gate) → test → publish → NSIS → Release (v* tags / manual)
+│   └── build-release.yml          # CI: hygiene → doc links → NuGet cache → build (-warnaserror gate) → test (trx on failure) → publish → NSIS (pinned) → Release (v* tags / manual; 60-min job timeout)
 ├── src/
 │   ├── GameOptimizer.Core/        # Domain, use cases, interfaces, unified file logger (net10.0, zero Windows deps)
 │   │   ├── Domain/                # OptimizerSettings, priority enums + display names, KnownIdentifiers
