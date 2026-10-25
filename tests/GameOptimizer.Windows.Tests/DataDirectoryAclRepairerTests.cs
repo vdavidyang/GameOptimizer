@@ -70,6 +70,8 @@ public sealed class DataDirectoryAclRepairerTests
 
         public string GamesJsonPath => _locations.GamesJsonPath;
 
+        public string ProfilesJsonPath => _locations.ProfilesJsonPath;
+
         public string LogsDirectory => _locations.LogsDirectory;
 
         public string GuiLogPath => _locations.GuiLogPath;

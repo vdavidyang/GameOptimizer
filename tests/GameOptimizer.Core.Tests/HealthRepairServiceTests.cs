@@ -615,6 +615,8 @@ public sealed class HealthRepairServiceTests
 
         public string GamesJsonPath => Path.Combine(DataDirectory, "games.json");
 
+        public string ProfilesJsonPath => Path.Combine(DataDirectory, "profiles.json");
+
         public string LogsDirectory => Path.Combine(DataDirectory, "logs");
 
         public string GuiLogPath => Path.Combine(LogsDirectory, "gui.log");

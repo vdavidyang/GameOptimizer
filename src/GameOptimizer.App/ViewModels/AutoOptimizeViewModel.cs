@@ -5,6 +5,7 @@ using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
+using GameOptimizer.Core.Profiles;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
 using Microsoft.Extensions.Logging;
@@ -59,6 +60,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
         RuntimeOptimizationService runtimeOptimization,
         GameAffinityService gameAffinity,
         OneClickOptimizationService oneClick,
+        ScenarioProfileService scenarioProfiles,
         WorkerInstallation worker,
         UiBusyTracker tracker,
         ILogger<AutoOptimizeViewModel> logger)
@@ -75,7 +77,17 @@ public partial class AutoOptimizeViewModel : ObservableObject
         _worker = worker;
         _logger = logger;
         _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LastMessage = message);
+
+        // FEAT-11：档位区块与页面共用同一个独占执行器（切换与开关 / 一键全开互斥）。
+        Profiles = new ScenarioProfileViewModel(
+            scenarioProfiles,
+            (name, operation) => RunExclusiveAsync(name, operation),
+            () => IsBusy,
+            logger);
     }
+
+    /// <summary>场景配置档区块（FEAT-11）：保存当前为档案、一键切换、半切换重试与删除。</summary>
+    public ScenarioProfileViewModel Profiles { get; }
 
     // ---- 开关状态：加载中（StatesKnown=false）与系统实际状态分开呈现 ----
 
@@ -118,6 +130,9 @@ public partial class AutoOptimizeViewModel : ObservableObject
 
     /// <summary>开关仅在"状态已知且当前无在途操作"时可操作（回填期间禁用，防误触发）。</summary>
     public bool CanToggle => StatesKnown && !IsBusy;
+
+    /// <summary>忙碌状态同步给档位区块：切换与开关 / 一键全开共用同一个门控。</summary>
+    partial void OnIsBusyChanged(bool value) => Profiles?.NotifyBusyChanged(value);
 
     // ---- 一键全开 ----
 

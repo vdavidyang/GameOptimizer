@@ -103,6 +103,69 @@
                 </Grid>
             </Border>
 
+            <!-- 场景配置档（FEAT-11）：把游戏列表与上面四个开关一起记住，一键在"游戏 / 日常"之间切换 -->
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+                <StackPanel Spacing="10">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="场景配置档" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1"
+                                   Text="切换 = 保存当前为“上一档” + 按档案写入配置、订阅与电源计划；半切换会如实提示并可重试。"
+                                   Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </Grid>
+
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ComboBox Grid.Column="0"
+                                  ItemsSource="{x:Bind ViewModel.Profiles.Items}"
+                                  SelectedItem="{x:Bind ViewModel.Profiles.SelectedItem, Mode=OneWay}"
+                                  IsEnabled="{x:Bind ViewModel.Profiles.CanSwitch, Mode=OneWay}"
+                                  SelectionChanged="OnProfileSelectionChanged"
+                                  PlaceholderText="尚未保存配置档"
+                                  HorizontalAlignment="Stretch">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ScenarioProfileItem">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="{x:Bind DisplayName}" />
+                                        <TextBlock Text="{x:Bind Detail}" FontSize="12" Opacity="0.8" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <Button Grid.Column="1" Command="{x:Bind ViewModel.Profiles.SwitchCommand}"
+                                Content="切换到此档" Style="{ThemeResource AccentButtonStyle}" />
+                        <Button Grid.Column="2" Command="{x:Bind ViewModel.Profiles.RetryCommand}" Content="重试切换"
+                                Visibility="{x:Bind ToVisibility(ViewModel.Profiles.HasFailedSwitch), Mode=OneWay}" />
+                        <Button Grid.Column="3" Content="删除选中档案"
+                                IsEnabled="{x:Bind ViewModel.Profiles.CanDeleteSelected, Mode=OneWay}"
+                                Click="OnDeleteProfileClick" />
+                    </Grid>
+
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0"
+                                 Text="{x:Bind ViewModel.Profiles.NewProfileName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 PlaceholderText="档案名称（例如：游戏模式 / 日常模式）"
+                                 MaxLength="32" />
+                        <Button Grid.Column="1" Command="{x:Bind ViewModel.Profiles.SaveCurrentCommand}" Content="保存当前为档案" />
+                    </Grid>
+
+                    <TextBlock Text="{x:Bind ViewModel.Profiles.StatusMessage, Mode=OneWay}"
+                               Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
             <!-- 立即优化 -->
             <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>

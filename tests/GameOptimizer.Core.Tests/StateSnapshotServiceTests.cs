@@ -935,6 +935,7 @@ public sealed class StateSnapshotServiceTests : IDisposable
     {
         public string DataDirectory => root;
         public string GamesJsonPath => Path.Combine(root, "games.json");
+        public string ProfilesJsonPath => Path.Combine(root, "profiles.json");
         public string LogsDirectory => Path.Combine(root, "logs");
         public string GuiLogPath => Path.Combine(root, "logs", "gui.log");
         public string WorkerLogPath => Path.Combine(root, "logs", "worker.log");

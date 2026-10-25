@@ -1,0 +1,353 @@
+using System.Text.Json;
+using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Profiles;
+using GameOptimizer.Core.Settings;
+using Xunit;
+
+namespace GameOptimizer.Core.Tests;
+
+/// <summary>
+/// profiles.json 存储（FEAT-11）：原子写入、schemaVersion 版本化、逐项容错与"不可用即拒绝"的读取结局。
+/// </summary>
+public sealed class JsonScenarioProfileStoreTests : IDisposable
+{
+    private readonly string _directory = Path.Combine(
+        Path.GetTempPath(),
+        "GameOptimizerTests",
+        "profiles-" + Guid.NewGuid().ToString("N"));
+
+    public JsonScenarioProfileStoreTests() => Directory.CreateDirectory(_directory);
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_directory, recursive: true);
+        }
+        catch (IOException)
+        {
+            // 临时目录清理失败不影响断言。
+        }
+    }
+
+    private string FilePath => Path.Combine(_directory, "profiles.json");
+
+    private JsonScenarioProfileStore Store => new(FilePath, TimeSpan.Zero);
+
+    [Fact]
+    public void Load_MissingFile_ReturnsMissingWithEmptyCatalog()
+    {
+        var result = Store.Load();
+
+        Assert.Equal(SettingsLoadOutcome.Missing, result.Outcome);
+        Assert.True(result.CanApplyToSystem);
+        Assert.Empty(result.Catalog.Profiles);
+        Assert.Null(result.Catalog.ActiveProfileId);
+        Assert.Contains("profiles.json 不存在", result.FallbackReason);
+    }
+
+    [Fact]
+    public void SaveThenLoad_RoundTripsSwitchesActiveProfileAndSettings()
+    {
+        var catalog = new ScenarioProfileCatalog
+        {
+            ActiveProfileId = "p-game",
+            Profiles =
+            [
+                new ScenarioProfile
+                {
+                    Id = "p-game",
+                    Name = "游戏模式",
+                    Switches = new ScenarioProfileSwitches
+                    {
+                        AntiCheatSubscription = true,
+                        GameAffinitySubscription = true,
+                        PowerPlan = true,
+                    },
+                    Settings = Settings(("League of Legends", "LeagueClient", CpuPriority.Normal, IoPriority.Normal)),
+                },
+                new ScenarioProfile
+                {
+                    Id = ScenarioProfile.PreviousProfileId,
+                    Name = ScenarioProfile.PreviousProfileName,
+                    Settings = new OptimizerSettings(),
+                },
+            ],
+        };
+
+        Assert.True(Store.Save(catalog).Succeeded);
+
+        var loaded = Store.Load();
+
+        Assert.Equal(SettingsLoadOutcome.Ok, loaded.Outcome);
+        Assert.True(loaded.CanApplyToSystem);
+        Assert.Equal("p-game", loaded.Catalog.ActiveProfileId);
+        Assert.Equal(2, loaded.Catalog.Profiles.Count);
+
+        var game = loaded.Catalog.Find("p-game")!;
+        Assert.Equal("游戏模式", game.Name);
+        Assert.True(game.Switches.AntiCheatSubscription);
+        Assert.True(game.Switches.GameAffinitySubscription);
+        Assert.False(game.Switches.GameExitSubscription);
+        Assert.True(game.Switches.PowerPlan);
+        Assert.Equal("League of Legends", Assert.Single(game.Settings.Games).Name);
+        Assert.Equal(AntiCheatPriority.Idle, Assert.Single(game.Settings.AntiCheat).Priority);
+        Assert.Equal("p-game", loaded.Catalog.Active!.Id);
+        Assert.True(loaded.Catalog.Find(ScenarioProfile.PreviousProfileId)!.IsPrevious);
+    }
+
+    /// <summary>内嵌配置必须与 games.json 同形（同一份写入器），不是另一套游戏列表 schema。</summary>
+    [Fact]
+    public void Save_WritesEmbeddedSettingsWithGamesJsonShape()
+    {
+        var catalog = new ScenarioProfileCatalog
+        {
+            Profiles =
+            [
+                new ScenarioProfile
+                {
+                    Id = "p-1",
+                    Name = "日常模式",
+                    Settings = Settings(("CS2", "cs2", CpuPriority.High, IoPriority.High)),
+                },
+            ],
+        };
+
+        Assert.True(Store.Save(catalog).Succeeded);
+
+        using var document = JsonDocument.Parse(File.ReadAllText(FilePath));
+        var profile = document.RootElement.GetProperty("profiles")[0];
+        var settings = profile.GetProperty("settings");
+        Assert.Equal(OptimizerSettings.CurrentSchemaVersion, settings.GetProperty("schemaVersion").GetInt32());
+
+        var game = settings.GetProperty("games")[0];
+        Assert.Equal("CS2", game.GetProperty("Name").GetString());
+        Assert.Equal("cs2", game.GetProperty("Process").GetString());
+        Assert.Equal((int)CpuPriority.High, game.GetProperty("Cpu").GetInt32());
+        Assert.Equal((int)IoPriority.High, game.GetProperty("Io").GetInt32());
+
+        var antiCheat = settings.GetProperty("antiCheat")[0];
+        Assert.Equal("ACE", antiCheat.GetProperty("Name").GetString());
+        Assert.Equal("Idle", antiCheat.GetProperty("Priority").GetString());
+    }
+
+    [Fact]
+    public void Save_ReplacesAtomically_WithoutLeavingTempFile()
+    {
+        Assert.True(Store.Save(new ScenarioProfileCatalog
+        {
+            Profiles = [new ScenarioProfile { Id = "p-1", Name = "第一版" }],
+        }).Succeeded);
+        var first = File.ReadAllText(FilePath);
+
+        Assert.True(Store.Save(new ScenarioProfileCatalog
+        {
+            Profiles = [new ScenarioProfile { Id = "p-2", Name = "第二版" }],
+        }).Succeeded);
+
+        Assert.NotEqual(first, File.ReadAllText(FilePath));
+        Assert.False(File.Exists(FilePath + ".tmp"));
+        Assert.Single(Store.Load().Catalog.Profiles);
+    }
+
+    [Fact]
+    public void Load_CorruptJson_ReturnsCorruptWithoutOverwritingFile()
+    {
+        File.WriteAllText(FilePath, "{ this is not json");
+
+        var result = Store.Load();
+
+        Assert.Equal(SettingsLoadOutcome.Corrupt, result.Outcome);
+        Assert.False(result.CanApplyToSystem);
+        Assert.Empty(result.Catalog.Profiles);
+        // 损坏文件必须保持原样：下一次用户手工修复仍有可能。
+        Assert.Equal("{ this is not json", File.ReadAllText(FilePath));
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"schemaVersion\":2,\"profiles\":[]}")]
+    [InlineData("{\"schemaVersion\":\"1\",\"profiles\":[]}")]
+    public void Load_UnsupportedOrMissingSchemaVersion_ReturnsCorrupt(string json)
+    {
+        File.WriteAllText(FilePath, json);
+
+        var result = Store.Load();
+
+        Assert.Equal(SettingsLoadOutcome.Corrupt, result.Outcome);
+        Assert.False(result.CanApplyToSystem);
+        Assert.Contains("schemaVersion", result.FallbackReason);
+    }
+
+    [Fact]
+    public void Load_MissingProfilesArray_ReturnsCorrupt()
+    {
+        File.WriteAllText(FilePath, "{\"schemaVersion\":1,\"activeProfileId\":null}");
+
+        var result = Store.Load();
+
+        Assert.Equal(SettingsLoadOutcome.Corrupt, result.Outcome);
+        Assert.Contains("profiles", result.FallbackReason);
+    }
+
+    [Fact]
+    public void Load_InvalidProfileEntries_AreSkippedWithWarnings()
+    {
+        File.WriteAllText(FilePath, """
+        {
+          "schemaVersion": 1,
+          "profiles": [
+            { "name": "没有标识", "settings": { "schemaVersion": 1 } },
+            { "id": "p-2", "name": "  ", "settings": { "schemaVersion": 1 } },
+            { "id": "p-3", "name": "没有内嵌配置" },
+            { "id": "p-4", "name": "内嵌版本过新", "settings": { "schemaVersion": 9 } },
+            { "id": "p-5", "name": " 有效档案 ", "settings": { "schemaVersion": 1 } }
+          ]
+        }
+        """);
+
+        var result = Store.Load();
+
+        Assert.Equal(SettingsLoadOutcome.Ok, result.Outcome);
+        Assert.True(result.CanApplyToSystem);
+        var profile = Assert.Single(result.Catalog.Profiles);
+        Assert.Equal("p-5", profile.Id);
+        Assert.Equal("有效档案", profile.Name);
+        Assert.Empty(profile.Settings.Games);
+        Assert.Equal(4, result.Warnings.Count);
+    }
+
+    [Fact]
+    public void Load_InvalidEntriesInsideProfileSettings_AreSkippedWithWarning()
+    {
+        File.WriteAllText(FilePath, """
+        {
+          "schemaVersion": 1,
+          "profiles": [
+            {
+              "id": "p-1",
+              "name": "游戏模式",
+              "settings": {
+                "schemaVersion": 1,
+                "games": [
+                  { "Name": "好条目", "Process": "good", "Cpu": 3, "Io": 2 },
+                  { "Name": "坏条目", "Process": "bad", "Cpu": 99, "Io": 2 }
+                ],
+                "antiCheat": [
+                  { "Name": "坏反作弊", "Process": "ace", "Priority": "NotAPriority" }
+                ]
+              }
+            }
+          ]
+        }
+        """);
+
+        var result = Store.Load();
+
+        Assert.Equal(SettingsLoadOutcome.Ok, result.Outcome);
+        var profile = Assert.Single(result.Catalog.Profiles);
+        Assert.Equal("好条目", Assert.Single(profile.Settings.Games).Name);
+        Assert.Empty(profile.Settings.AntiCheat);
+        Assert.Equal(2, result.Warnings.Count);
+    }
+
+    [Fact]
+    public void Load_DuplicateProfileIds_KeepsFirstWithWarning()
+    {
+        File.WriteAllText(FilePath, """
+        {
+          "schemaVersion": 1,
+          "profiles": [
+            { "id": "p-1", "name": "第一个", "settings": { "schemaVersion": 1 } },
+            { "id": "p-1", "name": "重复的", "settings": { "schemaVersion": 1 } }
+          ]
+        }
+        """);
+
+        var result = Store.Load();
+
+        var profile = Assert.Single(result.Catalog.Profiles);
+        Assert.Equal("第一个", profile.Name);
+        Assert.Contains(result.Warnings, warning => warning.Contains("重复"));
+    }
+
+    [Fact]
+    public void Load_ActiveProfileIdPointingNowhere_IsIgnoredWithWarning()
+    {
+        File.WriteAllText(FilePath, """
+        {
+          "schemaVersion": 1,
+          "activeProfileId": "p-deleted",
+          "profiles": [ { "id": "p-1", "name": "游戏模式", "settings": { "schemaVersion": 1 } } ]
+        }
+        """);
+
+        var result = Store.Load();
+
+        Assert.Null(result.Catalog.ActiveProfileId);
+        Assert.Null(result.Catalog.Active);
+        Assert.Contains(result.Warnings, warning => warning.Contains("p-deleted"));
+        // 不静默改写文件：警告之外一个字节都不动。
+        Assert.Contains("\"p-deleted\"", File.ReadAllText(FilePath));
+    }
+
+    [Fact]
+    public void Load_SwitchMissing_DefaultsToOff()
+    {
+        File.WriteAllText(FilePath, """
+        {
+          "schemaVersion": 1,
+          "profiles": [
+            { "id": "p-1", "name": "无开关", "switches": { "powerPlan": true }, "settings": { "schemaVersion": 1 } }
+          ]
+        }
+        """);
+
+        var switches = Store.Load().Catalog.Profiles[0].Switches;
+
+        Assert.False(switches.AntiCheatSubscription);
+        Assert.False(switches.GameAffinitySubscription);
+        Assert.False(switches.GameExitSubscription);
+        Assert.True(switches.PowerPlan);
+    }
+
+    /// <summary>文件被独占打开（模拟备份 / 杀软占用）：有限重试后按 Transient 上报，不抛异常。</summary>
+    [Fact]
+    public void Load_TransientReadFailure_ReturnsTransient()
+    {
+        Assert.True(Store.Save(new ScenarioProfileCatalog
+        {
+            Profiles = [new ScenarioProfile { Id = "p-1", Name = "游戏模式" }],
+        }).Succeeded);
+
+        using (new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var result = Store.Load();
+
+            Assert.Equal(SettingsLoadOutcome.Transient, result.Outcome);
+            Assert.False(result.CanApplyToSystem);
+            Assert.Empty(result.Catalog.Profiles);
+            Assert.Contains("读取 profiles.json 失败", result.FallbackReason);
+        }
+
+        // 文件依旧可用：下一次读取恢复正常（不是永久损坏）。
+        Assert.Equal(SettingsLoadOutcome.Ok, Store.Load().Outcome);
+    }
+
+    [Fact]
+    public void Load_OversizeFile_ReturnsCorruptWithoutParsing()
+    {
+        File.WriteAllText(FilePath, new string(' ', (int)ScenarioProfileCatalog.MaxFileBytes + 1024));
+
+        var result = Store.Load();
+
+        Assert.Equal(SettingsLoadOutcome.Corrupt, result.Outcome);
+        Assert.Contains("超过上限", result.FallbackReason);
+    }
+
+    private static OptimizerSettings Settings(params (string Name, string Process, CpuPriority Cpu, IoPriority Io)[] games) => new()
+    {
+        Games = games.Select(g => new GameDefinition { Name = g.Name, Process = g.Process, Cpu = g.Cpu, Io = g.Io }).ToList(),
+        AntiCheat = [new AntiCheatDefinition { Name = "ACE", Process = "ace", Priority = AntiCheatPriority.Idle }],
+    };
+}

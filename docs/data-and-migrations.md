@@ -7,6 +7,7 @@
 | 数据 | 位置 | 所有者 / 访问权限 |
 | --- | --- | --- |
 | 机器级配置 | `%ProgramData%\GameOptimizer\games.json` | GUI 与 Worker 共用；普通 Users 只读 |
+| 场景配置档 | `%ProgramData%\GameOptimizer\profiles.json` | 只由 GUI 读写（FEAT-11）；Worker 从不读；继承数据目录 ACL，普通 Users 只读 |
 | GUI 日志 | `%ProgramData%\GameOptimizer\logs\gui.log` | GUI 进程 |
 | Worker 日志 | `%ProgramData%\GameOptimizer\logs\worker.log` | WMI Worker 与维护命令 |
 | 优化事件记录 | `%ProgramData%\GameOptimizer\logs\optimize-events.jsonl` | Worker 回调追加；GUI 只读（FEAT-01） |
@@ -71,6 +72,60 @@
 上例中的名称是占位符。`Cpu` 和 `Io` 是对应 Windows IFEO 语义的数值枚举；有效 CPU 值为 1–6，有效 I/O 值为 0–3。`antiCheat.Priority` 当前写为枚举名称，读取时也兼容有效的数值枚举值。反作弊优先级不包含 `Realtime`。
 
 `GameSettingsValidator` 拒绝空白名称 / 进程名和越界优先级。读取时会跳过无效条目并记录警告，不会因此丢弃其他有效条目。构造 WMI 查询时，没有 `.exe` 后缀的进程名会自动补后缀。
+
+## 场景配置档 `profiles.json`（FEAT-11）
+
+档案是 `games.json` **之上的薄层**：它不改变机器级配置的格式与读写方，只额外保存"切到这一档时配置与四个开关应该是什么"。
+放在独立文件而不是升 `games.json` 的 `schemaVersion`，是因为 `games.json` 是 Worker 每次回调都要读的热路径契约
+（CFG-01 的加载结局门禁、SET-02 的结构闸都按它冻结），而档案是纯 GUI 侧的场景数据——文件不存在时一切行为与原来一致。
+
+根对象（小驼峰，`schemaVersion: 1`）：
+
+```json
+{
+  "schemaVersion": 1,
+  "activeProfileId": "p-6f1c…",
+  "profiles": [
+    {
+      "id": "p-6f1c…",
+      "name": "游戏模式",
+      "switches": {
+        "antiCheatSubscription": true,
+        "gameAffinitySubscription": true,
+        "gameExitSubscription": false,
+        "powerPlan": true
+      },
+      "settings": {
+        "schemaVersion": 1,
+        "games": [ { "Name": "Example Game", "Process": "ExampleGame.exe", "Cpu": 3, "Io": 3 } ],
+        "antiCheat": [ { "Name": "Example Anti-cheat", "Process": "ExampleAntiCheat.exe", "Priority": "Idle" } ]
+      }
+    }
+  ]
+}
+```
+
+- `settings` 是**与 `games.json` 完全同形**的一份配置：字段名、条目映射与校验复用同一实现
+  （写出走 `JsonGameSettingsStore.Serialize`，读取走同一份 `MapGame` / `MapAntiCheat` / `ReadSchemaVersion`），
+  因此不存在第二套游戏列表 schema，也没有第二个校验器。它的 `schemaVersion` 独立判定：与当前版本不一致的档案
+  被**整条跳过并记警告**（版本化演进，不猜字段），其余档案照常可用。
+- `switches` 是四个开关的期望值（反作弊订阅 / 游戏相关性订阅 / 游戏退出还原订阅 / 游戏专用电源计划）。
+  缺失或非布尔一律按关；档案的"开启"在捕获侧表示该订阅三要素结构齐全 / 方案存在，在切换侧表示走既有开关路径。
+- `activeProfileId` 是"当前档"标记：只在**切换的全部步骤都没有失败**时改写；指向不存在的档案时按"没有当前档"
+  处理并记警告，不静默改文件。
+- 每次切换前，当前机器的配置 + 四个开关被写入固定标识 `previous` 的内置"上一档"槽（切换目标就是它本身时不覆盖），
+  同时把现文件备份为 `games.json.Profile-<时间戳>.bak`（与 `*.Import-*.bak` / `*.Restore-*.bak` 同一命名形态）。
+  **备份失败即取消切换**，系统不会被按档案改动。
+- 读取结局与 `games.json` 同一套四档词汇（`Ok` / `Missing` / `Corrupt` / `Transient`）：文件不存在是合法的空目录（`Missing`）；
+  语法损坏、根节点不受支持、根 `schemaVersion` 非当前版本按 `Corrupt` 并**保留原文件**；短暂读不到先重试 3 次再按 `Transient`。
+  只有 `Ok` / `Missing` 可以驱动切换。逐项无效档案（缺 `id` / `name`、缺内嵌配置、内嵌版本非当前）与无效条目
+  （`Name` / `Process` 为空、优先级越界）只跳过该条并记警告，不整份拒绝。重复标识保留首次出现的档案。
+- 结构闸：档案数上限 20（含"上一档"）、名称修剪后非空且 ≤ 32 字符、不得占用"上一档"的保留名称、同名（忽略大小写）拒绝新增、
+  文件大小上限 1 MB（超限拒绝读取）。
+- 写入是原子替换（同目录临时文件 + 替换目标）。档案文件本身不做 `.bak`：可回退性由"上一档"槽与 `games.json` 的写前备份承担。
+  删除档案只动本文件，零系统写入。
+- 该文件由目录 ACL 继承（`(OI)(CI)`，与 `optimize-events.jsonl` 同口径）；供应器不为它单列修复步骤，真机取证点同在
+  [开放风险登记表条目 11](development/open-risks.md)。切换的写路径见[系统集成 · 场景配置档切换](system-integration.md#场景配置档切换feat-11)。
 
 ## 配置导出 / 导入（FEAT-03）
 

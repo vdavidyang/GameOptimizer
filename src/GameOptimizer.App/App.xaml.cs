@@ -11,6 +11,7 @@ using GameOptimizer.Core.Logging;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
+using GameOptimizer.Core.Profiles;
 using GameOptimizer.Core.Repair;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
@@ -366,6 +367,17 @@ public partial class App : Application
         services.AddSingleton<GameExitSubscriptionService>();
         services.AddSingleton<GameExitSubscriptionRefresher>();
         services.AddSingleton<PowerPlanService>();
+        // FEAT-11：场景配置档（profiles.json 是 games.json 之上的薄层；切换经上面这些既有开关路径应用）。
+        services.AddSingleton<IScenarioProfileStore>(new JsonScenarioProfileStore(locations.ProfilesJsonPath));
+        services.AddSingleton(sp => new ScenarioProfileService(
+            sp.GetRequiredService<IScenarioProfileStore>(),
+            settingsStore,
+            locations.GamesJsonPath,
+            sp.GetRequiredService<AntiCheatSubscriptionService>(),
+            sp.GetRequiredService<GameAffinitySubscriptionService>(),
+            sp.GetRequiredService<GameExitSubscriptionService>(),
+            sp.GetRequiredService<PowerPlanService>(),
+            sp.GetRequiredService<WorkerInstallation>()));
         services.AddSingleton<CrossCacheService>();
         // P5：一键全开编排（步骤进度 + 撤销）与 UI 在途操作计数（延迟窗口关闭）。
         services.AddSingleton<OneClickOptimizationService>();

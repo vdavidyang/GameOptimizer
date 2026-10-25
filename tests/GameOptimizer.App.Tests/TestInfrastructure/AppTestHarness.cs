@@ -7,6 +7,7 @@ using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
+using GameOptimizer.Core.Profiles;
 using GameOptimizer.Core.Repair;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
@@ -25,6 +26,7 @@ internal sealed class AppTestHarness
     public const string WorkerExePath = @"C:\Program Files\GameOptimizer\Worker\GameOptimizer.Worker.exe";
 
     public FakeSettingsStore SettingsStore { get; } = new();
+    public FakeScenarioProfileStore ProfileStore { get; } = new();
     public FakeWmiSubscriptionManager WmiManager { get; } = new();
     public FakeProcessPriorityStore PriorityStore { get; } = new();
     public FakePowerPlanAdapter PowerPlanAdapter { get; } = new();
@@ -50,6 +52,7 @@ internal sealed class AppTestHarness
     public SettingsTransferService Transfer { get; }
     public OptimizerStatusService StatusService { get; }
     public CrossCacheService CrossCleaner { get; }
+    public ScenarioProfileService ScenarioProfiles { get; }
     public WorkerInstallation Worker { get; }
     public FakeDataDirectoryAclInspector AclInspector { get; } = new();
     public FakeDataDirectoryAclRepairer AclRepairer { get; } = new();
@@ -98,6 +101,16 @@ internal sealed class AppTestHarness
         StatusService = new OptimizerStatusService(WmiManager, PowerPlanInspector, PriorityStore, SettingsStore);
         CrossCleaner = new CrossCacheService(Prober, Scanner);
         Worker = new WorkerInstallation(WorkerExePath);
+        // FEAT-11：场景配置档（档案目录为内存假件；写前备份目标是设置存储声明的临时 games.json）。
+        ScenarioProfiles = new ScenarioProfileService(
+            ProfileStore,
+            SettingsStore,
+            SettingsStore.FilePath,
+            AntiCheatSubscriptions,
+            GameAffinitySubscriptions,
+            GameExitSubscriptions,
+            PowerPlans,
+            Worker);
         // FEAT-04：真实诊断用例（与组合根同一批只读检查器，ACL 检查为内存假件）。
         Diagnostics = new DiagnosticsService(
             WmiManager, PowerPlanInspector, PriorityStore, SystemInformation,
@@ -114,7 +127,7 @@ internal sealed class AppTestHarness
 
     public AutoOptimizeViewModel CreateAutoOptimizeViewModel() =>
         new(StatusService, SettingsService, AntiCheatSubscriptions, GameAffinitySubscriptions, GameExitSubscriptions,
-            PowerPlans, RuntimeOptimization, GameAffinity, OneClick, Worker, Tracker,
+            PowerPlans, RuntimeOptimization, GameAffinity, OneClick, ScenarioProfiles, Worker, Tracker,
             NullLogger<AutoOptimizeViewModel>.Instance);
 
     public GamePriorityViewModel CreateGamePriorityViewModel() =>

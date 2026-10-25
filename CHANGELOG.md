@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Scenario profiles for one-click game / daily switching (engineering review
+  FEAT-11)**: the Auto-optimize page can now save the current configuration as a
+  named profile — the game / anti-cheat list plus the four switches (anti-cheat
+  subscription, game-affinity subscription, exit-restore subscription, game power
+  plan) — and switch between them in one click. Profiles live in a separate
+  machine-level `%ProgramData%\GameOptimizer\profiles.json` (`schemaVersion: 1`)
+  that only the GUI reads; each profile's snapshot is a `games.json`-shaped
+  document written and parsed by the same store implementation, so there is still
+  exactly one game-list schema. Switching is deliberately conservative: it first
+  captures the live state into a built-in "previous" slot and backs `games.json`
+  up as `games.json.Profile-<ts>.bak` (a failed backup cancels the switch), then
+  applies the profile only through the existing paths — atomic settings save, the
+  subscription `Enable` / `Disable` switches (an empty list still disables instead
+  of writing an empty query) and the power plan's create / remove — and never
+  writes IFEO values (IFEO stays driven by the game-priority page). A failure
+  before the first system write leaves the system untouched; a failure afterwards
+  is reported per step as a half switch with a retry button (the retry is
+  idempotent), and the "current profile" marker is only recorded when every step
+  succeeded. Profiles are capped (20), named (≤ 32 characters, no duplicate
+  names), never switched on a timer, and a corrupt / unreadable `profiles.json`
+  pauses switching instead of being treated as an empty catalog.
 - **Read-only update checker on the About page (engineering review FEAT-10)**:
   a manual "check for updates" button and an opt-in (default off) once-per-process
   startup check compare the running version with the highest `vX.Y.Z` tag in the
@@ -245,6 +266,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A non-numeric `schemaVersion` no longer escapes as an exception**: a
+  hand-written `"schemaVersion": "1"` (or an object) made the version probe throw
+  from the JSON reader, so a file that should have been reported as corrupt /
+  unsupported could crash the caller instead. The probe now requires a JSON
+  number and folds anything else to "missing", which the existing load-outcome
+  handling already reports honestly. Found while adding the FEAT-11 profile store,
+  which shares the same probe for its embedded settings.
 - **IFEO empty-key cleanup no longer misreports a concurrent rebuild as a
   restore failure (engineering review IFEO-02)**: `IfeoPriorityStore` deleted an
   empty `PerfOptions` shell by checking it and then deleting it in a separate
