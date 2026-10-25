@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Session view for the optimization-event log (engineering review FEAT-09)**:
+  the read-only Events page now groups the tail of
+  `logs\optimize-events.jsonl` into approximate "one game launch" session cards
+  instead of a flat list. Grouping is a pure Core function
+  (`OptimizationEventSessions`, rule version 1) that sorts events by timestamp
+  (write order kept for ties), splits when the idle gap exceeds 120 s, and
+  clusters targets *inside* each session; callback-wide rows (empty target)
+  join the session they fall into. Each card shows the time range, the target
+  names with success / skipped / failed counts computed from structured fields,
+  and its rows newest-first. The page states the approximation in plain words
+  ("about 2 minutes", rule version) and never parses Chinese messages, infers a
+  game-end, or writes anything — no new system-write surface, no backfill of
+  history beyond the read tail.
 - **Automatic power-plan restore when configured games exit (engineering review
   FEAT-08)**: a third, independent WMI permanent subscription
   (`GameProcessExited` / `GameExitPowerPlanRestoreConsumer`, callback
