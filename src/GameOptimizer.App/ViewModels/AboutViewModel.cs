@@ -1,18 +1,42 @@
-using System.Reflection;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using GameOptimizer.Core.Updates;
 using Microsoft.Extensions.Logging;
 
 namespace GameOptimizer.App.ViewModels;
 
-/// <summary>关于页 ViewModel（P5）：版本、许可证与项目链接；文案沿用产品既有说明。</summary>
+/// <summary>
+/// 关于页 ViewModel（P5 + FEAT-10）：版本、许可证、项目链接与只读"检查更新"。
+/// 检查更新只查询 GitHub Releases 的最新标签并展示版本号与发布页入口；
+/// 不自动下载、不自动安装、失败静默降级为"无法检查"，不阻塞启动也不参与关闭门控。
+/// </summary>
 public partial class AboutViewModel : ObservableObject
 {
-    public string ProjectUrl { get; } = "https://github.com/vdavidyang/GameOptimizer";
+    private const string NotCheckedStatus =
+        "尚未检查更新（只查询 GitHub 上的公开版本号，不会下载或安装任何内容）。";
 
+    private readonly UpdateCheckService _updates;
+    private readonly IUpdateCheckPreferences _preferences;
     private readonly ILogger<AboutViewModel> _logger;
+    private bool _suppressPreferenceWrite;
+    private bool _startupCheckAttempted;
 
-    public AboutViewModel(ILogger<AboutViewModel> logger) => _logger = logger;
+    public AboutViewModel(
+        UpdateCheckService updates,
+        IUpdateCheckPreferences preferences,
+        ILogger<AboutViewModel> logger)
+    {
+        _updates = updates;
+        _preferences = preferences;
+        _logger = logger;
+
+        // 偏好读取失败由适配器按默认关处理；构造期赋值不触发写回。
+        _suppressPreferenceWrite = true;
+        CheckOnStartup = preferences.GetCheckOnStartup();
+        _suppressPreferenceWrite = false;
+    }
+
+    public string ProjectUrl { get; } = "https://github.com/vdavidyang/GameOptimizer";
 
     public string ProductName => "鱼腥味的游戏优化工具箱";
 
@@ -20,14 +44,17 @@ public partial class AboutViewModel : ObservableObject
 
     public string License => "许可证：MIT";
 
-    public string Version
+    /// <summary>当前程序版本（三段式，用于与发布标签比较与呈现）。</summary>
+    public string CurrentVersion
     {
         get
         {
             var version = typeof(AboutViewModel).Assembly.GetName().Version;
-            return $"版本：{(version is null ? "未知" : version.ToString(3))}";
+            return version is null ? "未知" : version.ToString(3);
         }
     }
+
+    public string Version => $"版本：{CurrentVersion}";
 
     public string Description =>
         "本工具仅调整系统调度规则（注册表 IFEO / WMI 永久订阅 / 电源计划 / 进程优先级与亲和性），"
@@ -40,6 +67,79 @@ public partial class AboutViewModel : ObservableObject
     public string SupportNote =>
         "如果这个工具帮你减少了游戏卡顿，欢迎在 GitHub 主页右上角 Star 或 Sponsor 支持作者持续维护，感谢！";
 
+    /// <summary>最近一次更新检查的呈现文本；从未检查时为说明性空态。</summary>
+    [ObservableProperty]
+    public partial string UpdateStatusText { get; set; } = NotCheckedStatus;
+
+    /// <summary>检查在途（按钮禁用；不登记 UiBusyTracker —— 网络检查不阻塞关窗）。</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CheckForUpdatesCommand))]
+    public partial bool IsCheckingUpdates { get; set; }
+
+    /// <summary>发布页地址（仅当发布源给出可信地址时存在）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasReleasePage))]
+    [NotifyCanExecuteChangedFor(nameof(OpenReleasePageCommand))]
+    public partial string? ReleasePageUrl { get; set; }
+
+    public bool HasReleasePage => !string.IsNullOrEmpty(ReleasePageUrl);
+
+    /// <summary>启动时自动检查更新（默认关；偏好写入本工具机器级设置，不参与系统调度写入）。</summary>
+    [ObservableProperty]
+    public partial bool CheckOnStartup { get; set; }
+
+    /// <summary>偏好保存失败的提示（空 = 无异常）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPreferenceMessage))]
+    public partial string PreferenceMessageText { get; set; } = string.Empty;
+
+    public bool HasPreferenceMessage => PreferenceMessageText.Length > 0;
+
+    public bool CanCheckForUpdates => !IsCheckingUpdates;
+
+    [RelayCommand(CanExecute = nameof(CanCheckForUpdates))]
+    private Task CheckForUpdatesAsync() => RunCheckAsync();
+
+    /// <summary>
+    /// 启动时一次检查（默认关）：偏好开启时才发起，每次进程生命周期最多尝试一次。
+    /// 由组合根在窗口激活后调用；异步执行且失败静默降级 —— 绝不阻塞启动，也不登记 UiBusyTracker。
+    /// </summary>
+    public async Task RunStartupCheckIfEnabledAsync()
+    {
+        if (_startupCheckAttempted)
+        {
+            return;
+        }
+
+        _startupCheckAttempted = true;
+        if (!CheckOnStartup)
+        {
+            return;
+        }
+
+        _logger.LogInformation("启动时自动检查更新（偏好已开启）");
+        await RunCheckAsync();
+    }
+
+    [RelayCommand(CanExecute = nameof(HasReleasePage))]
+    private void OpenReleasePage()
+    {
+        if (string.IsNullOrEmpty(ReleasePageUrl))
+        {
+            return;
+        }
+
+        try
+        {
+            System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo(ReleasePageUrl) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "打开发布页失败");
+        }
+    }
+
     [RelayCommand]
     private void OpenProjectSite()
     {
@@ -51,6 +151,87 @@ public partial class AboutViewModel : ObservableObject
         catch (Exception ex)
         {
             _logger.LogError(ex, "打开项目主页失败");
+        }
+    }
+
+    private async Task<UpdateCheckResult?> RunCheckAsync()
+    {
+        if (IsCheckingUpdates)
+        {
+            return null;
+        }
+
+        IsCheckingUpdates = true;
+        UpdateStatusText = "正在检查更新…";
+        try
+        {
+            var current = CurrentVersion;
+            var result = await Task.Run(() => _updates.Check(current));
+            ApplyResult(result);
+            _logger.LogInformation(
+                "更新检查完成：{Outcome}（当前 {CurrentVersion}，最新 {LatestVersion}）",
+                result.Outcome,
+                result.CurrentVersion,
+                result.LatestVersion ?? "—");
+            return result;
+        }
+        catch (Exception ex)
+        {
+            // UpdateCheckService 已折算端口失败；这里兜底，保证关于页不因检查更新而崩溃。
+            _logger.LogError(ex, "更新检查失败");
+            ReleasePageUrl = null;
+            UpdateStatusText = "无法检查更新：发生未预期错误。不影响本次使用，可稍后重试。";
+            return null;
+        }
+        finally
+        {
+            IsCheckingUpdates = false;
+        }
+    }
+
+    private void ApplyResult(UpdateCheckResult result)
+    {
+        ReleasePageUrl = result.ReleaseUrl;
+        UpdateStatusText = result.Outcome switch
+        {
+            UpdateCheckOutcome.NewVersionAvailable =>
+                $"发现新版本：{result.LatestVersion}（当前 {result.CurrentVersion}）。"
+                + "本工具不会自动下载或安装，请到 GitHub Releases 手动下载安装包；"
+                + "下载后请用 SHA-256 校验（发布页附带 SHA256SUMS.txt，"
+                + "可运行 Get-FileHash -Algorithm SHA256 <安装包> 与清单比对）。",
+            UpdateCheckOutcome.UpToDate =>
+                $"当前已是最新版本（{result.LatestVersion}），无需操作。",
+            UpdateCheckOutcome.Timeout =>
+                "无法检查更新：请求超时（网络较慢或代理设置异常）。不影响本次使用，可稍后重试。",
+            UpdateCheckOutcome.NetworkFailure =>
+                "无法检查更新：网络不可用或请求被拒绝。不影响本次使用，可稍后重试。",
+            UpdateCheckOutcome.InvalidResponse =>
+                "无法检查更新：发布侧没有可比较的版本标签（或接口返回异常）。请直接打开 GitHub Releases 页面查看。",
+            _ => NotCheckedStatus,
+        };
+    }
+
+    /// <summary>偏好变更即持久化；写入失败回退开关并给出说明（偏好属于机器级设置，写入需要管理员权限）。</summary>
+    partial void OnCheckOnStartupChanged(bool value)
+    {
+        if (_suppressPreferenceWrite)
+        {
+            return;
+        }
+
+        try
+        {
+            _preferences.SaveCheckOnStartup(value);
+            PreferenceMessageText = string.Empty;
+            _logger.LogInformation("启动时自动检查更新偏好已保存：{Enabled}", value);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "保存启动时自动检查更新偏好失败");
+            _suppressPreferenceWrite = true;
+            CheckOnStartup = !value;
+            _suppressPreferenceWrite = false;
+            PreferenceMessageText = "启动检查设置保存失败（需要管理员权限）；已恢复为关闭。";
         }
     }
 }

@@ -10,6 +10,7 @@ using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Repair;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
+using GameOptimizer.Core.Updates;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace GameOptimizer.App.Tests.TestInfrastructure;
@@ -55,6 +56,9 @@ internal sealed class AppTestHarness
     public FakeGameDataLocations Locations { get; } = new();
     public DiagnosticsService Diagnostics { get; }
     public HealthRepairService HealthRepair { get; }
+    public FakeReleaseFeed ReleaseFeed { get; } = new();
+    public FakeUpdateCheckPreferences UpdateCheckPreferences { get; } = new();
+    public UpdateCheckService Updates { get; }
     public UiBusyTracker Tracker { get; } = new();
 
     /// <summary>配置导出 / 导入用例落盘的目录（一次性临时目录，不触碰 %ProgramData%）。</summary>
@@ -101,6 +105,8 @@ internal sealed class AppTestHarness
         // FEAT-05：健康修复用例（与组合根同一批用例服务；ACL 修复为内存假件）。
         HealthRepair = new HealthRepairService(
             SettingsStore, Worker, AntiCheatRefresher, AffinityRefresher, AclRepairer, Locations);
+        // FEAT-10：只读更新检查（发布源为内存假件；偏好默认关）。
+        Updates = new UpdateCheckService(ReleaseFeed);
     }
 
     public StatusViewModel CreateStatusViewModel() =>
@@ -123,6 +129,9 @@ internal sealed class AppTestHarness
 
     public EventsViewModel CreateEventsViewModel(IOptimizationEventLog events, IGameDataLocations locations) =>
         new(events, locations, Tracker, NullLogger<EventsViewModel>.Instance);
+
+    public AboutViewModel CreateAboutViewModel() =>
+        new(Updates, UpdateCheckPreferences, NullLogger<AboutViewModel>.Instance);
 
     /// <summary>默认布景数据：两个游戏 + 一个反作弊进程。</summary>
     public static OptimizerSettings TwoGamesAndOneAntiCheat() => new()

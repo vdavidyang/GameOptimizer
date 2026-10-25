@@ -1,0 +1,217 @@
+using GameOptimizer.App.Tests.TestInfrastructure;
+using GameOptimizer.App.ViewModels;
+using GameOptimizer.Core.Updates;
+using Xunit;
+
+namespace GameOptimizer.App.Tests;
+
+/// <summary>
+/// 关于页更新检查（FEAT-10）：提示文案（含 SHA-256 校验口径）、在途门控、
+/// 启动检查默认关且每次进程只尝试一次、偏好保存与失败回退。全部使用内存假件，不访问网络 / 注册表。
+/// </summary>
+public sealed class AboutViewModelTests
+{
+    private const string ReleaseUrl =
+        "https://github.com/vdavidyang/GameOptimizer/releases/tag/v9.9.9";
+
+    [Fact]
+    public async Task StartupCheck_DefaultOff_DoesNotQueryFeed()
+    {
+        var harness = new AppTestHarness();
+        var viewModel = harness.CreateAboutViewModel();
+
+        await viewModel.RunStartupCheckIfEnabledAsync();
+
+        Assert.Equal(0, harness.ReleaseFeed.Calls);
+        Assert.False(viewModel.IsCheckingUpdates);
+        Assert.False(harness.Tracker.IsBusy);
+        Assert.StartsWith("尚未检查更新", viewModel.UpdateStatusText);
+        Assert.False(viewModel.CheckOnStartup);
+    }
+
+    [Fact]
+    public async Task StartupCheck_WhenEnabled_RunsAtMostOncePerLaunch()
+    {
+        var harness = new AppTestHarness();
+        harness.UpdateCheckPreferences.CheckOnStartup = true;
+        harness.ReleaseFeed.Result = ReleaseFeedResult.Found("v9.9.9", ReleaseUrl);
+        var viewModel = harness.CreateAboutViewModel();
+
+        await viewModel.RunStartupCheckIfEnabledAsync();
+        await viewModel.RunStartupCheckIfEnabledAsync();
+
+        Assert.Equal(1, harness.ReleaseFeed.Calls);
+        Assert.Contains("发现新版本：9.9.9", viewModel.UpdateStatusText);
+    }
+
+    [Fact]
+    public async Task StartupCheck_ReturnsBeforeSlowQueryCompletes()
+    {
+        var harness = new AppTestHarness();
+        harness.UpdateCheckPreferences.CheckOnStartup = true;
+        harness.ReleaseFeed.Block = true;
+        var viewModel = harness.CreateAboutViewModel();
+
+        var startup = viewModel.RunStartupCheckIfEnabledAsync();
+
+        Assert.True(harness.ReleaseFeed.Entered.Wait(TimeSpan.FromSeconds(5)));
+        Assert.False(startup.IsCompleted);
+        Assert.True(viewModel.IsCheckingUpdates);
+        // 网络检查不登记 UiBusyTracker：启动 / 关窗都不会被它拖住。
+        Assert.False(harness.Tracker.IsBusy);
+
+        harness.ReleaseFeed.Release.Set();
+        await startup;
+
+        Assert.False(viewModel.IsCheckingUpdates);
+    }
+
+    [Fact]
+    public async Task ManualCheck_NewVersion_ShowsVersionAndSha256Guidance()
+    {
+        var harness = new AppTestHarness();
+        harness.ReleaseFeed.Result = ReleaseFeedResult.Found("v9.9.9", ReleaseUrl);
+        var viewModel = harness.CreateAboutViewModel();
+
+        await viewModel.CheckForUpdatesCommand.ExecuteAsync(null);
+
+        var expected =
+            $"发现新版本：9.9.9（当前 {viewModel.CurrentVersion}）。"
+            + "本工具不会自动下载或安装，请到 GitHub Releases 手动下载安装包；"
+            + "下载后请用 SHA-256 校验（发布页附带 SHA256SUMS.txt，"
+            + "可运行 Get-FileHash -Algorithm SHA256 <安装包> 与清单比对）。";
+        Assert.Equal(expected, viewModel.UpdateStatusText);
+        Assert.Equal(ReleaseUrl, viewModel.ReleasePageUrl);
+        Assert.True(viewModel.HasReleasePage);
+        Assert.True(viewModel.OpenReleasePageCommand.CanExecute(null));
+        Assert.False(viewModel.IsCheckingUpdates);
+    }
+
+    [Fact]
+    public async Task ManualCheck_UpToDate_ShowsLatestVersionWithoutReleasePage()
+    {
+        var harness = new AppTestHarness();
+        var viewModel = harness.CreateAboutViewModel();
+        harness.ReleaseFeed.Result = ReleaseFeedResult.Found($"v{viewModel.CurrentVersion}", null);
+
+        await viewModel.CheckForUpdatesCommand.ExecuteAsync(null);
+
+        Assert.Equal($"当前已是最新版本（{viewModel.CurrentVersion}），无需操作。", viewModel.UpdateStatusText);
+        Assert.False(viewModel.HasReleasePage);
+        Assert.False(viewModel.OpenReleasePageCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task ManualCheck_NetworkFailure_ShowsSilentFallback()
+    {
+        var harness = new AppTestHarness();
+        harness.ReleaseFeed.Result = ReleaseFeedResult.Failed(ReleaseFeedFailure.NetworkFailure, "connection refused");
+        var viewModel = harness.CreateAboutViewModel();
+
+        await viewModel.CheckForUpdatesCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "无法检查更新：网络不可用或请求被拒绝。不影响本次使用，可稍后重试。",
+            viewModel.UpdateStatusText);
+        Assert.False(viewModel.IsCheckingUpdates);
+        Assert.False(viewModel.HasReleasePage);
+    }
+
+    [Fact]
+    public async Task ManualCheck_Timeout_ShowsTimeoutHint()
+    {
+        var harness = new AppTestHarness();
+        harness.ReleaseFeed.Result = ReleaseFeedResult.Failed(ReleaseFeedFailure.Timeout, "请求超过 10 秒未完成");
+        var viewModel = harness.CreateAboutViewModel();
+
+        await viewModel.CheckForUpdatesCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "无法检查更新：请求超时（网络较慢或代理设置异常）。不影响本次使用，可稍后重试。",
+            viewModel.UpdateStatusText);
+    }
+
+    [Fact]
+    public async Task ManualCheck_InvalidResponse_PointsToReleasesPage()
+    {
+        var harness = new AppTestHarness();
+        harness.ReleaseFeed.Result = ReleaseFeedResult.Failed(ReleaseFeedFailure.InvalidResponse, "not json");
+        var viewModel = harness.CreateAboutViewModel();
+
+        await viewModel.CheckForUpdatesCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "无法检查更新：发布侧没有可比较的版本标签（或接口返回异常）。请直接打开 GitHub Releases 页面查看。",
+            viewModel.UpdateStatusText);
+        Assert.False(viewModel.IsCheckingUpdates);
+    }
+
+    [Fact]
+    public async Task ManualCheck_WhenInFlight_IsGatedAgainstReentry()
+    {
+        var harness = new AppTestHarness();
+        harness.ReleaseFeed.Block = true;
+        var viewModel = harness.CreateAboutViewModel();
+
+        var first = viewModel.CheckForUpdatesCommand.ExecuteAsync(null);
+        Assert.True(harness.ReleaseFeed.Entered.Wait(TimeSpan.FromSeconds(5)));
+        Assert.True(viewModel.IsCheckingUpdates);
+        Assert.False(viewModel.CheckForUpdatesCommand.CanExecute(null));
+
+        var second = viewModel.CheckForUpdatesCommand.ExecuteAsync(null);
+        Assert.True(second.IsCompleted);
+
+        harness.ReleaseFeed.Release.Set();
+        await first;
+
+        Assert.Equal(1, harness.ReleaseFeed.Calls);
+        Assert.False(viewModel.IsCheckingUpdates);
+        Assert.True(viewModel.CheckForUpdatesCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void CheckOnStartup_InitialValueFromPreferences_IsNotWrittenBack()
+    {
+        var harness = new AppTestHarness();
+        harness.UpdateCheckPreferences.CheckOnStartup = true;
+
+        var viewModel = harness.CreateAboutViewModel();
+
+        Assert.True(viewModel.CheckOnStartup);
+        Assert.Equal(0, harness.UpdateCheckPreferences.SaveCalls);
+        Assert.False(viewModel.HasPreferenceMessage);
+    }
+
+    [Fact]
+    public void CheckOnStartup_WhenToggled_PersistsPreference()
+    {
+        var harness = new AppTestHarness();
+        var viewModel = harness.CreateAboutViewModel();
+
+        viewModel.CheckOnStartup = true;
+
+        Assert.True(harness.UpdateCheckPreferences.CheckOnStartup);
+        Assert.Equal(1, harness.UpdateCheckPreferences.SaveCalls);
+        Assert.False(viewModel.HasPreferenceMessage);
+
+        viewModel.CheckOnStartup = false;
+
+        Assert.False(harness.UpdateCheckPreferences.CheckOnStartup);
+        Assert.Equal(2, harness.UpdateCheckPreferences.SaveCalls);
+    }
+
+    [Fact]
+    public void CheckOnStartup_SaveFailure_RevertsAndExplains()
+    {
+        var harness = new AppTestHarness();
+        harness.UpdateCheckPreferences.ThrowOnSave = true;
+        var viewModel = harness.CreateAboutViewModel();
+
+        viewModel.CheckOnStartup = true;
+
+        Assert.False(viewModel.CheckOnStartup);
+        Assert.False(harness.UpdateCheckPreferences.CheckOnStartup);
+        Assert.True(viewModel.HasPreferenceMessage);
+        Assert.Contains("已恢复为关闭", viewModel.PreferenceMessageText);
+    }
+}

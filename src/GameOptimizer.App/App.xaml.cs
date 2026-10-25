@@ -14,9 +14,11 @@ using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Repair;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
+using GameOptimizer.Core.Updates;
 using GameOptimizer.Windows.CrossClean;
 using GameOptimizer.Windows.IO;
 using GameOptimizer.Windows.SystemInterop;
+using GameOptimizer.Windows.Updates;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
@@ -76,6 +78,11 @@ public partial class App : Application
 
         _mainWindow = Services.GetRequiredService<MainWindow>();
         _mainWindow.Activate();
+
+        // FEAT-10：启动时一次更新检查（偏好默认关）。只读 GET，失败已折算为"无法检查"；
+        // 不登记 UiBusyTracker（网络检查不得阻塞关窗），调用方也不等待结果。
+        _ = Services.GetRequiredService<AboutViewModel>().RunStartupCheckIfEnabledAsync();
+
         // 窗口关闭即进程退出（RES-01）：释放 DI 容器（连带其中已解析的 ILoggerFactory →
         // FileLoggerProvider），退出路径不再只靠进程终结回收托管资源。窗口关闭由
         // UiBusyTracker 门控，Closed 触发时启动维护与页面操作都已在途归零。
@@ -379,6 +386,12 @@ public partial class App : Application
         // FEAT-01：优化事件面板的数据源。写入方是 Worker 回调（机器级事件记录），界面侧只读取最近若干条；
         // 与 JsonGameSettingsStore 同一形态 —— 格式与文件读写在 Core，路径来自机器级数据目录。
         services.AddSingleton<IOptimizationEventLog>(new JsonOptimizationEventLog(locations.OptimizationEventsPath));
+        // FEAT-10：只读更新检查（查询 GitHub Releases 最新发布）与启动检查偏好（默认关）。
+        // 检查只发一个公开 API GET、不携带本机标识；偏好存 HKLM\SOFTWARE\GameOptimizer\UpdateCheck，
+        // 属于本工具机器级设置，不参与 IFEO / WMI / 电源计划等系统调度写入。
+        services.AddSingleton<IReleaseFeed, GitHubReleaseFeed>();
+        services.AddSingleton<UpdateCheckService>();
+        services.AddSingleton<IUpdateCheckPreferences, RegistryUpdateCheckPreferences>();
         // P5 页面与 ViewModel（页面单例：页面状态在导航间保留；系统访问全部经 Core 用例）。
         services.AddSingleton<StatusViewModel>();
         services.AddSingleton<AutoOptimizeViewModel>();
