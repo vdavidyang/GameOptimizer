@@ -21,19 +21,19 @@
 | [DESIGN](../DESIGN.md) | WinUI 视觉与交互规范（英文） | 现行 |
 | [架构总览](architecture.md) | 项目职责、依赖方向、App 与 Worker 流程、关键入口 | 现行 |
 | [Windows 系统集成](system-integration.md) | 权限、IFEO 所有权、WMI 订阅、亲和性、电源计划、安装与卸载 | 现行 |
-| [数据与迁移](data-and-migrations.md) | `games.json`、ProgramData 路径与 ACL、旧配置导入、状态快照、迁移顺序和备份 | 现行 |
+| [数据与迁移](data-and-migrations.md) | `games.json` / `profiles.json`、ProgramData 路径与 ACL、旧配置导入、状态快照、迁移顺序和备份 | 现行 |
 | [测试与 VM 验收](testing-and-vm-acceptance.md) | 确定性测试、环境门控集成检查、安装与系统行为验收清单 | 现行 |
 | [VM-01 全链路验收记录（2026-10-07）](vm-acceptance-2026-10-07.md) | 开发机全链路验收矩阵结果、验收期间修复的缺陷、未验收项 | 历史快照 |
 | [故障排查](troubleshooting.md) | 症状、日志位置、只读诊断和后续处理 | 现行 |
 | [开发规格（dev-spec）](dev-spec.md) | 当前测试基线、文档事实来源归属、评审定案索引 | 现行 |
 | [测试基线历史](development/test-baseline-history.md) | 各次变更后的测试计数、构建门禁与"行为不变"证据 | 历史记录 |
 | [任务档案](development/review-tasks/README.md) | 工程评审任务定义与执行记录（按轮次索引） | 历史记录 |
-| [任务档案 2026-10-25](development/review-tasks/2026-10-25/INDEX.md) | 该轮任务与状态（P1 RES-02 / ACL-02、P2 WMI-03 / WMI-04 / MAINT-04 / MAINT-05 / PWR-03 / PERF-01 / IFEO-02 / SEC-04 / CI-02 与功能候选 FEAT-08 已完成，FEAT-09 ～ FEAT-11 未开工；完成状态以索引表为准） | 历史记录 |
-| [任务档案 2026-10-24](development/review-tasks/2026-10-24/INDEX.md) | 该轮任务与状态（P0 全部六项、P1 全部九项、P2 全部五项与功能候选 FEAT-05 / FEAT-06 / FEAT-07 已完成；完成状态以索引表为准） | 历史记录 |
+| [任务档案 2026-10-25](development/review-tasks/2026-10-25/INDEX.md) | 该轮 15 项任务（P1 2 + P2 9 + 功能候选 4）全部完成；完成状态以索引表为准 | 历史记录 |
+| [任务档案 2026-10-24](development/review-tasks/2026-10-24/INDEX.md) | 该轮 23 项任务全部完成；完成状态以索引表为准 | 历史记录 |
 | [任务档案 2026-10-07](development/review-tasks/2026-10-07/INDEX.md) | 该轮任务与状态（P1 / P2 全部完成，COPY-01 维持挂起） | 历史记录 |
 | [任务档案 2026-10-06](development/review-tasks/2026-10-06/INDEX.md) | 该轮任务与状态（10 项；VM-01 验收见验收记录） | 历史记录 |
 | [开放风险登记表](development/open-risks.md) | 条件触发与已接受风险的统一检索面 | 现行 |
-| [工程评审执行计划 2026-10-25](engineering-review-execution-plan-2026-10-25.md) | 本轮（一致性 / 可维护性轮）评审结论、问题与验收矩阵、执行顺序、功能候选与剩余风险 | 现行 |
+| [工程评审执行计划 2026-10-25](archive/engineering-review-execution-plan-2026-10-25.md) | 本轮评审结论、验收矩阵与剩余风险（轮次骨架；执行明细见任务档案 2026-10-25） | 已归档 |
 | [工程评审执行计划 2026-10-24](archive/engineering-review-execution-plan-2026-10-24.md) | 评审结论、优先级矩阵、执行顺序与剩余风险（轮次骨架） | 已归档 |
 | [工程评审执行计划 2026-10-07](archive/engineering-review-execution-plan-2026-10-07.md) | 评审结论、优先级矩阵、执行顺序与剩余风险（轮次骨架） | 已归档 |
 | [工程评审执行计划 2026-10-06](archive/engineering-review-execution-plan-2026-10-06.md) | 评审结论、优先级矩阵、候选功能与剩余风险（轮次骨架） | 已归档 |
@@ -47,5 +47,6 @@
 - 当前实现以源码为准。若代码注释、`AGENTS.md` 和实现互相冲突，应记录差异并先定案，再描述为保证行为。
 - 用户操作说明放在 README 或使用指南；实现契约和验收流程放在工程文档。
 - 会随开发演进的事实（当前测试计数等）只在 [dev-spec](dev-spec.md) 单点维护；逐次基线快照写在 [测试基线历史](development/test-baseline-history.md)，其他文档引用而不复制。
+- 轮次任务的逐项完成状态只在该轮 `INDEX.md` 与任务档案正文维护；本索引表只写轮次级摘要（任务总数 + 是否收口），不复制逐项进度，避免收口后状态漂移。
 - 新增长期维护的文档时，在本文索引表中添加一行并标注状态；不要在 `AGENTS.md`、`CONTRIBUTING.md` 等处复制文档地图。
 - 带日期的评审计划在收口前保留在本目录并由此索引为当前计划；收口后骨架归档至 `archive/`，任务定义与执行记录拆分至 `development/review-tasks/<轮次>/`。

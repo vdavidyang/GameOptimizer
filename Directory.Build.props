@@ -2,7 +2,7 @@
 
   <!--
     Shared settings for the GameOptimizer .NET solution (introduced in P2 of
-    docs/refactor-execution-plan.md). P6 removed the legacy WPF shell and the
+    docs/archive/refactor-execution-plan.md). P6 removed the legacy WPF shell and the
     PowerShell sources, so every project in the repository is a GameOptimizer.* one.
   -->
   <PropertyGroup Condition="$(MSBuildProjectName.StartsWith('GameOptimizer.'))">

@@ -3,7 +3,7 @@ using GameOptimizer.Core.Status;
 namespace GameOptimizer.Core.Optimization;
 
 /// <summary>
-/// 两条订阅共用的核对规则（WMI-02 定案）：把现网状态按
+/// 三条订阅共用的核对规则（WMI-02 定案）：把现网状态按
 /// <see cref="WmiSubscriptionCompleteness.Absent"/> / <see cref="WmiSubscriptionCompleteness.Partial"/> /
 /// <see cref="WmiSubscriptionCompleteness.Complete"/> / <see cref="WmiSubscriptionCompleteness.Foreign"/>
 /// 分派到"零写入 / 补齐 / 重建 / 按空列表禁用"，每一种结局都如实报告。

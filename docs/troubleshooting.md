@@ -55,11 +55,11 @@
 
 ### 一键自检诊断报告（App 内）
 
-“其他工具”页的“一键自检诊断报告”一次生成覆盖全部检查面的只读报告：版本 / 运行身份 / 系统能力（含 >64 逻辑处理器判定）/ 两类订阅三要素与内容归属（内容不是当前配置写入的标为外部）/ IFEO 备份与逐游戏归属（外部值 / 漂移）/ 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源与警告。任一分节失败只影响该节并在报告中如实标注原因，全程不修改任何系统状态、不写盘；报告可勾选“脱敏”隐藏用户名与路径后复制（仅进剪贴板）。不想逐条跑下面的手工命令时，先用这份报告定位问题面，再回到对应小节深查。
+“其他工具”页的“一键自检诊断报告”一次生成覆盖全部检查面的只读报告：版本 / 运行身份 / 系统能力（含 >64 逻辑处理器判定）/ 反作弊与游戏亲和性**两条创建事件订阅**的三要素与内容归属（内容不是当前配置写入的标为外部）/ IFEO 备份与逐游戏归属（外部值 / 漂移）/ 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源与警告。游戏退出还原订阅不在报告范围内，需按下方“检查永久 WMI 对象”手工核对。任一分节失败只影响该节并在报告中如实标注原因，全程不修改任何系统状态、不写盘；报告可勾选“脱敏”隐藏用户名与路径后复制（仅进剪贴板）。不想逐条跑下面的手工命令时，先用这份报告定位问题面，再回到对应小节深查。
 
 ### 健康中心 / 一键修复（App 内）
 
-报告定位到可自动修复的问题面后，“其他工具”页的“健康中心 / 一键修复”可以直接收敛：点“诊断并生成修复计划”，可修复项（订阅三要素缺失 / 内容指向旧路径、数据目录 ACL 漂移）会逐项列出目标、问题、将执行的动作、影响与回滚方式；逐项勾选并点“执行所选修复”后立即自动复检，最新状态刷新到上方报告区。不会自动执行任何修复；Worker 缺失（需重新安装）、配置不可读（在游戏优先级页重新保存或导入）、同名但 GUID 不同的电源计划（不属于本工具）等问题只给手工处置建议，不会写系统。
+报告定位到可自动修复的问题面后，“其他工具”页的“健康中心 / 一键修复”可以直接收敛：点“诊断并生成修复计划”，可修复项（两条创建订阅的三要素缺失 / 内容指向旧路径、数据目录 ACL 漂移）会逐项列出目标、问题、将执行的动作、影响与回滚方式；逐项勾选并点“执行所选修复”后立即自动复检，最新状态刷新到上方报告区。游戏退出还原订阅不在修复范围内。不会自动执行任何修复；Worker 缺失（需重新安装）、配置不可读（在游戏优先级页重新保存或导入）、同名但 GUID 不同的电源计划（不属于本工具）等问题只给手工处置建议，不会写系统。
 
 ### 检查永久 WMI 对象
 
@@ -68,13 +68,13 @@
 ```powershell
 $ns = 'root\subscription'
 Get-CimInstance -Namespace $ns -ClassName __EventFilter |
-    Where-Object Name -in 'SGuardProcessCreated', 'GameProcessCreated'
+    Where-Object Name -in 'SGuardProcessCreated', 'GameProcessCreated', 'GameProcessExited'
 Get-CimInstance -Namespace $ns -ClassName CommandLineEventConsumer |
-    Where-Object Name -in 'SGuardOptimizerConsumer', 'GameAffinityOptimizerConsumer'
+    Where-Object Name -in 'SGuardOptimizerConsumer', 'GameAffinityOptimizerConsumer', 'GameExitPowerPlanRestoreConsumer'
 Get-CimInstance -Namespace $ns -ClassName __FilterToConsumerBinding
 ```
 
-确认 Filter、Consumer 和 Binding 都存在；检查 `Query` 指向预期进程，Consumer 命令指向 Worker 绝对路径和固定命令。不要按子串或通配符删除对象；附近可能有其他工具拥有的订阅。只存在一部分（链路不完整）时不需要手工拼装：下次启动 App 的核对会按当前配置补齐，结局（已补齐 / 已重建 / 已禁用 / 失败）写入 `gui.log`；列表为空时订阅按设计被禁用。
+确认 Filter、Consumer 和 Binding 都存在；检查 `Query` 指向预期进程，Consumer 命令指向 Worker 绝对路径和固定命令。前两条是创建事件订阅，第三条 `GameProcessExited` 是游戏退出还原订阅（默认关；未开启时不存在属正常）。不要按子串或通配符删除对象；附近可能有其他工具拥有的订阅。只存在一部分（链路不完整）时不需要手工拼装：下次启动 App 的核对会按当前配置补齐，结局（已补齐 / 已重建 / 已禁用 / 失败）写入 `gui.log`；列表为空时订阅按设计被禁用。
 
 ### 检查电源计划
 

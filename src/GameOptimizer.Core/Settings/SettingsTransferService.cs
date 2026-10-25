@@ -223,7 +223,7 @@ public sealed class SettingsTransferService
     }
 
     /// <summary>
-    /// 应用已确认的导入：备份现文件 → 按进程名合并写回 → 按新配置核对两类订阅。
+    /// 应用已确认的导入：备份现文件 → 按进程名合并写回 → 按新配置核对三类订阅。
     /// 未确认（未经 <see cref="PreviewImport"/> 的预览对象）不会写入任何数据。
     /// </summary>
     public SettingsImportResult ApplyImport(SettingsImportPreview preview)
@@ -500,7 +500,7 @@ public sealed class SettingsTransferService
     }
 
     /// <summary>
-    /// 导入写入成功后按新配置核对两类订阅（订阅未开启时只读无操作，漂移才幂等重建）；
+    /// 导入写入成功后按新配置核对三类订阅（订阅未开启时只读无操作，漂移才幂等重建）；
     /// 核对失败或异常只记备注——配置已写入且不回滚，订阅由下次启动的既有核对继续收敛。
     /// </summary>
     private void ReconcileSubscriptions(OptimizerSettings settings, List<string> notes)

@@ -15,7 +15,7 @@ The section structure is informed by [VoltAgent/awesome-design-md](https://githu
 ## Current UI Baseline
 
 - The WinUI 3 shell uses a left `NavigationView` with seven pages: Status, Auto-optimize, Optimization events, Game priority, Tools, Logs, and About.
-- The Optimization-events page is read-only: it renders the machine-level callback record (time / operation / target / PID / outcome) newest-first and can hide PIDs in place; the app never writes that record.
+- The Optimization-events page is read-only: it groups the machine-level callback record (time / operation / target / PID / outcome) into approximate per-launch session cards using a 2-minute idle gap; sessions are newest-first, entries inside a card are newest-first, each card summarizes its targets and outcomes, and PIDs can be hidden in place; the app never writes that record.
 - The default client area is 1040 × 720. Pages commonly use 20 px horizontal and 16 px vertical padding; cards currently use a 6 px corner radius.
 - A project-level style dictionary (`src/GameOptimizer.App/Styles/AppStyles.xaml`, merged in `App.xaml`) defines the shared card surface, page / card title, and secondary-text styles; pages reference these styles instead of re-declaring card theme attributes or opacity-based secondary text inline.
 - List and table text columns are weighted star columns that shrink and ellipsize, while switches and row actions are `Auto` so they never clip at any window width or text scale; the navigation pane keeps the adaptive default `PaneDisplayMode` (expanded above its threshold, compact icon pane below).

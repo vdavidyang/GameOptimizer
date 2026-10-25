@@ -3,7 +3,7 @@
   <!--
     GameOptimizer.Worker.Tests — Worker 命令路由与退出码矩阵的确定性回归（WORKER-01）。
     CommandRouter 经 IWorkerUseCases 接缝注入假用例：不触碰 WMI / 注册表 / powercfg / 真实进程，
-    锁定六命令 × 关键分支的退出码折算与"只接受一个固定命令"的参数约定。
+    锁定七命令 × 关键分支的退出码折算与"只接受一个固定命令"的参数约定。
   -->
   <PropertyGroup>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
