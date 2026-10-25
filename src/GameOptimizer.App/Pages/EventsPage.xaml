@@ -4,8 +4,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:GameOptimizer.App.ViewModels">
 
-    <!-- 优化事件页（FEAT-01）：无人值守 WMI 回调的最近结局。本页只读 —— 唯一的动作是读取
-         机器级事件记录，没有任何写系统状态的入口。
+    <!-- 优化事件页（FEAT-01、FEAT-09）：无人值守 WMI 回调的最近结局，按"一次游戏启动"的
+         近似会话呈现。本页只读 —— 唯一的动作是读取机器级事件记录，没有任何写系统状态的入口。
          UI-01 布局规则：文本列为加权星号列（窄窗 / 文本缩放时按比例收缩并省略号裁剪）。
          这里用 ItemsControl 而不是 ListView：ListViewItem 的默认内边距会让表头与行的列边界错位，
          而 ItemsControl 的条目直接由模板呈现，表头与行共用同一组星号列与同一个 12px 左边距，
@@ -54,29 +54,41 @@
         </Grid>
 
         <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
-            <ItemsControl ItemsSource="{x:Bind ViewModel.Events}">
+            <ItemsControl ItemsSource="{x:Bind ViewModel.Sessions}">
                 <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:OptimizationEventItem">
-                        <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="12,8" Margin="0,0,0,6">
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="1.5*" />
-                                    <ColumnDefinition Width="1.1*" />
-                                    <ColumnDefinition Width="1.7*" />
-                                    <ColumnDefinition Width="0.8*" />
-                                    <ColumnDefinition Width="1.2*" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{x:Bind Time}" FontSize="12" VerticalAlignment="Center"
+                    <DataTemplate x:DataType="vm:OptimizationEventSessionCard">
+                        <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="12,10" Margin="0,0,0,8">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="{x:Bind TimeRange}" FontSize="13" FontWeight="SemiBold"
                                            TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Column="1" Text="{x:Bind Operation}" FontSize="12" VerticalAlignment="Center"
-                                           TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Column="2" Text="{x:Bind Target}" FontSize="13" FontWeight="SemiBold"
-                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Column="3" Text="{x:Bind ProcessId}" Style="{StaticResource AppSecondaryTextStyle}"
-                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Column="4" Text="{x:Bind Result}" FontSize="12" VerticalAlignment="Center"
-                                           TextTrimming="CharacterEllipsis" />
-                            </Grid>
+                                <TextBlock Text="{x:Bind Summary}" Style="{StaticResource AppSecondaryTextStyle}"
+                                           TextWrapping="Wrap" />
+                                <ItemsControl ItemsSource="{x:Bind Items}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:OptimizationEventItem">
+                                            <Grid ColumnSpacing="12" Padding="0,2">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="1.5*" />
+                                                    <ColumnDefinition Width="1.1*" />
+                                                    <ColumnDefinition Width="1.7*" />
+                                                    <ColumnDefinition Width="0.8*" />
+                                                    <ColumnDefinition Width="1.2*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{x:Bind Time}" FontSize="12" VerticalAlignment="Center"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Grid.Column="1" Text="{x:Bind Operation}" FontSize="12" VerticalAlignment="Center"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Grid.Column="2" Text="{x:Bind Target}" FontSize="13" FontWeight="SemiBold"
+                                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Grid.Column="3" Text="{x:Bind ProcessId}" Style="{StaticResource AppSecondaryTextStyle}"
+                                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Grid.Column="4" Text="{x:Bind Result}" FontSize="12" VerticalAlignment="Center"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
                         </Border>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
