@@ -44,7 +44,9 @@ pwsh scripts/vm-acceptance/batch1-install-uninstall.ps1   # 依批次顺序 1 �
   `cross-clean` / `add-test-processes` / `remove-test-processes` / `print-games-json` /
   `config-export <path>` / `config-preview <path>` / `config-import <path>`（配置导出 / 导入走
   App 页按钮同一条 Core 用例路径：`config-preview` 只算差异不写盘，`config-import` 备份现文件后
-  按进程名合并写回并按新列表核对两类订阅）。
+  按进程名合并写回并按新列表核对三类订阅（反作弊 / 游戏亲和性 / 游戏退出还原；退出还原未开启时只读无操作）。
+  注意 `inspect` 子命令只打印两条创建事件订阅；退出还原订阅的开关与回调需在 App 页面或
+  [FEAT-08 验收行](../../docs/testing-and-vm-acceptance.md)单独核对。
 
 ## 机器可调项
 
@@ -69,6 +71,7 @@ pwsh scripts/vm-acceptance/batch1-install-uninstall.ps1   # 依批次顺序 1 �
   后继续；交互模式改为"请关闭后重试"弹窗，**弹窗本身无法自动断言**，属真机人工核对项。
   静默模式在 30 秒内等不到退出即以退出码 `3` 中止，绝不强制结束用户程序。
 - 卸载清理失败（停 WMI 注入）：卸载器以退出码 `1` 中止并**保留全部安装文件与 Worker**，
-  卸载注册表项与快捷方式同样保留（用户可"程序和功能"重试）；WMI 恢复后三条订阅仍完整。
-- 卸载后校验：再次卸载退出码 `0`，三条订阅移除，32 / 64 位注册表视图均无残留壳。
+  卸载注册表项与快捷方式同样保留（用户可"程序和功能"重试）；WMI 恢复后两条创建事件订阅仍完整
+  （batch7 只启用这两条；退出还原订阅默认关闭，不在该批次内）。
+- 卸载后校验：再次卸载退出码 `0`，三条订阅名均确认不存在（含未启用的退出还原），32 / 64 位注册表视图均无残留壳。
 - `/FORCE`：同一注入下退出码 `0` 并删除安装文件（放弃残留订阅的修复能力），收尾按精确名移除订阅。

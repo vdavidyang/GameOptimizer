@@ -107,10 +107,10 @@ chore(ci): build the winui stack only
 
 提交前检查：
 
-- 一次 `dotnet build GameOptimizer.slnx -c Release` 与 `dotnet test GameOptimizer.slnx -c Release` 在待提交的代码状态上通过（零警告零错误）；代码未变化时不必为提交重复运行。要在本地复现 CI 的零警告机控，构建时加 `-warnaserror`
-- 触及 WMI / 注册表 / 电源计划的改动：隔离 VM 验收结果单独记录（未做时如实说明"留待隔离 VM"及原因）
+- 一次 `dotnet build GameOptimizer.slnx -c Release` 与 `dotnet test GameOptimizer.slnx -c Release` 在待提交的代码状态上通过（目标零警告零错误；CI 用 `-warnaserror` 强制，本地可加同名参数复现）；代码未变化时不必为提交重复运行
+- 触及 WMI / 注册表 / 电源计划的改动：隔离 VM 验收结果单独记录（未做时如实说明"留待隔离 VM"及原因），矩阵见 [testing-and-vm-acceptance](docs/testing-and-vm-acceptance.md)
 - 没有意外的 `bin/`、`obj/`、`artifacts/`、`dist/`、`temp/` 或临时日志（`pwsh scripts/check-repo-hygiene.ps1` 校验）
-- 文档和 CHANGELOG 已同步；行为变更 / 功能落地时按 [dev-spec 文档事实来源](docs/dev-spec.md#文档事实来源)表同步对应分域文档——新增能力至少核对 `architecture.md`、`system-integration.md`（或 `data-and-migrations.md`）与 `troubleshooting.md`，测试计数更新 dev-spec 基线并在 `docs/development/test-baseline-history.md` 追加记录
+- 文档和 CHANGELOG 已同步；行为变更 / 功能落地时按 [dev-spec 文档事实来源](docs/dev-spec.md#文档事实来源)表同步对应分域文档——新增能力至少核对 `architecture.md`、`system-integration.md`（或 `data-and-migrations.md`）与 `troubleshooting.md`，界面 / 交互变更核对 `DESIGN.md`，用户可见行为同步 `README.md` 与 `使用指南.md`；测试计数只更新 dev-spec 基线并在 `docs/development/test-baseline-history.md` 追加记录，不把计数抄进其他文档
 
 推荐流程：
 

@@ -265,8 +265,8 @@ GameOptimizer/
 1. **Scope first**: is this a Core use case, a Windows adapter, a Worker command, or App UI? UI-only changes must not reach past Core interfaces.
 2. **Write/update tests alongside the change** — Core validation/orchestration logic is covered by `Core.Tests`; adapter parsing by `Windows.Tests`.
 3. **Verify** per the [verification policy](#verification-policy): focused tests while editing, one full Release build + test on the final state before committing.
-4. **System-behavior changes** (WMI / IFEO / power plans / uninstall): isolated-VM acceptance per `docs/archive/refactor-p0-baseline.md` §9, recorded honestly.
-5. **Update docs + CHANGELOG**: behavior changes → `README.md` / `docs/使用指南.md` / this file; new changelog entries go under `[Unreleased]`.
+4. **System-behavior changes** (WMI / IFEO / power plans / uninstall): isolated-VM acceptance per the matrix in [testing-and-vm-acceptance.md](docs/testing-and-vm-acceptance.md), recorded honestly.
+5. **Update docs + CHANGELOG**: behavior changes → `README.md` / `docs/使用指南.md` / this file (and the matching `docs/architecture.md` / `docs/system-integration.md` / `docs/data-and-migrations.md` section); UI changes → `DESIGN.md`; test counts only in `docs/dev-spec.md` (never copy counts into other docs); new changelog entries go under `[Unreleased]`.
 
 ### Change Completeness Rules
 

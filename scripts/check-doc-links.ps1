@@ -3,7 +3,11 @@
 #   1. every relative [text](target) link resolves to a file in this repository;
 #   2. every #fragment resolves to a heading anchor or an explicit HTML id/name;
 #   3. fenced code blocks are balanced;
-#   4. each document has exactly one H1 and heading levels never skip a level.
+#   4. each document has exactly one H1 and heading levels never skip a level;
+#   5. Markdown tables are well formed: every row has the same cell count as the
+#      header, and no blank line splits one table into two. (Prose / ASCII art
+#      lines that merely start with '|' are ignored unless the next line is a
+#      `--- | ---` separator.)
 #
 # Anchors follow GitHub's slug rules: heading text is lowercased, inline Markdown
 # is stripped, characters other than letters / digits / spaces / '-' / '_' are
@@ -18,8 +22,9 @@
 #   pwsh -NoProfile -File scripts/check-doc-links.ps1
 #
 # Exit codes:
-#   0  all links, anchors, and code fences are valid
-#   1  broken link / broken anchor / unbalanced fence / not a git working tree
+#   0  all links, anchors, code fences, headings, and tables are valid
+#   1  broken link / broken anchor / unbalanced fence / structure or table problem
+#      / not a git working tree
 
 [CmdletBinding()]
 param()
@@ -45,10 +50,24 @@ function ConvertTo-GitHubAnchor([string]$text) {
     return $t.Replace(' ', '-')
 }
 
+function Get-TableCellCount([string]$line) {
+    $t = $line.Trim()
+    $t = $t -replace '^\|', ''
+    $t = $t -replace '\|$', ''
+    $count = 1
+    for ($i = 0; $i -lt $t.Length; $i++) {
+        if ($t[$i] -eq '|' -and ($i -eq 0 -or $t[$i - 1] -ne '\')) { $count++ }
+    }
+    return $count
+}
+
 Push-Location $repoRoot
 try {
     # core.quotepath=off keeps non-ASCII file names (docs/使用指南.md) readable.
-    $files = @(git -c core.quotepath=off ls-files --cached --others --exclude-standard -- '*.md')
+    # Filter to files present in the working tree: `ls-files --cached` also lists
+    # paths deleted but not yet staged, which are not documents to check.
+    $files = @(git -c core.quotepath=off ls-files --cached --others --exclude-standard -- '*.md' |
+        Where-Object { Test-Path -LiteralPath (Join-Path $repoRoot $_) })
     if ($LASTEXITCODE -ne 0) { throw "git ls-files failed (exit $LASTEXITCODE); run inside a git working tree." }
 }
 finally { Pop-Location }
@@ -161,7 +180,65 @@ foreach ($file in $files) {
     }
 }
 
-$failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count) -gt 0
+# --- pass 3: Markdown table shape -------------------------------------------
+$tableProblems = [System.Collections.Generic.List[string]]::new()
+$tableCount = 0
+
+foreach ($file in $files) {
+    $fullPath = Join-Path $repoRoot $file
+    $lines = @(Get-Content -LiteralPath $fullPath)
+
+    # Mark fenced code lines first so tables inside examples are never inspected.
+    $isCode = [bool[]]::new($lines.Count)
+    $inFence = $false
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match '^\s*(```|~~~)') {
+            $isCode[$i] = $true
+            $inFence = -not $inFence
+            continue
+        }
+        $isCode[$i] = $inFence
+    }
+
+    # A single blank line between two table rows silently splits one table in two,
+    # unless the following block starts its own header (row + `--- | ---` separator).
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($isCode[$i] -or $lines[$i] -notmatch '^\s*\|') { continue }
+        if ($i + 2 -ge $lines.Count -or $lines[$i + 1].Trim() -ne '' -or
+            $isCode[$i + 2] -or $lines[$i + 2] -notmatch '^\s*\|') { continue }
+
+        $nextStartsTable = ($i + 3 -lt $lines.Count -and -not $isCode[$i + 3] -and
+            $lines[$i + 3] -match '^\s*\|(\s*:?-{3,}:?\s*\|)+\s*$')
+        if (-not $nextStartsTable) {
+            $tableProblems.Add("$file -> 第 $($i + 2) 行：表格被空行截断（前后两段会各自成表）")
+        }
+    }
+
+    # Contiguous rows whose next line is a separator form a real table; validate widths.
+    $i = 0
+    while ($i -lt $lines.Count) {
+        if ($isCode[$i] -or $lines[$i] -notmatch '^\s*\|') { $i++; continue }
+
+        $start = $i
+        while ($i -lt $lines.Count -and -not $isCode[$i] -and $lines[$i] -match '^\s*\|') { $i++ }
+        $end = $i - 1
+
+        if ($end - $start -lt 1 -or $lines[$start + 1] -notmatch '^\s*\|(\s*:?-{3,}:?\s*\|)+\s*$') {
+            continue # not a table (single '|' line or ASCII art without a separator)
+        }
+
+        $tableCount++
+        $headerCells = Get-TableCellCount $lines[$start]
+        for ($j = $start; $j -le $end; $j++) {
+            $cells = Get-TableCellCount $lines[$j]
+            if ($cells -ne $headerCells) {
+                $tableProblems.Add("$file -> 第 $($j + 1) 行：表格列数 $cells 与表头 $headerCells 不一致")
+            }
+        }
+    }
+}
+
+$failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count + $tableProblems.Count) -gt 0
 
 if ($brokenLinks.Count -gt 0) {
     Write-Host 'Broken relative links (fix the target or the link):' -ForegroundColor Red
@@ -179,6 +256,10 @@ if ($structure.Count -gt 0) {
     Write-Host 'Document structure problems:' -ForegroundColor Red
     $structure | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
 }
+if ($tableProblems.Count -gt 0) {
+    Write-Host 'Markdown table problems:' -ForegroundColor Red
+    $tableProblems | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+}
 
 if ($failed) {
     Write-Host ''
@@ -187,5 +268,5 @@ if ($failed) {
     exit 1
 }
 
-Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) across $($files.Count) Markdown file(s)" -ForegroundColor Green
+Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) + $tableCount table(s) across $($files.Count) Markdown file(s)" -ForegroundColor Green
 exit 0

@@ -426,7 +426,7 @@ public partial class GamePriorityViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 应用已确认的导入：备份现文件 → 按进程名合并写回 → 按新列表核对两类订阅 → 刷新页面状态。
+    /// 应用已确认的导入：备份现文件 → 按进程名合并写回 → 按新列表核对三类订阅 → 刷新页面状态。
     /// 返回值仅供确认对话框展示（null = 已写入，可关闭；非 null = 未写入及其原因）。
     /// </summary>
     public async Task<string?> ApplyImportAsync(SettingsImportPreview preview)
