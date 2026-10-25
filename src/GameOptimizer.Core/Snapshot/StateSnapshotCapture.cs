@@ -129,6 +129,8 @@ internal sealed class StateSnapshotCapture
     [
         CaptureSubscription(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName),
         CaptureSubscription(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName),
+        // FEAT-08：默认关的退出还原订阅也属于本工具拥有的系统对象；存在时如实纳入快照。
+        CaptureSubscription(KnownIdentifiers.GameExitWmiFilterName, KnownIdentifiers.GameExitWmiConsumerName),
     ];
 
     private SnapshotWmiSubscription CaptureSubscription(string filterName, string consumerName)

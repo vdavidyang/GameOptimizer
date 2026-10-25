@@ -28,7 +28,7 @@ public partial class EventsViewModel : ObservableObject
     /// <summary>一次读取并呈现的最大条数（记录文件按大小轮转，面板只取尾部）。</summary>
     public const int MaxEvents = 200;
 
-    /// <summary>结构性拒绝的"回调整体"条目（事件记录里目标为空）的呈现文本。</summary>
+    /// <summary>回调整体条目（事件记录里目标为空）的呈现文本：结构性拒绝、CFG-01 门禁与退出还原（FEAT-08）同形。</summary>
     public const string CallbackWideTarget = "（本次回调整体）";
 
     private readonly IOptimizationEventLog _eventLog;
@@ -84,11 +84,11 @@ public partial class EventsViewModel : ObservableObject
                 DescribeOperation(entry.Operation),
                 string.IsNullOrEmpty(entry.Target) ? CallbackWideTarget : entry.Target,
                 DescribeProcessId(entry.ProcessId),
-                DescribeStatus(entry.Status)));
+                DescribeResult(entry)));
         }
 
         EventSourceText = Events.Count == 0
-            ? $"{_sourcePrefix}（尚无事件记录 —— 游戏 / 反作弊进程启动并由 Worker 回调优化后才会产生）"
+            ? $"{_sourcePrefix}（尚无事件记录 —— 游戏 / 反作弊进程启动或游戏退出并由 Worker 回调后才会产生）"
             : $"{_sourcePrefix} · 最近 {Events.Count} 条（最新在前）· 逐条原因见日志页的 worker.log";
     }
 
@@ -96,8 +96,16 @@ public partial class EventsViewModel : ObservableObject
     {
         KnownIdentifiers.WorkerCommandOptimizeAntiCheat => "反作弊优化",
         KnownIdentifiers.WorkerCommandOptimizeGameAffinity => "游戏相关性",
+        KnownIdentifiers.WorkerCommandRestorePowerPlan => "游戏退出还原",
         _ => operation,
     };
+
+    /// <summary>退出还原的"成功"是"已还原电源方案"，与优化回调的"已应用"分开呈现（FEAT-08）。</summary>
+    private static string DescribeResult(OptimizationEvent entry) =>
+        entry.Operation == KnownIdentifiers.WorkerCommandRestorePowerPlan
+            && entry.Status == OperationStatus.Succeeded
+            ? "已还原"
+            : DescribeStatus(entry.Status);
 
     private string DescribeProcessId(int processId) => processId <= 0
         ? "—"

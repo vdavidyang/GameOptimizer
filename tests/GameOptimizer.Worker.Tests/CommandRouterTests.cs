@@ -4,6 +4,7 @@ using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
+using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
@@ -28,6 +29,7 @@ public sealed class CommandRouterTests
     private const string SelfCheckCommand = "selfcheck";
     private const string AntiCheatCommand = "optimize-anticheat";
     private const string GameAffinityCommand = "optimize-game-affinity";
+    private const string RestorePowerPlanCommand = "restore-power-plan";
     private const string MigrateCommand = "migrate-wmi";
     private const string UninstallCommand = "uninstall";
     private const string ExportStateCommand = "export-state";
@@ -65,6 +67,7 @@ public sealed class CommandRouterTests
     {
         Assert.Equal(KnownIdentifiers.WorkerCommandOptimizeAntiCheat, AntiCheatCommand);
         Assert.Equal(KnownIdentifiers.WorkerCommandOptimizeGameAffinity, GameAffinityCommand);
+        Assert.Equal(KnownIdentifiers.WorkerCommandRestorePowerPlan, RestorePowerPlanCommand);
     }
 
     [Theory]
@@ -72,6 +75,7 @@ public sealed class CommandRouterTests
     [InlineData(SelfCheckCommand)]
     [InlineData(AntiCheatCommand)]
     [InlineData(GameAffinityCommand)]
+    [InlineData(RestorePowerPlanCommand)]
     [InlineData(MigrateCommand)]
     [InlineData(UninstallCommand)]
     public void Run_AllowedCommands_AreRouted(string command)
@@ -402,6 +406,123 @@ public sealed class CommandRouterTests
         Assert.True(
             logger.Has(LogLevel.Information, $"{label}完成：环境支持=True，成功 0，跳过 0，失败 1"),
             string.Join(" | ", logger.Entries));
+    }
+
+    // ---- FEAT-08：游戏退出还原电源计划 ----
+
+    [Fact]
+    public void Run_RestorePowerPlan_PassesGameListThroughTheSeam()
+    {
+        var useCases = new FakeWorkerUseCases();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(useCases, RestorePowerPlanCommand));
+
+        Assert.Equal(
+            [nameof(FakeWorkerUseCases.LoadSettings), nameof(FakeWorkerUseCases.RestorePowerPlanOnGameExit)],
+            useCases.Calls);
+        var game = Assert.Single(useCases.ReceivedRestoreGames!);
+        Assert.Equal("测试游戏", game.Name);
+        Assert.Null(useCases.ReceivedGames);
+    }
+
+    /// <summary>
+    /// 退出还原只有"已还原 / 确认无需处理"是成功；安全检查失败与写入失败 → 1
+    /// （否则脚本与安装器会把"没还原"当成完成）。
+    /// </summary>
+    [Theory]
+    [InlineData(GameExitPowerPlanOutcome.Restored, 0, OperationStatus.Succeeded)]
+    [InlineData(GameExitPowerPlanOutcome.RestoredBalanced, 0, OperationStatus.Succeeded)]
+    [InlineData(GameExitPowerPlanOutcome.SkippedGameStillRunning, 0, OperationStatus.Skipped)]
+    [InlineData(GameExitPowerPlanOutcome.SkippedPlanNotActive, 0, OperationStatus.Skipped)]
+    [InlineData(GameExitPowerPlanOutcome.SkippedNoConfiguredGames, 0, OperationStatus.Skipped)]
+    [InlineData(GameExitPowerPlanOutcome.Failed, 1, OperationStatus.Failed)]
+    public void RestorePowerPlan_OutcomeMapsToExitCodeAndEvent(
+        GameExitPowerPlanOutcome outcome, int expectedExit, OperationStatus expectedStatus)
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            RestorePowerPlanResult = new GameExitPowerPlanResult(outcome, "注入的结局"),
+        };
+        var events = new FakeOptimizationEventLog();
+
+        Assert.Equal(expectedExit, Run(new CollectingLogger(), useCases, events, RestorePowerPlanCommand));
+
+        var entry = Assert.Single(events.Appended);
+        Assert.Equal(RestorePowerPlanCommand, entry.Operation);
+        Assert.Equal(string.Empty, entry.Target);
+        Assert.Equal(0, entry.ProcessId);
+        Assert.Equal(expectedStatus, entry.Status);
+    }
+
+    [Fact]
+    public void RestorePowerPlan_FailureIsLoggedAsError()
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            RestorePowerPlanResult = new(
+                GameExitPowerPlanOutcome.Failed,
+                "无法确认游戏进程 game.exe 是否已退出：拒绝访问；保持当前电源方案，未做任何写入"),
+        };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Failure, Run(logger, useCases, RestorePowerPlanCommand));
+
+        Assert.True(logger.Has(LogLevel.Error,
+            "游戏退出还原失败[Failed]：无法确认游戏进程 game.exe 是否已退出：拒绝访问；保持当前电源方案，未做任何写入"),
+            string.Join(" | ", logger.Entries));
+    }
+
+    [Fact]
+    public void RestorePowerPlan_WarningsAreLoggedWithoutChangingOutcome()
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            RestorePowerPlanResult = new(
+                GameExitPowerPlanOutcome.RestoredBalanced,
+                "原活动方案记录不可用，已回退内置“平衡”方案",
+                KnownIdentifiers.BalancedPowerPlanGuid,
+                ["读取原活动方案记录失败：注入失败（将回退内置“平衡”方案）"]),
+        };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, RestorePowerPlanCommand));
+
+        Assert.True(logger.Has(LogLevel.Warning,
+            "游戏退出还原警告：读取原活动方案记录失败：注入失败（将回退内置“平衡”方案）"),
+            string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information,
+            "游戏退出还原完成[RestoredBalanced]：原活动方案记录不可用，已回退内置“平衡”方案"),
+            string.Join(" | ", logger.Entries));
+    }
+
+    /// <summary>CFG-01：配置不可用时退出还原不调用用例、不触碰电源方案，如实失败并记一条回调整体失败事件。</summary>
+    [Fact]
+    public void RestorePowerPlan_UnusableSettings_FailsWithoutTouchingPowerPlan()
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            SettingsResult = new SettingsLoadResult
+            {
+                Settings = FakeWorkerUseCases.SampleSettings,
+                Source = SettingsSource.Defaults,
+                Outcome = SettingsLoadOutcome.Corrupt,
+                FallbackReason = "注入的配置损坏",
+            },
+        };
+        var events = new FakeOptimizationEventLog();
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Failure, Run(logger, useCases, events, RestorePowerPlanCommand));
+
+        Assert.Equal([nameof(FakeWorkerUseCases.LoadSettings)], useCases.Calls);
+        Assert.Null(useCases.ReceivedRestoreGames);
+        Assert.True(
+            logger.Has(LogLevel.Error, "游戏退出还原未执行：配置不可作为系统写入依据（配置损坏：注入的配置损坏）"),
+            string.Join(" | ", logger.Entries));
+
+        var entry = Assert.Single(events.Appended);
+        Assert.Equal(RestorePowerPlanCommand, entry.Operation);
+        Assert.Equal(OperationStatus.Failed, entry.Status);
     }
 
     [Fact]
@@ -825,6 +946,7 @@ public sealed class CommandRouterTests
     [InlineData(SelfCheckCommand, "--dry-run")]
     [InlineData(MigrateCommand, "--include-foreign")]
     [InlineData(AntiCheatCommand, "path.json")]
+    [InlineData(RestorePowerPlanCommand, "--dry-run")]
     public void Run_FixedCommands_StillRejectAnyExtraArgument(params string[] args)
     {
         var useCases = new FakeWorkerUseCases();

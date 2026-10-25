@@ -2,6 +2,7 @@ using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Snapshot;
 
@@ -25,6 +26,9 @@ internal interface IWorkerUseCases
 
     /// <summary>游戏进程 CPU 相关性即时优化。</summary>
     RuntimeOptimizationResult OptimizeGameAffinity(IReadOnlyList<GameDefinition> games);
+
+    /// <summary>已配置游戏进程全部退出时还原游戏电源计划（FEAT-08；零写入跳过也走本接缝）。</summary>
+    GameExitPowerPlanResult RestorePowerPlanOnGameExit(IReadOnlyList<GameDefinition> games);
 
     /// <summary>旧 PowerShell 订阅 → Worker 回调迁移。</summary>
     WmiMigrationResult MigrateWmi(string workerPath);

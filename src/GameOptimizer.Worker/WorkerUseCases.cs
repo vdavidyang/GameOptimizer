@@ -33,6 +33,10 @@ internal sealed class WorkerUseCases : IWorkerUseCases
     public RuntimeOptimizationResult OptimizeGameAffinity(IReadOnlyList<GameDefinition> games) =>
         new GameAffinityService(new WindowsProcessController()).OptimizeRunningGames(games);
 
+    public GameExitPowerPlanResult RestorePowerPlanOnGameExit(IReadOnlyList<GameDefinition> games) =>
+        new GameExitPowerPlanService(new WindowsProcessController(), new PowerPlanAdapter(), new PowerPlanStateStore())
+            .RestoreIfAllGamesExited(games);
+
     public WmiMigrationResult MigrateWmi(string workerPath)
     {
         var finder = new LegacyWmiSubscriptionFinder();

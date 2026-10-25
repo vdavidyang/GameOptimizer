@@ -278,6 +278,13 @@ public partial class App : Application
                     settings,
                     WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity));
             LogSubscriptionRefresh(logger, "相关性订阅", gameAffinity);
+
+            // FEAT-08：默认关的订阅核对是只读空操作；开启后若游戏列表变化，在此收敛 WQL（WMI-01 / WMI-02 同一路径）。
+            var gameExit = services.GetRequiredService<GameExitSubscriptionRefresher>()
+                .RefreshIfEnabled(
+                    settings,
+                    WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandRestorePowerPlan));
+            LogSubscriptionRefresh(logger, "游戏退出还原订阅", gameExit);
         }
         catch (Exception ex)
         {
@@ -340,6 +347,7 @@ public partial class App : Application
             settingsStore,
             sp.GetRequiredService<AntiCheatSubscriptionRefresher>(),
             sp.GetRequiredService<GameAffinitySubscriptionRefresher>(),
+            sp.GetRequiredService<GameExitSubscriptionRefresher>(),
             sp.GetRequiredService<WorkerInstallation>()));
         services.AddSingleton<GamePriorityService>();
         services.AddSingleton<RuntimeOptimizationService>();
@@ -347,6 +355,9 @@ public partial class App : Application
         services.AddSingleton<GameAffinitySubscriptionService>();
         services.AddSingleton<GameAffinitySubscriptionRefresher>();
         services.AddSingleton<AntiCheatSubscriptionRefresher>();
+        // FEAT-08：游戏退出还原订阅（独立、默认关；开启后才写 __InstanceDeletionEvent 订阅）。
+        services.AddSingleton<GameExitSubscriptionService>();
+        services.AddSingleton<GameExitSubscriptionRefresher>();
         services.AddSingleton<PowerPlanService>();
         services.AddSingleton<CrossCacheService>();
         // P5：一键全开编排（步骤进度 + 撤销）与 UI 在途操作计数（延迟窗口关闭）。

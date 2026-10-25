@@ -1,0 +1,64 @@
+using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Status;
+
+namespace GameOptimizer.Core.Optimization;
+
+/// <summary>
+/// 游戏退出还原电源计划 WMI 永久订阅用例（FEAT-08）：由当前游戏列表生成进程**退出**事件查询
+/// （<c>__InstanceDeletionEvent</c>），绑定固定命名的 filter/consumer（KnownIdentifiers），
+/// 回调经 <see cref="WorkerCallbackCommand"/> 指向 Worker 绝对路径 + 明确工作目录。
+/// 该订阅与创建事件的两条订阅彼此独立：开启 / 关闭只看本订阅的三要素，默认不存在（关闭）。
+/// 生命周期完全复用 WMI-01 事务替换与 WMI-02 完整度分派核对（见 <see cref="GameExitSubscriptionRefresher"/>）。
+/// </summary>
+public sealed class GameExitSubscriptionService
+{
+    /// <summary>空列表时"应禁用"的说明文案（结构化结局见 <see cref="WmiSubscriptionEnableResult"/>）。</summary>
+    internal const string EmptyTargetListMessage = "游戏列表为空：没有需要监控退出事件的进程，订阅应保持禁用";
+
+    private readonly IWmiSubscriptionManager _manager;
+
+    public GameExitSubscriptionService(IWmiSubscriptionManager manager) => _manager = manager;
+
+    /// <summary>
+    /// 由游戏列表构造退出事件查询（纯函数）：<see cref="Enable"/> 与刷新核对共用同一构造，
+    /// 保证"比对用的期望查询"与"实际创建的查询"不会漂移。列表为空时抛出（空列表不能生成合法 WQL）。
+    /// </summary>
+    public static string BuildQuery(IReadOnlyList<GameDefinition> games) =>
+        WmiQueryBuilder.BuildProcessDeletionQuery(
+            games.Select(g => WmiQueryBuilder.NormalizeProcessName(g.Process)));
+
+    /// <summary>
+    /// 创建（或幂等重建）游戏退出还原订阅。列表为空时返回
+    /// <see cref="WmiSubscriptionEnableOutcome.DisableRequired"/> 且**不写系统** —— 调用方应改为禁用
+    /// （WMI-02：空列表既不能生成查询，也不该留下监控已删除条目的陈旧订阅）。
+    /// </summary>
+    public WmiSubscriptionEnableResult Enable(IReadOnlyList<GameDefinition> games, WorkerCallbackCommand callback)
+    {
+        if (games.Count == 0)
+        {
+            return WmiSubscriptionEnableResult.DisableRequired(EmptyTargetListMessage);
+        }
+
+        var query = BuildQuery(games);
+        var created = _manager.Create(new WmiSubscriptionRequest
+        {
+            FilterName = KnownIdentifiers.GameExitWmiFilterName,
+            ConsumerName = KnownIdentifiers.GameExitWmiConsumerName,
+            Query = query,
+            ConsumerCommandLineTemplate = callback.CommandLine,
+            WorkingDirectory = callback.WorkingDirectory,
+        });
+
+        return created.Succeeded
+            ? WmiSubscriptionEnableResult.Success()
+            : WmiSubscriptionEnableResult.Fail(created.Error ?? "创建订阅失败", created.RestoreOutcome);
+    }
+
+    /// <summary>精确移除游戏退出还原订阅（幂等）。</summary>
+    public WmiOperationResult Disable() =>
+        _manager.Remove(KnownIdentifiers.GameExitWmiFilterName, KnownIdentifiers.GameExitWmiConsumerName);
+
+    /// <summary>读取该订阅的现网三要素状态（只读；自动优化页用它回填开关）。</summary>
+    public WmiSubscriptionState Inspect() =>
+        _manager.Inspect(KnownIdentifiers.GameExitWmiFilterName, KnownIdentifiers.GameExitWmiConsumerName);
+}

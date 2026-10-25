@@ -38,12 +38,14 @@ internal sealed class AppTestHarness
     public GamePriorityService Priorities { get; }
     public AntiCheatSubscriptionService AntiCheatSubscriptions { get; }
     public GameAffinitySubscriptionService GameAffinitySubscriptions { get; }
+    public GameExitSubscriptionService GameExitSubscriptions { get; }
     public PowerPlanService PowerPlans { get; }
     public RuntimeOptimizationService RuntimeOptimization { get; }
     public GameAffinityService GameAffinity { get; }
     public OneClickOptimizationService OneClick { get; }
     public GameAffinitySubscriptionRefresher AffinityRefresher { get; }
     public AntiCheatSubscriptionRefresher AntiCheatRefresher { get; }
+    public GameExitSubscriptionRefresher GameExitRefresher { get; }
     public SettingsTransferService Transfer { get; }
     public OptimizerStatusService StatusService { get; }
     public CrossCacheService CrossCleaner { get; }
@@ -74,17 +76,20 @@ internal sealed class AppTestHarness
         Priorities = new GamePriorityService(PriorityStore);
         AntiCheatSubscriptions = new AntiCheatSubscriptionService(WmiManager);
         GameAffinitySubscriptions = new GameAffinitySubscriptionService(WmiManager);
+        GameExitSubscriptions = new GameExitSubscriptionService(WmiManager);
         PowerPlans = new PowerPlanService(PowerPlanAdapter, PowerPlanStateStore);
         RuntimeOptimization = new RuntimeOptimizationService(Processes, SystemInformation);
         GameAffinity = new GameAffinityService(Processes);
         OneClick = new OneClickOptimizationService(AntiCheatSubscriptions, GameAffinitySubscriptions, Priorities, PowerPlans, RuntimeOptimization);
         AffinityRefresher = new GameAffinitySubscriptionRefresher(WmiManager);
         AntiCheatRefresher = new AntiCheatSubscriptionRefresher(WmiManager);
+        GameExitRefresher = new GameExitSubscriptionRefresher(WmiManager);
         Transfer = new SettingsTransferService(
             SettingsStore.FilePath,
             SettingsStore,
             AntiCheatRefresher,
             AffinityRefresher,
+            GameExitRefresher,
             new WorkerInstallation(WorkerExePath));
         StatusService = new OptimizerStatusService(WmiManager, PowerPlanInspector, PriorityStore, SettingsStore);
         CrossCleaner = new CrossCacheService(Prober, Scanner);
@@ -102,8 +107,9 @@ internal sealed class AppTestHarness
         new(StatusService, NullLogger<StatusViewModel>.Instance);
 
     public AutoOptimizeViewModel CreateAutoOptimizeViewModel() =>
-        new(StatusService, SettingsService, AntiCheatSubscriptions, GameAffinitySubscriptions, PowerPlans,
-            RuntimeOptimization, GameAffinity, OneClick, Worker, Tracker, NullLogger<AutoOptimizeViewModel>.Instance);
+        new(StatusService, SettingsService, AntiCheatSubscriptions, GameAffinitySubscriptions, GameExitSubscriptions,
+            PowerPlans, RuntimeOptimization, GameAffinity, OneClick, Worker, Tracker,
+            NullLogger<AutoOptimizeViewModel>.Instance);
 
     public GamePriorityViewModel CreateGamePriorityViewModel() =>
         new(StatusService, SettingsService, Priorities, AffinityRefresher, AntiCheatRefresher, Transfer, Worker,

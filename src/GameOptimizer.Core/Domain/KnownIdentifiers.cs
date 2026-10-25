@@ -18,6 +18,12 @@ public static class KnownIdentifiers
     /// <summary>游戏进程 CPU 相关性：CommandLineEventConsumer 名称。</summary>
     public const string GameAffinityWmiConsumerName = "GameAffinityOptimizerConsumer";
 
+    /// <summary>游戏退出还原电源计划（FEAT-08）：__EventFilter 名称。</summary>
+    public const string GameExitWmiFilterName = "GameProcessExited";
+
+    /// <summary>游戏退出还原电源计划（FEAT-08）：CommandLineEventConsumer 名称。</summary>
+    public const string GameExitWmiConsumerName = "GameExitPowerPlanRestoreConsumer";
+
     /// <summary>
     /// 游戏专用电源计划的标准显示名称：**只用于创建 / 改回标准名称 / 同名冲突提示**。
     /// 方案识别一律按 <see cref="GamePowerPlanGuid"/>（PWR-01）—— 用户改名或系统语言变化不能让本工具方案"消失"。
@@ -44,6 +50,9 @@ public static class KnownIdentifiers
 
     /// <summary>Worker 回调命令：游戏进程 CPU 相关性优化（对齐旧版 -GameAffinity -Silent 回调）。</summary>
     public const string WorkerCommandOptimizeGameAffinity = "optimize-game-affinity";
+
+    /// <summary>Worker 回调命令：已配置游戏进程全部退出时还原游戏电源计划（FEAT-08）。</summary>
+    public const string WorkerCommandRestorePowerPlan = "restore-power-plan";
 
     /// <summary>
     /// App 单实例互斥量（LIFECYCLE-01）：<c>Global\</c> 命名空间，同一台机器上只允许一个交互式实例。

@@ -27,6 +27,8 @@ public sealed partial class OneClickStepItem : ObservableObject
 /// 自动优化页 ViewModel（P5）：三个开关展示从系统读取的真实状态（加载中禁用并显示"检测中…"，
 /// 回填不触发修改）；一键全开逐步展示进度与成功/失败，失败不计为成功且提供"撤销已应用步骤"
 /// 恢复入口；全部耗时操作经 Task.Run 异步执行，操作期间通过 UiBusyTracker 延迟窗口关闭。
+/// FEAT-08：第四个开关「游戏退出还原」独立于其余开关（默认关，只在订阅存在时才生效），
+/// 其状态直接取自订阅三要素 —— 它没有"创建电源计划"的前置条件。
 /// 系统访问全部经由 Core 用例，不触碰注册表/WMI。
 /// </summary>
 public partial class AutoOptimizeViewModel : ObservableObject
@@ -35,6 +37,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
     private readonly GameSettingsService _settingsService;
     private readonly AntiCheatSubscriptionService _antiCheatSubscriptions;
     private readonly GameAffinitySubscriptionService _gameAffinitySubscriptions;
+    private readonly GameExitSubscriptionService _gameExitSubscriptions;
     private readonly PowerPlanService _powerPlans;
     private readonly RuntimeOptimizationService _runtimeOptimization;
     private readonly GameAffinityService _gameAffinity;
@@ -51,6 +54,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
         GameSettingsService settingsService,
         AntiCheatSubscriptionService antiCheatSubscriptions,
         GameAffinitySubscriptionService gameAffinitySubscriptions,
+        GameExitSubscriptionService gameExitSubscriptions,
         PowerPlanService powerPlans,
         RuntimeOptimizationService runtimeOptimization,
         GameAffinityService gameAffinity,
@@ -63,6 +67,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
         _settingsService = settingsService;
         _antiCheatSubscriptions = antiCheatSubscriptions;
         _gameAffinitySubscriptions = gameAffinitySubscriptions;
+        _gameExitSubscriptions = gameExitSubscriptions;
         _powerPlans = powerPlans;
         _runtimeOptimization = runtimeOptimization;
         _gameAffinity = gameAffinity;
@@ -91,6 +96,10 @@ public partial class AutoOptimizeViewModel : ObservableObject
     [ObservableProperty]
     public partial bool PowerPlanOn { get; set; }
 
+    /// <summary>FEAT-08：游戏退出还原订阅是否存在（默认关）。</summary>
+    [ObservableProperty]
+    public partial bool GameExitOn { get; set; }
+
     [ObservableProperty]
     public partial string AntiCheatDetail { get; set; } = "检测中…";
 
@@ -99,6 +108,9 @@ public partial class AutoOptimizeViewModel : ObservableObject
 
     [ObservableProperty]
     public partial string PowerPlanDetail { get; set; } = "检测中…";
+
+    [ObservableProperty]
+    public partial string GameExitDetail { get; set; } = "检测中…";
 
     /// <summary>最近一次操作的用户可读结果（供页面提示条展示）。</summary>
     [ObservableProperty]
@@ -134,14 +146,18 @@ public partial class AutoOptimizeViewModel : ObservableObject
     private async Task RefreshStatesCoreAsync()
     {
         var status = await Task.Run(() => _statusService.GetStatus(new StatusRequest { IncludeGamePriorities = false }));
+        // FEAT-08 的订阅不在状态聚合内（默认关、独立生命周期），直接读它的三要素；只读，零写入。
+        var gameExit = await Task.Run(() => _gameExitSubscriptions.Inspect());
 
         AntiCheatOn = status.AntiCheatWmi.IsComplete;
         GameAffinityOn = status.GameAffinityWmi.IsComplete;
         PowerPlanOn = status.PowerPlan.QuerySucceeded && status.PowerPlan.Exists && status.PowerPlan.IsActive == true;
+        GameExitOn = gameExit.IsComplete;
 
         AntiCheatDetail = ViewModelText.WmiSubscriptionDetail(status.AntiCheatWmi);
         GameAffinityDetail = ViewModelText.WmiSubscriptionDetail(status.GameAffinityWmi);
         PowerPlanDetail = DescribePowerPlan(status.PowerPlan);
+        GameExitDetail = ViewModelText.WmiSubscriptionDetail(gameExit);
 
         StatesKnown = true;
     }
@@ -157,6 +173,10 @@ public partial class AutoOptimizeViewModel : ObservableObject
     public void ApplyPowerPlanToggle(bool enabled) =>
         DispatchToggle(enabled, PowerPlanOn, "游戏专用电源计划", () => TogglePowerPlanCoreAsync(enabled));
 
+    /// <summary>FEAT-08：游戏退出还原开关（独于其余订阅；默认关，开启后才写入退出事件订阅）。</summary>
+    public void ApplyGameExitToggle(bool enabled) =>
+        DispatchToggle(enabled, GameExitOn, "游戏退出还原电源计划", () => ToggleGameExitCoreAsync(enabled));
+
     private void DispatchToggle(bool enabled, bool knownState, string displayName, Func<Task> operation)
     {
         if (!CanToggle || enabled == knownState)
@@ -165,6 +185,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
             OnPropertyChanged(nameof(AntiCheatOn));
             OnPropertyChanged(nameof(GameAffinityOn));
             OnPropertyChanged(nameof(PowerPlanOn));
+            OnPropertyChanged(nameof(GameExitOn));
             return;
         }
 
@@ -213,6 +234,30 @@ public partial class AutoOptimizeViewModel : ObservableObject
         }
 
         SetOutcome("开启游戏相关性自动优化订阅", result.Succeeded, result.Error ?? "订阅三要素已确认完整");
+    }
+
+    /// <summary>
+    /// FEAT-08：开关游戏退出还原订阅。开启时按当前游戏列表写 <c>__InstanceDeletionEvent</c> 订阅；
+    /// 列表为空时与其余订阅同一口径（空列表拼不出合法查询 → 顺手收敛并如实提示，不谎报已开启）。
+    /// </summary>
+    private async Task ToggleGameExitCoreAsync(bool enable)
+    {
+        if (!enable)
+        {
+            var disabled = await Task.Run(() => _gameExitSubscriptions.Disable());
+            SetOutcome("关闭游戏退出还原电源计划", disabled.Succeeded, disabled.Error ?? "订阅已移除");
+            return;
+        }
+
+        var result = await Task.Run(() => _gameExitSubscriptions.Enable(
+            LoadSettings().Games, BuildCallback(KnownIdentifiers.WorkerCommandRestorePowerPlan)));
+        if (result.RequiresDisable)
+        {
+            await DisableEmptyTargetSubscriptionAsync("游戏退出还原电源计划", result, () => _gameExitSubscriptions.Disable());
+            return;
+        }
+
+        SetOutcome("开启游戏退出还原电源计划", result.Succeeded, result.Error ?? "订阅三要素已确认完整");
     }
 
     /// <summary>

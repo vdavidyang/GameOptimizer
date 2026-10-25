@@ -84,6 +84,25 @@
                 </Grid>
             </Border>
 
+            <!-- 游戏退出还原电源计划（FEAT-08）：独立于上面两条订阅，默认关；开启后才存在退出事件订阅 -->
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="2">
+                        <TextBlock Text="游戏退出自动还原电源计划（WMI 退出事件订阅）" Style="{StaticResource AppCardTitleStyle}" />
+                        <TextBlock Text="{x:Bind ViewModel.GameExitDetail, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.GameExitOn, Mode=OneWay}"
+                                  IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
+                                  OnContent="已开启" OffContent="未开启" Margin="0,-8,0,-8"
+                                  Toggled="OnGameExitToggled" />
+                </Grid>
+            </Border>
+
             <!-- 立即优化 -->
             <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>

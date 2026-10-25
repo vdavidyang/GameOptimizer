@@ -57,4 +57,38 @@ public sealed class WmiQueryBuilderTests
         Assert.Equal("SGuard64.exe", WmiQueryBuilder.NormalizeProcessName("SGuard64.exe"));
         Assert.Equal("GAME.EXE", WmiQueryBuilder.NormalizeProcessName("GAME.EXE"));
     }
+
+    /// <summary>
+    /// FEAT-08：退出事件查询与创建事件共用同一套名称条件，但事件类换成
+    /// <c>__InstanceDeletionEvent</c>，且轮询间隔取保守的 10 秒（计划 §9：不接受高频轮询）。
+    /// </summary>
+    [Fact]
+    public void BuildDeletion_MultipleNames_UsesDeletionEventAndConservativeInterval()
+    {
+        var query = WmiQueryBuilder.BuildProcessDeletionQuery(["Game1.exe", "Game2.exe"]);
+
+        Assert.Equal(
+            "SELECT * FROM __InstanceDeletionEvent WITHIN 10\n"
+            + "WHERE TargetInstance ISA 'Win32_Process'\n"
+            + "AND (TargetInstance.Name = 'Game1.exe' OR TargetInstance.Name = 'Game2.exe')",
+            query);
+    }
+
+    [Fact]
+    public void BuildDeletion_QuoteInName_Escaped()
+    {
+        var query = WmiQueryBuilder.BuildProcessDeletionQuery(["evil'name.exe"]);
+
+        Assert.Contains("TargetInstance.Name = 'evil''name.exe'", query);
+    }
+
+    /// <summary>与创建事件同一口径：空集合会拼出永不触发的订阅，必须明确拒绝。</summary>
+    [Fact]
+    public void BuildDeletion_EmptyCollection_ThrowsWithoutQuery()
+    {
+        var error = Assert.Throws<ArgumentException>(() => WmiQueryBuilder.BuildProcessDeletionQuery([]));
+
+        Assert.Contains("进程列表为空", error.Message);
+        Assert.DoesNotContain("AND (", error.Message);
+    }
 }
