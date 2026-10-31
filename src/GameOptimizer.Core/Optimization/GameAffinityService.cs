@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Settings;
 
 namespace GameOptimizer.Core.Optimization;
 
@@ -26,6 +27,13 @@ public sealed class GameAffinityService
 
         foreach (var game in games)
         {
+            // SEC-05 纵深防御：手工编辑 games.json 留下的受保护进程 / 路径形态进程名，也绝不调整其亲和性。
+            if (ProcessTargetPolicy.DescribeRejection(game.Process) is { } rejection)
+            {
+                items.Add(new ProcessOptimizationResult(game.Name, 0, Operations.OperationStatus.Failed, rejection));
+                continue;
+            }
+
             var processName = RuntimeOptimizationService.StripExeSuffix(game.Process);
             IReadOnlyList<RunningProcess> running;
             try

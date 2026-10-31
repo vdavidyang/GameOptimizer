@@ -93,6 +93,47 @@ public sealed class GameExitSubscriptionServiceTests
         Assert.Null(manager.LastRequest);
     }
 
+    /// <summary>SEC-05：退出事件查询同样不得监控受保护进程 / 路径形态进程名。</summary>
+    [Fact]
+    public void Enable_OnlyProtectedTargets_RequiresDisableWithoutCreate()
+    {
+        var manager = new FakeManager();
+        var service = new GameExitSubscriptionService(manager);
+
+        var result = service.Enable([
+            new GameDefinition { Name = "注入的登录进程", Process = "lsass.exe" },
+            new GameDefinition { Name = "路径形态", Process = @"C:\Games\evil.exe" },
+        ], Callback());
+
+        Assert.Equal(WmiSubscriptionEnableOutcome.DisableRequired, result.Outcome);
+        Assert.Contains("没有可监控的目标", result.Message);
+        Assert.Contains("lsass.exe", result.Message);
+        Assert.Null(manager.LastRequest);
+    }
+
+    [Fact]
+    public void BuildExpectedQuery_FiltersProtectedTargets()
+    {
+        var query = GameExitSubscriptionService.BuildExpectedQuery([
+            new GameDefinition { Name = "安全游戏", Process = "game1.exe" },
+            new GameDefinition { Name = "注入的登录进程", Process = "lsass.exe" },
+        ]);
+
+        Assert.StartsWith("SELECT * FROM __InstanceDeletionEvent", query, StringComparison.Ordinal);
+        Assert.Contains("TargetInstance.Name = 'game1.exe'", query);
+        Assert.DoesNotContain("lsass", query, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void BuildExpectedQuery_OnlyProtectedTargets_ReturnsEmpty()
+    {
+        var query = GameExitSubscriptionService.BuildExpectedQuery([
+            new GameDefinition { Name = "注入", Process = "csrss.exe" },
+        ]);
+
+        Assert.Equal(string.Empty, query);
+    }
+
     [Fact]
     public void Enable_ManagerFailure_PropagatesRestoreOutcome()
     {

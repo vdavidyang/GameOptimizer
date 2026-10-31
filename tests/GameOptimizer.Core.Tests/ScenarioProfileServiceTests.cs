@@ -401,6 +401,64 @@ public sealed class ScenarioProfileServiceTests : IDisposable
         Assert.Contains(result.Steps, step => step.Status == OperationStatus.Skipped && step.Message!.Contains("为空"));
     }
 
+    /// <summary>SEC-05：档案配置里的受保护 / 路径形态条目在写回前过滤，其余条目照常应用。</summary>
+    [Fact]
+    public void SwitchTo_ProfileWithProtectedEntries_FiltersBeforeWriting()
+    {
+        var target = new ScenarioProfile
+        {
+            Id = "p-mixed",
+            Name = "混合档",
+            Switches = new ScenarioProfileSwitches(),
+            Settings = new OptimizerSettings
+            {
+                Games =
+                [
+                    new GameDefinition { Name = "登录进程", Process = "lsass.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+                    new GameDefinition { Name = "安全游戏", Process = "safe.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+                ],
+                AntiCheat = [new AntiCheatDefinition { Name = "服务宿主", Process = "svchost", Priority = AntiCheatPriority.Idle }],
+            },
+        };
+        _profiles.Catalog = new ScenarioProfileCatalog { Profiles = [target] };
+
+        var result = CreateService().SwitchTo("p-mixed");
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(1, _settings.SaveCalls);
+        Assert.Equal("safe.exe", Assert.Single(_settings.Current.Games).Process);
+        Assert.Empty(_settings.Current.AntiCheat);
+        var settingsStep = Assert.Single(result.Steps, step => step.Target == "机器级配置（games.json）");
+        Assert.Contains("已过滤", settingsStep.Message);
+    }
+
+    /// <summary>SEC-05：档案配置全部不得写入时拒绝切换，不保存上一档、不写系统。</summary>
+    [Fact]
+    public void SwitchTo_ProfileWithOnlyProtectedEntries_RefusesWithoutAnyWrite()
+    {
+        var target = new ScenarioProfile
+        {
+            Id = "p-protected",
+            Name = "仅受保护",
+            Switches = new ScenarioProfileSwitches { AntiCheatSubscription = true },
+            Settings = new OptimizerSettings
+            {
+                Games = [new GameDefinition { Name = "登录进程", Process = "lsass.exe", Cpu = CpuPriority.High, Io = IoPriority.High }],
+                AntiCheat = [new AntiCheatDefinition { Name = "服务宿主", Process = "svchost", Priority = AntiCheatPriority.Idle }],
+            },
+        };
+        _profiles.Catalog = new ScenarioProfileCatalog { Profiles = [target] };
+
+        var result = CreateService().SwitchTo("p-protected");
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("全部不得写入", result.Error);
+        Assert.Equal(0, _settings.SaveCalls);
+        Assert.Equal(0, _profiles.SaveCalls);
+        Assert.Empty(_wmi.Requests);
+        Assert.Empty(_wmi.Removed);
+    }
+
     [Fact]
     public void SwitchTo_UnusableProfileFile_RefusesBeforeAnySystemWrite()
     {

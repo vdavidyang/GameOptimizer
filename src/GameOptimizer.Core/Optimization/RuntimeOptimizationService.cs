@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Settings;
 
 namespace GameOptimizer.Core.Optimization;
 
@@ -59,6 +60,13 @@ public sealed class RuntimeOptimizationService
 
         foreach (var target in targets)
         {
+            // SEC-05 纵深防御：手工编辑 games.json 留下的受保护进程 / 路径形态进程名，也绝不调整其优先级与亲和性。
+            if (ProcessTargetPolicy.DescribeRejection(target.Process) is { } rejection)
+            {
+                items.Add(new ProcessOptimizationResult(target.Name, 0, Operations.OperationStatus.Failed, rejection));
+                continue;
+            }
+
             var processName = StripExeSuffix(target.Process);
             IReadOnlyList<RunningProcess> running;
             try

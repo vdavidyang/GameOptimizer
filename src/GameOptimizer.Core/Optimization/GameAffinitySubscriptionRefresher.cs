@@ -51,11 +51,11 @@ public sealed class GameAffinitySubscriptionRefresher
         }
 
         var service = new GameAffinitySubscriptionService(_manager);
+        // SEC-05：核对口径与 Enable 一致 —— 受保护进程 / 不合法进程名不进入期望查询，全部被过滤时按空列表禁用。
         return WmiSubscriptionReconciler.Reconcile(
             state,
-            games.Count,
-            // 空列表没有合法查询（WmiQueryBuilder 明确拒绝），此时该参数不参与判定。
-            games.Count == 0 ? string.Empty : GameAffinitySubscriptionService.BuildQuery(games),
+            GameAffinitySubscriptionService.SelectTargets(games).Count,
+            GameAffinitySubscriptionService.BuildExpectedQuery(games),
             callback.CommandLine,
             Subject,
             enable: () => service.Enable(games, callback),

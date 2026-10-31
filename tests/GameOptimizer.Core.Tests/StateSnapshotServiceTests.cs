@@ -851,6 +851,96 @@ public sealed class StateSnapshotServiceTests : IDisposable
         }
     }
 
+    /// <summary>SEC-05：手工编辑进快照的受保护 / 路径形态条目不得经恢复写回机器级配置。</summary>
+    [Fact]
+    public void Restore_Settings_ProtectedEntriesAreFilteredBeforeWriteBack()
+    {
+        var rig = CreateRig();
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            Settings = new SnapshotSettingsSection
+            {
+                Outcome = SettingsLoadOutcome.Ok,
+                Content = """
+                    {"schemaVersion":1,
+                     "games":[
+                       {"Name":"登录进程","Process":"lsass.exe","Cpu":3,"Io":3},
+                       {"Name":"安全游戏","Process":"safe.exe","Cpu":3,"Io":3}],
+                     "antiCheat":[{"Name":"服务宿主","Process":"svchost","Priority":"Idle"}]}
+                    """,
+            },
+        };
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        var item = Assert.Single(result.Items, i => i.Target == SettingsTarget);
+        Assert.Equal(StateRestoreItemStatus.Executed, item.Status);
+        Assert.Contains("已过滤", item.Detail);
+        Assert.Equal(1, rig.SettingsStore.SaveCalls);
+        Assert.NotNull(rig.SettingsStore.Saved);
+        Assert.Equal("safe.exe", Assert.Single(rig.SettingsStore.Saved.Games).Process);
+        Assert.Empty(rig.SettingsStore.Saved.AntiCheat);
+    }
+
+    /// <summary>SEC-05：快照配置全部不可写入时跳过，现网配置保持原样。</summary>
+    [Fact]
+    public void Restore_Settings_OnlyProtectedEntries_LeavesConfigUntouched()
+    {
+        var rig = CreateRig();
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            Settings = new SnapshotSettingsSection
+            {
+                Outcome = SettingsLoadOutcome.Ok,
+                Content = """
+                    {"schemaVersion":1,
+                     "games":[{"Name":"登录进程","Process":"lsass.exe","Cpu":3,"Io":3}],
+                     "antiCheat":[{"Name":"服务宿主","Process":"svchost","Priority":"Idle"}]}
+                    """,
+            },
+        };
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        var item = Assert.Single(result.Items, i => i.Target == SettingsTarget);
+        Assert.Equal(StateRestoreItemStatus.Skipped, item.Status);
+        Assert.Contains("全部不得写入", item.Detail);
+        Assert.Equal(0, rig.SettingsStore.SaveCalls);
+        Assert.Null(rig.SettingsStore.Saved);
+    }
+
+    /// <summary>SEC-05：快照记录的受保护进程 IFEO 值不得写回（移除分支不受影响）。</summary>
+    [Fact]
+    public void Restore_Ifeo_ProtectedProcess_IsSkippedWithoutWriting()
+    {
+        var rig = CreateRig();
+        var snapshot = new StateSnapshot
+        {
+            CreatedAt = DateTimeOffset.Now,
+            Ifeo =
+            [
+                new SnapshotIfeoEntry
+                {
+                    Process = "lsass.exe",
+                    CpuPresent = true,
+                    IoPresent = true,
+                    CpuValue = (int)CpuPriority.High,
+                    IoValue = (int)IoPriority.High,
+                    OwnedBackup = true,
+                },
+            ],
+        };
+
+        var result = rig.Service.Restore(snapshot, new StateRestoreOptions());
+
+        var item = Assert.Single(result.Items, i => i.Target == "lsass.exe");
+        Assert.Equal(StateRestoreItemStatus.Skipped, item.Status);
+        Assert.Contains("不得按快照写入", item.Detail);
+        Assert.Empty(rig.Ifeo.SetCalls);
+    }
+
     // ---- 恢复：失败隔离 ----
 
     [Fact]

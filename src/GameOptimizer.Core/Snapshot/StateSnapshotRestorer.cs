@@ -82,16 +82,27 @@ internal sealed class StateSnapshotRestorer
                 return;
             }
 
-            if (options.DryRun)
-            {
-                items.Add(StateRestoreItemResult.Planned(SettingsTarget, "将按快照内容写回 games.json（现有文件先备份）"));
-                return;
-            }
-
             var (settings, invalidCount, parseError) = SnapshotSettingsContent.Parse(section.Content);
             if (settings is null)
             {
                 items.Add(StateRestoreItemResult.Fail(SettingsTarget, $"快照中的配置内容无法解析：{parseError}"));
+                return;
+            }
+
+            // SEC-05：快照配置同样经共享准入策略过滤 —— 手工编辑进快照的受保护进程不能经恢复写回机器级配置。
+            var (filtered, rejected) = ProcessTargetPolicy.FilterSettings(settings);
+            if (rejected.Count > 0 && filtered.Games.Count == 0 && filtered.AntiCheat.Count == 0)
+            {
+                items.Add(StateRestoreItemResult.Skipped(
+                    SettingsTarget,
+                    $"快照配置的条目全部不得写入（{string.Join("、", rejected)}），未写回（现网配置保持不变）"));
+                return;
+            }
+
+            var rejectedNote = rejected.Count > 0 ? $"；{rejected.Count} 个不得写入的条目已过滤：{string.Join("、", rejected)}" : string.Empty;
+            if (options.DryRun)
+            {
+                items.Add(StateRestoreItemResult.Planned(SettingsTarget, $"将按快照内容写回 games.json（现有文件先备份）{rejectedNote}"));
                 return;
             }
 
@@ -103,7 +114,7 @@ internal sealed class StateSnapshotRestorer
                 return;
             }
 
-            var save = _settingsStore.Save(settings);
+            var save = _settingsStore.Save(filtered);
             if (!save.Succeeded)
             {
                 items.Add(StateRestoreItemResult.Fail(SettingsTarget, $"写回机器级配置失败（当前配置未修改）：{save.Error}"));
@@ -112,7 +123,7 @@ internal sealed class StateSnapshotRestorer
 
             var backupNote = backup.Path is null ? "（快照时不存在 games.json，无备份可回退）" : $"（原文件已备份为 {backup.Path}）";
             var invalidNote = invalidCount > 0 ? $"；{invalidCount} 个无效条目被跳过" : string.Empty;
-            items.Add(StateRestoreItemResult.Executed(SettingsTarget, $"已按快照写回配置{backupNote}{invalidNote}"));
+            items.Add(StateRestoreItemResult.Executed(SettingsTarget, $"已按快照写回配置{backupNote}{invalidNote}{rejectedNote}"));
         }
         catch (Exception ex)
         {
@@ -139,6 +150,13 @@ internal sealed class StateSnapshotRestorer
 
             if (entry.HasCompleteValues)
             {
+                // SEC-05：受保护进程 / 路径形态进程名绝不按快照写入 IFEO（移除分支不受影响：恢复原状不是新增写入面）。
+                if (ProcessTargetPolicy.DescribeRejection(entry.Process) is { } rejection)
+                {
+                    items.Add(StateRestoreItemResult.Skipped(entry.Process, $"不得按快照写入该进程的 IFEO 优先级：{rejection}"));
+                    return;
+                }
+
                 if (!entry.OwnedBackup && !options.IncludeForeign)
                 {
                     items.Add(StateRestoreItemResult.Skipped(

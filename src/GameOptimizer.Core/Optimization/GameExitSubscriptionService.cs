@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
 
 namespace GameOptimizer.Core.Optimization;
@@ -28,9 +29,27 @@ public sealed class GameExitSubscriptionService
             games.Select(g => WmiQueryBuilder.NormalizeProcessName(g.Process)));
 
     /// <summary>
+    /// 只保留可作为监控目标的条目（SEC-05 运行时纵深防御）：受保护进程与路径形态进程名不进入 WQL，
+    /// 手工编辑 <c>games.json</c> 留下的条目在运行时同样被过滤。
+    /// </summary>
+    public static IReadOnlyList<GameDefinition> SelectTargets(IReadOnlyList<GameDefinition> games) =>
+        games.Where(g => ProcessTargetPolicy.IsEligibleTarget(g.Process)).ToList();
+
+    /// <summary>
+    /// 期望查询（诊断 / 修复 / 核对共用）：没有可监控目标时返回空查询（订阅应不存在），
+    /// 否则按可监控目标生成 —— 与 <see cref="Enable"/> 实际创建的查询同一口径，比对不会漂移。
+    /// </summary>
+    public static string BuildExpectedQuery(IReadOnlyList<GameDefinition> games)
+    {
+        var eligible = SelectTargets(games);
+        return eligible.Count == 0 ? string.Empty : BuildQuery(eligible);
+    }
+
+    /// <summary>
     /// 创建（或幂等重建）游戏退出还原订阅。列表为空时返回
     /// <see cref="WmiSubscriptionEnableOutcome.DisableRequired"/> 且**不写系统** —— 调用方应改为禁用
     /// （WMI-02：空列表既不能生成查询，也不该留下监控已删除条目的陈旧订阅）。
+    /// 列表非空但条目全部被准入策略过滤时同样返回应禁用（SEC-05：受保护进程绝不成为监控目标）。
     /// </summary>
     public WmiSubscriptionEnableResult Enable(IReadOnlyList<GameDefinition> games, WorkerCallbackCommand callback)
     {
@@ -39,7 +58,14 @@ public sealed class GameExitSubscriptionService
             return WmiSubscriptionEnableResult.DisableRequired(EmptyTargetListMessage);
         }
 
-        var query = BuildQuery(games);
+        var eligible = SelectTargets(games);
+        if (eligible.Count == 0)
+        {
+            return WmiSubscriptionEnableResult.DisableRequired(
+                ProcessTargetPolicy.DescribeNoEligibleTargets("游戏列表", games.Select(g => g.Process)));
+        }
+
+        var query = BuildQuery(eligible);
         var created = _manager.Create(new WmiSubscriptionRequest
         {
             FilterName = KnownIdentifiers.GameExitWmiFilterName,

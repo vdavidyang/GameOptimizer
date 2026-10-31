@@ -257,6 +257,40 @@ public sealed class SettingsTransferServiceTests : IDisposable
         Assert.Equal(CpuPriority.High, preview.Candidate.Games[0].Cpu);
     }
 
+    /// <summary>SEC-05：导入预览与新增 / 编辑同一套准入 —— 受保护进程与路径形态进程名失败且不进候选。</summary>
+    [Fact]
+    public void PreviewImport_ProtectedAndPathEntries_FailedAndExcludedFromCandidate()
+    {
+        WriteImportFile("""
+            {"schemaVersion":1,
+             "games":[
+               {"Name":"注入登录进程","Process":"lsass.exe","Cpu":3,"Io":3},
+               {"Name":"路径形态","Process":"C:\\Games\\evil.exe","Cpu":3,"Io":3},
+               {"Name":"安全游戏","Process":"safe.exe","Cpu":3,"Io":3}],
+             "antiCheat":[{"Name":"注入服务控制","Process":"svchost","Priority":"Idle"}]}
+            """);
+
+        var preview = _service.PreviewImport(_importPath);
+
+        Assert.True(preview.Succeeded);
+        Assert.Equal(3, preview.InvalidCount);
+        Assert.Equal(1, preview.AddedCount);
+        Assert.Contains("关键系统进程", preview.Items.Items[0].Message);
+        Assert.Contains("进程名不合法", preview.Items.Items[1].Message);
+        Assert.Contains("关键系统进程", preview.Items.Items[3].Message);
+        Assert.Equal(["safe.exe"], preview.Candidate.Games.Select(g => g.Process));
+        Assert.Empty(preview.Candidate.AntiCheat);
+
+        // 应用同一份预览：机器级配置只写入安全条目，受保护进程不落盘。
+        var applied = _service.ApplyImport(preview);
+        Assert.True(applied.Performed, applied.Reason);
+        Assert.Equal(1, applied.AddedCount);
+        var saved = new JsonGameSettingsStore(_settingsPath).Load();
+        Assert.Contains(saved.Settings.Games, g => g.Process == "safe.exe");
+        Assert.DoesNotContain(saved.Settings.Games, g => string.Equals(g.Process, "lsass.exe", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(saved.Settings.AntiCheat, a => string.Equals(a.Process, "svchost", StringComparison.OrdinalIgnoreCase));
+    }
+
     [Fact]
     public void PreviewImport_MissingSegments_YieldEmptyDiff()
     {

@@ -27,6 +27,11 @@ public sealed class GameSettingsService
             return SettingsSaveResult.Fail(InvalidGameMessage);
         }
 
+        if (ProcessTargetPolicy.DescribeRejection(game.Process) is { } rejection)
+        {
+            return SettingsSaveResult.Fail(rejection);
+        }
+
         return UpdateCurrent(settings =>
         {
             if (HasProcess(settings.Games, game.Process))
@@ -45,6 +50,11 @@ public sealed class GameSettingsService
         if (!GameSettingsValidator.IsValid(antiCheat))
         {
             return SettingsSaveResult.Fail(InvalidAntiCheatMessage);
+        }
+
+        if (ProcessTargetPolicy.DescribeRejection(antiCheat.Process) is { } rejection)
+        {
+            return SettingsSaveResult.Fail(rejection);
         }
 
         return UpdateCurrent(settings =>
@@ -107,6 +117,11 @@ public sealed class GameSettingsService
             return OperationItemResult.Failure(target, InvalidGameMessage);
         }
 
+        if (ProcessTargetPolicy.DescribeRejection(game.Process) is { } rejection)
+        {
+            return OperationItemResult.Failure(target, rejection);
+        }
+
         if (HasProcess(settings.Games, game.Process))
         {
             return OperationItemResult.Skipped(target, $"已存在相同进程名的游戏条目：{game.Process}");
@@ -125,6 +140,11 @@ public sealed class GameSettingsService
             return OperationItemResult.Failure(target, InvalidAntiCheatMessage);
         }
 
+        if (ProcessTargetPolicy.DescribeRejection(antiCheat.Process) is { } rejection)
+        {
+            return OperationItemResult.Failure(target, rejection);
+        }
+
         if (HasProcess(settings.AntiCheat, antiCheat.Process))
         {
             return OperationItemResult.Skipped(target, $"已存在相同进程名的反作弊条目：{antiCheat.Process}");
@@ -140,6 +160,11 @@ public sealed class GameSettingsService
         if (!GameSettingsValidator.IsValid(updated))
         {
             return SettingsSaveResult.Fail(InvalidGameMessage);
+        }
+
+        if (ProcessTargetPolicy.DescribeRejection(updated.Process) is { } rejection)
+        {
+            return SettingsSaveResult.Fail(rejection);
         }
 
         return UpdateCurrent(settings =>

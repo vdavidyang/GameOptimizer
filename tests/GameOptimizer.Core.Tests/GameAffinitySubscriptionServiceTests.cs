@@ -98,6 +98,47 @@ public sealed class GameAffinitySubscriptionServiceTests
         Assert.Null(manager.LastRequest);
     }
 
+    /// <summary>SEC-05：列表非空但全部是受保护进程 / 路径形态进程名时，不得生成监控它们的 WQL。</summary>
+    [Fact]
+    public void Enable_OnlyProtectedTargets_RequiresDisableWithoutCreate()
+    {
+        var manager = new FakeManager();
+        var service = new GameAffinitySubscriptionService(manager);
+
+        var result = service.Enable([
+            new GameDefinition { Name = "注入的登录进程", Process = "lsass.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+            new GameDefinition { Name = "路径形态", Process = @"C:\Games\evil.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+        ], Callback());
+
+        Assert.Equal(WmiSubscriptionEnableOutcome.DisableRequired, result.Outcome);
+        Assert.Contains("没有可监控的目标", result.Message);
+        Assert.Contains("lsass.exe", result.Message);
+        Assert.Null(manager.LastRequest);
+    }
+
+    /// <summary>SEC-05：手工编辑 games.json 留下的受保护条目在运行时生成查询前被过滤（纵深防御）。</summary>
+    [Fact]
+    public void BuildExpectedQuery_FiltersProtectedTargets()
+    {
+        var query = GameAffinitySubscriptionService.BuildExpectedQuery([
+            new GameDefinition { Name = "安全游戏", Process = "game1.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+            new GameDefinition { Name = "注入的登录进程", Process = "lsass.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+        ]);
+
+        Assert.Contains("TargetInstance.Name = 'game1.exe'", query);
+        Assert.DoesNotContain("lsass", query, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void BuildExpectedQuery_OnlyProtectedTargets_ReturnsEmpty()
+    {
+        var query = GameAffinitySubscriptionService.BuildExpectedQuery([
+            new GameDefinition { Name = "注入", Process = "winlogon.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+        ]);
+
+        Assert.Equal(string.Empty, query);
+    }
+
     [Fact]
     public void Enable_ManagerFailure_Propagates()
     {

@@ -79,20 +79,18 @@ public sealed class HealthRepairService
                 SystemHealthFindingKind.ConfigQueryFailed, SettingsSubject, settingsError));
         }
 
+        // SEC-05：目标计数与期望查询都按可监控目标计算 —— 受保护进程 / 不合法进程名不进入修复动作，
+        // 全部被过滤时按空列表分派（执行将禁用订阅，而不是重建监控受保护进程的陈旧订阅）。
         CollectSubscription(
             items, findings, report.AntiCheatWmi, configUsable,
-            load.Settings.AntiCheat.Count,
-            expectedQuery: load.Settings.AntiCheat.Count == 0
-                ? string.Empty
-                : AntiCheatSubscriptionService.BuildQuery(load.Settings.AntiCheat),
+            AntiCheatSubscriptionService.SelectTargets(load.Settings.AntiCheat).Count,
+            expectedQuery: AntiCheatSubscriptionService.BuildExpectedQuery(load.Settings.AntiCheat),
             expectedCommandLine: _antiCheatCallback.CommandLine,
             AntiCheatWmiItemId, AntiCheatSubject, SystemChangeKind.RepairAntiCheatSubscription);
         CollectSubscription(
             items, findings, report.GameAffinityWmi, configUsable,
-            load.Settings.Games.Count,
-            expectedQuery: load.Settings.Games.Count == 0
-                ? string.Empty
-                : GameAffinitySubscriptionService.BuildQuery(load.Settings.Games),
+            GameAffinitySubscriptionService.SelectTargets(load.Settings.Games).Count,
+            expectedQuery: GameAffinitySubscriptionService.BuildExpectedQuery(load.Settings.Games),
             expectedCommandLine: _gameAffinityCallback.CommandLine,
             GameAffinityWmiItemId, GameAffinitySubject, SystemChangeKind.RepairGameAffinitySubscription);
 

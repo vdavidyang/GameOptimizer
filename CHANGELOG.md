@@ -266,6 +266,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Protected system processes are rejected at every configuration entry and at
+  runtime (engineering review SEC-05)**: the "never optimize key system
+  processes" rule previously lived only in the legacy-config import
+  (`LegacySettingsImportPolicy`); manual add / edit, batch presets, config
+  import, snapshot restore and profile switching bypassed it, so `lsass.exe` /
+  `csrss.exe` could reach IFEO writes and the WMI startup callbacks. The rule is
+  now a single Core policy (`ProcessTargetPolicy`, the same 12 names plus the
+  process-name shape checks) that every entry point calls: `GameSettingsService`
+  (add / edit / anti-cheat add / batch), import classification
+  (`SettingsTransferService` marks them invalid without disturbing the rest of
+  the file), snapshot restore (filters the embedded settings, skips the section
+  when nothing is writable and leaves a note) and scenario profile switching
+  (all-rejected profiles are not applied; partial ones write only the filtered
+  copy). Runtime defense-in-depth re-applies the policy where a hand-edited
+  `games.json` would otherwise reach the system: the three subscription services
+  build queries only from eligible targets and return `DisableRequired` when the
+  list is non-empty but nothing is eligible (refreshers, diagnostics and the
+  health center share the same helpers, so filtered entries are not reported as
+  drift), and IFEO writes plus the priority / affinity callbacks fail the
+  protected target with a specific reason. Removing this tool's own IFEO values
+  is deliberately not gated, so historic writes still converge. Rejections
+  surface a specific UI reason ("关键系统进程不得写入配置或作为优化目标…" /
+  "进程名不合法…") instead of a generic invalid entry, and nothing is saved.
+  The legacy import matrix and its counts are unchanged (the implementation only
+  delegates to the shared policy). Suite 1035 passed + 10 skipped → 1100 passed
+  + 10 skipped (Core +62, App +3, zero deletions); the 3 new App cases pin the
+  rejection text and that the save does not reach disk.
 - **A non-numeric `schemaVersion` no longer escapes as an exception**: a
   hand-written `"schemaVersion": "1"` (or an object) made the version probe throw
   from the JSON reader, so a file that should have been reported as corrupt /

@@ -172,6 +172,14 @@ public sealed class ScenarioProfileService
             return ScenarioProfileSwitchResult.Fail($"未找到配置档：{profileId}");
         }
 
+        // SEC-05：档案配置同样经共享准入策略过滤；全部不得写入时拒绝切换（不保存上一档、不写系统）。
+        var (settingsToWrite, rejected) = ProcessTargetPolicy.FilterSettings(target.Settings);
+        if (rejected.Count > 0 && settingsToWrite.Games.Count == 0 && settingsToWrite.AntiCheat.Count == 0)
+        {
+            return ScenarioProfileSwitchResult.Fail(
+                $"配置档“{target.Name}”的条目全部不得写入（{string.Join("、", rejected)}），未切换");
+        }
+
         var capture = CaptureCurrentState();
         if (capture.Error is not null)
         {
@@ -218,7 +226,7 @@ public sealed class ScenarioProfileService
             };
         }
 
-        var saveSettings = _settingsStore.Save(CopySettings(target.Settings));
+        var saveSettings = _settingsStore.Save(CopySettings(settingsToWrite));
         if (!saveSettings.Succeeded)
         {
             steps.Add(OperationItemResult.Failure(StepSettings, saveSettings.Error ?? "保存失败"));
@@ -233,8 +241,9 @@ public sealed class ScenarioProfileService
             };
         }
 
+        var rejectedNote = rejected.Count > 0 ? $"；{rejected.Count} 个不得写入的条目已过滤：{string.Join("、", rejected)}" : string.Empty;
         steps.Add(OperationItemResult.Success(StepSettings,
-            $"已按配置档写入 {target.Settings.Games.Count} 个游戏 / {target.Settings.AntiCheat.Count} 个反作弊条目"));
+            $"已按配置档写入 {settingsToWrite.Games.Count} 个游戏 / {settingsToWrite.AntiCheat.Count} 个反作弊条目{rejectedNote}"));
 
         // 以下步骤互不阻断：任一步失败都如实计入结局，其余步骤继续按档案收敛（"半切换"由调用方呈现）。
         steps.Add(RunStep(StepAntiCheat, () => ApplyAntiCheatSubscription(target)));

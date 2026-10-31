@@ -389,6 +389,14 @@ public sealed class SettingsTransferService
             }
 
             var process = processOf(entry);
+
+            // SEC-05：与新增 / 编辑同一套准入 —— 受保护进程与路径形态进程名不得通过导入进入机器级配置。
+            if (ProcessTargetPolicy.DescribeRejection(process) is { } rejection)
+            {
+                items.Add(OperationItemResult.Failure(target, rejection));
+                continue;
+            }
+
             if (!seen.Add(process))
             {
                 items.Add(OperationItemResult.Failure(target, $"文件内重复进程名：{process}（保留首次出现的条目）"));
