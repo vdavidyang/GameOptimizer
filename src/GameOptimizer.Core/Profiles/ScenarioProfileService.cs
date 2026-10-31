@@ -32,7 +32,6 @@ public sealed class ScenarioProfileService
 
     private readonly IScenarioProfileStore _store;
     private readonly IGameSettingsStore _settingsStore;
-    private readonly string _settingsFilePath;
     private readonly AntiCheatSubscriptionService _antiCheatSubscriptions;
     private readonly GameAffinitySubscriptionService _gameAffinitySubscriptions;
     private readonly GameExitSubscriptionService _gameExitSubscriptions;
@@ -42,7 +41,6 @@ public sealed class ScenarioProfileService
     public ScenarioProfileService(
         IScenarioProfileStore store,
         IGameSettingsStore settingsStore,
-        string settingsFilePath,
         AntiCheatSubscriptionService antiCheatSubscriptions,
         GameAffinitySubscriptionService gameAffinitySubscriptions,
         GameExitSubscriptionService gameExitSubscriptions,
@@ -51,7 +49,6 @@ public sealed class ScenarioProfileService
     {
         _store = store;
         _settingsStore = settingsStore;
-        _settingsFilePath = settingsFilePath;
         _antiCheatSubscriptions = antiCheatSubscriptions;
         _gameAffinitySubscriptions = gameAffinitySubscriptions;
         _gameExitSubscriptions = gameExitSubscriptions;
@@ -213,12 +210,15 @@ public sealed class ScenarioProfileService
             steps.Add(OperationItemResult.Success(StepPrevious, "已保存切换前的配置与开关，可随时切回"));
         }
 
-        var backup = BackupSettingsFile();
-        if (backup.Error is not null)
+        // SET-03：写前备份由配置写入工作单元在锁内完成；备份失败即取消切换（系统未被按档案改动）。
+        var saveSettings = _settingsStore.Save(
+            CopySettings(settingsToWrite),
+            new SettingsWriteOptions { BackupReason = SwitchBackupReason });
+        if (saveSettings.BackupFailed)
         {
             return new ScenarioProfileSwitchResult
             {
-                Error = $"切换前备份 games.json 失败，未切换：{backup.Error}",
+                Error = $"切换前备份 games.json 失败，未切换：{saveSettings.Error}",
                 Steps = steps,
                 PreviousProfile = previous,
                 TargetProfileId = target.Id,
@@ -226,7 +226,6 @@ public sealed class ScenarioProfileService
             };
         }
 
-        var saveSettings = _settingsStore.Save(CopySettings(settingsToWrite));
         if (!saveSettings.Succeeded)
         {
             steps.Add(OperationItemResult.Failure(StepSettings, saveSettings.Error ?? "保存失败"));
@@ -237,7 +236,7 @@ public sealed class ScenarioProfileService
                 PreviousProfile = previous,
                 TargetProfileId = target.Id,
                 TargetProfileName = target.Name,
-                SettingsBackupPath = backup.Path,
+                SettingsBackupPath = saveSettings.BackupPath,
             };
         }
 
@@ -265,7 +264,7 @@ public sealed class ScenarioProfileService
             PreviousProfile = previous,
             TargetProfileId = target.Id,
             TargetProfileName = target.Name,
-            SettingsBackupPath = backup.Path,
+            SettingsBackupPath = saveSettings.BackupPath,
         };
     }
 
@@ -416,26 +415,6 @@ public sealed class ScenarioProfileService
         catch (Exception ex)
         {
             return new CaptureResult(null, null, ex.Message);
-        }
-    }
-
-    /// <summary>覆盖机器级配置前的备份（与 <c>*.Import-*.bak</c> / <c>*.Restore-*.bak</c> 同一命名形态）。</summary>
-    private (string? Path, string? Error) BackupSettingsFile()
-    {
-        if (!File.Exists(_settingsFilePath))
-        {
-            return (null, null);
-        }
-
-        try
-        {
-            var path = $"{_settingsFilePath}.{SwitchBackupReason}-{DateTime.Now:yyyyMMdd-HHmmss}.bak";
-            File.Copy(_settingsFilePath, path, overwrite: true);
-            return (path, null);
-        }
-        catch (Exception ex)
-        {
-            return (null, ex.Message);
         }
     }
 

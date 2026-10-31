@@ -555,6 +555,8 @@ public sealed class DiagnosticsServiceTests
             SaveCalls++;
             return SettingsSaveResult.Ok;
         }
+
+        public SettingsSaveResult Save(OptimizerSettings settings, SettingsWriteOptions options) => Save(settings);
     }
 
     private sealed class FakeAclInspector : IDataDirectoryAclInspector

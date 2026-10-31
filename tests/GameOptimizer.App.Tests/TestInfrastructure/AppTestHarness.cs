@@ -92,7 +92,6 @@ internal sealed class AppTestHarness
         AntiCheatRefresher = new AntiCheatSubscriptionRefresher(WmiManager);
         GameExitRefresher = new GameExitSubscriptionRefresher(WmiManager);
         Transfer = new SettingsTransferService(
-            SettingsStore.FilePath,
             SettingsStore,
             AntiCheatRefresher,
             AffinityRefresher,
@@ -105,7 +104,6 @@ internal sealed class AppTestHarness
         ScenarioProfiles = new ScenarioProfileService(
             ProfileStore,
             SettingsStore,
-            SettingsStore.FilePath,
             AntiCheatSubscriptions,
             GameAffinitySubscriptions,
             GameExitSubscriptions,

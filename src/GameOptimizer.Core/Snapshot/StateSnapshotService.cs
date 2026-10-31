@@ -38,7 +38,7 @@ public sealed class StateSnapshotService
         _files = new StateSnapshotFileStore(Path.Combine(locations.DataDirectory, StateSnapshotFileStore.DefaultDirectoryName));
         _capture = new StateSnapshotCapture(settingsStore, ifeo, wmi, powerAdapter);
         _verifier = new StateSnapshotVerifier(settingsStore, ifeo, wmi, powerAdapter);
-        _restorer = new StateSnapshotRestorer(settingsStore, ifeo, wmi, powerPlan, powerAdapter, locations.GamesJsonPath, worker);
+        _restorer = new StateSnapshotRestorer(settingsStore, ifeo, wmi, powerPlan, powerAdapter, worker);
     }
 
     // ---- 导出 / 按路径入口 ----

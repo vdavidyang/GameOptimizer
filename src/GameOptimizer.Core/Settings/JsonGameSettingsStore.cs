@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -10,7 +11,12 @@ namespace GameOptimizer.Core.Settings;
 /// 解析失败/格式不受支持时回退内置默认并在结果中说明原因，不静默覆盖用户数据。
 /// 旧数组格式在加载时自动迁移（P3）：备份原文件（*.Legacy-时间戳.bak）后原子写入新格式；
 /// 解析失败时备份为 *.Invalid-时间戳.bak 并保持原文件不动，回退内置默认。
-/// 保存为先写临时文件再原子替换，UTF-8 无 BOM；非 ASCII 字符不转义（与既有 games.json 一致，便于用户手编）。
+/// <para>写入是配置写入工作单元（SET-03）：跨进程文件锁串行（同目录 <c>games.json.lock</c>，有界等待）→
+/// 写前备份（可选，锁内完成，失败即取消写回）→ 唯一临时文件（进程 ID + GUID，不再共用 <c>games.json.tmp</c>）→
+/// 原子替换（只对共享 / 锁定冲突做有界重试）。失败时清理自己的临时文件，原文件与备份保持可恢复。
+/// UTF-8 无 BOM；非 ASCII 字符不转义（与既有 games.json 一致，便于用户手编）。</para>
+/// <para>锁只覆盖一次配置写入：从不与 WMI 的 <c>Global\GameOptimizer.SystemState</c> 或其他跨进程锁嵌套持有
+/// （配置写入返回后，调用方才继续订阅 / 电源计划等系统写入），因此不存在反向锁序。</para>
 /// 加载结果带结局分档（CFG-01）：读取失败做有限重试，仍失败时可用本进程内上次成功的配置（last-known-good）
 /// 兜底展示，但只有"读取成功"与"文件不存在"两种结局允许调用方把结果写进系统。
 /// </summary>
@@ -18,6 +24,15 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
 {
     /// <summary>读取尝试次数（瞬时共享冲突 / 杀软扫描窗口通常在一次重试内结束）。</summary>
     private const int ReadAttempts = 3;
+
+    /// <summary>原子替换的重试次数（仅共享 / 锁定冲突；10 × 50 ms 覆盖一次扫描窗口）。</summary>
+    private const int ReplaceAttempts = 10;
+
+    /// <summary>旧数组迁移前备份的命名原因（<c>games.json.Legacy-&lt;时间戳&gt;.bak</c>）。</summary>
+    private const string LegacyBackupReason = "Legacy";
+
+    /// <summary>配置写入锁的默认等待上限（SET-03）：单次写入是毫秒级，等不到即如实失败，绝不无限等待。</summary>
+    private static readonly TimeSpan DefaultWriteLockTimeout = TimeSpan.FromSeconds(5);
 
     private static readonly JsonWriterOptions WriterOptions = new()
     {
@@ -34,20 +49,30 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
 
     private readonly string _filePath;
     private readonly TimeSpan _readRetryDelay;
+    private readonly TimeSpan _writeLockTimeout;
+    private readonly TimeSpan _writeRetryDelay;
 
     /// <summary>本进程内上一次成功读取的配置（只在读取失败时投递，不参与任何写盘）。</summary>
     private OptimizerSettings? _lastKnownGood;
 
     public JsonGameSettingsStore(string filePath)
-        : this(filePath, TimeSpan.FromMilliseconds(40))
+        : this(filePath, TimeSpan.FromMilliseconds(40), DefaultWriteLockTimeout, TimeSpan.FromMilliseconds(50))
     {
     }
 
     /// <summary>测试接缝：可把重试间隔压到零，避免用例为注入的读取失败等待。</summary>
     internal JsonGameSettingsStore(string filePath, TimeSpan readRetryDelay)
+        : this(filePath, readRetryDelay, DefaultWriteLockTimeout, TimeSpan.FromMilliseconds(50))
+    {
+    }
+
+    /// <summary>测试接缝：写锁等待与替换重试间隔可压到毫秒级，用例不必为"有界失败"等满默认窗口。</summary>
+    internal JsonGameSettingsStore(string filePath, TimeSpan readRetryDelay, TimeSpan writeLockTimeout, TimeSpan writeRetryDelay)
     {
         _filePath = filePath;
         _readRetryDelay = readRetryDelay;
+        _writeLockTimeout = writeLockTimeout;
+        _writeRetryDelay = writeRetryDelay;
     }
 
     public SettingsLoadResult Load()
@@ -234,29 +259,153 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         return antiCheat;
     }
 
-    public SettingsSaveResult Save(OptimizerSettings settings)
+    public SettingsSaveResult Save(OptimizerSettings settings) => Save(settings, SettingsWriteOptions.None);
+
+    /// <summary>
+    /// 配置写入工作单元（SET-03）：先取跨进程写锁，再在锁内完成"写前备份 → 唯一临时文件 → 原子替换"。
+    /// 锁等不到 / 备份失败 / 替换失败都返回明确失败，且不修改原文件；自己的临时文件无论成败都会清理。
+    /// </summary>
+    public SettingsSaveResult Save(OptimizerSettings settings, SettingsWriteOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(options);
+
+        using var writeLock = TryAcquireWriteLock(out var lockError);
+        return writeLock is null
+            ? SettingsSaveResult.Fail(lockError!)
+            : WriteUnderLock(settings, options);
+    }
+
+    /// <summary>写锁文件路径（与 games.json 同目录；文件本身长期保留，持有句柄即持有锁）。</summary>
+    private string WriteLockPath => _filePath + ".lock";
+
+    /// <summary>
+    /// 打开（或创建）写锁文件并独占持有：<see cref="FileShare.None"/> 让 App 与 Worker（Session 0）的
+    /// 独立存储实例在同一临界区串行。仅共享冲突走有界重试，等不到即返回带原因的失败（调用方放弃写入）。
+    /// </summary>
+    private FileStream? TryAcquireWriteLock(out string? error)
     {
         var directory = Path.GetDirectoryName(_filePath);
-        try
+        if (!string.IsNullOrEmpty(directory))
         {
-            if (!string.IsNullOrEmpty(directory))
+            try
             {
                 Directory.CreateDirectory(directory);
             }
+            catch (Exception ex)
+            {
+                error = $"保存 games.json 失败：无法创建数据目录 {directory}：{ex.Message}";
+                return null;
+            }
+        }
 
-            var tempPath = _filePath + ".tmp";
+        var elapsed = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                error = null;
+                return new FileStream(WriteLockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException ex)
+            {
+                var remaining = _writeLockTimeout - elapsed.Elapsed;
+                if (remaining <= TimeSpan.Zero)
+                {
+                    error = $"等待配置写入锁超时（{_writeLockTimeout.TotalSeconds:0.#} 秒）：另一进程正在写入 games.json，"
+                        + $"本次未做任何修改（{ex.Message}）";
+                    return null;
+                }
+
+                Thread.Sleep(_writeRetryDelay > TimeSpan.Zero && _writeRetryDelay < remaining ? _writeRetryDelay : remaining);
+            }
+            catch (Exception ex)
+            {
+                error = $"无法打开配置写入锁 {WriteLockPath}：{ex.Message}（本次未修改 games.json）";
+                return null;
+            }
+        }
+    }
+
+    /// <summary>锁内的写入本体：备份（可选）→ 唯一临时文件 → 原子替换；失败清理自己的临时文件。</summary>
+    private SettingsSaveResult WriteUnderLock(OptimizerSettings settings, SettingsWriteOptions options)
+    {
+        string? backupPath = null;
+        if (!string.IsNullOrEmpty(options.BackupReason) && File.Exists(_filePath))
+        {
+            try
+            {
+                backupPath = $"{_filePath}.{options.BackupReason}-{DateTime.Now:yyyyMMdd-HHmmss}.bak";
+                File.Copy(_filePath, backupPath, overwrite: true);
+            }
+            catch (Exception ex)
+            {
+                return SettingsSaveResult.Fail($"备份 games.json 失败：{ex.Message}") with { BackupFailed = true };
+            }
+        }
+
+        var tempPath = $"{_filePath}.{Environment.ProcessId}-{Guid.NewGuid():N}.tmp";
+        try
+        {
             using (var stream = File.Create(tempPath))
             using (var writer = new Utf8JsonWriter(stream, WriterOptions))
             {
                 WriteJson(writer, settings);
             }
 
-            File.Move(tempPath, _filePath, overwrite: true);
-            return SettingsSaveResult.Ok;
+            ReplaceWithRetry(tempPath);
+            return SettingsSaveResult.Ok with { BackupPath = backupPath };
         }
         catch (Exception ex)
         {
-            return SettingsSaveResult.Fail($"保存 games.json 失败：{ex.Message}");
+            // 替换失败时备份可能已写成：如实返回备份路径，供调用方提示"原配置仍可回退"。
+            return SettingsSaveResult.Fail($"保存 games.json 失败：{ex.Message}") with { BackupPath = backupPath };
+        }
+        finally
+        {
+            DeleteOwnTempFile(tempPath);
+        }
+    }
+
+    /// <summary>
+    /// 原子替换：只对共享 / 锁定冲突做有界重试（读者以 FileShare.Read 打开目标时替换会被拒，瞬时窗口通常
+    /// 在一次重试内结束）；磁盘满、权限拒绝等确定性失败立即向上抛出，不反复等待。
+    /// </summary>
+    private void ReplaceWithRetry(string tempPath)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(tempPath, _filePath, overwrite: true);
+                return;
+            }
+            catch (IOException ex) when (IsSharingConflict(ex) && attempt < ReplaceAttempts)
+            {
+                if (_writeRetryDelay > TimeSpan.Zero)
+                {
+                    Thread.Sleep(_writeRetryDelay);
+                }
+            }
+        }
+    }
+
+    /// <summary>共享冲突（ERROR_SHARING_VIOLATION = 32）/ 锁定冲突（ERROR_LOCK_VIOLATION = 33）。</summary>
+    private static bool IsSharingConflict(IOException ex) => (ex.HResult & 0xFFFF) is 32 or 33;
+
+    /// <summary>清理本次写入自己的临时文件；清理失败只留下一个唯一命名文件，不改变本次写入的结局。</summary>
+    private static void DeleteOwnTempFile(string tempPath)
+    {
+        try
+        {
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
+        }
+        catch (Exception)
+        {
+            // 唯一命名（进程 ID + GUID）不会阻塞下一次写入；清理失败不覆盖主流程结果。
         }
     }
 
@@ -271,20 +420,20 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             return Defaults("games.json 为旧数组格式且解析后无有效条目（已回退内置默认列表）", SettingsLoadOutcome.Corrupt, warnings);
         }
 
-        // 迁移：备份原文件（尽力而为）后原子写入新格式；写入失败仅警告，本次解析结果仍然生效。
-        var backup = BackupFile("Legacy");
-        if (backup is null)
-        {
-            warnings.Add("迁移前备份 games.json 失败");
-        }
-
+        // 迁移：经配置写入工作单元（锁内备份 + 唯一临时文件 + 原子替换）写新格式；
+        // 备份失败即取消迁移写入（旧格式原文件保持不动，下次加载重试），写入失败仅警告、本次解析结果仍生效。
         var migrated = new OptimizerSettings
         {
             SchemaVersion = OptimizerSettings.CurrentSchemaVersion,
             Games = games,
             AntiCheat = antiCheat,
         };
-        var save = Save(migrated);
+        var save = Save(migrated, new SettingsWriteOptions { BackupReason = LegacyBackupReason });
+        if (save.BackupFailed)
+        {
+            warnings.Add("迁移前备份 games.json 失败");
+        }
+
         if (!save.Succeeded)
         {
             warnings.Add($"迁移后的 games.json 写入失败（保留原文件，本次仅内存生效）：{save.Error}");

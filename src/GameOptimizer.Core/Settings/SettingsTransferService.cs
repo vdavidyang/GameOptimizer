@@ -112,7 +112,6 @@ public sealed class SettingsTransferService
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
-    private readonly string _settingsFilePath;
     private readonly IGameSettingsStore _store;
     private readonly AntiCheatSubscriptionRefresher _antiCheatRefresher;
     private readonly GameAffinitySubscriptionRefresher _affinityRefresher;
@@ -120,14 +119,12 @@ public sealed class SettingsTransferService
     private readonly WorkerInstallation _worker;
 
     public SettingsTransferService(
-        string settingsFilePath,
         IGameSettingsStore store,
         AntiCheatSubscriptionRefresher antiCheatRefresher,
         GameAffinitySubscriptionRefresher affinityRefresher,
         GameExitSubscriptionRefresher gameExitRefresher,
         WorkerInstallation worker)
     {
-        _settingsFilePath = settingsFilePath;
         _store = store;
         _antiCheatRefresher = antiCheatRefresher;
         _affinityRefresher = affinityRefresher;
@@ -240,41 +237,31 @@ public sealed class SettingsTransferService
                 : "导入文件没有可用的有效条目，未修改任何数据");
         }
 
-        var current = _store.Load().Settings;
+        var (merged, addedCount, overwrittenCount) = Merge(_store.Load().Settings, preview.Candidate);
 
-        // 覆盖现文件之前先备份（Imported 备份与既有 *.Legacy-*.bak / *.Invalid-*.bak 同一命名形态）；
-        // 备份失败即取消：宁可本次不导入，也不留下无法回退的覆盖。
-        string? backupPath = null;
-        if (File.Exists(_settingsFilePath))
-        {
-            try
-            {
-                backupPath = $"{_settingsFilePath}.{ImportBackupReason}-{DateTime.Now:yyyyMMdd-HHmmss}.bak";
-                File.Copy(_settingsFilePath, backupPath, overwrite: true);
-            }
-            catch (Exception ex)
-            {
-                return SettingsImportResult.Skipped($"写入前备份当前配置失败，已取消导入（当前配置未修改）：{ex.Message}");
-            }
-        }
-
-        var (merged, addedCount, overwrittenCount) = Merge(current, preview.Candidate);
-        var save = _store.Save(merged);
+        // SET-03：写前备份在配置写入工作单元的锁内完成（备份与写回之间没有其他写者可插入）；
+        // 备份失败即取消写回，宁可本次不导入，也不留下无法回退的覆盖。
+        var save = _store.Save(merged, new SettingsWriteOptions { BackupReason = ImportBackupReason });
         if (!save.Succeeded)
         {
-            var backupDetail = backupPath is null ? string.Empty : $"，备份保留在 {backupPath}";
+            if (save.BackupFailed)
+            {
+                return SettingsImportResult.Skipped($"写入前备份当前配置失败，已取消导入（当前配置未修改）：{save.Error}");
+            }
+
+            var backupDetail = save.BackupPath is null ? string.Empty : $"，备份保留在 {save.BackupPath}";
             return new SettingsImportResult(
                 false,
                 $"写入机器级配置失败（当前配置未修改{backupDetail}）：{save.Error}",
                 0,
                 0,
-                backupPath,
+                save.BackupPath,
                 []);
         }
 
         var notes = new List<string>();
         ReconcileSubscriptions(merged, notes);
-        return new SettingsImportResult(true, null, addedCount, overwrittenCount, backupPath, notes);
+        return new SettingsImportResult(true, null, addedCount, overwrittenCount, save.BackupPath, notes);
     }
 
     /// <summary>

@@ -98,7 +98,8 @@ sequenceDiagram
 
 - **端口与适配器**：Core 定义 `IProcessController`、`IWmiSubscriptionManager`、`IPowerPlanAdapter`、`IGameDataLocations`、`IReleaseFeed`、`IUpdateCheckPreferences` 等接口；Windows 项目提供实现（更新检查的 HTTP 适配器同样在 Windows 层，App 只做组合根）。
 - **用例服务**：配置 CRUD、配置导出 / 导入（FEAT-03）、IFEO 优先级、运行时优化、订阅管理 / 刷新、状态查询、电源计划、游戏退出还原（FEAT-08）、场景配置档（FEAT-11）、缓存清理、卸载清理、只读诊断聚合（FEAT-04）、健康修复（FEAT-05）、状态快照（FEAT-06）和只读更新检查（FEAT-10）各自封装为服务。
-- **配置档是薄层而非第三条写路径（FEAT-11）**：`ScenarioProfileService` 只做"捕获当前 → 备份 → 按档案顺序调用既有入口"（存储原子保存、三条订阅的 `Enable` / `Disable`、电源计划的 `CreateOrUpdate` / `Remove`），不新增写语义；准备阶段任一失败即零系统写入，开始后各步互不阻断并把失败如实计入逐步骤结局（半切换可幂等重试），不做静默回滚。
+- **配置写入工作单元单点（SET-03）**：`JsonGameSettingsStore.Save` 是所有 `games.json` 写入的唯一次临界区——同目录 `games.json.lock` 跨进程串行（有界等待，等不到即失败）、锁内写前备份（失败取消写回）、进程 ID + GUID 唯一临时文件、原子替换（仅共享 / 锁定冲突有界重试）与自有临时文件清理；锁从不与 WMI 的 `SystemState` 嵌套持有。导入 / 配置档切换 / 快照恢复不再各自复制备份，备份与写回之间不存在可插入的其他写者。
+- **配置档是薄层而非第三条写路径（FEAT-11）**：`ScenarioProfileService` 只做"捕获当前 → 按档案顺序调用既有入口"（配置写入工作单元（含锁内写前备份）、三条订阅的 `Enable` / `Disable`、电源计划的 `CreateOrUpdate` / `Remove`），不新增写语义；准备阶段任一失败即零系统写入，开始后各步互不阻断并把失败如实计入逐步骤结局（半切换可幂等重试），不做静默回滚。
 - **带补偿的编排**：`OneClickOptimizationService` 顺序执行步骤，区分成功 / 跳过 / 失败，在步骤间响应取消，并只撤销本次实际改变过状态的步骤。
 - **按所有权还原**：IFEO 首次写入前保存快照；WMI 按本工具标识与对象引用精确删除。
 - **进程目标准入单点（SEC-05）**：`ProcessTargetPolicy` 定义受保护系统进程（12 个）、进程名形状与拒绝原因；旧配置导入、全部配置变更入口（新增 / 编辑 / 反作弊新增 / 批量添加 / 配置导入 / 快照恢复 / 配置档切换）与运行时目标生成 / IFEO 写入 / 回调共用同一判定，手工编辑 `games.json` 也不能绕过。策略只做进程名准入，不做路径识别或签名校验。
@@ -107,11 +108,12 @@ sequenceDiagram
 - **结构化状态与故障隔离**：Inspector 将状态输入 `OptimizerStatusService`；单个检查器失败不应抹掉其他区块的结果。
 - **只读外发检查（FEAT-10）**：`UpdateCheckService` 只消费 `IReleaseFeed` 的结构化结果（新版本 / 无更新 / 网络失败 / 超时 / 响应不可解析），不抛异常、不下载、不改系统状态；适配器对公开 Releases 列表发一次 GET（10 秒超时、系统代理、无认证 / Cookie / 机器标识），按共享的 `ReleaseVersion.TryParseTag` 选最高 `vX.Y.Z` 并跳过草稿 / 预发布。启动检查偏好经 `IUpdateCheckPreferences` 存为机器级应用设置（`HKLM\SOFTWARE\GameOptimizer\UpdateCheck`，默认关），与 IFEO / WMI / 电源计划等系统调度状态相互独立。
 - **读侧纯函数聚合（FEAT-09）**：优化事件页不解析记录里的自由文本，也不新增写入面；消费侧的会话分组是 `OptimizationEventSessions` 的纯函数（时间窗切段 + 会话内目标聚类），规则版本化，界面把"约 N 分钟"与版本一起标注。分组只作用于已读尾部，不回填历史，也不推断"游戏结束"语义。
-- **并发与生命周期（LIFECYCLE-01）**：单实例互斥量挡住第二个 App；跨进程机器级写入锁（Core 定义 `ISystemStateLock`，Windows 提供命名互斥量实现）串行化多步的 WMI 订阅写入，锁顺序固定为"进程内门闩 → 全局锁"；启动维护登记在 `UiBusyTracker` 里参与"关闭延迟"；事件记录用文件句柄的共享模式做跨进程追加互斥。拿不到锁时一律如实失败、绝不无锁写入；被强杀的进程不在此保护内，由 WMI 事务的快照恢复与下次启动的核对收敛。
+- **并发与生命周期（LIFECYCLE-01）**：单实例互斥量挡住第二个 App；跨进程机器级写入锁（Core 定义 `ISystemStateLock`，Windows 提供命名互斥量实现）串行化多步的 WMI 订阅写入，锁顺序固定为"进程内门闩 → 全局锁"；启动维护登记在 `UiBusyTracker` 里参与"关闭延迟"；事件记录用文件句柄的共享模式做跨进程追加互斥；`games.json` 写入用同目录 `games.json.lock` 的独占句柄串行（有界等待、不与上述全局锁嵌套，SET-03）。拿不到锁时一律如实失败、绝不无锁写入；被强杀的进程不在此保护内，由 WMI 事务的快照恢复与下次启动的核对收敛。
 
 ## 数据与系统边界
 
 - 机器配置与日志位于 `%ProgramData%\GameOptimizer`；`ProgramDataLocations` 为 App 和 Worker 提供一致路径。
+- `games.json` 的所有写入经配置写入工作单元（SET-03）：同目录 `games.json.lock` 是跨进程串行点，唯一临时文件与写前备份都在锁内完成（行为细节见[数据与迁移 · 读取、写入和备份行为](data-and-migrations.md#读取写入和备份行为)）。
 - 优化事件记录（`logs\optimize-events.jsonl`）由 Worker 回调追加、"优化事件"页只读；格式与文件读写在 `GameOptimizer.Core.Events`（与 `games.json` 的 `JsonGameSettingsStore` 同一形态：Core 拥有格式，路径来自 `IGameDataLocations`）。
 - App 与 Worker 共享同一配置；Worker 不依赖交互用户配置文件。
 - 系统写入范围为 IFEO `PerfOptions`、WMI 永久订阅、进程调度 / 亲和性和电源计划；另有机器级应用偏好 `HKLM\SOFTWARE\GameOptimizer\UpdateCheck`（仅存更新检查开关，默认关，卸载随 `Software\GameOptimizer` 整键删除）。
@@ -137,7 +139,7 @@ sequenceDiagram
 | `src/GameOptimizer.Core/Updates/UpdateCheckService.cs` | 只读更新检查用例（FEAT-10）：消费 `IReleaseFeed` 的结构化结果并比较版本，五种结局不抛异常；`ReleaseVersion.TryParseTag` 与适配器共用标签解析口径 |
 | `src/GameOptimizer.Windows/Updates/GitHubReleaseFeed.cs` | GitHub Releases 适配器（FEAT-10）：单次 GET 发布列表、10 秒超时、系统代理、无认证 / Cookie / 机器标识，跳过草稿 / 预发布并按最高 `vX.Y.Z` 选取，失败折算为结构化结局 |
 | `src/GameOptimizer.Windows/IO/RegistryUpdateCheckPreferences.cs` / `src/GameOptimizer.App/ViewModels/AboutViewModel.cs` | 更新检查偏好存储与关于页消费（FEAT-10）：`HKLM\SOFTWARE\GameOptimizer\UpdateCheck` 默认关、构造期不写回、保存失败回退开关；手动检查在途门控、启动检查每进程一次 |
-| `src/GameOptimizer.Core/Profiles/ScenarioProfileService.cs` | 场景配置档用例（FEAT-11）：保存当前为命名档案、按档案切换（上一档捕获 → `games.json` 写前备份 → 配置写入 → 三条订阅既有开关路径 → 电源计划既有创建 / 删除）、半切换逐步骤如实上报；`JsonScenarioProfileStore` 拥有 `profiles.json`（`schemaVersion=1`）的原子写与四档读取结局，内嵌配置与 `games.json` 共用同一份条目映射与序列化 |
+| `src/GameOptimizer.Core/Profiles/ScenarioProfileService.cs` | 场景配置档用例（FEAT-11）：保存当前为命名档案、按档案切换（上一档捕获 → 配置写入工作单元（锁内写前备份 + 原子写回，SET-03）→ 三条订阅既有开关路径 → 电源计划既有创建 / 删除）、半切换逐步骤如实上报；`JsonScenarioProfileStore` 拥有 `profiles.json`（`schemaVersion=1`）的原子写与四档读取结局，内嵌配置与 `games.json` 共用同一份条目映射与序列化 |
 | `src/GameOptimizer.App/ViewModels/ScenarioProfileViewModel.cs` | 自动优化页的档位区块（FEAT-11）：档案列表 / 当前档标记 / 保存当前 / 切换 / 重试 / 删除与三种如实口径（未执行 / 已切换 / 半切换），复用页面 `ExclusiveOperationRunner` 做互斥门控 |
 | `src/GameOptimizer.Core/Settings/GamePresetCatalog.cs` | 内置游戏 / 反作弊预设候选（FEAT-02；与 `DefaultSettings` 兜底列表互不为来源，只作为"添加预设"的数据） |
 | `src/GameOptimizer.Core/Settings/SettingsTransferService.cs` | 配置导出 / 导入用例（FEAT-03）：导出用与存储同一写入器序列化后写用户选定路径、导入按进程名合并（写前必备份、备份失败即取消）、写入后按新列表核对三类订阅 |

@@ -372,5 +372,7 @@ public sealed class GameSettingsServiceTests : IDisposable
             SaveCalls++;
             return SaveFails ? SettingsSaveResult.Fail("注入的保存失败") : SettingsSaveResult.Ok;
         }
+
+        public SettingsSaveResult Save(OptimizerSettings settings, SettingsWriteOptions options) => Save(settings);
     }
 }

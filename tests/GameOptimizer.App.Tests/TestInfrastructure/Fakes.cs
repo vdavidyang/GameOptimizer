@@ -71,6 +71,31 @@ internal sealed class FakeSettingsStore : IGameSettingsStore
 
         return SettingsSaveResult.Ok;
     }
+
+    /// <summary>
+    /// SET-03：替身同样模拟"写前备份在写入单元内完成"——按 <see cref="FilePath"/> 复制现文件，
+    /// 备份失败返回 <see cref="SettingsSaveResult.BackupFailed"/> 且不改内存状态（与真实存储同语义）。
+    /// </summary>
+    public SettingsSaveResult Save(OptimizerSettings settings, SettingsWriteOptions options)
+    {
+        if (string.IsNullOrEmpty(options.BackupReason) || !File.Exists(FilePath))
+        {
+            return Save(settings);
+        }
+
+        try
+        {
+            var backupPath = $"{FilePath}.{options.BackupReason}-{DateTime.Now:yyyyMMdd-HHmmss}.bak";
+            File.Copy(FilePath, backupPath, overwrite: true);
+            // 与真实存储一致：写入阶段失败时备份可能已写成，路径照样返回。
+            return Save(settings) with { BackupPath = backupPath };
+        }
+        catch (Exception ex)
+        {
+            SaveCalls++;
+            return SettingsSaveResult.Fail($"备份 games.json 失败：{ex.Message}") with { BackupFailed = true };
+        }
+    }
 }
 
 /// <summary>

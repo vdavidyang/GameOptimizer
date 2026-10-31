@@ -795,7 +795,8 @@ public sealed class GamePriorityViewModelTests
         // 备份失败即取消：对话框保持打开并展示原因，配置未被修改。
         Assert.NotNull(error);
         Assert.Contains("写入前备份当前配置失败，已取消导入", error);
-        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+        // SET-03：写入工作单元在备份阶段取消 —— 只有一次写入尝试，内存状态未被覆盖。
+        Assert.Equal(1, harness.SettingsStore.SaveCalls);
         Assert.Same(before, harness.SettingsStore.Current);
         Assert.Empty(harness.WmiManager.CreateCalls);
         Assert.Empty(Directory.GetFiles(harness.TransferDirectory, "*.bak"));

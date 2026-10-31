@@ -27,7 +27,6 @@ internal sealed class StateSnapshotRestorer
     private readonly IWmiSubscriptionManager _wmi;
     private readonly PowerPlanService _powerPlan;
     private readonly IPowerPlanAdapter _powerAdapter;
-    private readonly string _gamesJsonPath;
     private readonly WorkerInstallation _worker;
 
     public StateSnapshotRestorer(
@@ -36,7 +35,6 @@ internal sealed class StateSnapshotRestorer
         IWmiSubscriptionManager wmi,
         PowerPlanService powerPlan,
         IPowerPlanAdapter powerAdapter,
-        string gamesJsonPath,
         WorkerInstallation worker)
     {
         _settingsStore = settingsStore;
@@ -44,7 +42,6 @@ internal sealed class StateSnapshotRestorer
         _wmi = wmi;
         _powerPlan = powerPlan;
         _powerAdapter = powerAdapter;
-        _gamesJsonPath = gamesJsonPath;
         _worker = worker;
     }
 
@@ -106,22 +103,19 @@ internal sealed class StateSnapshotRestorer
                 return;
             }
 
-            var backup = BackupSettingsFile();
-            if (backup.Error is not null)
-            {
-                items.Add(StateRestoreItemResult.Fail(
-                    SettingsTarget, $"写回前备份当前配置失败，已取消（当前配置未修改）：{backup.Error}"));
-                return;
-            }
-
-            var save = _settingsStore.Save(filtered);
+            // SET-03：写前备份由配置写入工作单元在锁内完成（与恢复的其余系统写入不嵌套持有）。
+            var save = _settingsStore.Save(filtered, new SettingsWriteOptions { BackupReason = SettingsRestoreBackupReason });
             if (!save.Succeeded)
             {
-                items.Add(StateRestoreItemResult.Fail(SettingsTarget, $"写回机器级配置失败（当前配置未修改）：{save.Error}"));
+                items.Add(StateRestoreItemResult.Fail(
+                    SettingsTarget,
+                    save.BackupFailed
+                        ? $"写回前备份当前配置失败，已取消（当前配置未修改）：{save.Error}"
+                        : $"写回机器级配置失败（当前配置未修改）：{save.Error}"));
                 return;
             }
 
-            var backupNote = backup.Path is null ? "（快照时不存在 games.json，无备份可回退）" : $"（原文件已备份为 {backup.Path}）";
+            var backupNote = save.BackupPath is null ? "（快照时不存在 games.json，无备份可回退）" : $"（原文件已备份为 {save.BackupPath}）";
             var invalidNote = invalidCount > 0 ? $"；{invalidCount} 个无效条目被跳过" : string.Empty;
             items.Add(StateRestoreItemResult.Executed(SettingsTarget, $"已按快照写回配置{backupNote}{invalidNote}{rejectedNote}"));
         }
@@ -538,26 +532,6 @@ internal sealed class StateSnapshotRestorer
         catch
         {
             return null;
-        }
-    }
-
-    /// <summary>写回前备份现有 games.json（Restore 备份与 Legacy / Invalid / Import 备份同一命名形态）；备份失败即取消。</summary>
-    private (string? Path, string? Error) BackupSettingsFile()
-    {
-        if (!File.Exists(_gamesJsonPath))
-        {
-            return (null, null);
-        }
-
-        try
-        {
-            var backupPath = $"{_gamesJsonPath}.{SettingsRestoreBackupReason}-{DateTime.Now:yyyyMMdd-HHmmss}.bak";
-            File.Copy(_gamesJsonPath, backupPath, overwrite: true);
-            return (backupPath, null);
-        }
-        catch (Exception ex)
-        {
-            return (null, ex.Message);
         }
     }
 }
