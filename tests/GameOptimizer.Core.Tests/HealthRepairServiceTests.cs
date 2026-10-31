@@ -544,6 +544,8 @@ public sealed class HealthRepairServiceTests
         public SettingsLoadResult Load() => LoadResult;
 
         public SettingsSaveResult Save(OptimizerSettings settings) => SettingsSaveResult.Ok;
+
+        public SettingsSaveResult Save(OptimizerSettings settings, SettingsWriteOptions options) => Save(settings);
     }
 
     private sealed class FakeManager : IWmiSubscriptionManager

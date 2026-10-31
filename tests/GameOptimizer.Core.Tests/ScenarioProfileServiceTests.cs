@@ -29,6 +29,8 @@ public sealed class ScenarioProfileServiceTests : IDisposable
     {
         Directory.CreateDirectory(_directory);
         _settingsFilePath = Path.Combine(_directory, "games.json");
+        // SET-03：写前备份由设置存储的写入工作单元完成，替身按同一路径模拟（真实文件仍由用例自行布景）。
+        _settings.FilePath = _settingsFilePath;
     }
 
     private readonly string _settingsFilePath;
@@ -48,7 +50,6 @@ public sealed class ScenarioProfileServiceTests : IDisposable
     private ScenarioProfileService CreateService() => new(
         _profiles,
         _settings,
-        _settingsFilePath,
         new AntiCheatSubscriptionService(_wmi),
         new GameAffinitySubscriptionService(_wmi),
         new GameExitSubscriptionService(_wmi),
@@ -579,7 +580,9 @@ public sealed class ScenarioProfileServiceTests : IDisposable
 
             Assert.False(result.Succeeded);
             Assert.Contains("切换前备份 games.json 失败", result.Error);
-            Assert.Equal(0, _settings.SaveCalls);
+            // SET-03：写入工作单元在备份阶段取消 —— 只有一次写入尝试，配置未被覆盖。
+            Assert.Equal(1, _settings.SaveCalls);
+            Assert.Null(_settings.LastSaved);
             Assert.Empty(_wmi.Requests);
             // 上一档已保存（只动 profiles.json，系统未被改动）。
             Assert.NotNull(_profiles.Catalog.Find(ScenarioProfile.PreviousProfileId));
@@ -676,6 +679,9 @@ public sealed class ScenarioProfileServiceTests : IDisposable
         public int SaveCalls { get; private set; }
         public OptimizerSettings? LastSaved { get; private set; }
 
+        /// <summary>机器级配置的所在路径（SET-03：写入工作单元的写前备份按它复制现文件）。</summary>
+        public string? FilePath { get; set; }
+
         public SettingsLoadResult Load() => new()
         {
             Settings = Current,
@@ -694,6 +700,28 @@ public sealed class ScenarioProfileServiceTests : IDisposable
             LastSaved = settings;
             Current = settings;
             return SettingsSaveResult.Ok;
+        }
+
+        /// <summary>与真实存储同语义：备份在写入前完成，失败即取消写回。</summary>
+        public SettingsSaveResult Save(OptimizerSettings settings, SettingsWriteOptions options)
+        {
+            if (string.IsNullOrEmpty(options.BackupReason) || FilePath is null || !File.Exists(FilePath))
+            {
+                return Save(settings);
+            }
+
+            try
+            {
+                var backupPath = $"{FilePath}.{options.BackupReason}-{DateTime.Now:yyyyMMdd-HHmmss}.bak";
+                File.Copy(FilePath, backupPath, overwrite: true);
+                // 与真实存储一致：写入阶段失败时备份可能已写成，路径照样返回。
+                return Save(settings) with { BackupPath = backupPath };
+            }
+            catch (Exception ex)
+            {
+                SaveCalls++;
+                return SettingsSaveResult.Fail($"备份 games.json 失败：{ex.Message}") with { BackupFailed = true };
+            }
         }
     }
 

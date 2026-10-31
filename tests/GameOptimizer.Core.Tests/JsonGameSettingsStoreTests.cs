@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Settings;
 using Xunit;
@@ -256,6 +257,193 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
         Assert.Equal(IoPriority.Low, game.Io);
         var antiCheat = Assert.Single(load.Settings.AntiCheat);
         Assert.Equal(AntiCheatPriority.High, antiCheat.Priority);
+    }
+
+    // ---------- SET-03：配置写入工作单元（跨进程串行 / 唯一临时文件 / 锁内备份） ----------
+
+    /// <summary>
+    /// 判别性用例（时钟无关）：旧版本共用的 <c>games.json.tmp</c> 被独占持有也不影响本次写入 ——
+    /// 旧实现固定写这个路径，会直接失败；新实现使用进程 ID + GUID 的唯一临时文件。
+    /// </summary>
+    [Fact]
+    public void Save_DoesNotDependOnTheLegacySharedTempPath()
+    {
+        File.WriteAllText(_filePath + ".tmp", "旧版本残留的临时文件");
+        var store = new JsonGameSettingsStore(_filePath);
+
+        SettingsSaveResult save;
+        using (new FileStream(_filePath + ".tmp", FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            save = store.Save(DefaultSettings.Create());
+        }
+
+        Assert.True(save.Succeeded, save.Error);
+        Assert.Equal("旧版本残留的临时文件", File.ReadAllText(_filePath + ".tmp"));
+    }
+
+    /// <summary>成功写入后不留下自己的临时文件；写锁文件按约定长期保留（持有句柄即持有锁）。</summary>
+    [Fact]
+    public void Save_LeavesNoOwnTempFileBehind()
+    {
+        var save = new JsonGameSettingsStore(_filePath).Save(DefaultSettings.Create());
+
+        Assert.True(save.Succeeded, save.Error);
+        Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
+        Assert.True(File.Exists(_filePath + ".lock"));
+    }
+
+    /// <summary>
+    /// 目标文件被独占打开：替换只有共享 / 锁定冲突的有界重试，等不到即明确失败（不无限等待），
+    /// 原文件逐字节不变，且不残留自己的临时文件。
+    /// </summary>
+    [Fact]
+    public void Save_TargetHeldExclusively_FailsWithinBoundedRetriesAndKeepsTheOriginal()
+    {
+        var original = """{"schemaVersion":1,"games":[{"Name":"原配置","Process":"original.exe","Cpu":3,"Io":3}],"antiCheat":[]}""";
+        File.WriteAllText(_filePath, original);
+        var store = new JsonGameSettingsStore(
+            _filePath, TimeSpan.Zero, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(5));
+
+        using (new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var save = store.Save(DefaultSettings.Create());
+
+            Assert.False(save.Succeeded);
+            Assert.Contains("保存 games.json 失败", save.Error);
+        }
+
+        Assert.Equal(original, File.ReadAllText(_filePath));
+        Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
+    }
+
+    /// <summary>另一个写者持有配置写入锁时，等待有上限：超时即明确失败且不写盘。</summary>
+    [Fact]
+    public void Save_WriteLockHeld_FailsAfterTheBoundedWait()
+    {
+        var store = new JsonGameSettingsStore(
+            _filePath, TimeSpan.Zero, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(5));
+        using var lockHandle = new FileStream(
+            _filePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+
+        var elapsed = Stopwatch.StartNew();
+        var save = store.Save(DefaultSettings.Create());
+        elapsed.Stop();
+
+        Assert.False(save.Succeeded);
+        Assert.Contains("等待配置写入锁超时", save.Error);
+        Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(2), $"有界等待不应持续 {elapsed.Elapsed}：{save.Error}");
+        Assert.False(File.Exists(_filePath));
+    }
+
+    /// <summary>写锁在等待窗口内释放：本次写入继续进行并成功（与读取重试同一取向，不把瞬时占用降级成失败）。</summary>
+    [Fact]
+    public async Task Save_WriteLockReleasedWithinTheWaitWindow_Recovers()
+    {
+        var store = new JsonGameSettingsStore(
+            _filePath, TimeSpan.Zero, TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(10));
+        var lockHandle = new FileStream(_filePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        try
+        {
+            var released = Task.Run(async () =>
+            {
+                await Task.Delay(30);
+                lockHandle.Dispose();
+            });
+
+            var save = store.Save(DefaultSettings.Create());
+            await released;
+
+            Assert.True(save.Succeeded, save.Error);
+        }
+        finally
+        {
+            lockHandle.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// 两个写者并发保存：写入单元把两者串行，双方都成功且最终文件始终可解析、不残留临时文件
+    /// （旧实现在固定临时路径上互相覆盖 / 冲突）。
+    /// </summary>
+    [Fact]
+    public async Task Save_TwoWritersRacing_SerializeAndLeaveAParseableFile()
+    {
+        var writerA = new JsonGameSettingsStore(
+            _filePath, TimeSpan.Zero, TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(5));
+        var writerB = new JsonGameSettingsStore(
+            _filePath, TimeSpan.Zero, TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(5));
+        var settingsA = new OptimizerSettings
+        {
+            Games = [new GameDefinition { Name = "写者A", Process = "writer-a.exe", Cpu = CpuPriority.High, Io = IoPriority.High }],
+        };
+        var settingsB = new OptimizerSettings
+        {
+            Games = [new GameDefinition { Name = "写者B", Process = "writer-b.exe", Cpu = CpuPriority.Idle, Io = IoPriority.VeryLow }],
+        };
+
+        var runs = await Task.WhenAll(
+            Task.Run(() => Enumerable.Range(0, 10).Select(_ => writerA.Save(settingsA)).ToArray()),
+            Task.Run(() => Enumerable.Range(0, 10).Select(_ => writerB.Save(settingsB)).ToArray()));
+
+        Assert.All(runs.SelectMany(r => r), save => Assert.True(save.Succeeded, save.Error));
+        var final = new JsonGameSettingsStore(_filePath, TimeSpan.Zero).Load();
+        Assert.Equal(SettingsLoadOutcome.Ok, final.Outcome);
+        var game = Assert.Single(final.Settings.Games);
+        Assert.Contains(game.Process, new[] { "writer-a.exe", "writer-b.exe" });
+        Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
+    }
+
+    /// <summary>写前备份与写入在同一临界区：备份内容是替换前的那份现文件，路径经结果返回。</summary>
+    [Fact]
+    public void Save_WithBackupReason_CopiesTheCurrentContentBeforeReplacing()
+    {
+        var original = """{"schemaVersion":1,"games":[{"Name":"原配置","Process":"original.exe","Cpu":3,"Io":3}],"antiCheat":[]}""";
+        File.WriteAllText(_filePath, original);
+        var before = File.ReadAllBytes(_filePath);
+
+        var save = new JsonGameSettingsStore(_filePath).Save(
+            DefaultSettings.Create(), new SettingsWriteOptions { BackupReason = "Test" });
+
+        Assert.True(save.Succeeded, save.Error);
+        Assert.NotNull(save.BackupPath);
+        Assert.Matches(@"games\.json\.Test-\d{8}-\d{6}\.bak$", save.BackupPath);
+        Assert.Equal(before, File.ReadAllBytes(save.BackupPath!));
+        Assert.NotEqual(before, File.ReadAllBytes(_filePath));
+    }
+
+    /// <summary>备份失败即取消写回：原文件不变、无临时文件、结果为单独标记的备份失败。</summary>
+    [Fact]
+    public void Save_BackupFailure_CancelsTheWriteAndKeepsTheOriginal()
+    {
+        var original = """{"schemaVersion":1,"games":[{"Name":"原配置","Process":"original.exe","Cpu":3,"Io":3}],"antiCheat":[]}""";
+        File.WriteAllText(_filePath, original);
+        var store = new JsonGameSettingsStore(
+            _filePath, TimeSpan.Zero, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(5));
+
+        using (new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var save = store.Save(DefaultSettings.Create(), new SettingsWriteOptions { BackupReason = "Import" });
+
+            Assert.False(save.Succeeded);
+            Assert.True(save.BackupFailed);
+            Assert.Null(save.BackupPath);
+            Assert.Empty(Directory.GetFiles(_directory, "*.bak"));
+        }
+
+        Assert.Equal(original, File.ReadAllText(_filePath));
+        Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
+    }
+
+    /// <summary>要求备份但原文件不存在（首次保存）：正常写入，并如实返回"没有备份路径"。</summary>
+    [Fact]
+    public void Save_BackupReasonWithMissingFile_WritesWithoutBackupPath()
+    {
+        var save = new JsonGameSettingsStore(_filePath).Save(
+            DefaultSettings.Create(), new SettingsWriteOptions { BackupReason = "Import" });
+
+        Assert.True(save.Succeeded, save.Error);
+        Assert.Null(save.BackupPath);
+        Assert.Empty(Directory.GetFiles(_directory, "*.bak"));
     }
 
     /// <summary>保存为 UTF-8 无 BOM，属性名与既有 games.json 完全一致（根小写、条目 PascalCase）。</summary>

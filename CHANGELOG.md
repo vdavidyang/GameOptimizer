@@ -266,6 +266,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`games.json` writes are serialized across processes and no longer share a
+  fixed temp path (engineering review SET-03)**: the store wrote to a fixed
+  `games.json.tmp`, and the App plus the Worker (which builds its own store
+  instance for `restore-state`, outside the App single-instance mutex) could
+  interleave on that same file; the pre-write backups of config import, profile
+  switching and snapshot restore were also taken outside any lock. Every save is
+  now one configuration write unit: it takes an exclusive cross-process handle
+  on `games.json.lock` in the data directory (bounded 5 s wait — no lock means
+  no write), then inside the lock performs the optional pre-write backup (a
+  backup failure returns `BackupFailed` and cancels the write) and replaces the
+  target through a unique `<path>.<pid>-<guid>.tmp` (the old shared temp path is
+  never used) with bounded retries only for sharing / lock conflicts; its own
+  temp file is cleaned up on every outcome. Legacy-format migration goes through
+  the same unit with a `Legacy` backup, and the import / profile-switch /
+  snapshot-restore backups moved into it, so no other writer can slip between
+  backup and write. The lock only spans that one write and is never held
+  together with the WMI `SystemState` mutex. Deterministic tests cover racing
+  writers, a held target / lock file, backup failure and the bounded wait; on a
+  real machine two independent processes each saved 40 times with zero failures
+  (final file parseable, no `.tmp` left), and a held lock failed explicitly after
+  ~5.1 s without writing. Core +9, suite 1100 → 1109 passed + 10 skipped; the
+  real App-save + Worker `restore-state` race is pending isolated-VM evidence
+  (open-risks entry 39).
 - **Protected system processes are rejected at every configuration entry and at
   runtime (engineering review SEC-05)**: the "never optimize key system
   processes" rule previously lived only in the legacy-config import

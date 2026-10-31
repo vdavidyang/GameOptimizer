@@ -33,7 +33,6 @@ public sealed class SettingsTransferServiceTests : IDisposable
         _importPath = Path.Combine(_directory, "imported-config.json");
         _store = new JsonGameSettingsStore(_settingsPath);
         _service = new SettingsTransferService(
-            _settingsPath,
             _store,
             new AntiCheatSubscriptionRefresher(_wmi),
             new GameAffinitySubscriptionRefresher(_wmi),
@@ -516,9 +515,8 @@ public sealed class SettingsTransferServiceTests : IDisposable
         Assert.True(_store.Save(CurrentSettings()).Succeeded);
         var before = File.ReadAllBytes(_settingsPath);
         WriteImportFile("""{"schemaVersion":1,"games":[{"Name":"新游戏","Process":"new.exe","Cpu":3,"Io":3}],"antiCheat":[]}""");
-        var failing = new FailingStore(_store);
+        var failing = new FailingStore(_store, _settingsPath);
         var service = new SettingsTransferService(
-            _settingsPath,
             failing,
             new AntiCheatSubscriptionRefresher(_wmi),
             new GameAffinitySubscriptionRefresher(_wmi),
@@ -648,12 +646,34 @@ public sealed class SettingsTransferServiceTests : IDisposable
 
     private void WriteImportFile(string json) => File.WriteAllText(_importPath, json);
 
-    /// <summary>导入写入失败的注入面（真实存储没有失败注入点）：保留真实读取，只让保存失败。</summary>
-    private sealed class FailingStore(IGameSettingsStore inner) : IGameSettingsStore
+    /// <summary>
+    /// 导入写入失败的注入面（真实存储没有失败注入点）：保留真实读取，只让保存失败；
+    /// SET-03 的写前备份仍按真实存储的命名形态生成（否则"失败时备份保留"这个断言就没有意义）。
+    /// </summary>
+    private sealed class FailingStore(IGameSettingsStore inner, string filePath) : IGameSettingsStore
     {
         public SettingsLoadResult Load() => inner.Load();
 
         public SettingsSaveResult Save(OptimizerSettings settings) => SettingsSaveResult.Fail("注入的保存失败");
+
+        public SettingsSaveResult Save(OptimizerSettings settings, SettingsWriteOptions options)
+        {
+            if (string.IsNullOrEmpty(options.BackupReason) || !File.Exists(filePath))
+            {
+                return Save(settings);
+            }
+
+            try
+            {
+                var backupPath = $"{filePath}.{options.BackupReason}-{DateTime.Now:yyyyMMdd-HHmmss}.bak";
+                File.Copy(filePath, backupPath, overwrite: true);
+                return SettingsSaveResult.Fail("注入的保存失败") with { BackupPath = backupPath };
+            }
+            catch (Exception ex)
+            {
+                return SettingsSaveResult.Fail($"备份 games.json 失败：{ex.Message}") with { BackupFailed = true };
+            }
+        }
     }
 
     /// <summary>内存订阅管理器：只记录创建请求与三要素现场，驱动真实 Refresher 的核对语义。</summary>

@@ -184,7 +184,7 @@ internal static class Program
                 // import  = 应用导入（备份现文件 → 合并写回 → 按新列表核对三类订阅），打印结局与备份路径。
                 case "config-export":
                 {
-                    var transfer = NewTransfer(locations, settingsStore);
+                    var transfer = NewTransfer(settingsStore);
                     var exported = transfer.BuildExportContent(settingsStore.Load().Settings);
                     var write = transfer.WriteExport(args[1], exported);
                     Console.WriteLine($"config-export: Succeeded={write.Succeeded} Path={args[1]} games={exported.GamesExported} anticheat={exported.AntiCheatExported}");
@@ -194,7 +194,7 @@ internal static class Program
 
                 case "config-preview":
                 {
-                    var preview = NewTransfer(locations, settingsStore).PreviewImport(args[1]);
+                    var preview = NewTransfer(settingsStore).PreviewImport(args[1]);
                     Console.WriteLine($"config-preview: Succeeded={preview.Succeeded} Source={preview.SourcePath}");
                     Console.WriteLine($"  Error={preview.Error}");
                     Console.WriteLine($"  Added={preview.AddedCount} Overwrite={preview.OverwriteCount} Unchanged={preview.UnchangedCount} Invalid={preview.InvalidCount} Writable={preview.WritableCount}");
@@ -208,7 +208,7 @@ internal static class Program
 
                 case "config-import":
                 {
-                    var transfer = NewTransfer(locations, settingsStore);
+                    var transfer = NewTransfer(settingsStore);
                     var preview = transfer.PreviewImport(args[1]);
                     if (!preview.Succeeded)
                     {
@@ -218,7 +218,7 @@ internal static class Program
 
                     var applied = transfer.ApplyImport(preview);
                     Console.WriteLine($"config-import: Performed={applied.Performed} Reason={applied.Reason}");
-                    Console.WriteLine($"  Games={applied.GamesImported} AntiCheat={applied.AntiCheatImported} Backup={applied.BackupPath}");
+                    Console.WriteLine($"  Added={applied.AddedCount} Overwritten={applied.OverwrittenCount} Backup={applied.BackupPath}");
                     foreach (var note in applied.Notes)
                     {
                         Console.WriteLine($"  Note: {note}");
@@ -249,14 +249,14 @@ internal static class Program
     }
 
     /// <summary>配置导出 / 导入用例的真实装配（与 App.xaml.cs 组合根同一批依赖）。</summary>
-    private static SettingsTransferService NewTransfer(ProgramDataLocations locations, IGameSettingsStore settingsStore)
+    private static SettingsTransferService NewTransfer(IGameSettingsStore settingsStore)
     {
         var manager = new WmiSubscriptionManager();
         return new SettingsTransferService(
-            locations.GamesJsonPath,
             settingsStore,
             new AntiCheatSubscriptionRefresher(manager),
             new GameAffinitySubscriptionRefresher(manager),
+            new GameExitSubscriptionRefresher(manager),
             WorkerInstallation.FromAppBase());
     }
 }

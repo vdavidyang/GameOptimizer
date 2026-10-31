@@ -82,6 +82,8 @@ public sealed class WmiLegacySubscriptionMigratorTests
         };
 
         public SettingsSaveResult Save(OptimizerSettings settings) => SettingsSaveResult.Ok;
+
+        public SettingsSaveResult Save(OptimizerSettings settings, SettingsWriteOptions options) => Save(settings);
     }
 
     private static WmiSubscriptionState CompleteState(string? commandLine, string? query = "OLD-QUERY") => new()

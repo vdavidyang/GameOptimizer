@@ -31,6 +31,8 @@ public sealed class OptimizerStatusServiceTests
         public SettingsLoadResult Load() => new() { Settings = settings, Source = source, Outcome = outcome };
 
         public SettingsSaveResult Save(OptimizerSettings newSettings) => SettingsSaveResult.Ok;
+
+        public SettingsSaveResult Save(OptimizerSettings newSettings, SettingsWriteOptions options) => Save(newSettings);
     }
 
     private static readonly OptimizerSettings TestSettings = new()
