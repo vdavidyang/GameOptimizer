@@ -136,4 +136,73 @@ public sealed class GamePriorityServiceTests
         Assert.Equal(0, result.SkippedCount);
         Assert.True(result.HasFailures);
     }
+
+    // ---- SEC-05 运行时纵深防御：受保护进程与路径形态进程名绝不写 IFEO ----
+
+    [Fact]
+    public void SetSingle_ProtectedProcess_RejectedBeforeStoreCall()
+    {
+        var store = new FakeStore();
+        var service = new GamePriorityService(store);
+
+        var result = service.SetSingle(new GameDefinition
+        {
+            Name = "注入的登录进程",
+            Process = "lsass.exe",
+            Cpu = CpuPriority.High,
+            Io = IoPriority.High,
+        });
+
+        Assert.Equal(OperationStatus.Failed, result.Status);
+        Assert.Contains("关键系统进程", result.Message);
+        Assert.Empty(store.SetCalls);
+    }
+
+    [Fact]
+    public void SetAll_MixedProtectedAndValidEntries_OnlyValidEntryWritten()
+    {
+        var store = new FakeStore();
+        var service = new GamePriorityService(store);
+
+        var result = service.SetAll([
+            new GameDefinition { Name = "注入", Process = "csrss.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+            new GameDefinition { Name = "安全", Process = "safe.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+        ]);
+
+        Assert.Equal(1, result.SucceededCount);
+        Assert.Equal(1, result.FailedCount);
+        Assert.Contains("关键系统进程", result.Items.Single(i => i.Status == OperationStatus.Failed).Message);
+        Assert.Equal(["safe.exe:3:3"], store.SetCalls);
+    }
+
+    [Theory]
+    [InlineData(@"C:\Games\evil.exe")]
+    [InlineData("evil:1.exe")]
+    public void SetCustom_PathLikeProcess_RejectedBeforeStoreCall(string process)
+    {
+        var store = new FakeStore();
+        var service = new GamePriorityService(store);
+
+        var result = service.SetCustom(process, CpuPriority.High, IoPriority.High, "自定义");
+
+        Assert.Equal(OperationStatus.Failed, result.Status);
+        Assert.Contains("进程名不合法", result.Message);
+        Assert.Empty(store.SetCalls);
+    }
+
+    [Fact]
+    public void RemoveAll_ProtectedEntry_StillRemovesWithoutPolicyGate()
+    {
+        // 移除是恢复原状的收敛路径，不是新增写入面：手工写入过的受保护条目必须能被清理。
+        var store = new FakeStore();
+        var service = new GamePriorityService(store);
+
+        var result = service.RemoveAll([
+            new GameDefinition { Name = "注入", Process = "lsass.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+        ]);
+
+        Assert.Equal(OperationStatus.Succeeded, result.Items.Single().Status);
+        Assert.Equal(["lsass.exe"], store.RemoveCalls);
+        Assert.Empty(store.SetCalls);
+    }
 }

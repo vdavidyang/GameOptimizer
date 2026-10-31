@@ -77,12 +77,12 @@ public sealed class DiagnosticsService : IDiagnosticsService
             AntiCheatWmi = InspectWmi(
                 KnownIdentifiers.AntiCheatWmiFilterName,
                 KnownIdentifiers.AntiCheatWmiConsumerName,
-                ExpectedQuery(load, load?.Settings.AntiCheat, AntiCheatSubscriptionService.BuildQuery),
+                ExpectedQuery(load, load?.Settings.AntiCheat, AntiCheatSubscriptionService.BuildExpectedQuery),
                 _antiCheatCallback.CommandLine),
             GameAffinityWmi = InspectWmi(
                 KnownIdentifiers.GameAffinityWmiFilterName,
                 KnownIdentifiers.GameAffinityWmiConsumerName,
-                ExpectedQuery(load, load?.Settings.Games, GameAffinitySubscriptionService.BuildQuery),
+                ExpectedQuery(load, load?.Settings.Games, GameAffinitySubscriptionService.BuildExpectedQuery),
                 _gameAffinityCallback.CommandLine),
             PowerPlan = InspectPowerPlan(),
             IfeoBackups = InspectIfeoBackups(),
@@ -94,13 +94,13 @@ public sealed class DiagnosticsService : IDiagnosticsService
     }
 
     /// <summary>
-    /// 订阅内容的期望 WQL（与修复计划同一口径：空目标列表期望空查询，即订阅应不存在）。
+    /// 订阅内容的期望 WQL（与修复计划同一口径：没有可监控目标时期望空查询，即订阅应不存在）。
     /// 配置不可作为系统写入依据时返回 null —— 此时不做内容归类（CFG-01：按兜底列表比对
-    /// 会把"读取失败"误报成"内容冲突"）。
+    /// 会把"读取失败"误报成"内容冲突"）。SEC-05：该构造会过滤受保护进程，与运行时实际查询同一口径。
     /// </summary>
-    private static string? ExpectedQuery<T>(SettingsLoadResult? load, IReadOnlyList<T>? targets, Func<IReadOnlyList<T>, string> buildQuery) =>
+    private static string? ExpectedQuery<T>(SettingsLoadResult? load, IReadOnlyList<T>? targets, Func<IReadOnlyList<T>, string> buildExpectedQuery) =>
         load is { CanApplyToSystem: true } && targets is not null
-            ? targets.Count == 0 ? string.Empty : buildQuery(targets)
+            ? buildExpectedQuery(targets)
             : null;
 
     /// <summary>入口程序集版本（Worker / App 各自的版本），无法解析时回退 Core 程序集版本。</summary>

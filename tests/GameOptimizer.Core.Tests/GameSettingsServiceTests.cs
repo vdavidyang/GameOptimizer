@@ -233,6 +233,125 @@ public sealed class GameSettingsServiceTests : IDisposable
         Assert.Equal(1, store.SaveCalls);
     }
 
+    // ---- SEC-05 关键系统进程准入 ----
+
+    [Fact]
+    public void AddGame_ProtectedSystemProcess_RejectedWithoutWrite()
+    {
+        var save = _service.AddGame(new GameDefinition
+        {
+            Name = "注入的登录进程",
+            Process = "lsass.exe",
+            Cpu = CpuPriority.High,
+            Io = IoPriority.High,
+        });
+
+        Assert.False(save.Succeeded);
+        Assert.Contains("关键系统进程", save.Error);
+        Assert.Contains("lsass.exe", save.Error);
+        Assert.False(File.Exists(_filePath));
+    }
+
+    [Fact]
+    public void AddGame_PathLikeProcess_RejectedWithoutWrite()
+    {
+        var save = _service.AddGame(new GameDefinition
+        {
+            Name = "路径形态进程",
+            Process = @"C:\Games\evil.exe",
+            Cpu = CpuPriority.High,
+            Io = IoPriority.High,
+        });
+
+        Assert.False(save.Succeeded);
+        Assert.Contains("进程名不合法", save.Error);
+        Assert.False(File.Exists(_filePath));
+    }
+
+    [Fact]
+    public void AddAntiCheat_ProtectedSystemProcess_RejectedWithoutWrite()
+    {
+        var save = _service.AddAntiCheat(new AntiCheatDefinition
+        {
+            Name = "注入的服务控制进程",
+            Process = "services",
+            Priority = AntiCheatPriority.Idle,
+        });
+
+        Assert.False(save.Succeeded);
+        Assert.Contains("关键系统进程", save.Error);
+        Assert.False(File.Exists(_filePath));
+    }
+
+    [Fact]
+    public void UpdateGame_RenamingToProtectedProcess_RejectedWithoutWrite()
+    {
+        _service.AddGame(new GameDefinition { Name = "安全条目", Process = "safe.exe", Cpu = CpuPriority.High, Io = IoPriority.High });
+
+        var save = _service.UpdateGame("safe.exe", new GameDefinition
+        {
+            Name = "改名",
+            Process = "winlogon.exe",
+            Cpu = CpuPriority.High,
+            Io = IoPriority.High,
+        });
+
+        Assert.False(save.Succeeded);
+        Assert.Contains("关键系统进程", save.Error);
+        Assert.Equal("safe.exe", Assert.Single(_service.Load().Settings.Games, g => g.Process == "safe.exe").Process);
+    }
+
+    /// <summary>手工编辑进配置的受保护条目必须能通过编辑改成合法进程名（修复入口，不是新增写入面）。</summary>
+    [Fact]
+    public void UpdateGame_HandEditedProtectedEntry_CanBeRenamedToSafeProcess()
+    {
+        _store.Save(new OptimizerSettings
+        {
+            Games = [new() { Name = "注入条目", Process = "lsass.exe", Cpu = CpuPriority.High, Io = IoPriority.High }],
+        });
+
+        var save = _service.UpdateGame("lsass.exe", new GameDefinition
+        {
+            Name = "已修正",
+            Process = "game.exe",
+            Cpu = CpuPriority.High,
+            Io = IoPriority.High,
+        });
+
+        Assert.True(save.Succeeded, save.Error);
+        var game = Assert.Single(_service.Load().Settings.Games);
+        Assert.Equal("game.exe", game.Process);
+    }
+
+    [Fact]
+    public void AddGamesAndAntiCheats_ProtectedAndPathEntries_FailedWhileValidEntriesPersisted()
+    {
+        var batch = _service.AddGamesAndAntiCheats(
+        [
+            new GameDefinition { Name = "新增一", Process = "batch-ok1.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+            new GameDefinition { Name = "注入登录进程", Process = "lsass.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+            new GameDefinition { Name = "路径形态", Process = @"C:\Games\evil.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+            new GameDefinition { Name = "新增二", Process = "batch-ok2.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+        ],
+        [new AntiCheatDefinition { Name = "注入服务控制", Process = "svchost", Priority = AntiCheatPriority.Idle }]);
+
+        Assert.Equal(
+            [OperationStatus.Succeeded, OperationStatus.Failed, OperationStatus.Failed, OperationStatus.Succeeded, OperationStatus.Failed],
+            batch.Items.Select(i => i.Status));
+        Assert.Contains("关键系统进程", batch.Items[1].Message);
+        Assert.Contains("进程名不合法", batch.Items[2].Message);
+        Assert.Contains("关键系统进程", batch.Items[4].Message);
+        Assert.Equal(2, batch.SucceededCount);
+        Assert.Equal(3, batch.FailedCount);
+
+        var settings = _service.Load().Settings;
+        Assert.Contains(settings.Games, g => g.Process == "batch-ok1.exe");
+        Assert.Contains(settings.Games, g => g.Process == "batch-ok2.exe");
+        Assert.DoesNotContain(settings.Games, g => string.Equals(g.Process, "lsass.exe", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(settings.Games, g => g.Process == @"C:\Games\evil.exe");
+        Assert.DoesNotContain(settings.AntiCheat, a => string.Equals(a.Process, "svchost", StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>内存存储：专门驱动"保存失败如实报告、不谎报成功"与"一次读盘一次落盘"分支（真实实现无注入面）。</summary>
     private sealed class FakeStore : IGameSettingsStore
     {

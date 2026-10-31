@@ -63,6 +63,12 @@ public sealed class GamePriorityService
 
     private OperationItemResult SetPriority(string displayName, string processName, CpuPriority cpu, IoPriority io)
     {
+        // SEC-05 纵深防御：手工编辑 games.json 留下的受保护进程 / 路径形态进程名，也绝不在 IFEO 写入。
+        if (ProcessTargetPolicy.DescribeRejection(processName) is { } rejection)
+        {
+            return OperationItemResult.Failure(displayName, rejection);
+        }
+
         var result = _store.SetPriority(processName, cpu, io);
         return result.Succeeded
             ? OperationItemResult.Success(displayName, $"已设置 {processName} 的 CPU/I/O 优先级")

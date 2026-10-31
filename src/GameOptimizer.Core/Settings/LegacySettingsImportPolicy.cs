@@ -15,32 +15,11 @@ namespace GameOptimizer.Core.Settings;
 /// 这类条目不是"某个游戏的进程名"，不应进入配置。</item>
 /// </list>
 /// 本类只做判定，不读写文件（Core 保持零 Windows 依赖，进程名比较是纯字符串运算）。
+/// SEC-05 定案：关键进程集合与进程名形状校验已提升为 <see cref="ProcessTargetPolicy"/>，本类只保留
+/// 旧配置导入特有的来源分级，条目准入统一委托共享策略。
 /// </summary>
 public static class LegacySettingsImportPolicy
 {
-    /// <summary>IFEO 子键名的实用上限（注册表键名上限 255 字符，这里不允许贴边）。</summary>
-    private const int MaxProcessNameLength = 255;
-
-    /// <summary>
-    /// 禁止写入配置的关键进程（不含扩展名比较，大小写不敏感）。
-    /// 覆盖会话 / 登录 / 鉴权 / 服务控制与内核态"进程"：lowering 它们会直接影响登录、安全策略与整机稳定性。
-    /// </summary>
-    private static readonly HashSet<string> ProtectedProcessNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "smss",
-        "csrss",
-        "wininit",
-        "winlogon",
-        "services",
-        "lsass",
-        "lsaiso",
-        "svchost",
-        "system",
-        "idle",
-        "registry",
-        "memory compression",
-    };
-
     /// <summary>
     /// 该来源能否自动导入（无需用户确认）。除当前用户与安装目录外的**一切**取值都需要确认 ——
     /// 包括未来新增的来源与 <see cref="LegacySettingsSource.Unknown"/>（旧调用形态没有声明来源）。
@@ -49,11 +28,10 @@ public static class LegacySettingsImportPolicy
         source is not (LegacySettingsSource.CurrentUser or LegacySettingsSource.InstallDirectory);
 
     /// <summary>是否属于不得写入配置的关键系统进程（含 <c>.exe</c> 与不含扩展名两种写法）。</summary>
-    public static bool IsProtectedProcess(string? process) =>
-        TryNormalize(process, out var name) && ProtectedProcessNames.Contains(name);
+    public static bool IsProtectedProcess(string? process) => ProcessTargetPolicy.IsProtectedProcess(process);
 
     /// <summary>进程名能否作为 IFEO 键名 / 进程匹配目标（拒绝路径形态、非法字符与空名）。</summary>
-    public static bool IsValidProcessName(string? process) => TryNormalize(process, out _);
+    public static bool IsValidProcessName(string? process) => ProcessTargetPolicy.IsValidProcessName(process);
 
     /// <summary>来源的中文描述（备注与日志共用一份措辞，避免各处各自翻译）。</summary>
     public static string Describe(LegacySettingsSource source) => source switch
@@ -63,46 +41,4 @@ public static class LegacySettingsImportPolicy
         LegacySettingsSource.OtherUserProfile => "其他用户",
         _ => "来源未声明",
     };
-
-    /// <summary>
-    /// 归一化为"用于比较的进程基名"：去空白、去 <c>.exe</c> 后缀；路径形态与非法字符直接判为不合法
-    /// （IFEO 键名不接受它们，且这类值更可能是注入而不是手写失误）。
-    /// </summary>
-    private static bool TryNormalize(string? process, out string normalized)
-    {
-        normalized = string.Empty;
-        if (string.IsNullOrWhiteSpace(process))
-        {
-            return false;
-        }
-
-        var trimmed = process.Trim();
-        if (trimmed.Length > MaxProcessNameLength)
-        {
-            return false;
-        }
-
-        // 分隔符 / 冒号显式拒绝：不依赖 Path.GetInvalidFileNameChars()（其取值随平台变化，Core 需确定性）。
-        if (trimmed.Contains('\\', StringComparison.Ordinal)
-            || trimmed.Contains('/', StringComparison.Ordinal)
-            || trimmed.Contains(':', StringComparison.Ordinal)
-            || trimmed.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-        {
-            return false;
-        }
-
-        if (trimmed is "." or "..")
-        {
-            return false;
-        }
-
-        var name = trimmed.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? trimmed[..^4] : trimmed;
-        if (name.Length == 0)
-        {
-            return false;
-        }
-
-        normalized = name;
-        return true;
-    }
 }

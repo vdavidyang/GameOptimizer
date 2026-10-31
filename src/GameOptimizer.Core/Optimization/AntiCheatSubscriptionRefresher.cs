@@ -52,11 +52,11 @@ public sealed class AntiCheatSubscriptionRefresher
         }
 
         var service = new AntiCheatSubscriptionService(_manager);
+        // SEC-05：核对口径与 Enable 一致 —— 受保护进程 / 不合法进程名不进入期望查询，全部被过滤时按空列表禁用。
         return WmiSubscriptionReconciler.Reconcile(
             state,
-            targets.Count,
-            // 空列表没有合法查询（WmiQueryBuilder 明确拒绝），此时该参数不参与判定。
-            targets.Count == 0 ? string.Empty : AntiCheatSubscriptionService.BuildQuery(targets),
+            AntiCheatSubscriptionService.SelectTargets(targets).Count,
+            AntiCheatSubscriptionService.BuildExpectedQuery(targets),
             callback.CommandLine,
             Subject,
             enable: () => service.Enable(targets, callback),

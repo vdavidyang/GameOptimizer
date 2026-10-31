@@ -279,4 +279,59 @@ public sealed class RuntimeOptimizationServiceTests
         Assert.Equal(OperationStatus.Succeeded, item.Status);
         Assert.Equal(unchecked((long)0xFFFF_FFFF_FFFF_FFFE), controller.GetAffinityMask(200)); // 只清 bit 0
     }
+
+    // ---- SEC-05 运行时纵深防御：受保护进程 / 路径形态进程名绝不触碰 ----
+
+    [Fact]
+    public void OptimizeAntiCheat_ProtectedProcess_FailsWithoutTouchingProcess()
+    {
+        var controller = new FakeController();
+        controller.AddProcess("lsass", 100);
+        controller.AddProcess("acA", 200);
+        var service = new RuntimeOptimizationService(controller, new FakeSystemInfo(8));
+
+        var result = service.OptimizeAntiCheat([
+            new AntiCheatDefinition { Name = "注入的登录进程", Process = "lsass.exe", Priority = AntiCheatPriority.Idle },
+            new AntiCheatDefinition { Name = "安全反作弊", Process = "acA.exe", Priority = AntiCheatPriority.Idle },
+        ]);
+
+        Assert.Equal(OperationStatus.Failed, result.Items.Single(i => i.Target == "注入的登录进程").Status);
+        Assert.Contains("关键系统进程", result.Items.Single(i => i.Target == "注入的登录进程").Message);
+        // 只有安全目标被调整：受保护进程的日志里不存在任何写入。
+        Assert.DoesNotContain(controller.Log, l => l.Contains(":100:", StringComparison.Ordinal));
+        Assert.True(result.AnyProcessOptimized);
+    }
+
+    [Fact]
+    public void OptimizeRunningGames_ProtectedGame_FailsWithoutTouchingProcess()
+    {
+        var controller = new FakeController();
+        controller.AddProcess("lsass", 300, affinity: 0b11111111);
+        var service = new GameAffinityService(controller);
+
+        var result = service.OptimizeRunningGames([
+            new GameDefinition { Name = "注入的登录进程", Process = "lsass.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+        ]);
+
+        var item = Assert.Single(result.Items);
+        Assert.Equal(OperationStatus.Failed, item.Status);
+        Assert.Contains("关键系统进程", item.Message);
+        Assert.Empty(controller.Log);
+    }
+
+    [Fact]
+    public void OptimizeRunningGames_PathLikeGame_FailsWithoutTouchingProcess()
+    {
+        var controller = new FakeController();
+        var service = new GameAffinityService(controller);
+
+        var result = service.OptimizeRunningGames([
+            new GameDefinition { Name = "路径形态", Process = @"C:\Games\evil.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+        ]);
+
+        var item = Assert.Single(result.Items);
+        Assert.Equal(OperationStatus.Failed, item.Status);
+        Assert.Contains("进程名不合法", item.Message);
+        Assert.Empty(controller.Log);
+    }
 }

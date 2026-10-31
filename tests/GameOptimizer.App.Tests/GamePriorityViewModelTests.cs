@@ -252,6 +252,67 @@ public sealed class GamePriorityViewModelTests
         Assert.Equal(0, harness.SettingsStore.SaveCalls);
     }
 
+    /// <summary>SEC-05：受保护进程在 UI 入口被明确拒绝（不是泛化的"条目无效"），且保存不落盘。</summary>
+    [Fact]
+    public async Task AddGame_ProtectedSystemProcess_ReturnsExplicitRejectionWithoutSaving()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        var error = await vm.AddGameAsync(new GameDefinition
+        {
+            Name = "注入的登录进程",
+            Process = "lsass.exe",
+            Cpu = CpuPriority.High,
+            Io = IoPriority.High,
+        });
+
+        Assert.NotNull(error);
+        Assert.Contains("关键系统进程", error);
+        Assert.Contains("lsass.exe", error);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+        Assert.DoesNotContain(vm.Games, g => g.Process == "lsass.exe");
+    }
+
+    [Fact]
+    public async Task UpdateGame_ProtectedProcess_ReturnsExplicitRejectionWithoutSaving()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        var error = await vm.UpdateGameAsync("game1.exe", new GameDefinition
+        {
+            Name = "改名",
+            Process = "csrss.exe",
+            Cpu = CpuPriority.High,
+            Io = IoPriority.High,
+        });
+
+        Assert.NotNull(error);
+        Assert.Contains("关键系统进程", error);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+        Assert.Equal("game1.exe", vm.Games[0].Process);
+    }
+
+    [Fact]
+    public async Task AddPresets_OnlyProtectedPreset_ReturnsExplicitRejectionWithoutSaving()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        var error = await vm.AddPresetsAsync(
+            [new GameDefinition { Name = "注入的服务控制进程", Process = "svchost", Cpu = CpuPriority.High, Io = IoPriority.High }],
+            []);
+
+        Assert.NotNull(error);
+        Assert.Contains("关键系统进程", error);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+        Assert.Equal(2, vm.Games.Count);
+    }
+
     [Fact]
     public async Task UpdateGame_RenamesProcessAndRebuildsSubscription()
     {

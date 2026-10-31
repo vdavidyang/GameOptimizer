@@ -127,4 +127,48 @@ public sealed class AntiCheatSubscriptionServiceTests
         Assert.True(result.Succeeded);
         Assert.Equal(1, manager.RemoveCalls);
     }
+
+    /// <summary>SEC-05：列表非空但全部是受保护进程 / 路径形态进程名时，不得生成监控它们的 WQL。</summary>
+    [Fact]
+    public void Enable_OnlyProtectedTargets_RequiresDisableWithoutCreate()
+    {
+        var manager = new FakeManager();
+        var service = new AntiCheatSubscriptionService(manager);
+
+        var result = service.Enable([
+            new AntiCheatDefinition { Name = "注入的登录进程", Process = "lsass.exe", Priority = AntiCheatPriority.Idle },
+            new AntiCheatDefinition { Name = "路径形态", Process = @"C:\Games\evil.exe", Priority = AntiCheatPriority.Idle },
+        ], Callback());
+
+        Assert.Equal(WmiSubscriptionEnableOutcome.DisableRequired, result.Outcome);
+        Assert.True(result.RequiresDisable);
+        Assert.False(result.Succeeded);
+        Assert.Contains("没有可监控的目标", result.Message);
+        Assert.Contains("lsass.exe", result.Message);
+        Assert.Contains(@"C:\Games\evil.exe", result.Message);
+        Assert.Null(manager.LastRequest);
+    }
+
+    /// <summary>SEC-05：手工编辑 games.json 留下的受保护条目在运行时生成查询前被过滤（纵深防御）。</summary>
+    [Fact]
+    public void BuildExpectedQuery_FiltersProtectedTargets()
+    {
+        var query = AntiCheatSubscriptionService.BuildExpectedQuery([
+            new AntiCheatDefinition { Name = "安全反作弊", Process = "SGuard64", Priority = AntiCheatPriority.Idle },
+            new AntiCheatDefinition { Name = "注入的登录进程", Process = "lsass.exe", Priority = AntiCheatPriority.Idle },
+        ]);
+
+        Assert.Contains("TargetInstance.Name = 'SGuard64.exe'", query);
+        Assert.DoesNotContain("lsass", query, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void BuildExpectedQuery_OnlyProtectedTargets_ReturnsEmpty()
+    {
+        var query = AntiCheatSubscriptionService.BuildExpectedQuery([
+            new AntiCheatDefinition { Name = "注入", Process = "csrss.exe", Priority = AntiCheatPriority.Idle },
+        ]);
+
+        Assert.Equal(string.Empty, query);
+    }
 }
