@@ -988,6 +988,143 @@ public sealed class StateSnapshotServiceTests : IDisposable
         Assert.Equal(1, rig.SettingsStore.SaveCalls);
     }
 
+    // ---- GUI 快照库（FEAT-12） ----
+
+    private StateSnapshotLibraryService CreateLibrary(TestRig rig) =>
+        new(rig.Service, new StateSnapshotFileStore(Path.Combine(_directory, StateSnapshotFileStore.DefaultDirectoryName)));
+
+    [Fact]
+    public void Library_CreateListReadDelete_RoundTrips()
+    {
+        var rig = CreateRig();
+        var library = CreateLibrary(rig);
+
+        var created = library.Create();
+
+        Assert.True(created.Succeeded, created.Error);
+        Assert.Equal(Path.Combine(_directory, StateSnapshotFileStore.DefaultDirectoryName), Path.GetDirectoryName(created.Path));
+        var file = Assert.Single(library.List().Files);
+        Assert.Equal(created.Path, file.Path);
+        var read = library.Read(file.Path);
+        Assert.Equal(StateSnapshotReadOutcome.Ok, read.Outcome);
+        Assert.Equal(SettingsLoadOutcome.Ok, read.Snapshot!.Settings.Outcome);
+
+        Assert.True(library.Delete(file.Path).Succeeded);
+        Assert.Empty(library.List().Files);
+    }
+
+    [Fact]
+    public void Library_Create_AppliesRetentionToManagedDirectory()
+    {
+        var rig = CreateRig();
+        var library = CreateLibrary(rig);
+        Directory.CreateDirectory(library.DirectoryPath);
+        var oldest = Path.Combine(library.DirectoryPath, "state-20260101-000000.json");
+        File.WriteAllText(oldest, "{}");
+        File.SetLastWriteTime(oldest, new DateTime(2026, 1, 1, 8, 0, 0));
+        for (var index = 1; index < StateSnapshotFileStore.RetentionCount; index++)
+        {
+            var path = Path.Combine(library.DirectoryPath, $"state-20260101-00000{index}.json");
+            File.WriteAllText(path, "{}");
+            File.SetLastWriteTime(path, new DateTime(2026, 1, 1, 8, index, 0));
+        }
+
+        var created = library.Create();
+
+        Assert.True(created.Succeeded, created.Error);
+        Assert.Equal([oldest], created.PrunedPaths ?? []);
+        Assert.Equal(StateSnapshotFileStore.RetentionCount, library.List().Files.Count);
+    }
+
+    [Fact]
+    public void Library_PreviewThenConfirmedRestore_WritesOnlyOnConfirm()
+    {
+        var rig = CreateRig();
+        // 快照里 gameA.exe 是本工具写入的值；随后现网值被移除。
+        rig.Ifeo.Seed("gameA.exe", IfeoFacts("gameA.exe", cpuValue: 3, ioValue: 3, ownedBackup: true));
+        var library = CreateLibrary(rig);
+        var created = library.Create();
+        rig.Ifeo.Seed("gameA.exe", IfeoFacts("gameA.exe", cpuValue: null, ioValue: null, ownedBackup: false));
+
+        var preview = library.Restore(created.Path, new StateRestoreOptions(DryRun: true));
+
+        Assert.True(preview.SnapshotLoaded);
+        // 有差异的条目给出计划；已一致的条目是跳过（dry-run 下没有任何条目被执行）。
+        Assert.Equal(
+            StateRestoreItemStatus.Planned,
+            preview.Restore!.Items.Single(item => item.Target == "gameA.exe").Status);
+        Assert.DoesNotContain(preview.Restore.Items, item => item.Status == StateRestoreItemStatus.Executed);
+        Assert.Empty(rig.Ifeo.SetCalls);
+        Assert.Equal(0, rig.SettingsStore.SaveCalls);
+
+        var confirmed = library.Restore(created.Path, new StateRestoreOptions(DryRun: false));
+
+        Assert.True(confirmed.SnapshotLoaded);
+        Assert.True(confirmed.Restore!.Succeeded, Describe(confirmed.Restore));
+        var setCall = Assert.Single(rig.Ifeo.SetCalls);
+        Assert.Equal("gameA.exe", setCall.Process);
+    }
+
+    [Fact]
+    public void Library_ForeignIfeoValues_AreSkippedByDefaultAndRestoredWhenConfirmed()
+    {
+        var rig = CreateRig();
+        rig.Ifeo.Seed("gameA.exe", IfeoFacts("gameA.exe", cpuValue: 2, ioValue: 2, ownedBackup: false));
+        var library = CreateLibrary(rig);
+        var created = library.Create();
+        rig.Ifeo.Seed("gameA.exe", IfeoFacts("gameA.exe", cpuValue: null, ioValue: null, ownedBackup: false));
+
+        var skipped = library.Restore(created.Path, new StateRestoreOptions(DryRun: false));
+
+        Assert.True(skipped.Restore!.Succeeded, Describe(skipped.Restore));
+        Assert.Equal(StateRestoreItemStatus.Skipped, skipped.Restore.Items.Single(item => item.Target == "gameA.exe").Status);
+        Assert.Empty(rig.Ifeo.SetCalls);
+
+        var restored = library.Restore(created.Path, new StateRestoreOptions(DryRun: false, IncludeForeign: true));
+
+        Assert.True(restored.Restore!.Succeeded, Describe(restored.Restore));
+        Assert.Single(rig.Ifeo.SetCalls);
+    }
+
+    [Fact]
+    public void Library_Restore_CorruptSnapshot_IsLoadFailedWithoutWrites()
+    {
+        var rig = CreateRig();
+        var library = CreateLibrary(rig);
+        Directory.CreateDirectory(library.DirectoryPath);
+        var corrupt = Path.Combine(library.DirectoryPath, "state-20260101-000000.json");
+        File.WriteAllText(corrupt, "{ not json");
+
+        var outcome = library.Restore(corrupt, new StateRestoreOptions());
+
+        Assert.False(outcome.SnapshotLoaded);
+        Assert.Null(outcome.Restore);
+        Assert.Contains("解析", outcome.LoadError);
+        Assert.Empty(rig.Ifeo.SetCalls);
+        Assert.Empty(rig.Ifeo.RemoveCalls);
+        Assert.Empty(rig.Wmi.CreateCalls);
+        Assert.Empty(rig.Wmi.RemoveCalls);
+        Assert.Empty(rig.PowerAdapter.SetActiveCalls);
+        Assert.Equal(0, rig.SettingsStore.SaveCalls);
+    }
+
+    [Fact]
+    public void Library_Restore_OversizedSnapshot_IsLoadFailedWithoutWrites()
+    {
+        var rig = CreateRig();
+        var library = CreateLibrary(rig);
+        Directory.CreateDirectory(library.DirectoryPath);
+        var oversized = Path.Combine(library.DirectoryPath, "state-20260101-000000.json");
+        File.WriteAllText(oversized, new string(' ', StateSnapshotFileStore.MaxFileBytes + 1));
+
+        var outcome = library.Restore(oversized, new StateRestoreOptions());
+
+        Assert.False(outcome.SnapshotLoaded);
+        Assert.Contains("上限", outcome.LoadError);
+        Assert.Equal(0, rig.SettingsStore.SaveCalls);
+        Assert.Empty(rig.Ifeo.SetCalls);
+    }
+
     // ---- 替身与夹具 ----
 
     private sealed class TestRig : IDisposable

@@ -44,6 +44,17 @@ internal sealed class StateSnapshotCommandRunner
         }
 
         LogSnapshotCapture(result.Snapshot!);
+        // 保留策略的删除同样留痕（FEAT-12：托管目录只保留最近若干份，删除失败不推翻本次导出）。
+        foreach (var pruned in result.PrunedPaths ?? [])
+        {
+            _logger.LogInformation("快照保留策略：已删除最旧快照 {Path}", pruned);
+        }
+
+        foreach (var failure in result.RetentionFailures ?? [])
+        {
+            _logger.LogWarning("快照保留策略：删除最旧快照失败 {Failure}", failure);
+        }
+
         _logger.LogInformation("状态快照导出完成：{Path}", result.Path);
         return WorkerExitCodes.Success;
     }

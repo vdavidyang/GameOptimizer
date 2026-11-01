@@ -98,7 +98,7 @@ sequenceDiagram
 ## Core 用例与设计模式
 
 - **端口与适配器**：Core 定义 `IProcessController`、`IWmiSubscriptionManager`、`IPowerPlanAdapter`、`IGameDataLocations`、`IReleaseFeed`、`IUpdateCheckPreferences` 等接口；Windows 项目提供实现（更新检查的 HTTP 适配器同样在 Windows 层，App 只做组合根）。
-- **用例服务**：配置 CRUD、配置导出 / 导入（FEAT-03）、IFEO 优先级、运行时优化、订阅管理 / 刷新、状态查询、电源计划、游戏退出还原（FEAT-08）、场景配置档（FEAT-11）、缓存清理、卸载清理、只读诊断聚合（FEAT-04）、健康修复（FEAT-05）、状态快照（FEAT-06）、只读更新检查（FEAT-10）和只读硬件能力查询（PWR-04）各自封装为服务。
+- **用例服务**：配置 CRUD、配置导出 / 导入（FEAT-03）、IFEO 优先级、运行时优化、订阅管理 / 刷新、状态查询、电源计划、游戏退出还原（FEAT-08）、场景配置档（FEAT-11）、缓存清理、卸载清理、只读诊断聚合（FEAT-04）、健康修复（FEAT-05）、状态快照（FEAT-06）与 GUI 快照库门面（FEAT-12）、只读更新检查（FEAT-10）和只读硬件能力查询（PWR-04）各自封装为服务。GUI 快照库只编排既有快照服务与文件库，不新增恢复语义。
 - **配置写入工作单元单点（SET-03）**：`JsonGameSettingsStore.Save` 是所有 `games.json` 写入的唯一次临界区——同目录 `games.json.lock` 跨进程串行（有界等待，等不到即失败）、锁内写前备份（失败取消写回）、进程 ID + GUID 唯一临时文件、原子替换（仅共享 / 锁定冲突有界重试）与自有临时文件清理；锁从不与 WMI 的 `SystemState` 嵌套持有。导入 / 配置档切换 / 快照恢复不再各自复制备份，备份与写回之间不存在可插入的其他写者。
 - **配置档是薄层而非第三条写路径（FEAT-11）**：`ScenarioProfileService` 只做"捕获当前 → 按档案顺序调用既有入口"（配置写入工作单元（含锁内写前备份）、三条订阅的 `Enable` / `Disable`、电源计划的 `CreateOrUpdate` / `Remove`），不新增写语义；准备阶段任一失败即零系统写入，开始后各步互不阻断并把失败如实计入逐步骤结局（半切换可幂等重试），不做静默回滚。
 - **带补偿的编排**：`OneClickOptimizationService` 顺序执行步骤，区分成功 / 跳过 / 失败，在步骤间响应取消，并只撤销本次实际改变过状态的步骤。
@@ -138,7 +138,7 @@ sequenceDiagram
 | `src/GameOptimizer.App/MainWindow.xaml` / `.xaml.cs` | 导航外壳和页面选择 |
 | `src/GameOptimizer.Worker/Program.cs` | Worker 入口：数据目录供应 + 日志建立，随后交给命令路由 |
 | `src/GameOptimizer.Worker/CommandRouter.cs` | 命令表分发与退出码契约（`IWorkerUseCases` 接缝可替换，矩阵由 `Worker.Tests` 锁定）：七个固定命令经 `RunFixedCommand` 单点校验"只接受命令本身"；回调结局同时追加进优化事件记录（MAINT-04） |
-| `src/GameOptimizer.Worker/SelfCheckReportLogger.cs` / `StateSnapshotCommandRunner.cs` | MAINT-04 从 `CommandRouter` 外提：前者把纯结构化 `DiagnosticsReport` 逐分节渲染为日志行（含 PWR-04 的 `selfcheck[供电状态]` / `selfcheck[核心拓扑]`，可直接注入测试），后者承载 FEAT-06 三命令的参数形态、逐项留痕与退出码折算 |
+| `src/GameOptimizer.Worker/SelfCheckReportLogger.cs` / `StateSnapshotCommandRunner.cs` | MAINT-04 从 `CommandRouter` 外提：前者把纯结构化 `DiagnosticsReport` 逐分节渲染为日志行（含 PWR-04 的 `selfcheck[供电状态]` / `selfcheck[核心拓扑]`，可直接注入测试），后者承载 FEAT-06 三命令的参数形态、逐项留痕与退出码折算；`export-state` 另把 FEAT-12 保留策略删除的最旧快照与删除失败写入 `worker.log` |
 | `src/GameOptimizer.Worker/WorkerUseCases.cs` | Worker 组合根：逐命令装配 Core 用例与 Windows 适配器 |
 | `src/GameOptimizer.Core/Events/JsonOptimizationEventLog.cs` | 优化事件记录的格式、追加与尾部读取（FEAT-01；`logs\optimize-events.jsonl`）；追加走共享的 `ReliableFileAppender`（LOG-01） |
 | `src/GameOptimizer.Core/Logging/ReliableFileAppender.cs` | 共享的高可靠文件追加单元（LOG-01）：按路径门闩、整批写入（`FileShare.Read`）、轮转与追加同临界区、仅共享 / 锁定冲突的有界重试、失败计数；统一日志（`FileLoggerProvider`）与优化事件记录共用 |
@@ -155,6 +155,8 @@ sequenceDiagram
 | `src/GameOptimizer.Core/Diagnostics/DiagnosticsService.cs` | 只读诊断聚合用例（FEAT-04）：版本 / 系统能力（含 >64 判定）/ 反作弊与游戏亲和性**两条创建事件订阅**的三要素与内容归属（FEAT-07：齐全但 WQL / 回调不是当前配置生成的记 `Foreign`；退出还原订阅不在诊断范围）/ IFEO 备份与逐配置进程归属（FEAT-07：Owned / Drift / Foreign / Missing）/ 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源逐节容错编排；Worker `selfcheck` 与 App 生成报告共用，报告为纯结构化模型（呈现文案在 App / Worker 侧） |
 | `src/GameOptimizer.Windows/IO/DataDirectoryAclInspector.cs` / `DataDirectoryAclBaseline.cs` | 数据目录 ACL 只读检查（FEAT-04）：读 DACL 判定与安装器 `icacls` 同基线的加固口径，ACE 判定为 internal 纯函数（确定性测试对齐 `DataDirectoryProvisioner.CreateHardenedSecurity`）；加固基线（三个主体 + `(OI)(CI)`）由 `DataDirectoryAclBaseline` 单点维护、供应器与检查器共用（ACL-02） |
 | `src/GameOptimizer.Core/Snapshot/StateSnapshotService.cs` | 全量状态快照的用例门面（FEAT-06）：公共签名冻结、只做入口编排与按路径读写；捕获 / 核对 / 恢复分别由同目录 `StateSnapshotCapture` / `StateSnapshotVerifier` / `StateSnapshotRestorer` 承担（MAINT-05），捕获全程只读，恢复只经既有收敛路径（IFEO / WMI-01 事务 / PWR-01 / 存储原子保存），回调命令行永远按当前 Worker 安装生成；同目录含版本化模型、手写 JSON 与原子文件存储（默认 `%ProgramData%\GameOptimizer\snapshots\`）及 verify / restore 共用的现网读取与配置内容解析辅助 |
+| `src/GameOptimizer.Core/Snapshot/StateSnapshotLibraryService.cs` | GUI 快照库门面（FEAT-12）：创建 / 列表 / 详情 / 核对 / dry-run 预览 / 确认恢复 / 删除只委托冻结的 `StateSnapshotService` 与文件库，不保存"已预览"状态、不在启动时恢复；同目录文件库增加托管目录 `List`（按写入时间倒序）、`DeleteManaged`（只允许目录内直接子文件）、同秒默认名序号、GUID 唯一临时文件与"最近 10 份"保留策略（跳过本次刚写入文件，删除路径 / 失败原因随结果返回） |
+| `src/GameOptimizer.App/ViewModels/SnapshotPanelViewModel.cs` | Tools 页快照卡片区块（FEAT-12）：列表 / 详情 / 核对 / 预览 / 确认恢复 / 两阶段删除；切换选中项或修改"包含外部写入"使待确认预览作废；复用页面 `ExclusiveOperationRunner`，忙碌时全部命令禁用，空态只在列表成功读取且为空时显示 |
 | `src/GameOptimizer.App/Pages/SettingsExportDialog.xaml(.cs)` / `SettingsImportDialog.xaml(.cs)` | 导出内容预览 / 导入差异预览对话框（确认前不写盘；文件位置选择由 `GamePriorityPage` 的 WinUI 选择器完成） |
 | `src/GameOptimizer.Core/Domain/KnownIdentifiers.cs` | 稳定 WMI / 电源计划标识；升级兼容名称不得随意改动 |
 | `src/Installer/GameOptimizer.nsi` | 安装、升级、运行中程序门禁、ACL、快捷方式、注册表双视图和卸载流程 |

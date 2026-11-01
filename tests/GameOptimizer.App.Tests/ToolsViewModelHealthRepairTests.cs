@@ -72,7 +72,8 @@ public sealed class ToolsViewModelHealthRepairTests
                     new WorkerDiagnostics(AppTestHarness.WorkerExePath, Exists: false))),
         };
         var vm = new ToolsViewModel(
-            harness.CrossCleaner, diagnostics, harness.HealthRepair, harness.Tracker, NullLogger<ToolsViewModel>.Instance);
+            harness.CrossCleaner, diagnostics, harness.HealthRepair, harness.SnapshotLibrary, harness.Tracker,
+            NullLogger<ToolsViewModel>.Instance);
 
         await vm.DiagnoseAndPlanCommand.ExecuteAsync(null);
 
@@ -172,7 +173,8 @@ public sealed class ToolsViewModelHealthRepairTests
         var harness = new AppTestHarness();
         var diagnostics = new FakeDiagnosticsService { Result = DiagnosticsReportFixtures.HealthyReport() };
         var vm = new ToolsViewModel(
-            harness.CrossCleaner, diagnostics, harness.HealthRepair, harness.Tracker, NullLogger<ToolsViewModel>.Instance);
+            harness.CrossCleaner, diagnostics, harness.HealthRepair, harness.SnapshotLibrary, harness.Tracker,
+            NullLogger<ToolsViewModel>.Instance);
 
         await vm.DiagnoseAndPlanCommand.ExecuteAsync(null);
         Assert.Contains(AppTestHarness.WorkerExePath, vm.RepairFindingsText);

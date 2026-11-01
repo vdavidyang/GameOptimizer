@@ -12,7 +12,7 @@
 | GUI 日志 | `%ProgramData%\GameOptimizer\logs\gui.log` | GUI 进程 |
 | Worker 日志 | `%ProgramData%\GameOptimizer\logs\worker.log` | WMI Worker 与维护命令 |
 | 优化事件记录 | `%ProgramData%\GameOptimizer\logs\optimize-events.jsonl` | Worker 回调追加；GUI 只读（FEAT-01） |
-| 状态快照 | `%ProgramData%\GameOptimizer\snapshots\state-<时间戳>.json` | Worker `export-state` 写入 / `restore-state` / `verify-state` 读取（FEAT-06）；继承数据目录 ACL，普通 Users 只读 |
+| 状态快照 | `%ProgramData%\GameOptimizer\snapshots\state-<时间戳>.json` | GUI 快照卡片与 Worker `export-state` 写入，GUI / `restore-state` / `verify-state` 读取（FEAT-06 / FEAT-12）；托管目录默认保留最近 10 份；继承数据目录 ACL，普通 Users 只读 |
 | IFEO 快照 | `HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup`（64 位视图） | Windows 适配器用于恢复本工具写入的值；安装器的 `InstallDir` / 卸载项同在此视图（INS-01），旧版 32 位 `WOW6432Node` 键在安装 / 卸载时按精确名清理 |
 | 原活动电源方案 | 由 `PowerPlanStateStore` 保存 | 删除本工具方案时用于还原 |
 
@@ -248,11 +248,13 @@ sequenceDiagram
 
 失败行为是有意设计：只有 `migrate-wmi` 返回 0，NSIS 才删除旧入口；失败时保留旧脚本并把原因写入 `worker.log`，以便旧版本仍能触发回调。迁移依赖 `KnownIdentifiers` 中保留的兼容名称和旧订阅发现器。
 
-## 全量状态快照（FEAT-06）
+## 全量状态快照（FEAT-06 / FEAT-12）
 
-Worker 的三个维护命令围绕一份**版本化机器基线快照**工作：`export-state` 只读导出，`restore-state` 按快照恢复，`verify-state` 核对现网与快照（命令契约见[系统集成](system-integration.md#worker-命令契约)）。快照覆盖本工具拥有（或明确标记的外部）系统对象的事实：配置内容、IFEO 值与归属、订阅 WQL 与回调命令行、电源计划状态——不含游戏文件、PID、用户名等隐私数据；注意**回调命令行含 Worker 的绝对安装路径**，对外分享快照文件前请留意。
+快照围绕一份**版本化机器基线快照**工作：Worker 的 `export-state` 只读导出，`restore-state` 按快照恢复，`verify-state` 核对现网与快照（命令契约见[系统集成](system-integration.md#worker-命令契约)）；GUI 的“其他工具”页快照卡片通过 Core 的 `StateSnapshotLibraryService` 直接提供同一套创建 / 列表 / 详情 / 核对 / dry-run 预览 / 确认恢复 / 删除，**不调用 Worker 进程**（FEAT-12）。快照覆盖本工具拥有（或明确标记的外部）系统对象的事实：配置内容、IFEO 值与归属、订阅 WQL 与回调命令行、电源计划状态——不含游戏文件、PID、用户名等隐私数据；注意**回调命令行含 Worker 的绝对安装路径**，对外分享快照文件前请留意。
 
-文件默认写入 `%ProgramData%\GameOptimizer\snapshots\state-<yyyyMMdd-HHmmss>.json`（也可显式给路径），UTF-8 带缩进，原子写（临时文件 + 替换）。目录在数据目录之下，继承加固 ACL；读取有与配置导入同口径的结构闸——**大小上限 5 MB**、`schemaVersion` 必须是当前版本（`1`），否则按 `TooLarge` / `UnsupportedVersion` 结构化拒绝，解析失败按 `Corrupt`，都不驱动任何写入。
+文件默认写入 `%ProgramData%\GameOptimizer\snapshots\state-<yyyyMMdd-HHmmss>.json`（同一秒内已存在时追加 `-2`、`-3` 序号，避免 GUI / Worker 同秒创建互相覆盖；也可显式给路径），UTF-8 带缩进，原子写（GUID 唯一的临时文件 + 替换，失败时清理自己的临时文件）。文件名、临时名与内容都不含用户名 / PID。目录在数据目录之下，继承加固 ACL；读取有与配置导入同口径的结构闸——**大小上限 5 MB**、`schemaVersion` 必须是当前版本（`1`），否则按 `TooLarge` / `UnsupportedVersion` 结构化拒绝，解析失败按 `Corrupt`，都不驱动任何写入。
+
+**托管目录的列表 / 删除 / 保留（FEAT-12）**：GUI 列表只枚举该目录内的 `state-*.json`（按写入时间倒序），删除只允许该目录的直接子文件——目录外路径（例如显式导出到桌面或网络位置的快照）没有删除入口。写入托管目录成功后按“保留最近 10 份”删除最旧快照；本次刚写成的文件永不被删除（粗粒度时间戳 / 时钟回拨也不误删），被删路径与删除失败原因随写入结果返回并写入日志（GUI 写 `gui.log`，Worker 写 `worker.log`），删除失败不推翻本次写入。显式导出到托管目录之外时不触发保留策略。删除是真实的文件删除、没有回收站，界面上必须二次确认；保留策略也不归档，第 11 份快照创建后最旧的一份即消失。
 
 根对象（小驼峰）：
 
@@ -275,15 +277,15 @@ Worker 的三个维护命令围绕一份**版本化机器基线快照**工作：
 分节语义（写入与恢复都按"只记事实、恢复只走既有收敛路径"设计）：
 
 - **配置**：记录加载结局；只有 `Ok` 内嵌 `games.json` 全文（与落盘同 schema），`Missing` 明确记录"当时内置默认即基线"，`Corrupt` / `Transient` 只记原因不猜内容。恢复前把现文件备份为 `games.json.Restore-<时间戳>.bak`（与 `*.Import-*.bak` 同一命名形态），备份失败即取消该分节；恢复是**整体替换**（"回到当时的机器基线"，与导入的按名合并语义不同），现文件不存在时无需备份。写回前经 `ProcessTargetPolicy` 过滤（SEC-05）：部分条目被拒时只写可写入条目并在备注列出，全部被拒时该分节 `Skipped` 且不写盘。
-- **IFEO**：每进程记录两值存在性 / 实际值 / `PerfOptionsBackup` 备份存在性；配置内进程的 `ownership` 按 IFEO-01 归类（`Missing` / `Owned` / `Drift` / `Foreign`），配置外进程（来自备份键）`ownership` 为空但值事实照记。恢复：外部值默认跳过并逐条说明，`--include-foreign` 才接管（接管前外部原值先入快照备份）；快照记录"当时不存在"的本工具条目恢复为移除。
+- **IFEO**：每进程记录两值存在性 / 实际值 / `PerfOptionsBackup` 备份存在性；配置内进程的 `ownership` 按 IFEO-01 归类（`Missing` / `Owned` / `Drift` / `Foreign`），配置外进程（来自备份键）`ownership` 为空但值事实照记。恢复：外部值默认跳过并逐条说明，`--include-foreign` / 界面“包含外部写入”才接管（接管前外部原值先入快照备份）；快照记录"当时不存在"的本工具条目恢复为移除。
 - **订阅**：按 filter / consumer 对记录三要素存在性（filter / consumer / binding）、WQL 与回调命令行；完整度由存在性在读取时推算，不落盘。恢复时 **WQL 取快照、回调命令行永远按当前 Worker 安装生成**——照抄快照回调会把订阅指向已删除的旧程序（卸载清理正是要避免的断链）；Worker 路径解析不到时订阅项如实失败，绝不写出指向未知程序的回调。已与快照一致（WQL + 当前回调 + 绑定）的项零写入跳过；快照侧查询失败与现网查询失败都保守跳过。
 - **电源计划**：记录存在性 / 名称 / 是否激活 / 当时活动方案 GUID。存在则经 PWR-01 创建或更新并按记录的活动方案恢复激活（记录缺失或该方案已不存在时**保持现网激活状态**——回退“平衡”只属于删除路径），当时不存在则移除（同名外部方案照旧永不触碰）；列举失败保守跳过。
 
-三命令的边界：`export-state` 全程只读；`restore-state --dry-run` 完整逐项判定并输出待执行预览但**不调用任何写接口**；任一项失败不阻断其余项，逐项结局与汇总写入 `worker.log`。快照命令不是回调，不写优化事件记录。真实卸载 / 重装后的恢复序列（含真实 WMI 重建与回调触发）待隔离 VM（[开放风险登记表条目 29](development/open-risks.md)）。
+三命令与 GUI 的边界：`export-state` / 列表 / 详情 / 核对全程只读；`restore-state --dry-run` 与界面“预览恢复（不写入）”都完整逐项判定并输出待执行预览但**不调用任何写接口**，界面只有“确认恢复”才真实写入，切换选中快照或修改“包含外部写入”会使待确认预览作废；任一项失败不阻断其余项，逐项结局与汇总写入 `worker.log` / `gui.log`。快照命令不是回调，不写优化事件记录；GUI 不在启动时自动恢复，也不在一键全开 / 导入 / 配置档切换前自动捕获。真实卸载 / 重装后的恢复序列（含真实 WMI 重建与回调触发）与快照 ACL 继承待隔离 VM（[开放风险登记表条目 29](development/open-risks.md)）；交互式界面的完整创建 → 修改 → 预览 → 恢复 → 再核对路径待补（[开放风险登记表条目 43](development/open-risks.md)）。
 
 ## 还原与卸载
 
-- 需要"把整个机器状态回到某一刻"时，用 `export-state` / `restore-state`（见上一节）：这是显式的整基线恢复，与下面按对象所有权的逐项还原、一键撤销（只回滚本次创建）并存、互不替代。
+- 需要"把整个机器状态回到某一刻"时，用 GUI 快照卡片的“创建快照 → 预览恢复 → 确认恢复”或 `export-state` / `restore-state`（见上一节）：这是显式的整基线恢复，与下面按对象所有权的逐项还原、一键撤销（只回滚本次创建）并存、互不替代。
 
 - IFEO 快照保存 `CpuPriorityClass`、`IoPriority` 的原始存在状态、值和注册表类型。还原只改这两个值；没有本工具备份时不视为本工具拥有。
 - 电源计划服务在激活本工具方案前保存当前活动方案；移除时优先恢复仍然存在的原方案，否则按实现规则回退“平衡”。若无法读取当前活动方案，则取消删除。

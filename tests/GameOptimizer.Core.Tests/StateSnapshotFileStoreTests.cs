@@ -316,4 +316,170 @@ public sealed class StateSnapshotFileStoreTests : IDisposable
         Assert.Equal(SettingsLoadOutcome.Missing, restored.Settings.Outcome);
         Assert.Equal(WmiSubscriptionCompleteness.Partial, restored.WmiSubscriptions[0].Completeness);
     }
+
+    // ---- GUI 快照库（FEAT-12）：列表 / 删除 / 保留策略 / 默认路径冲突 ----
+
+    private static StateSnapshot MinimalSnapshot() => new()
+    {
+        CreatedAt = DateTimeOffset.Now,
+        ToolVersion = "1.0.0",
+        Settings = new SnapshotSettingsSection { Outcome = SettingsLoadOutcome.Missing },
+    };
+
+    private static string ManagedDirectory(string root) =>
+        Path.Combine(root, StateSnapshotFileStore.DefaultDirectoryName);
+
+    [Fact]
+    public void List_MissingDirectory_ReturnsEmptySuccess()
+    {
+        var store = new StateSnapshotFileStore(PathOf("not-created"));
+
+        var listed = store.List();
+
+        Assert.True(listed.Succeeded, listed.Error);
+        Assert.Empty(listed.Files);
+    }
+
+    [Fact]
+    public void List_ReturnsManagedSnapshotFilesNewestFirst()
+    {
+        var managed = ManagedDirectory(_directory);
+        Directory.CreateDirectory(managed);
+        var store = new StateSnapshotFileStore(managed);
+        WriteAt(store, Path.Combine(managed, "state-20260101-000001.json"), new DateTime(2026, 1, 1, 0, 0, 1));
+        WriteAt(store, Path.Combine(managed, "state-20260101-000003.json"), new DateTime(2026, 1, 1, 0, 0, 3));
+        WriteAt(store, Path.Combine(managed, "state-20260101-000002.json"), new DateTime(2026, 1, 1, 0, 0, 2));
+        // 非快照文件与子目录里的同名文件都不进列表。
+        File.WriteAllText(Path.Combine(managed, "notes.txt"), "x");
+        Directory.CreateDirectory(Path.Combine(managed, "nested"));
+        File.WriteAllText(Path.Combine(managed, "nested", "state-20260101-000004.json"), "{}");
+
+        var listed = store.List();
+
+        Assert.True(listed.Succeeded, listed.Error);
+        Assert.Equal(
+            ["state-20260101-000003.json", "state-20260101-000002.json", "state-20260101-000001.json"],
+            listed.Files.Select(file => file.FileName));
+        Assert.All(listed.Files, file => Assert.True(file.SizeBytes > 0));
+    }
+
+    [Fact]
+    public void DefaultPath_WhenSameSecondFileExists_AppendsNumericSuffix()
+    {
+        var managed = ManagedDirectory(_directory);
+        Directory.CreateDirectory(managed);
+        var store = new StateSnapshotFileStore(managed);
+
+        var first = store.DefaultPath();
+        File.WriteAllText(first, "{}");
+        var second = store.DefaultPath();
+        File.WriteAllText(second, "{}");
+
+        Assert.NotEqual(first, second);
+        Assert.Matches(@"^state-\d{8}-\d{6}-2\.json$", Path.GetFileName(second));
+        Assert.Matches(@"^state-\d{8}-\d{6}-3\.json$", Path.GetFileName(store.DefaultPath()));
+    }
+
+    [Fact]
+    public void Write_ManagedDirectory_PrunesOldestBeyondRetentionAndReportsPruned()
+    {
+        var managed = ManagedDirectory(_directory);
+        Directory.CreateDirectory(managed);
+        var store = new StateSnapshotFileStore(managed);
+        var oldest = new List<string>();
+        for (var index = 0; index < StateSnapshotFileStore.RetentionCount; index++)
+        {
+            var path = Path.Combine(managed, $"state-20260101-00000{index}.json");
+            Assert.True(store.Write(MinimalSnapshot(), path).Succeeded);
+            File.SetLastWriteTime(path, new DateTime(2026, 1, 1, 8, index, 0));
+            oldest.Add(path);
+        }
+
+        var newest = Path.Combine(managed, "state-20261101-120000.json");
+        var written = store.Write(MinimalSnapshot(), newest);
+
+        Assert.True(written.Succeeded, written.Error);
+        Assert.Equal([oldest[0]], written.PrunedPaths ?? []);
+        Assert.Empty(written.RetentionFailures ?? []);
+        var listed = store.List();
+        Assert.Equal(StateSnapshotFileStore.RetentionCount, listed.Files.Count);
+        Assert.DoesNotContain(oldest[0], listed.Files.Select(file => file.Path));
+        Assert.Contains(newest, listed.Files.Select(file => file.Path));
+    }
+
+    [Fact]
+    public void Write_ExplicitPathOutsideManagedDirectory_DoesNotPruneManagedSnapshots()
+    {
+        var managed = ManagedDirectory(_directory);
+        Directory.CreateDirectory(managed);
+        for (var index = 0; index < StateSnapshotFileStore.RetentionCount + 1; index++)
+        {
+            File.WriteAllText(Path.Combine(managed, $"state-20260101-00000{index}.json"), "{}");
+        }
+
+        var store = new StateSnapshotFileStore(managed);
+        var written = store.Write(MinimalSnapshot(), PathOf("exports", "manual.json"));
+
+        Assert.True(written.Succeeded, written.Error);
+        Assert.Empty(written.PrunedPaths ?? []);
+        Assert.Equal(StateSnapshotFileStore.RetentionCount + 1, Directory.GetFiles(managed, "state-*.json").Length);
+    }
+
+    [Fact]
+    public void DeleteManaged_RemovesManagedSnapshotAndIsIdempotent()
+    {
+        var managed = ManagedDirectory(_directory);
+        Directory.CreateDirectory(managed);
+        var store = new StateSnapshotFileStore(managed);
+        var path = Path.Combine(managed, "state-20260101-000000.json");
+        Assert.True(store.Write(MinimalSnapshot(), path).Succeeded);
+
+        var deleted = store.DeleteManaged(path);
+
+        Assert.True(deleted.Succeeded, deleted.Error);
+        Assert.False(File.Exists(path));
+        // 文件已不在：删除是幂等的成功，而不是失败。
+        Assert.True(store.DeleteManaged(path).Succeeded);
+    }
+
+    [Fact]
+    public void DeleteManaged_RejectsPathsOutsideManagedDirectory()
+    {
+        var managed = ManagedDirectory(_directory);
+        Directory.CreateDirectory(managed);
+        var store = new StateSnapshotFileStore(managed);
+        var outside = PathOf("state-outside.json");
+        File.WriteAllText(outside, "{}");
+        var nested = Path.Combine(managed, "nested", "state-nested.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(nested)!);
+        File.WriteAllText(nested, "{}");
+
+        var outsideResult = store.DeleteManaged(outside);
+        var nestedResult = store.DeleteManaged(nested);
+
+        Assert.False(outsideResult.Succeeded);
+        Assert.Contains("snapshots", outsideResult.Error);
+        Assert.True(File.Exists(outside));
+        Assert.False(nestedResult.Succeeded);
+        Assert.True(File.Exists(nested));
+    }
+
+    [Fact]
+    public void Write_LeavesNoTemporaryFileBehind()
+    {
+        var managed = ManagedDirectory(_directory);
+        var store = new StateSnapshotFileStore(managed);
+
+        Assert.True(store.Write(MinimalSnapshot(), store.DefaultPath()).Succeeded);
+
+        // 唯一临时文件（GUID 命名）在成功路径上同样不残留。
+        Assert.Empty(Directory.GetFiles(managed, "*.tmp"));
+        Assert.Single(Directory.GetFiles(managed, "state-*.json"));
+    }
+
+    private static void WriteAt(StateSnapshotFileStore store, string path, DateTime lastWrite)
+    {
+        Assert.True(store.Write(MinimalSnapshot(), path).Succeeded);
+        File.SetLastWriteTime(path, lastWrite);
+    }
 }

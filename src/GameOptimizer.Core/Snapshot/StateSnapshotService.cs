@@ -49,7 +49,13 @@ public sealed class StateSnapshotService
         var snapshot = Capture();
         var target = string.IsNullOrWhiteSpace(path) ? _files.DefaultPath() : path;
         var written = _files.Write(snapshot, target);
-        return new StateSnapshotExportResult(written.Succeeded, written.Path, written.Error, written.Succeeded ? snapshot : null);
+        return new StateSnapshotExportResult(
+            written.Succeeded,
+            written.Path,
+            written.Error,
+            written.Succeeded ? snapshot : null,
+            written.PrunedPaths,
+            written.RetentionFailures);
     }
 
     /// <summary>按路径恢复：快照文件读不出时返回加载失败（不写任何系统状态）。</summary>

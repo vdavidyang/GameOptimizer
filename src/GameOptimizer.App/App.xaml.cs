@@ -15,6 +15,7 @@ using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Profiles;
 using GameOptimizer.Core.Repair;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
 using GameOptimizer.Core.Updates;
 using GameOptimizer.Windows.CrossClean;
@@ -376,6 +377,19 @@ public partial class App : Application
         services.AddSingleton<GameExitSubscriptionService>();
         services.AddSingleton<GameExitSubscriptionRefresher>();
         services.AddSingleton<PowerPlanService>();
+        // FEAT-12：全量状态快照的 GUI 入口（复用 FEAT-06 的捕获 / 核对 / 恢复服务与文件存储；
+        // 不在 UI 里重新实现恢复语义，也不调用 Worker 进程执行快照逻辑）。
+        services.AddSingleton(sp => new StateSnapshotService(
+            settingsStore,
+            sp.GetRequiredService<IProcessPriorityStore>(),
+            sp.GetRequiredService<IWmiSubscriptionManager>(),
+            sp.GetRequiredService<PowerPlanService>(),
+            sp.GetRequiredService<IPowerPlanAdapter>(),
+            sp.GetRequiredService<IGameDataLocations>(),
+            sp.GetRequiredService<WorkerInstallation>()));
+        services.AddSingleton(new StateSnapshotFileStore(
+            Path.Combine(locations.DataDirectory, StateSnapshotFileStore.DefaultDirectoryName)));
+        services.AddSingleton<StateSnapshotLibraryService>();
         // FEAT-11：场景配置档（profiles.json 是 games.json 之上的薄层；切换经上面这些既有开关路径应用）。
         services.AddSingleton<IScenarioProfileStore>(new JsonScenarioProfileStore(locations.ProfilesJsonPath));
         services.AddSingleton(sp => new ScenarioProfileService(
