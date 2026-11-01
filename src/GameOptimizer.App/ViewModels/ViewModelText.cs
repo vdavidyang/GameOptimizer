@@ -1,5 +1,6 @@
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Operations;
+using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
 
@@ -90,5 +91,93 @@ internal static class ViewModelText
         return status.NameMatches || status.Name is not { } name
             ? string.Empty
             : $"当前显示名称：{name}（标准名称：{KnownIdentifiers.PowerPlanName}）";
+    }
+
+    /// <summary>
+    /// 当前供电状态详情（PWR-04）：交流 / 电池 / 未知与电池电量，并说明游戏电源计划当前生效的
+    /// 是 AC 还是 DC 列。未知绝不写成交流电（查询失败时状态恒为 Unknown）。
+    /// </summary>
+    public static string PowerSupplyDetail(PowerSupplyStatus status)
+    {
+        if (!status.QuerySucceeded)
+        {
+            return $"供电状态查询失败：{status.Error ?? "未知原因"}";
+        }
+
+        var text = status.State switch
+        {
+            PowerSupplyState.Ac => "交流电供电",
+            PowerSupplyState.Battery => "电池供电",
+            _ => "供电方式未知（系统未报告交流 / 电池状态）",
+        };
+
+        if (!status.BatteryInfoKnown)
+        {
+            text += "；电池信息未知";
+        }
+        else if (status.HasBattery)
+        {
+            text += status.BatteryPercent is { } percent ? $"；电池 {percent}%" : "；电池电量未知";
+        }
+        else
+        {
+            text += "；未检测到电池";
+        }
+
+        return $"{text}。{PowerSupplyColumnNote(status)}";
+    }
+
+    /// <summary>游戏电源计划当前生效的供电列（PWR-04）：写入端两列都写，由 Windows 按供电状态选择。</summary>
+    public static string PowerSupplyColumnNote(PowerSupplyStatus status)
+    {
+        if (!status.QuerySucceeded)
+        {
+            return "无法确认当前生效的电源列。";
+        }
+
+        return status.State switch
+        {
+            PowerSupplyState.Ac => "游戏电源计划按交流（AC）列生效：性能优先。",
+            PowerSupplyState.Battery =>
+                $"游戏电源计划按电池（DC）列生效：{GamePowerPlanSettings.ReducedOnBattery.Count} 项处理器 / USB 节能设置降级为 Windows 节能默认值。",
+            _ => "供电方式未知，无法确认当前生效的电源列；Windows 会按交流 / 电池自动切换。",
+        };
+    }
+
+    /// <summary>
+    /// 处理器拓扑能力详情（PWR-04，只读呈现）：P/E 核、EfficiencyClass、处理器组与当前进程相关性。
+    /// CCD 数量没有公开查询接口，明示为未知；拓扑不参与核心选择，SYS-01 冻结行为不变。
+    /// </summary>
+    public static string ProcessorTopologyDetail(ProcessorTopology topology)
+    {
+        if (!topology.QuerySucceeded)
+        {
+            return $"处理器拓扑查询失败：{topology.Error ?? "未知原因"}";
+        }
+
+        if (topology.PhysicalCoreCount <= 0)
+        {
+            return "处理器拓扑未知（系统未返回物理核心信息）";
+        }
+
+        var classes = topology.EfficiencyClasses.Count == 0
+            ? "未知"
+            : string.Join(" / ", topology.EfficiencyClasses);
+        var architecture = topology.IsHybrid
+            ? $"混合架构（性能核 {topology.PerformanceCoreCount} / 能效核 {topology.EfficiencyCoreCount}，EfficiencyClass {classes}）"
+            : $"非混合架构（EfficiencyClass {classes}）";
+        var affinity = topology.CurrentAffinityKnown
+            ? $"当前进程相关性 0x{topology.CurrentProcessAffinityMask:X}"
+            : "当前进程相关性未知";
+
+        var text = $"{architecture}，物理核心 {topology.PhysicalCoreCount}，逻辑处理器 {topology.LogicalProcessorCount}，"
+            + $"处理器组 {topology.ProcessorGroupCount}（每组最多 {topology.MaxProcessorsPerGroup}），{affinity}，CCD 未知（无公开查询接口）";
+
+        if (topology.LogicalProcessorCount > 64)
+        {
+            text += "；超过 64 逻辑处理器：反作弊末核绑定按 SYS-01 保守拒绝";
+        }
+
+        return text + "。拓扑仅用于呈现，不改变末核绑定与游戏清 bit 0 的冻结行为。";
     }
 }

@@ -13,25 +13,6 @@ namespace GameOptimizer.Windows.SystemInterop;
 /// </summary>
 public sealed class PowerPlanAdapter : IPowerPlanAdapter
 {
-    private static readonly Guid UsbSubGroupGuid = new("2a737441-1930-4402-8d77-b2bebba308a3");
-    private static readonly Guid ProcessorSubGroupGuid = new("54533251-82be-4824-96c1-47b60b740d00");
-
-    /// <summary>游戏专用高性能的设置矩阵（名称只用于失败文案；沿用旧版实现的逐值设置）。</summary>
-    private static readonly (string Name, Guid SubGroup, Guid Setting, int Ac, int Dc)[] OptimizationSettings =
-    [
-        ("USB 选择性暂停", UsbSubGroupGuid, new Guid("48e6b7a6-50f5-4782-a5d4-53bb8f07e226"), 0, 0),
-        ("USB 3 链接电源管理", UsbSubGroupGuid, new Guid("d4e98f31-5ffe-4ce1-be31-1b38b384c009"), 0, 0),
-        ("性能提高阈值", ProcessorSubGroupGuid, new Guid("06cadf0e-64ed-448a-8927-ce7bf90eb35d"), 1, 1),
-        ("第1类性能提升阈值", ProcessorSubGroupGuid, new Guid("06cadf0e-64ed-448a-8927-ce7bf90eb35e"), 1, 1),
-        ("最小核心处理器状态（核心放置）", ProcessorSubGroupGuid, new Guid("0cc5b647-c1df-4637-891a-dec35c318583"), 100, 100),
-        ("第1类最小核心处理器状态", ProcessorSubGroupGuid, new Guid("0cc5b647-c1df-4637-891a-dec35c318584"), 100, 100),
-        ("允许节流状态", ProcessorSubGroupGuid, new Guid("3b04d4fd-1cc7-4f23-ab1c-d1337819c4bb"), 0, 0),
-        ("闲置降级阈值", ProcessorSubGroupGuid, new Guid("4b92d758-5a24-4851-a470-815d78aee119"), 100, 100),
-        ("性能时间检查间隔", ProcessorSubGroupGuid, new Guid("4d2b0152-7d5c-498b-88e2-34345392a2c5"), 5000, 5000),
-        ("最小处理器状态", ProcessorSubGroupGuid, new Guid("893dee8e-2bef-41e0-89c6-b55d0929964c"), 100, 100),
-        ("异类线程调度策略", ProcessorSubGroupGuid, new Guid("93b8b6dc-0698-4d1c-9ee4-0644e900c85d"), 0, 0),
-    ];
-
     private readonly IPowerApi _powerApi;
     private readonly Func<IReadOnlyList<string>, PowerCfgRunResult> _runPowerCfg;
 
@@ -127,6 +108,8 @@ public sealed class PowerPlanAdapter : IPowerPlanAdapter
     /// <summary>
     /// 应用"游戏专用高性能"的 USB / 处理器电源管理设置（PWR-02：经 <see cref="IPowerApi"/> 进程内写入，
     /// 每项检查错误码；个别项失败逐条收集、不中断其余项 —— best-effort 语义由用例折算为警告）。
+    /// 设置矩阵由 Core 的 <see cref="GamePowerPlanSettings"/> 持有（PWR-04）：AC / DC 两列都显式写入，
+    /// 写入端不按当前供电状态分支，拔插电后由 Windows 使用对应列。
     /// 非法 GUID 在进入 Power API 前即返回结构化失败（PWR-03：不再抛 <see cref="FormatException"/>）。
     /// </summary>
     public PowerPlanSettingsApplyResult ApplyOptimizationSettings(string schemeGuid)
@@ -137,18 +120,18 @@ public sealed class PowerPlanAdapter : IPowerPlanAdapter
         }
 
         var errors = new List<string>();
-        foreach (var (name, subGroup, setting, ac, dc) in OptimizationSettings)
+        foreach (var setting in GamePowerPlanSettings.All)
         {
-            var acError = _powerApi.WriteAcValueIndex(scheme, subGroup, setting, (uint)ac);
+            var acError = _powerApi.WriteAcValueIndex(scheme, setting.SubGroup, setting.Setting, (uint)setting.AcValue);
             if (acError != 0)
             {
-                errors.Add($"{name}（AC，Power API 错误码 {acError}）");
+                errors.Add($"{setting.Name}（AC，Power API 错误码 {acError}）");
             }
 
-            var dcError = _powerApi.WriteDcValueIndex(scheme, subGroup, setting, (uint)dc);
+            var dcError = _powerApi.WriteDcValueIndex(scheme, setting.SubGroup, setting.Setting, (uint)setting.DcValue);
             if (dcError != 0)
             {
-                errors.Add($"{name}（DC，Power API 错误码 {dcError}）");
+                errors.Add($"{setting.Name}（DC，Power API 错误码 {dcError}）");
             }
         }
 

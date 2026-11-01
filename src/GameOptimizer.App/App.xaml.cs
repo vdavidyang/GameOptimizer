@@ -394,6 +394,8 @@ public partial class App : Application
         services.AddSingleton<IWmiSubscriptionInspector, WmiSubscriptionInspector>();
         services.AddSingleton<IPowerPlanInspector, PowerPlanInspector>();
         services.AddSingleton<IProcessPriorityInspector>(sp => sp.GetRequiredService<IProcessPriorityStore>());
+        // PWR-04：只读供电状态与处理器拓扑探针（状态页 / 诊断报告呈现，不参与核心选择）。
+        services.AddSingleton<ISystemHardwareInspector, WindowsSystemHardwareInspector>();
         services.AddSingleton<IOptimizerStatusService, OptimizerStatusService>();
         // FEAT-04：只读诊断聚合（与状态查询同一批只读检查器 + 新的 ACL 只读检查适配器）。
         // Worker selfcheck 与工具页「生成报告」共用同一用例。

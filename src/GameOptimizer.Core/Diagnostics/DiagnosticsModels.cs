@@ -27,6 +27,12 @@ public sealed class DiagnosticsReport
     /// <summary>系统能力：逻辑处理器总数与 >64 判定（约束 6 / SYS-01）。</summary>
     public required DiagnosticsSection<SystemCapabilities> System { get; init; }
 
+    /// <summary>当前供电状态（PWR-04，只读）：交流 / 电池 / 未知，查询失败绝不猜成交流。</summary>
+    public required DiagnosticsSection<PowerSupplyStatus> PowerSupply { get; init; }
+
+    /// <summary>处理器拓扑能力（PWR-04，只读呈现；不参与核心选择，SYS-01 行为不变）。</summary>
+    public required DiagnosticsSection<ProcessorTopology> ProcessorTopology { get; init; }
+
     public required WmiSubscriptionState AntiCheatWmi { get; init; }
 
     public required WmiSubscriptionState GameAffinityWmi { get; init; }

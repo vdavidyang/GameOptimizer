@@ -59,6 +59,7 @@ internal sealed class WorkerUseCases : IWorkerUseCases
             new PowerPlanInspector(),
             new IfeoPriorityStore(),
             new WindowsSystemInformation(),
+            new WindowsSystemHardwareInspector(),
             new JsonGameSettingsStore(_locations.GamesJsonPath),
             _locations,
             new DataDirectoryAclInspector(),

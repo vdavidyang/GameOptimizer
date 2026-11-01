@@ -622,6 +622,40 @@ internal sealed class FakeSystemInformation : ISystemInformation
 }
 
 /// <summary>
+/// 内存版供电 / 拓扑探针（PWR-04）：默认笔记本交流供电、非混合 8 核 16 线程，
+/// 可整体替换或注入查询实现（含抛异常以验证分节隔离）。不触碰任何系统 API。
+/// </summary>
+internal sealed class FakeSystemHardwareInspector : ISystemHardwareInspector
+{
+    public PowerSupplyStatus PowerSupply { get; set; } = new()
+    {
+        State = PowerSupplyState.Ac,
+        HasBattery = true,
+        BatteryPercent = 80,
+    };
+
+    public ProcessorTopology Topology { get; set; } = new()
+    {
+        LogicalProcessorCount = 16,
+        PhysicalCoreCount = 8,
+        EfficiencyClasses = [0],
+        PerformanceCoreCount = 8,
+        ProcessorGroupCount = 1,
+        MaxProcessorsPerGroup = 64,
+        CurrentProcessAffinityMask = 0xFFFF,
+        CurrentAffinityKnown = true,
+    };
+
+    public Func<PowerSupplyStatus>? OnPowerSupply { get; set; }
+
+    public Func<ProcessorTopology>? OnTopology { get; set; }
+
+    public PowerSupplyStatus GetPowerSupply() => OnPowerSupply?.Invoke() ?? PowerSupply;
+
+    public ProcessorTopology GetProcessorTopology() => OnTopology?.Invoke() ?? Topology;
+}
+
+/// <summary>
 /// 内存版英雄联盟路径探测：结果由测试注入，注册表 / 磁盘枚举完全不发生；
 /// 可注入确定性门（保持忙碌状态）与探测异常（验证独占样板的异常折算）。</summary>
 internal sealed class FakeLoLPathProber : ILoLPathProber
@@ -837,6 +871,8 @@ internal static class DiagnosticsReportFixtures
         bool isElevated = true,
         string? dataDirectory = TesterDataDirectory,
         DiagnosticsSection<SystemCapabilities>? system = null,
+        DiagnosticsSection<PowerSupplyStatus>? powerSupply = null,
+        DiagnosticsSection<ProcessorTopology>? processorTopology = null,
         WmiSubscriptionState? antiCheatWmi = null,
         WmiSubscriptionState? gameAffinityWmi = null,
         PowerPlanStatus? powerPlan = null,
@@ -852,6 +888,23 @@ internal static class DiagnosticsReportFixtures
         IsElevated = isElevated,
         DataDirectory = dataDirectory ?? string.Empty,
         System = system ?? DiagnosticsSection<SystemCapabilities>.Ok(new SystemCapabilities(8)),
+        PowerSupply = powerSupply ?? DiagnosticsSection<PowerSupplyStatus>.Ok(new PowerSupplyStatus
+        {
+            State = PowerSupplyState.Ac,
+            HasBattery = true,
+            BatteryPercent = 80,
+        }),
+        ProcessorTopology = processorTopology ?? DiagnosticsSection<ProcessorTopology>.Ok(new ProcessorTopology
+        {
+            LogicalProcessorCount = 16,
+            PhysicalCoreCount = 8,
+            EfficiencyClasses = [0],
+            PerformanceCoreCount = 8,
+            ProcessorGroupCount = 1,
+            MaxProcessorsPerGroup = 64,
+            CurrentProcessAffinityMask = 0xFFFF,
+            CurrentAffinityKnown = true,
+        }),
         AntiCheatWmi = antiCheatWmi ?? CompleteState(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName),
         GameAffinityWmi = gameAffinityWmi ?? CompleteState(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName),
         PowerPlan = powerPlan ?? new PowerPlanStatus { Exists = true, Guid = KnownIdentifiers.GamePowerPlanGuid, IsActive = true },

@@ -13,17 +13,20 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
     private readonly IWmiSubscriptionInspector _wmiInspector;
     private readonly IPowerPlanInspector _powerPlanInspector;
     private readonly IProcessPriorityInspector _priorityInspector;
+    private readonly ISystemHardwareInspector _hardwareInspector;
     private readonly IGameSettingsStore _settingsStore;
 
     public OptimizerStatusService(
         IWmiSubscriptionInspector wmiInspector,
         IPowerPlanInspector powerPlanInspector,
         IProcessPriorityInspector priorityInspector,
+        ISystemHardwareInspector hardwareInspector,
         IGameSettingsStore settingsStore)
     {
         _wmiInspector = wmiInspector;
         _powerPlanInspector = powerPlanInspector;
         _priorityInspector = priorityInspector;
+        _hardwareInspector = hardwareInspector;
         _settingsStore = settingsStore;
     }
 
@@ -34,6 +37,8 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
         var antiCheatWmi = Inspect(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName);
         var gameAffinityWmi = Inspect(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName);
         var powerPlan = InspectPowerPlan();
+        var powerSupply = InspectPowerSupply();
+        var topology = InspectTopology();
 
         var priorities = new List<GamePriorityStatus>();
         if (request.IncludeGamePriorities)
@@ -49,6 +54,8 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
             AntiCheatWmi = antiCheatWmi,
             GameAffinityWmi = gameAffinityWmi,
             PowerPlan = powerPlan,
+            PowerSupply = powerSupply,
+            Topology = topology,
             GameListCount = settingsResult.Settings.Games.Count,
             Games = settingsResult.Settings.Games,
             SettingsSource = settingsResult.Source,
@@ -80,6 +87,30 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
         catch (Exception ex)
         {
             return PowerPlanStatus.Failed(ex.Message);
+        }
+    }
+
+    private PowerSupplyStatus InspectPowerSupply()
+    {
+        try
+        {
+            return _hardwareInspector.GetPowerSupply();
+        }
+        catch (Exception ex)
+        {
+            return PowerSupplyStatus.Failed(ex.Message);
+        }
+    }
+
+    private ProcessorTopology InspectTopology()
+    {
+        try
+        {
+            return _hardwareInspector.GetProcessorTopology();
+        }
+        catch (Exception ex)
+        {
+            return ProcessorTopology.Failed(ex.Message);
         }
     }
 

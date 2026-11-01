@@ -19,6 +19,12 @@ public sealed class OptimizerStatus
     public required WmiSubscriptionState GameAffinityWmi { get; init; }
     public required PowerPlanStatus PowerPlan { get; init; }
 
+    /// <summary>当前供电状态（PWR-04，只读）：交流 / 电池 / 未知。</summary>
+    public required PowerSupplyStatus PowerSupply { get; init; }
+
+    /// <summary>处理器拓扑能力（PWR-04，只读呈现；不参与核心选择）。</summary>
+    public required ProcessorTopology Topology { get; init; }
+
     /// <summary>当前生效的游戏列表条数（含回退默认列表）。</summary>
     public int GameListCount { get; init; }
 

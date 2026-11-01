@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Diagnostics;
+using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
 using Microsoft.Extensions.Logging;
@@ -33,6 +34,9 @@ internal sealed class SelfCheckReportLogger
         {
             _logger.LogError("selfcheck[系统能力]：查询失败：{Error}", report.System.Error);
         }
+
+        LogPowerSupply(report.PowerSupply);
+        LogProcessorTopology(report.ProcessorTopology);
 
         LogWmiSection("反作弊订阅", report.AntiCheatWmi);
         LogWmiSection("相关性订阅", report.GameAffinityWmi);
@@ -171,6 +175,85 @@ internal sealed class SelfCheckReportLogger
         else
         {
             _logger.LogError("selfcheck[配置]：查询失败：{Error}", report.Settings.Error);
+        }
+    }
+
+    /// <summary>
+    /// 供电状态分节（PWR-04）：交流 / 电池 / 未知与游戏方案当前生效的电源列。电池供电与未知按 Warning 留痕
+    /// （前者说明设置了降级，后者说明无法确认生效列）；查询失败按 Error 留痕。
+    /// </summary>
+    private void LogPowerSupply(DiagnosticsSection<PowerSupplyStatus> section)
+    {
+        if (section is not { QuerySucceeded: true, Value: { } supply })
+        {
+            _logger.LogError("selfcheck[供电状态]：查询失败：{Error}", section.Error);
+            return;
+        }
+
+        var state = supply.State switch
+        {
+            PowerSupplyState.Ac => "交流电供电",
+            PowerSupplyState.Battery => "电池供电",
+            _ => "未知（系统未报告交流 / 电池状态）",
+        };
+        var battery = !supply.BatteryInfoKnown
+            ? "电池信息未知"
+            : supply.HasBattery
+                ? supply.BatteryPercent is { } percent ? $"电池 {percent}%" : "电池电量未知"
+                : "未检测到电池";
+        var column = supply.State switch
+        {
+            PowerSupplyState.Ac => "游戏电源计划按交流（AC）列生效",
+            PowerSupplyState.Battery =>
+                $"游戏电源计划按电池（DC）列生效（{GamePowerPlanSettings.ReducedOnBattery.Count} 项降级为 Windows 节能默认值）",
+            _ => "无法确认当前生效的电源列",
+        };
+
+        var level = supply.State == PowerSupplyState.Ac ? LogLevel.Information : LogLevel.Warning;
+        _logger.Log(level, "selfcheck[供电状态]：{State}，{Battery}，{Column}", state, battery, column);
+    }
+
+    /// <summary>
+    /// 核心拓扑分节（PWR-04，只读）：P/E 核、处理器组与当前进程相关性。超过 64 逻辑处理器与
+    /// 混合架构都只按 Warning 留痕 —— 前者确认 SYS-01 保守拒绝仍生效，后者提示末核选择待评审，
+    /// 本轮不改变任何核心选择行为。
+    /// </summary>
+    private void LogProcessorTopology(DiagnosticsSection<ProcessorTopology> section)
+    {
+        if (section is not { QuerySucceeded: true, Value: { } topology })
+        {
+            _logger.LogError("selfcheck[核心拓扑]：查询失败：{Error}", section.Error);
+            return;
+        }
+
+        if (topology.PhysicalCoreCount <= 0)
+        {
+            _logger.LogWarning("selfcheck[核心拓扑]：未知（系统未返回物理核心信息）");
+            return;
+        }
+
+        var architecture = topology.IsHybrid
+            ? $"混合架构（性能核 {topology.PerformanceCoreCount} / 能效核 {topology.EfficiencyCoreCount}，EfficiencyClass {string.Join(" / ", topology.EfficiencyClasses)}）"
+            : "非混合架构";
+        var affinity = topology.CurrentAffinityKnown
+            ? $"当前进程相关性 0x{topology.CurrentProcessAffinityMask:X}"
+            : "当前进程相关性未知";
+        var line = $"{architecture}，物理核心 {topology.PhysicalCoreCount}，逻辑处理器 {topology.LogicalProcessorCount}，"
+            + $"处理器组 {topology.ProcessorGroupCount}，{affinity}，CCD 未知（无公开查询接口）";
+
+        if (topology.LogicalProcessorCount > 64)
+        {
+            _logger.LogWarning(
+                "selfcheck[核心拓扑]：{Topology}；超过 64 逻辑处理器，反作弊末核绑定保守拒绝（SYS-01）", line);
+        }
+        else if (topology.IsHybrid)
+        {
+            _logger.LogWarning(
+                "selfcheck[核心拓扑]：{Topology}；末核绑定与清 bit 0 对混合架构是否合适待 SYS-01 评审，本轮行为不变", line);
+        }
+        else
+        {
+            _logger.LogInformation("selfcheck[核心拓扑]：{Topology}", line);
         }
     }
 
