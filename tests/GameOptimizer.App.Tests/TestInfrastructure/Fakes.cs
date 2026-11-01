@@ -935,12 +935,15 @@ internal static class DiagnosticsReportFixtures
 }
 
 /// <summary>
-/// 发布源替身（FEAT-10）：返回注入的结构化结果并计数；<see cref="Block"/> 为 true 时在查询内阻塞，
-/// 用来验证"检查在背景线程执行且界面门控不重入"。
+/// 发布源替身（FEAT-10）：返回注入的结构化结果并计数；<see cref="Block"/> 为 true 时等待
+/// <see cref="Release"/> 或取消令牌，用来验证在途门控与主动取消。
 /// </summary>
 internal sealed class FakeReleaseFeed : IReleaseFeed
 {
-    public ReleaseFeedResult Result { get; set; } =
+    private readonly TaskCompletionSource _gate =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public ReleaseFeedResult Response { get; set; } =
         ReleaseFeedResult.Failed(ReleaseFeedFailure.NetworkFailure, "未设置");
 
     public bool Block { get; set; }
@@ -949,19 +952,27 @@ internal sealed class FakeReleaseFeed : IReleaseFeed
 
     public ManualResetEventSlim Entered { get; } = new(false);
 
-    public ManualResetEventSlim Release { get; } = new(false);
+    public void Release() => _gate.TrySetResult();
 
-    public ReleaseFeedResult QueryLatestRelease()
+    public async Task<ReleaseFeedResult> QueryLatestReleaseAsync(CancellationToken cancellationToken)
     {
         Calls++;
         if (!Block)
         {
-            return Result;
+            return Response;
         }
 
         Entered.Set();
-        Release.Wait(TimeSpan.FromSeconds(10));
-        return Result;
+        try
+        {
+            await _gate.Task.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return ReleaseFeedResult.Failed(ReleaseFeedFailure.Canceled, "检查已取消");
+        }
+
+        return Response;
     }
 }
 

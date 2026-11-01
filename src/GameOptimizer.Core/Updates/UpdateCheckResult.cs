@@ -1,7 +1,8 @@
 namespace GameOptimizer.Core.Updates;
 
 /// <summary>
-/// 更新检查的结局（FEAT-10）：新版本 / 无更新 / 网络失败 / 超时 / 发布信息不可解析。
+/// 更新检查的结局（FEAT-10）：新版本 / 无更新 / 网络失败 / 超时 / 发布信息不可解析 / 调用方取消。
+/// 取消是调用方的主动选择，与超时分列，界面不得把它呈现为失败。
 /// </summary>
 public enum UpdateCheckOutcome
 {
@@ -10,6 +11,7 @@ public enum UpdateCheckOutcome
     NetworkFailure,
     Timeout,
     InvalidResponse,
+    Canceled,
 }
 
 /// <summary>

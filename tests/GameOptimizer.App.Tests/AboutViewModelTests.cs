@@ -34,7 +34,7 @@ public sealed class AboutViewModelTests
     {
         var harness = new AppTestHarness();
         harness.UpdateCheckPreferences.CheckOnStartup = true;
-        harness.ReleaseFeed.Result = ReleaseFeedResult.Found("v9.9.9", ReleaseUrl);
+        harness.ReleaseFeed.Response = ReleaseFeedResult.Found("v9.9.9", ReleaseUrl);
         var viewModel = harness.CreateAboutViewModel();
 
         await viewModel.RunStartupCheckIfEnabledAsync();
@@ -60,7 +60,7 @@ public sealed class AboutViewModelTests
         // 网络检查不登记 UiBusyTracker：启动 / 关窗都不会被它拖住。
         Assert.False(harness.Tracker.IsBusy);
 
-        harness.ReleaseFeed.Release.Set();
+        harness.ReleaseFeed.Release();
         await startup;
 
         Assert.False(viewModel.IsCheckingUpdates);
@@ -70,7 +70,7 @@ public sealed class AboutViewModelTests
     public async Task ManualCheck_NewVersion_ShowsVersionAndSha256Guidance()
     {
         var harness = new AppTestHarness();
-        harness.ReleaseFeed.Result = ReleaseFeedResult.Found("v9.9.9", ReleaseUrl);
+        harness.ReleaseFeed.Response = ReleaseFeedResult.Found("v9.9.9", ReleaseUrl);
         var viewModel = harness.CreateAboutViewModel();
 
         await viewModel.CheckForUpdatesCommand.ExecuteAsync(null);
@@ -92,7 +92,7 @@ public sealed class AboutViewModelTests
     {
         var harness = new AppTestHarness();
         var viewModel = harness.CreateAboutViewModel();
-        harness.ReleaseFeed.Result = ReleaseFeedResult.Found($"v{viewModel.CurrentVersion}", null);
+        harness.ReleaseFeed.Response = ReleaseFeedResult.Found($"v{viewModel.CurrentVersion}", null);
 
         await viewModel.CheckForUpdatesCommand.ExecuteAsync(null);
 
@@ -105,7 +105,7 @@ public sealed class AboutViewModelTests
     public async Task ManualCheck_NetworkFailure_ShowsSilentFallback()
     {
         var harness = new AppTestHarness();
-        harness.ReleaseFeed.Result = ReleaseFeedResult.Failed(ReleaseFeedFailure.NetworkFailure, "connection refused");
+        harness.ReleaseFeed.Response = ReleaseFeedResult.Failed(ReleaseFeedFailure.NetworkFailure, "connection refused");
         var viewModel = harness.CreateAboutViewModel();
 
         await viewModel.CheckForUpdatesCommand.ExecuteAsync(null);
@@ -121,7 +121,7 @@ public sealed class AboutViewModelTests
     public async Task ManualCheck_Timeout_ShowsTimeoutHint()
     {
         var harness = new AppTestHarness();
-        harness.ReleaseFeed.Result = ReleaseFeedResult.Failed(ReleaseFeedFailure.Timeout, "请求超过 10 秒未完成");
+        harness.ReleaseFeed.Response = ReleaseFeedResult.Failed(ReleaseFeedFailure.Timeout, "请求超过 10 秒未完成");
         var viewModel = harness.CreateAboutViewModel();
 
         await viewModel.CheckForUpdatesCommand.ExecuteAsync(null);
@@ -135,7 +135,7 @@ public sealed class AboutViewModelTests
     public async Task ManualCheck_InvalidResponse_PointsToReleasesPage()
     {
         var harness = new AppTestHarness();
-        harness.ReleaseFeed.Result = ReleaseFeedResult.Failed(ReleaseFeedFailure.InvalidResponse, "not json");
+        harness.ReleaseFeed.Response = ReleaseFeedResult.Failed(ReleaseFeedFailure.InvalidResponse, "not json");
         var viewModel = harness.CreateAboutViewModel();
 
         await viewModel.CheckForUpdatesCommand.ExecuteAsync(null);
@@ -161,12 +161,35 @@ public sealed class AboutViewModelTests
         var second = viewModel.CheckForUpdatesCommand.ExecuteAsync(null);
         Assert.True(second.IsCompleted);
 
-        harness.ReleaseFeed.Release.Set();
+        harness.ReleaseFeed.Release();
         await first;
 
         Assert.Equal(1, harness.ReleaseFeed.Calls);
         Assert.False(viewModel.IsCheckingUpdates);
         Assert.True(viewModel.CheckForUpdatesCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task ManualCheck_Cancel_RestoresButtonAndShowsCanceledText()
+    {
+        var harness = new AppTestHarness();
+        harness.ReleaseFeed.Block = true;
+        var viewModel = harness.CreateAboutViewModel();
+
+        var check = viewModel.CheckForUpdatesCommand.ExecuteAsync(null);
+        Assert.True(harness.ReleaseFeed.Entered.Wait(TimeSpan.FromSeconds(5)));
+        Assert.True(viewModel.IsCheckingUpdates);
+        Assert.True(viewModel.CancelCheckCommand.CanExecute(null));
+
+        viewModel.CancelCheckCommand.Execute(null);
+        await check;
+
+        Assert.Equal("已取消更新检查。可稍后重新检查。", viewModel.UpdateStatusText);
+        Assert.False(viewModel.IsCheckingUpdates);
+        Assert.True(viewModel.CheckForUpdatesCommand.CanExecute(null));
+        Assert.False(viewModel.CancelCheckCommand.CanExecute(null));
+        Assert.False(viewModel.HasReleasePage);
+        Assert.False(harness.Tracker.IsBusy);
     }
 
     [Fact]

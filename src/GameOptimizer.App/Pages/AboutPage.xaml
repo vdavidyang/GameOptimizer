@@ -22,6 +22,7 @@
             <TextBlock Text="更新检查" Style="{StaticResource AppCardTitleStyle}" Margin="0,8,0,0" />
             <StackPanel Orientation="Horizontal" Spacing="12">
                 <Button Command="{x:Bind ViewModel.CheckForUpdatesCommand}" Content="检查更新" />
+                <Button Command="{x:Bind ViewModel.CancelCheckCommand}" Content="取消检查" />
                 <Button Command="{x:Bind ViewModel.OpenReleasePageCommand}" Content="打开发布页"
                         Visibility="{x:Bind ToVisibility(ViewModel.HasReleasePage), Mode=OneWay}" />
                 <ProgressRing IsActive="{x:Bind ViewModel.IsCheckingUpdates, Mode=OneWay}"
