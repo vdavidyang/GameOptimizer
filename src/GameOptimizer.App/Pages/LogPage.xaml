@@ -12,14 +12,21 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="12">
-            <TextBlock Text="日志" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center" />
-            <ComboBox SelectedIndex="{x:Bind ViewModel.SelectedLogIndex, Mode=TwoWay}" MinWidth="160" VerticalAlignment="Center">
+            <TextBlock Text="日志" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center"
+                       AutomationProperties.AutomationId="LogPageTitle" />
+            <ComboBox SelectedIndex="{x:Bind ViewModel.SelectedLogIndex, Mode=TwoWay}" MinWidth="160" VerticalAlignment="Center"
+                      AutomationProperties.AutomationId="LogSourceSelector"
+                      AutomationProperties.Name="日志来源">
                 <ComboBoxItem Content="GUI 日志（gui.log）" />
                 <ComboBoxItem Content="Worker 日志（worker.log）" />
             </ComboBox>
-            <Button Command="{x:Bind ViewModel.LoadSelectedCommand}" Content="刷新" VerticalAlignment="Center" />
-            <Button Command="{x:Bind ViewModel.OpenLogDirectoryCommand}" Content="打开日志目录" VerticalAlignment="Center" />
-            <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center" />
+            <Button Command="{x:Bind ViewModel.LoadSelectedCommand}" Content="刷新" VerticalAlignment="Center"
+                    AutomationProperties.AutomationId="LogRefreshButton" />
+            <Button Command="{x:Bind ViewModel.OpenLogDirectoryCommand}" Content="打开日志目录" VerticalAlignment="Center"
+                    AutomationProperties.AutomationId="LogOpenDirectoryButton" />
+            <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center"
+                          AutomationProperties.AutomationId="LogProgressRing"
+                          AutomationProperties.Name="日志读取进度" />
         </StackPanel>
 
         <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.LogPathText, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
@@ -30,7 +37,9 @@
                           VerticalScrollMode="Enabled" VerticalScrollBarVisibility="Auto">
                 <TextBlock Text="{x:Bind ViewModel.LogContent, Mode=OneWay}"
                            FontFamily="Consolas, Cascadia Mono, Courier New" FontSize="12"
-                           IsTextSelectionEnabled="True" TextWrapping="NoWrap" />
+                           IsTextSelectionEnabled="True" TextWrapping="NoWrap"
+                           AutomationProperties.AutomationId="LogContentText"
+                           AutomationProperties.Name="日志内容" />
             </ScrollViewer>
         </Border>
     </Grid>

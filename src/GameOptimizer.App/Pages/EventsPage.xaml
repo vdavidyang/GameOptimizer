@@ -26,13 +26,21 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column="0" Text="优化事件" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Command="{x:Bind ViewModel.RefreshCommand}" Content="刷新" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="0" Text="优化事件" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center"
+                       AutomationProperties.AutomationId="EventsPageTitle" />
+            <Button Grid.Column="1" Command="{x:Bind ViewModel.RefreshCommand}" Content="刷新" VerticalAlignment="Center"
+                    AutomationProperties.AutomationId="EventsRefreshButton" />
             <ToggleSwitch Grid.Column="2" IsOn="{x:Bind ViewModel.MaskSensitiveInfo, Mode=TwoWay}"
-                          OnContent="隐藏 PID" OffContent="隐藏 PID" FontSize="12" VerticalAlignment="Center" />
-            <ProgressRing Grid.Column="3" IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center" />
+                          OnContent="隐藏 PID" OffContent="隐藏 PID" FontSize="12" VerticalAlignment="Center"
+                          AutomationProperties.AutomationId="EventsMaskToggle"
+                          AutomationProperties.Name="隐藏 PID" />
+            <ProgressRing Grid.Column="3" IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center"
+                          AutomationProperties.AutomationId="EventsProgressRing"
+                          AutomationProperties.Name="优化事件读取进度" />
             <TextBlock Grid.Column="4" Text="{x:Bind ViewModel.LastMessage, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
-                       VerticalAlignment="Center" TextWrapping="Wrap" />
+                       VerticalAlignment="Center" TextWrapping="Wrap"
+                       AutomationProperties.AutomationId="EventsLastMessage"
+                       AutomationProperties.Name="优化事件读取结果" />
         </Grid>
 
         <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.EventSourceText, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
@@ -54,7 +62,9 @@
         </Grid>
 
         <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
-            <ItemsControl ItemsSource="{x:Bind ViewModel.Sessions}">
+            <ItemsControl ItemsSource="{x:Bind ViewModel.Sessions}"
+                          AutomationProperties.AutomationId="EventsSessionsList"
+                          AutomationProperties.Name="优化事件会话">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:OptimizationEventSessionCard">
                         <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="12,10" Margin="0,0,0,8">

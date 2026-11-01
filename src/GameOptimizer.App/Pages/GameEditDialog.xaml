@@ -12,11 +12,15 @@
     <StackPanel Spacing="12" MinWidth="420">
         <StackPanel Spacing="4">
             <TextBlock Text="游戏名称" FontSize="12" />
-            <TextBox x:Name="NameBox" PlaceholderText="如：英雄联盟" />
+            <TextBox x:Name="NameBox" PlaceholderText="如：英雄联盟"
+                     AutomationProperties.AutomationId="GameEditNameBox"
+                     AutomationProperties.Name="游戏名称" />
         </StackPanel>
         <StackPanel Spacing="4">
             <TextBlock Text="进程名" FontSize="12" />
-            <TextBox x:Name="ProcessBox" PlaceholderText="如：League of Legends.exe（含 .exe 更佳）" />
+            <TextBox x:Name="ProcessBox" PlaceholderText="如：League of Legends.exe（含 .exe 更佳）"
+                     AutomationProperties.AutomationId="GameEditProcessBox"
+                     AutomationProperties.Name="进程名" />
         </StackPanel>
         <Grid ColumnSpacing="12">
             <Grid.ColumnDefinitions>
@@ -26,12 +30,16 @@
             <StackPanel Grid.Column="0" Spacing="4">
                 <TextBlock Text="CPU 优先级" FontSize="12" />
                 <ComboBox x:Name="CpuBox" SelectedIndex="2" HorizontalAlignment="Stretch"
-                          ItemsSource="{x:Bind CpuOptions}" DisplayMemberPath="Name" SelectedValuePath="Value" />
+                          ItemsSource="{x:Bind CpuOptions}" DisplayMemberPath="Name" SelectedValuePath="Value"
+                          AutomationProperties.AutomationId="GameEditCpuBox"
+                          AutomationProperties.Name="CPU 优先级" />
             </StackPanel>
             <StackPanel Grid.Column="1" Spacing="4">
                 <TextBlock Text="I/O 优先级" FontSize="12" />
                 <ComboBox x:Name="IoBox" SelectedIndex="3" HorizontalAlignment="Stretch"
-                          ItemsSource="{x:Bind IoOptions}" DisplayMemberPath="Name" SelectedValuePath="Value" />
+                          ItemsSource="{x:Bind IoOptions}" DisplayMemberPath="Name" SelectedValuePath="Value"
+                          AutomationProperties.AutomationId="GameEditIoBox"
+                          AutomationProperties.Name="I/O 优先级" />
             </StackPanel>
         </Grid>
         <TextBlock x:Name="ErrorText" Text="" Foreground="{ThemeResource SystemFillColorCriticalBrush}"

@@ -8,7 +8,9 @@
          回填不触发修改；一键全开逐步展示进度并区分成功/跳过/失败，提供撤销恢复入口。
          UI-01 布局规则：头部与按钮行的说明文本位于星号列，随窗口收缩换行，
          按钮与开关保持 Auto 不被裁切；卡片 / 标题 / 次要文本使用 Styles/AppStyles.xaml 共享样式。 -->
-    <ScrollViewer Padding="20,16,20,16">
+    <ScrollViewer Padding="20,16,20,16"
+                  AutomationProperties.AutomationId="AutoPageScroll"
+                  AutomationProperties.Name="自动优化页面滚动区">
         <StackPanel Spacing="12" MaxWidth="900" HorizontalAlignment="Stretch">
 
             <Grid ColumnSpacing="12">
@@ -18,11 +20,17 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0" Text="自动优化" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center" />
-                <Button Grid.Column="1" Command="{x:Bind ViewModel.RefreshStatesCommand}" Content="刷新状态" VerticalAlignment="Center" />
-                <ProgressRing Grid.Column="2" IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="0" Text="自动优化" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center"
+                           AutomationProperties.AutomationId="AutoPageTitle" />
+                <Button Grid.Column="1" Command="{x:Bind ViewModel.RefreshStatesCommand}" Content="刷新状态" VerticalAlignment="Center"
+                        AutomationProperties.AutomationId="AutoRefreshButton" />
+                <ProgressRing Grid.Column="2" IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center"
+                              AutomationProperties.AutomationId="AutoProgressRing"
+                              AutomationProperties.Name="自动优化状态检测进度" />
                 <TextBlock Grid.Column="3" Text="{x:Bind ViewModel.LastMessage, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
-                           VerticalAlignment="Center" TextWrapping="Wrap" />
+                           VerticalAlignment="Center" TextWrapping="Wrap"
+                           AutomationProperties.AutomationId="AutoLastMessage"
+                           AutomationProperties.Name="自动优化结果" />
             </Grid>
 
             <TextBlock Text="开关显示系统当前真实状态；状态未知（检测中）时开关不可用。" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
@@ -42,6 +50,8 @@
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.AntiCheatOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
                                   OnContent="已开启" OffContent="未开启" Margin="0,-8,0,-8"
+                                  AutomationProperties.AutomationId="AntiCheatToggle"
+                                  AutomationProperties.Name="反作弊进程自动优化"
                                   Toggled="OnAntiCheatToggled" />
                 </Grid>
             </Border>
@@ -61,6 +71,8 @@
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.GameAffinityOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
                                   OnContent="已开启" OffContent="未开启" Margin="0,-8,0,-8"
+                                  AutomationProperties.AutomationId="GameAffinityToggle"
+                                  AutomationProperties.Name="游戏进程 CPU 相关性自动优化"
                                   Toggled="OnGameAffinityToggled" />
                 </Grid>
             </Border>
@@ -80,6 +92,8 @@
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.PowerPlanOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
                                   OnContent="已激活" OffContent="未激活" Margin="0,-8,0,-8"
+                                  AutomationProperties.AutomationId="PowerPlanToggle"
+                                  AutomationProperties.Name="游戏专用电源计划"
                                   Toggled="OnPowerPlanToggled" />
                 </Grid>
             </Border>
@@ -99,6 +113,8 @@
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.GameExitOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
                                   OnContent="已开启" OffContent="未开启" Margin="0,-8,0,-8"
+                                  AutomationProperties.AutomationId="GameExitToggle"
+                                  AutomationProperties.Name="游戏退出自动还原电源计划"
                                   Toggled="OnGameExitToggled" />
                 </Grid>
             </Border>
@@ -130,7 +146,9 @@
                                   IsEnabled="{x:Bind ViewModel.Profiles.CanSwitch, Mode=OneWay}"
                                   SelectionChanged="OnProfileSelectionChanged"
                                   PlaceholderText="尚未保存配置档"
-                                  HorizontalAlignment="Stretch">
+                                  HorizontalAlignment="Stretch"
+                                  AutomationProperties.AutomationId="ProfileSelector"
+                                  AutomationProperties.Name="场景配置档选择">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate x:DataType="vm:ScenarioProfileItem">
                                     <StackPanel Spacing="2">
@@ -141,12 +159,15 @@
                             </ComboBox.ItemTemplate>
                         </ComboBox>
                         <Button Grid.Column="1" Command="{x:Bind ViewModel.Profiles.SwitchCommand}"
-                                Content="切换到此档" Style="{ThemeResource AccentButtonStyle}" />
+                                Content="切换到此档" Style="{ThemeResource AccentButtonStyle}"
+                                AutomationProperties.AutomationId="ProfileSwitchButton" />
                         <Button Grid.Column="2" Command="{x:Bind ViewModel.Profiles.RetryCommand}" Content="重试切换"
-                                Visibility="{x:Bind ToVisibility(ViewModel.Profiles.HasFailedSwitch), Mode=OneWay}" />
+                                Visibility="{x:Bind ToVisibility(ViewModel.Profiles.HasFailedSwitch), Mode=OneWay}"
+                                AutomationProperties.AutomationId="ProfileRetryButton" />
                         <Button Grid.Column="3" Content="删除选中档案"
                                 IsEnabled="{x:Bind ViewModel.Profiles.CanDeleteSelected, Mode=OneWay}"
-                                Click="OnDeleteProfileClick" />
+                                Click="OnDeleteProfileClick"
+                                AutomationProperties.AutomationId="ProfileDeleteButton" />
                     </Grid>
 
                     <Grid ColumnSpacing="8">
@@ -157,8 +178,11 @@
                         <TextBox Grid.Column="0"
                                  Text="{x:Bind ViewModel.Profiles.NewProfileName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                  PlaceholderText="档案名称（例如：游戏模式 / 日常模式）"
-                                 MaxLength="32" />
-                        <Button Grid.Column="1" Command="{x:Bind ViewModel.Profiles.SaveCurrentCommand}" Content="保存当前为档案" />
+                                 MaxLength="32"
+                                 AutomationProperties.AutomationId="ProfileNameBox"
+                                 AutomationProperties.Name="新配置档名称" />
+                        <Button Grid.Column="1" Command="{x:Bind ViewModel.Profiles.SaveCurrentCommand}" Content="保存当前为档案"
+                                AutomationProperties.AutomationId="ProfileSaveButton" />
                     </Grid>
 
                     <TextBlock Text="{x:Bind ViewModel.Profiles.StatusMessage, Mode=OneWay}"
@@ -173,8 +197,10 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Button Grid.Column="0" Command="{x:Bind ViewModel.OptimizeAntiCheatNowCommand}" Content="立即优化反作弊进程" />
-                <Button Grid.Column="1" Command="{x:Bind ViewModel.OptimizeGameAffinityNowCommand}" Content="立即优化游戏亲和性" />
+                <Button Grid.Column="0" Command="{x:Bind ViewModel.OptimizeAntiCheatNowCommand}" Content="立即优化反作弊进程"
+                        AutomationProperties.AutomationId="OptimizeAntiCheatNowButton" />
+                <Button Grid.Column="1" Command="{x:Bind ViewModel.OptimizeGameAffinityNowCommand}" Content="立即优化游戏亲和性"
+                        AutomationProperties.AutomationId="OptimizeGameAffinityNowButton" />
                 <TextBlock Grid.Column="2" Text="对当前正在运行的目标进程立即应用优化；未运行时提示跳过。"
                            Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
             </Grid>
@@ -192,16 +218,21 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="一键全开" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
                         <Button Grid.Column="1" Command="{x:Bind ViewModel.RunOneClickCommand}" Content="一键全开"
-                                Style="{ThemeResource AccentButtonStyle}" />
+                                Style="{ThemeResource AccentButtonStyle}"
+                                AutomationProperties.AutomationId="OneClickRunButton" />
                         <Button Grid.Column="2" Command="{x:Bind ViewModel.CancelOneClickCommand}" Content="取消"
-                                Visibility="{x:Bind ToVisibility(ViewModel.OneClickRunning), Mode=OneWay}" />
+                                Visibility="{x:Bind ToVisibility(ViewModel.OneClickRunning), Mode=OneWay}"
+                                AutomationProperties.AutomationId="OneClickCancelButton" />
                         <Button Grid.Column="3" Command="{x:Bind ViewModel.RevertOneClickCommand}" Content="撤销已应用步骤"
-                                Visibility="{x:Bind ToVisibility(ViewModel.HasRevertableSteps), Mode=OneWay}" />
+                                Visibility="{x:Bind ToVisibility(ViewModel.HasRevertableSteps), Mode=OneWay}"
+                                AutomationProperties.AutomationId="OneClickRevertButton" />
                         <TextBlock Grid.Column="4" Text="依次应用：反作弊订阅 → 立即优化 → 游戏优先级 → 相关性订阅 → 电源计划。"
                                    Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
                     </Grid>
 
-                    <ItemsControl ItemsSource="{x:Bind ViewModel.OneClickSteps}">
+                    <ItemsControl ItemsSource="{x:Bind ViewModel.OneClickSteps}"
+                                  AutomationProperties.AutomationId="OneClickStepsList"
+                                  AutomationProperties.Name="一键全开步骤">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:OneClickStepItem">
                                 <Grid ColumnSpacing="10" Padding="0,3">

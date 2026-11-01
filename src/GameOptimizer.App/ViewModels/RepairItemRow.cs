@@ -43,4 +43,7 @@ public sealed class RepairItemRow : ObservableObject
 
     /// <summary>脱敏开关切换时重画（只改呈现文本，不动勾选状态）。</summary>
     public void RenderText(string text) => Text = text;
+
+    /// <summary>复选框的无障碍名称（UI-02）：模板里没有可见标签，不能只靠相邻文本表达含义。</summary>
+    public string SelectionAutomationName => $"选择修复项：{Text}";
 }

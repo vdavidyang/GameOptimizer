@@ -31,6 +31,7 @@ dotnet build GameOptimizer.slnx -c Release        # 提交门禁：必须零警�
 dotnet test  GameOptimizer.slnx -c Release        # 提交门禁：Core / Windows / App / Worker 测试
 pwsh scripts/check-repo-hygiene.ps1              # 仓库卫生门禁
 pwsh scripts/check-doc-links.ps1                 # 文档链接 / 锚点 / 代码围栏门禁
+pwsh scripts/ui-smoke.ps1                        # 交互式 UI 冒烟（自提升；不计入确定性测试）
 pwsh scripts/build-winui.ps1                     # 发版流水线：build + test + publish + NSIS（需 NSIS）
 ```
 
@@ -44,6 +45,7 @@ CI 的构建步骤单独带 `-warnaserror` 把警告折算为错误并以 `$LAST
 - `tests/GameOptimizer.App.Tests` 为 ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，确定性锁定状态回填、忙碌门控与编辑校验，不实例化 XAML、不触碰 WMI / 注册表 / powercfg。
 - `tests/GameOptimizer.Worker.Tests` 为 Worker 命令路由与退出码矩阵的确定性回归：假 `IWorkerUseCases` 注入真实 `CommandRouter`，不触碰 WMI / 注册表 / `powercfg` / 真实进程。
 - `tests/GameOptimizer.Windows.Tests` 中只读的解析 / 文件系统测试默认运行；触碰真实 WMI / 注册表 / `powercfg` 的集成测试仅在设置 `GAMEOPTIMIZER_ITEST=1` 时执行，须在隔离 VM 上进行。
+- `tests/GameOptimizer.UiSmoke` 是交互式 UI 自动化冒烟（FlaUI / UIA3）：七页导航、1040×720 / 800×600 布局、200% 文本缩放、高对比度，检查可访问名称、键盘焦点、关键控件边界、忙碌禁用与错误提示条；只做只读交互，**不进入解决方案、默认测试计数或 CI**，通过 `pwsh scripts/ui-smoke.ps1` 在有交互的提升会话中运行，证据写入被忽略的 `artifacts/ui-smoke/`。App.Tests 另有确定性的 XAML 无障碍契约测试锁定该套件依赖的自动化 ID / 名称。
 - 涉及 WMI / 注册表 / 电源计划的改动：记录隔离 VM 验收结果；未做的在提交说明中如实写明"留待隔离 VM"及原因。
 
 ## 修改流程
@@ -109,6 +111,7 @@ chore(ci): build the winui stack only
 
 - 一次 `dotnet build GameOptimizer.slnx -c Release` 与 `dotnet test GameOptimizer.slnx -c Release` 在待提交的代码状态上通过（目标零警告零错误；CI 用 `-warnaserror` 强制，本地可加同名参数复现）；代码未变化时不必为提交重复运行
 - 触及 WMI / 注册表 / 电源计划的改动：隔离 VM 验收结果单独记录（未做时如实说明"留待隔离 VM"及原因），矩阵见 [testing-and-vm-acceptance](docs/testing-and-vm-acceptance.md)
+- 触及 XAML / 页面交互的改动：`dotnet test tests/GameOptimizer.App.Tests` 通过；有交互提升会话时运行 `pwsh scripts/ui-smoke.ps1`（未运行需如实说明，该套件不属于确定性门禁）
 - 没有意外的 `bin/`、`obj/`、`artifacts/`、`dist/`、`temp/` 或临时日志（`pwsh scripts/check-repo-hygiene.ps1` 校验）
 - 文档和 CHANGELOG 已同步；行为变更 / 功能落地时按 [dev-spec 文档事实来源](docs/dev-spec.md#文档事实来源)表同步对应分域文档——新增能力至少核对 `architecture.md`、`system-integration.md`（或 `data-and-migrations.md`）与 `troubleshooting.md`，界面 / 交互变更核对 `DESIGN.md`，用户可见行为同步 `README.md` 与 `使用指南.md`；测试计数只更新 dev-spec 基线并在 `docs/development/test-baseline-history.md` 追加记录，不把计数抄进其他文档
 

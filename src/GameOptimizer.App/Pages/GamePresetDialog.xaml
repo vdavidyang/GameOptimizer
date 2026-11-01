@@ -28,7 +28,8 @@
                                     <ColumnDefinition Width="1.7*" />
                                     <ColumnDefinition Width="1.4*" />
                                 </Grid.ColumnDefinitions>
-                                <CheckBox Grid.Column="0" IsChecked="{x:Bind IsSelected, Mode=TwoWay}" MinWidth="0" />
+                                <CheckBox Grid.Column="0" IsChecked="{x:Bind IsSelected, Mode=TwoWay}" MinWidth="0"
+                                              AutomationProperties.Name="{x:Bind Name}" />
                                 <TextBlock Grid.Column="1" Text="{x:Bind Name}" FontSize="13" FontWeight="SemiBold"
                                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                 <TextBlock Grid.Column="2" Text="{x:Bind Process}" Style="{StaticResource AppSecondaryTextStyle}"
@@ -53,7 +54,8 @@
                                     <ColumnDefinition Width="1.7*" />
                                     <ColumnDefinition Width="1.4*" />
                                 </Grid.ColumnDefinitions>
-                                <CheckBox Grid.Column="0" IsChecked="{x:Bind IsSelected, Mode=TwoWay}" MinWidth="0" />
+                                <CheckBox Grid.Column="0" IsChecked="{x:Bind IsSelected, Mode=TwoWay}" MinWidth="0"
+                                              AutomationProperties.Name="{x:Bind Name}" />
                                 <TextBlock Grid.Column="1" Text="{x:Bind Name}" FontSize="13" FontWeight="SemiBold"
                                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                 <TextBlock Grid.Column="2" Text="{x:Bind Process}" Style="{StaticResource AppSecondaryTextStyle}"

@@ -9,6 +9,8 @@
          UI-01：PaneDisplayMode 保持默认 Auto —— 窗格随窗口宽度自适应（>1008 常驻展开、
          其下折叠为紧凑 / 迷你图标窗格），窄窗时内容区不被常驻展开窗格挤压。 -->
     <NavigationView x:Name="Nav"
+                    AutomationProperties.AutomationId="AppNavigation"
+                    AutomationProperties.Name="主导航"
                     IsBackButtonVisible="Collapsed"
                     IsSettingsVisible="False"
                     IsTitleBarAutoPaddingEnabled="True"
@@ -17,37 +19,37 @@
             <!-- 导航图标必须写显式 SymbolIcon/FontIcon：字符串简写 Icon="Xxx" 不做编译期检查，
                  坏值会延迟到运行时才抛 XamlParseException（1.0.0 的 Icon="Info" 即因此启动即崩——
                  Symbol 枚举没有 Info 成员，其余五项的合法名称能通过运行时转换）。 -->
-            <NavigationViewItem Content="状态总览" Tag="status">
+            <NavigationViewItem Content="状态总览" AutomationProperties.AutomationId="NavStatus" Tag="status">
                 <NavigationViewItem.Icon>
                     <SymbolIcon Symbol="Home" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
-            <NavigationViewItem Content="自动优化" Tag="auto">
+            <NavigationViewItem Content="自动优化" AutomationProperties.AutomationId="NavAuto" Tag="auto">
                 <NavigationViewItem.Icon>
                     <SymbolIcon Symbol="Sync" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
-            <NavigationViewItem Content="优化事件" Tag="events">
+            <NavigationViewItem Content="优化事件" AutomationProperties.AutomationId="NavEvents" Tag="events">
                 <NavigationViewItem.Icon>
                     <FontIcon Glyph="&#xE81C;" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
-            <NavigationViewItem Content="游戏优先级" Tag="priority">
+            <NavigationViewItem Content="游戏优先级" AutomationProperties.AutomationId="NavPriority" Tag="priority">
                 <NavigationViewItem.Icon>
                     <SymbolIcon Symbol="Library" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
-            <NavigationViewItem Content="其他工具" Tag="tools">
+            <NavigationViewItem Content="其他工具" AutomationProperties.AutomationId="NavTools" Tag="tools">
                 <NavigationViewItem.Icon>
                     <SymbolIcon Symbol="Folder" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
-            <NavigationViewItem Content="日志" Tag="logs">
+            <NavigationViewItem Content="日志" AutomationProperties.AutomationId="NavLogs" Tag="logs">
                 <NavigationViewItem.Icon>
                     <SymbolIcon Symbol="Document" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
-            <NavigationViewItem Content="关于" Tag="about">
+            <NavigationViewItem Content="关于" AutomationProperties.AutomationId="NavAbout" Tag="about">
                 <!-- Symbol 枚举没有 Info 成员，用标准 Info 字形（Segoe Fluent Icons E946）。 -->
                 <NavigationViewItem.Icon>
                     <FontIcon Glyph="&#xE946;" />
@@ -61,12 +63,14 @@
             </Grid.RowDefinitions>
             <InfoBar Grid.Row="0"
                      x:Name="DeferredCloseBar"
+                     AutomationProperties.AutomationId="DeferredCloseBar"
+                     AutomationProperties.Name="窗口关闭延迟提示"
                      IsOpen="False"
                      Severity="Informational"
                      Title="操作进行中"
                      Message="当前操作尚未完成，窗口将在其结束后自动关闭；进行中的系统写入不会被中断。"
                      Margin="12,8,12,0" />
-            <Frame Grid.Row="1" x:Name="ContentFrame" />
+            <Frame Grid.Row="1" x:Name="ContentFrame" AutomationProperties.AutomationId="PageHost" />
         </Grid>
     </NavigationView>
 </Window>

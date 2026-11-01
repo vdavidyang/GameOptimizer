@@ -12,12 +12,17 @@
          修复项默认全部未勾选（不自动修复），每项展示问题 / 将执行 / 影响 / 回滚。
          UI-01 布局规则：手动路径输入占满星号列随窗口伸缩（无固定最小宽度），提示文本 Auto；
          卡片 / 标题 / 次要文本使用 Styles/AppStyles.xaml 共享样式。 -->
-    <ScrollViewer Padding="20,16,20,16">
+    <ScrollViewer Padding="20,16,20,16"
+                  AutomationProperties.AutomationId="ToolsPageScroll"
+                  AutomationProperties.Name="其他工具页面滚动区">
         <StackPanel Spacing="12" MaxWidth="900">
 
             <StackPanel Orientation="Horizontal" Spacing="12">
-                <TextBlock Text="其他工具" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center" />
-                <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center" />
+                <TextBlock Text="其他工具" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center"
+                           AutomationProperties.AutomationId="ToolsPageTitle" />
+                <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center"
+                              AutomationProperties.AutomationId="ToolsProgressRing"
+                              AutomationProperties.Name="工具操作进度" />
             </StackPanel>
 
             <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
@@ -29,11 +34,14 @@
                                Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <Button Command="{x:Bind ViewModel.CleanCrossCommand}" Content="自动探测并预览"
-                                Style="{ThemeResource AccentButtonStyle}" />
+                                Style="{ThemeResource AccentButtonStyle}"
+                                AutomationProperties.AutomationId="ToolsCleanPreviewButton" />
                         <Button Command="{x:Bind ViewModel.CleanCrossIgnoreRunningCommand}" Content="忽略占用并重试"
-                                Visibility="{x:Bind ToVisibility(ViewModel.CanIgnoreRunning), Mode=OneWay}" />
+                                Visibility="{x:Bind ToVisibility(ViewModel.CanIgnoreRunning), Mode=OneWay}"
+                                AutomationProperties.AutomationId="ToolsIgnoreRunningButton" />
                         <Button Command="{x:Bind ViewModel.ConfirmCleanCommand}" Content="确认清理（不可恢复）"
-                                Visibility="{x:Bind ToVisibility(ViewModel.CanConfirmClean), Mode=OneWay}" />
+                                Visibility="{x:Bind ToVisibility(ViewModel.CanConfirmClean), Mode=OneWay}"
+                                AutomationProperties.AutomationId="ToolsConfirmCleanButton" />
                     </StackPanel>
                     <Grid ColumnSpacing="10">
                         <Grid.ColumnDefinitions>
@@ -41,7 +49,9 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBox x:Name="ManualPathBox" PlaceholderText="（可选）手动指定安装目录，如 D:\\WeGame\\英雄联盟"
-                                 Text="{x:Bind ViewModel.ManualPathInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                 Text="{x:Bind ViewModel.ManualPathInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.AutomationId="ToolsManualPathBox"
+                                 AutomationProperties.Name="英雄联盟安装目录" />
                         <TextBlock Grid.Column="1" Text="填写后将优先使用该路径。" Style="{StaticResource AppSecondaryTextStyle}"
                                    VerticalAlignment="Center" />
                     </Grid>
@@ -55,17 +65,23 @@
                                Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <Button Command="{x:Bind ViewModel.GenerateDiagnosticsCommand}" Content="生成报告"
-                                Style="{ThemeResource AccentButtonStyle}" />
-                        <Button Click="CopyReport_Click" Content="复制报告" />
+                                Style="{ThemeResource AccentButtonStyle}"
+                                AutomationProperties.AutomationId="ToolsGenerateReportButton" />
+                        <Button Click="CopyReport_Click" Content="复制报告"
+                                AutomationProperties.AutomationId="ToolsCopyReportButton" />
                         <CheckBox Content="脱敏（隐藏用户名与路径）" MinWidth="0"
-                                  IsChecked="{x:Bind ViewModel.MaskSensitiveInfo, Mode=TwoWay}" />
+                                  IsChecked="{x:Bind ViewModel.MaskSensitiveInfo, Mode=TwoWay}"
+                                  AutomationProperties.AutomationId="ToolsMaskCheckBox"
+                                  AutomationProperties.Name="脱敏（隐藏用户名与路径）" />
                     </StackPanel>
                     <TextBox IsReadOnly="True" FontFamily="Consolas" IsSpellCheckEnabled="False"
                              AcceptsReturn="True" TextWrapping="NoWrap" Height="320"
                              Text="{x:Bind ViewModel.ReportText, Mode=OneWay}"
                              ScrollViewer.VerticalScrollBarVisibility="Auto"
                              ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                             Visibility="{x:Bind ToVisibility(ViewModel.HasReport), Mode=OneWay}" />
+                             Visibility="{x:Bind ToVisibility(ViewModel.HasReport), Mode=OneWay}"
+                             AutomationProperties.AutomationId="ToolsReportBox"
+                             AutomationProperties.Name="自检诊断报告" />
                 </StackPanel>
             </Border>
 
@@ -76,9 +92,11 @@
                                Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <Button Command="{x:Bind ViewModel.DiagnoseAndPlanCommand}" Content="诊断并生成修复计划"
-                                Style="{ThemeResource AccentButtonStyle}" />
+                                Style="{ThemeResource AccentButtonStyle}"
+                                AutomationProperties.AutomationId="ToolsDiagnoseButton" />
                         <Button Command="{x:Bind ViewModel.ExecuteRepairCommand}" Content="执行所选修复"
-                                Visibility="{x:Bind ToVisibility(ViewModel.HasRepairPlan), Mode=OneWay}" />
+                                Visibility="{x:Bind ToVisibility(ViewModel.HasRepairPlan), Mode=OneWay}"
+                                AutomationProperties.AutomationId="ToolsExecuteRepairButton" />
                     </StackPanel>
                     <ItemsControl ItemsSource="{x:Bind ViewModel.RepairItems, Mode=OneWay}">
                         <ItemsControl.ItemTemplate>
@@ -89,7 +107,8 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <CheckBox IsChecked="{x:Bind IsSelected, Mode=TwoWay}" MinWidth="0"
-                                              VerticalAlignment="Top" />
+                                              VerticalAlignment="Top"
+                                              AutomationProperties.Name="{x:Bind SelectionAutomationName}" />
                                     <TextBlock Grid.Column="1" Text="{x:Bind Text, Mode=OneWay}"
                                                TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                                LineHeight="22" />
@@ -104,14 +123,18 @@
                              AcceptsReturn="True" TextWrapping="Wrap" MinHeight="0" MaxHeight="240"
                              Text="{x:Bind ViewModel.RepairResultText, Mode=OneWay}"
                              ScrollViewer.VerticalScrollBarVisibility="Auto"
-                             Visibility="{x:Bind ToVisibility(ViewModel.HasRepairResult), Mode=OneWay}" />
+                             Visibility="{x:Bind ToVisibility(ViewModel.HasRepairResult), Mode=OneWay}"
+                             AutomationProperties.AutomationId="ToolsRepairResultBox"
+                             AutomationProperties.Name="修复执行结果" />
                 </StackPanel>
             </Border>
 
             <InfoBar IsOpen="{x:Bind HasMessage(ViewModel.LastMessage), Mode=OneWay}"
                      Severity="Informational"
                      Title="操作结果"
-                     Message="{x:Bind ViewModel.LastMessage, Mode=OneWay}" />
+                     Message="{x:Bind ViewModel.LastMessage, Mode=OneWay}"
+                     AutomationProperties.AutomationId="ToolsInfoBar"
+                     AutomationProperties.Name="操作结果提示" />
         </StackPanel>
     </ScrollViewer>
 </Page>

@@ -13,8 +13,12 @@
     <StackPanel Spacing="12" MinWidth="560">
         <TextBlock Text="按进程名合并到当前列表：导入文件里没有的现有条目保持不变；同名条目以导入文件的值为准。"
                    Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
-        <TextBlock x:Name="SummaryText" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
-        <ListView x:Name="DiffList" SelectionMode="None" MaxHeight="300">
+        <TextBlock x:Name="SummaryText" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap"
+                   AutomationProperties.AutomationId="ImportSummaryText"
+                   AutomationProperties.Name="导入差异摘要" />
+        <ListView x:Name="DiffList" SelectionMode="None" MaxHeight="300"
+                  AutomationProperties.AutomationId="ImportDiffList"
+                  AutomationProperties.Name="导入差异列表">
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="local:SettingsImportDiffItem">
                     <Grid ColumnSpacing="10" Padding="0,2">

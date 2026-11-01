@@ -84,6 +84,10 @@ pwsh scripts/build-winui.ps1
 # Repository hygiene gate (same script CI runs)
 pwsh scripts/check-repo-hygiene.ps1
 
+# Interactive UI automation smoke (self-elevates; needs an interactive session).
+# Seven pages at 1040x720 / 800x600, 200% text scale and high contrast; read-only only.
+pwsh scripts/ui-smoke.ps1
+
 # NSIS directly (build-winui.ps1 wraps this)
 makensis.exe /DVERSION=x.y.z /DROOT=<repo-root> src\Installer\GameOptimizer.nsi
 ```
@@ -94,6 +98,7 @@ makensis.exe /DVERSION=x.y.z /DROOT=<repo-root> src\Installer\GameOptimizer.nsi
 - **ViewModel interaction regression lives in `GameOptimizer.App.Tests`**: it references the WinUI App project but instantiates no XAML — ViewModels are wired to real Core use cases backed by in-memory fakes of every system-port interface (assembly mirrors `App.xaml.cs` DI), locking status backfill, busy gating, subscription toggles, one-click/revert, game edit validation, the preset batch write-once with only-if-enabled subscription reconcile (SET-01) and config export / import (preview writes nothing, import rebuilds all three subscriptions, backup failure keeps the dialog open; the store fake carries a `FilePath` so the backup path is a real temp file). The csproj sets `CopyLocalLockFileAssemblies=true` because `UseWinUI=true` keeps the test project a Library, where package runtime assets are not copied by default (testhost would crash on startup).
 - **Worker command routing is covered without touching the system**: `GameOptimizer.Worker.Tests` injects a fake `IWorkerUseCases` and a fake `IOptimizationEventLog` into the real `CommandRouter`, locking the exit-code matrix of all ten commands (including that all three WMI callback branches map a structural refusal to `1`, per-process failures to `0`, and the exit-restore skips to `0` / a failed safety check to `1`, and that an unusable configuration refuses before calling any use case — CFG-01), and the callback → event-record field mapping (each command writes its own command name; a refusal or exit restore writes one callback-wide row; non-callback commands write nothing; a failed append leaves the exit code alone).
 - **Integration tests are environment-gated**: `GameOptimizer.Windows.Tests` runs its parsing/filesystem tests everywhere, but tests touching real WMI / registry / `powercfg` only execute when `GAMEOPTIMIZER_ITEST=1` is set — those belong on an isolated VM (8 read-only smoke checks; the 2 `WmiMigrationIntegrationTests` cases perform scoped WMI writes with cleanup). When the gate is unset, a custom `IntegrationFactAttribute` skips them at discovery time so the report shows `skipped` instead of counting the empty method bodies as passed (TEST-04); VM batch runs count them separately, never folding skips into the passed total.
+- **Interactive UI smoke is a separate, elevated suite (UI-02)**: `tests/GameOptimizer.UiSmoke` (FlaUI / UIA3) drives the real WinUI window through seven-page navigation, layout at 1040×720 and 800×600, 200% text scale and high contrast, and checks accessible names, keyboard focus, key-control bounds, busy disabling and the error InfoBar, writing structured node evidence + screenshots under `artifacts/ui-smoke/`. It is deliberately **not** in `GameOptimizer.slnx` or the deterministic counts, only performs read-only interactions, and runs via `pwsh scripts/ui-smoke.ps1` (self-elevates; the harness snapshots the original text scale / high contrast and restores them even after a forced termination). `GameOptimizer.App.Tests` additionally has deterministic XAML contract tests for the automation IDs / accessible names the suite relies on.
 - **Publish layout is self-contained multi-file**: `PublishSingleFile` is not used (it breaks WinUI window subclassing with `DllNotFoundException`); the installer packages the publish directories as-is.
 
 ### Verification Policy
@@ -103,6 +108,7 @@ Run the smallest thing that can catch the mistake; re-running a green suite on u
 - **While editing**: focused project tests only.
 - **Before committing**: one `dotnet build` + `dotnet test` (Release, zero warnings/errors) on the final code state — do not re-run on an unchanged tree.
 - **System-behavior changes** (WMI, IFEO, power plans, uninstall cleanup): additionally record isolated-VM acceptance results; if not run, say so explicitly with the reason.
+- **UI / XAML changes**: run `dotnet test tests/GameOptimizer.App.Tests` for the deterministic XAML contract, and `pwsh scripts/ui-smoke.ps1` when an interactive elevated session is available; if the smoke was not run, say so explicitly (it is never part of the deterministic gate).
 - **Docs-only changes**: no test run needed.
 
 ## Project Structure
@@ -186,12 +192,14 @@ GameOptimizer/
 │   ├── GameOptimizer.Core.Tests/      # Pure .NET unit tests (dotnet test anywhere)
 │   ├── GameOptimizer.App.Tests/       # ViewModel interaction regression (fakes + real Core use cases, no XAML)
 │   ├── GameOptimizer.Windows.Tests/   # Parsing unit tests + GAMEOPTIMIZER_ITEST=1-gated real-system tests
-│   └── GameOptimizer.Worker.Tests/    # Command routing + exit-code matrix via faked IWorkerUseCases (no system state)
+│   ├── GameOptimizer.Worker.Tests/    # Command routing + exit-code matrix via faked IWorkerUseCases (no system state)
+│   └── GameOptimizer.UiSmoke/         # Interactive UI automation smoke (FlaUI / UIA3; NOT in the solution or CI counts)
 ├── scripts/
 │   ├── build-winui.ps1                # build + test + publish + NSIS full pipeline
 │   ├── build-release-checksums.ps1    # Release artifact SHA-256 manifest (SHA256SUMS.txt; shared by the tag-release workflow)
 │   ├── check-repo-hygiene.ps1         # Repository hygiene gate (forbidden tracked files)
 │   ├── check-doc-links.ps1            # Docs gate: relative links + #anchors resolve, fences balanced
+│   ├── ui-smoke.ps1                   # Self-elevating launcher for the interactive UI smoke (evidence under artifacts/ui-smoke/)
 │   └── vm-acceptance/                 # VM-01 acceptance harness + matrix batch scripts (see scripts/vm-acceptance/README.md)
 └── docs/                              # 使用指南.md (user guide), engineering docs (architecture /
                                         #   system-integration / data-and-migrations / testing-and-vm-acceptance /
@@ -215,6 +223,7 @@ GameOptimizer/
 | `scripts/build-release-checksums.ps1` | Release artifact SHA-256 manifest (`SHA256SUMS.txt`, sha256sum format); called by the tag-release workflow and by `build-winui.ps1` for local builds |
 | `scripts/check-repo-hygiene.ps1` | CI gate scanning `git ls-files` for tracked build outputs / logs / publish dirs (mirrors `.gitignore`) |
 | `scripts/check-doc-links.ps1` | CI + local gate: relative Markdown links resolve, `#fragment`s match GitHub heading slugs / HTML ids, fences balanced, one H1 per doc, no heading-level jumps (scans tracked + not-yet-added docs) |
+| `scripts/ui-smoke.ps1` | Self-elevating interactive UI smoke launcher (UI-02); builds the App if missing, builds the harness, restores the user's text scale / high contrast, writes evidence under `artifacts/ui-smoke/` |
 | `src/Installer/GameOptimizer.nsi` | Installs to `$PROGRAMFILES64\GameOptimizer`, Worker into `$INSTDIR\Worker\`, hardens `%ProgramData%` ACLs, runs `migrate-wmi`, defines uninstall cleanup |
 | `src/GameOptimizer.App/Assets/AppIcon.ico` | exe file icon + window icon (loaded by absolute path) |
 | `docs/archive/refactor-p0-baseline.md` … `refactor-p6-report.md` | Tracked refactor phase reports (history) |

@@ -9,33 +9,45 @@
     <ScrollViewer Padding="20,16,20,16">
         <StackPanel Spacing="12" MaxWidth="720" HorizontalAlignment="Left">
             <StackPanel Orientation="Horizontal" Spacing="12">
-                <TextBlock Text="关于" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center" />
+                <TextBlock Text="关于" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center"
+                           AutomationProperties.AutomationId="AboutPageTitle" />
                 <Button Command="{x:Bind ViewModel.OpenProjectSiteCommand}" Content="打开 GitHub 主页"
-                        VerticalAlignment="Center" />
+                        VerticalAlignment="Center"
+                        AutomationProperties.AutomationId="AboutOpenSiteButton" />
             </StackPanel>
 
             <TextBlock Text="{x:Bind ViewModel.ProductName}" FontSize="18" FontWeight="SemiBold" />
             <TextBlock Text="{x:Bind ViewModel.Author}" FontSize="13" Opacity="0.85" />
             <TextBlock Text="{x:Bind ViewModel.License}" FontSize="13" Opacity="0.85" />
-            <TextBlock Text="{x:Bind ViewModel.Version}" FontSize="13" Opacity="0.85" />
+            <TextBlock Text="{x:Bind ViewModel.Version}" FontSize="13" Opacity="0.85"
+                       AutomationProperties.AutomationId="AboutVersionText" />
 
             <TextBlock Text="更新检查" Style="{StaticResource AppCardTitleStyle}" Margin="0,8,0,0" />
             <StackPanel Orientation="Horizontal" Spacing="12">
-                <Button Command="{x:Bind ViewModel.CheckForUpdatesCommand}" Content="检查更新" />
-                <Button Command="{x:Bind ViewModel.CancelCheckCommand}" Content="取消检查" />
+                <Button Command="{x:Bind ViewModel.CheckForUpdatesCommand}" Content="检查更新"
+                        AutomationProperties.AutomationId="AboutCheckUpdatesButton" />
+                <Button Command="{x:Bind ViewModel.CancelCheckCommand}" Content="取消检查"
+                        AutomationProperties.AutomationId="AboutCancelCheckButton" />
                 <Button Command="{x:Bind ViewModel.OpenReleasePageCommand}" Content="打开发布页"
-                        Visibility="{x:Bind ToVisibility(ViewModel.HasReleasePage), Mode=OneWay}" />
+                        Visibility="{x:Bind ToVisibility(ViewModel.HasReleasePage), Mode=OneWay}"
+                        AutomationProperties.AutomationId="AboutOpenReleasePageButton" />
                 <ProgressRing IsActive="{x:Bind ViewModel.IsCheckingUpdates, Mode=OneWay}"
-                              Width="20" Height="20" VerticalAlignment="Center" />
+                              Width="20" Height="20" VerticalAlignment="Center"
+                              AutomationProperties.AutomationId="AboutUpdateProgressRing"
+                              AutomationProperties.Name="更新检查进度" />
             </StackPanel>
             <ToggleSwitch IsOn="{x:Bind ViewModel.CheckOnStartup, Mode=TwoWay}"
-                          Header="启动时自动检查更新（默认关；只查询公开版本号）" />
+                          Header="启动时自动检查更新（默认关；只查询公开版本号）"
+                          AutomationProperties.AutomationId="AboutStartupCheckToggle"
+                          AutomationProperties.Name="启动时自动检查更新" />
             <TextBlock Text="{x:Bind ViewModel.PreferenceMessageText, Mode=OneWay}"
                        Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap"
                        Visibility="{x:Bind ToVisibility(ViewModel.HasPreferenceMessage), Mode=OneWay}" />
             <TextBlock Text="{x:Bind ViewModel.UpdateStatusText, Mode=OneWay}"
                        Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap"
-                       IsTextSelectionEnabled="True" />
+                       IsTextSelectionEnabled="True"
+                       AutomationProperties.AutomationId="AboutUpdateStatusText"
+                       AutomationProperties.Name="更新检查结果" />
 
             <TextBlock Text="{x:Bind ViewModel.SupportNote}" FontSize="13" TextWrapping="Wrap" />
 

@@ -36,6 +36,13 @@ public sealed partial class GamePriorityItem : ObservableObject
 
     /// <summary>回填被忽略时强制通知，让控件回到与系统一致的显示。</summary>
     public void RefreshBinding() => OnPropertyChanged(nameof(PriorityOn));
+
+    /// <summary>行内开关与操作的无障碍名称（UI-02）：空内容的开关 / 通用文字按钮不能只靠列位置区分。</summary>
+    public string ToggleAutomationName => $"{DisplayName} 优先级开关";
+
+    public string EditAutomationName => $"编辑 {DisplayName}";
+
+    public string DeleteAutomationName => $"删除 {DisplayName}";
 }
 
 /// <summary>
