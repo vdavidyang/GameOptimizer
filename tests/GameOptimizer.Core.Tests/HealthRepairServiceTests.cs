@@ -442,6 +442,8 @@ public sealed class HealthRepairServiceTests
             IsElevated = true,
             DataDirectory = @"C:\ProgramData\GameOptimizer",
             System = DiagnosticsSection<SystemCapabilities>.Ok(new SystemCapabilities(16)),
+            PowerSupply = DiagnosticsSection<PowerSupplyStatus>.Ok(new PowerSupplyStatus { State = PowerSupplyState.Ac }),
+            ProcessorTopology = DiagnosticsSection<ProcessorTopology>.Ok(new ProcessorTopology()),
             AntiCheatWmi = antiCheat ?? new WmiSubscriptionState
             {
                 FilterName = KnownIdentifiers.AntiCheatWmiFilterName,

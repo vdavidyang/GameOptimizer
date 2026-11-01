@@ -3,6 +3,7 @@ using GameOptimizer.App.ViewModels;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
+using GameOptimizer.Core.Status;
 using Xunit;
 
 namespace GameOptimizer.App.Tests;
@@ -72,7 +73,30 @@ public sealed class AutoOptimizeViewModelTests
         await vm.RefreshStatesCommand.ExecuteAsync(null);
 
         Assert.False(vm.PowerPlanOn);
-        Assert.Equal($"已创建（未激活；GUID：{KnownIdentifiers.GamePowerPlanGuid}）", vm.PowerPlanDetail);
+        Assert.Equal(
+            $"已创建（未激活；GUID：{KnownIdentifiers.GamePowerPlanGuid}）；游戏电源计划按交流（AC）列生效：性能优先。",
+            vm.PowerPlanDetail);
+    }
+
+    /// <summary>PWR-04：已创建的方案说明当前生效的电源列；电池供电时说明降级（写入端两列都写）。</summary>
+    [Fact]
+    public async Task RefreshStates_PowerPlanOnBattery_ExplainsColumnSwitch()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.PowerPlans.CreateOrUpdate();
+        harness.Hardware.PowerSupply = new PowerSupplyStatus
+        {
+            State = PowerSupplyState.Battery,
+            HasBattery = true,
+            BatteryPercent = 60,
+        };
+
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        Assert.True(vm.PowerPlanOn);
+        Assert.Contains("按电池（DC）列生效", vm.PowerPlanDetail);
+        Assert.Contains("10 项处理器 / USB 节能设置降级为 Windows 节能默认值", vm.PowerPlanDetail);
     }
 
     /// <summary>PWR-01：方案被改名仍按固定 GUID 认领，开关照常回填，详情说明当前显示名称。</summary>

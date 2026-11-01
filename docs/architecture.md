@@ -98,7 +98,7 @@ sequenceDiagram
 ## Core 用例与设计模式
 
 - **端口与适配器**：Core 定义 `IProcessController`、`IWmiSubscriptionManager`、`IPowerPlanAdapter`、`IGameDataLocations`、`IReleaseFeed`、`IUpdateCheckPreferences` 等接口；Windows 项目提供实现（更新检查的 HTTP 适配器同样在 Windows 层，App 只做组合根）。
-- **用例服务**：配置 CRUD、配置导出 / 导入（FEAT-03）、IFEO 优先级、运行时优化、订阅管理 / 刷新、状态查询、电源计划、游戏退出还原（FEAT-08）、场景配置档（FEAT-11）、缓存清理、卸载清理、只读诊断聚合（FEAT-04）、健康修复（FEAT-05）、状态快照（FEAT-06）和只读更新检查（FEAT-10）各自封装为服务。
+- **用例服务**：配置 CRUD、配置导出 / 导入（FEAT-03）、IFEO 优先级、运行时优化、订阅管理 / 刷新、状态查询、电源计划、游戏退出还原（FEAT-08）、场景配置档（FEAT-11）、缓存清理、卸载清理、只读诊断聚合（FEAT-04）、健康修复（FEAT-05）、状态快照（FEAT-06）、只读更新检查（FEAT-10）和只读硬件能力查询（PWR-04）各自封装为服务。
 - **配置写入工作单元单点（SET-03）**：`JsonGameSettingsStore.Save` 是所有 `games.json` 写入的唯一次临界区——同目录 `games.json.lock` 跨进程串行（有界等待，等不到即失败）、锁内写前备份（失败取消写回）、进程 ID + GUID 唯一临时文件、原子替换（仅共享 / 锁定冲突有界重试）与自有临时文件清理；锁从不与 WMI 的 `SystemState` 嵌套持有。导入 / 配置档切换 / 快照恢复不再各自复制备份，备份与写回之间不存在可插入的其他写者。
 - **配置档是薄层而非第三条写路径（FEAT-11）**：`ScenarioProfileService` 只做"捕获当前 → 按档案顺序调用既有入口"（配置写入工作单元（含锁内写前备份）、三条订阅的 `Enable` / `Disable`、电源计划的 `CreateOrUpdate` / `Remove`），不新增写语义；准备阶段任一失败即零系统写入，开始后各步互不阻断并把失败如实计入逐步骤结局（半切换可幂等重试），不做静默回滚。
 - **带补偿的编排**：`OneClickOptimizationService` 顺序执行步骤，区分成功 / 跳过 / 失败，在步骤间响应取消，并只撤销本次实际改变过状态的步骤。
@@ -107,6 +107,7 @@ sequenceDiagram
 - **绑定查询单点（WMI-03）**：`__FilterToConsumerBinding` 的枚举、`__RELPATH` 后缀精确匹配与删除收敛在 Windows 适配器的 `WmiSubscriptionBindings`，检查器 / 旧订阅适配器 / 事务清理共用；原始 Store 不再反向调用编排层，依赖方向固定为"编排 → 原始操作面"。
 - **幂等协调**：订阅按完整度核对、电源计划按固定 GUID 认领（显示名只用于创建 / 改回标准名称 / 同名冲突提示），避免无控制地重复创建；电源计划创建失败会删除本次复制出的方案。
 - **结构化状态与故障隔离**：Inspector 将状态输入 `OptimizerStatusService`；单个检查器失败不应抹掉其他区块的结果。
+- **电源策略分段与只读硬件能力（PWR-04）**：游戏电源计划的 11 项设置由 Core 的 `GamePowerPlanSettings` 持有 AC / DC 两列——AC 保持性能优先值，DC 把 10 项降级为 Windows Balanced 的电池默认值，异类线程调度策略两列相同（混合架构语义未验证）。Windows 适配器无条件写入两列，由系统按供电状态选择；写入端不按当前供电状态分支，未知供电不会漏写。新增只读 `ISystemHardwareInspector`（供电状态 / 电池事实 / 物理与逻辑核心 / EfficiencyClass / 处理器组 / 当前进程相关性）只进入状态页、诊断报告与 Worker `selfcheck` 的呈现链路，查询失败显示未知、绝不猜成交流电或非混合架构；CCD 无公开接口，明示未知。该能力不参与任何核心选择，SYS-01 的末核绑定 / 清 bit 0 / >64 保守拒绝保持不变。
 - **只读外发检查（FEAT-10）**：`UpdateCheckService` 只消费 `IReleaseFeed` 的结构化结果（新版本 / 无更新 / 网络失败 / 超时 / 响应不可解析），不抛异常、不下载、不改系统状态；适配器对公开 Releases 列表发一次 GET（10 秒超时、系统代理、无认证 / Cookie / 机器标识），按共享的 `ReleaseVersion.TryParseTag` 选最高 `vX.Y.Z` 并跳过草稿 / 预发布。启动检查偏好经 `IUpdateCheckPreferences` 存为机器级应用设置（`HKLM\SOFTWARE\GameOptimizer\UpdateCheck`，默认关），与 IFEO / WMI / 电源计划等系统调度状态相互独立。
 - **读侧纯函数聚合（FEAT-09）**：优化事件页不解析记录里的自由文本，也不新增写入面；消费侧的会话分组是 `OptimizationEventSessions` 的纯函数（时间窗切段 + 会话内目标聚类），规则版本化，界面把"约 N 分钟"与版本一起标注。分组只作用于已读尾部，不回填历史，也不推断"游戏结束"语义。
 - **并发与生命周期（LIFECYCLE-01）**：单实例互斥量挡住第二个 App；跨进程机器级写入锁（Core 定义 `ISystemStateLock`，Windows 提供命名互斥量实现）串行化多步的 WMI 订阅写入，锁顺序固定为"进程内门闩 → 全局锁"；启动维护登记在 `UiBusyTracker` 里参与"关闭延迟"；事件记录用文件句柄的共享模式做跨进程追加互斥；`games.json` 写入用同目录 `games.json.lock` 的独占句柄串行（有界等待、不与上述全局锁嵌套，SET-03）。拿不到锁时一律如实失败、绝不无锁写入；被强杀的进程不在此保护内，由 WMI 事务的快照恢复与下次启动的核对收敛。
@@ -131,10 +132,13 @@ sequenceDiagram
 | `src/GameOptimizer.App/TrackedBackgroundWork.cs` | 启动维护的关闭保护（LIFECYCLE-01）：先登记在途再开跑，窗口关闭延迟到维护结束 |
 | `src/GameOptimizer.Core/Concurrency/ISystemStateLock.cs` | 机器级写入的跨进程锁端口与共享超时口径（LIFECYCLE-01） |
 | `src/GameOptimizer.Windows/SystemInterop/GlobalSystemStateLock.cs` | 命名互斥量实现的跨进程锁与 App 单实例守卫（LIFECYCLE-01） |
+| `src/GameOptimizer.Core/PowerPlan/GamePowerPlanSettings.cs` | 游戏电源计划的 AC / DC 设置矩阵（PWR-04）：11 项设置、两组 GUID、`Reduced` / `Same` 电池策略与 `ReducedOnBattery`（UI 文案的唯一来源） |
+| `src/GameOptimizer.Core/Status/HardwareModels.cs` | 只读硬件能力模型（PWR-04）：`PowerSupplyStatus`（交流 / 电池 / 未知、电池信息与电量）与 `ProcessorTopology`（物理 / 逻辑核心、EfficiencyClass、处理器组、当前相关性） |
+| `src/GameOptimizer.Windows/SystemInterop/WindowsSystemHardwareInspector.cs` | 只读硬件探针（PWR-04）：`GetSystemPowerStatus` / `GetLogicalProcessorInformationEx` / 处理器组与当前相关性；未定义值映射为未知，P/Invoke 按 SEC-04 硬化 |
 | `src/GameOptimizer.App/MainWindow.xaml` / `.xaml.cs` | 导航外壳和页面选择 |
 | `src/GameOptimizer.Worker/Program.cs` | Worker 入口：数据目录供应 + 日志建立，随后交给命令路由 |
 | `src/GameOptimizer.Worker/CommandRouter.cs` | 命令表分发与退出码契约（`IWorkerUseCases` 接缝可替换，矩阵由 `Worker.Tests` 锁定）：七个固定命令经 `RunFixedCommand` 单点校验"只接受命令本身"；回调结局同时追加进优化事件记录（MAINT-04） |
-| `src/GameOptimizer.Worker/SelfCheckReportLogger.cs` / `StateSnapshotCommandRunner.cs` | MAINT-04 从 `CommandRouter` 外提：前者把纯结构化 `DiagnosticsReport` 渲染为八分节日志行（可直接注入测试），后者承载 FEAT-06 三命令的参数形态、逐项留痕与退出码折算 |
+| `src/GameOptimizer.Worker/SelfCheckReportLogger.cs` / `StateSnapshotCommandRunner.cs` | MAINT-04 从 `CommandRouter` 外提：前者把纯结构化 `DiagnosticsReport` 逐分节渲染为日志行（含 PWR-04 的 `selfcheck[供电状态]` / `selfcheck[核心拓扑]`，可直接注入测试），后者承载 FEAT-06 三命令的参数形态、逐项留痕与退出码折算 |
 | `src/GameOptimizer.Worker/WorkerUseCases.cs` | Worker 组合根：逐命令装配 Core 用例与 Windows 适配器 |
 | `src/GameOptimizer.Core/Events/JsonOptimizationEventLog.cs` | 优化事件记录的格式、追加与尾部读取（FEAT-01；`logs\optimize-events.jsonl`）；追加走共享的 `ReliableFileAppender`（LOG-01） |
 | `src/GameOptimizer.Core/Logging/ReliableFileAppender.cs` | 共享的高可靠文件追加单元（LOG-01）：按路径门闩、整批写入（`FileShare.Read`）、轮转与追加同临界区、仅共享 / 锁定冲突的有界重试、失败计数；统一日志（`FileLoggerProvider`）与优化事件记录共用 |

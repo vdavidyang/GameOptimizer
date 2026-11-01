@@ -22,6 +22,7 @@ public sealed class DiagnosticsService : IDiagnosticsService
     private readonly IPowerPlanInspector _powerPlanInspector;
     private readonly IProcessPriorityStore _priorityStore;
     private readonly ISystemInformation _systemInformation;
+    private readonly ISystemHardwareInspector _hardwareInspector;
     private readonly IGameSettingsStore _settingsStore;
     private readonly IGameDataLocations _locations;
     private readonly IDataDirectoryAclInspector _aclInspector;
@@ -34,6 +35,7 @@ public sealed class DiagnosticsService : IDiagnosticsService
         IPowerPlanInspector powerPlanInspector,
         IProcessPriorityStore priorityStore,
         ISystemInformation systemInformation,
+        ISystemHardwareInspector hardwareInspector,
         IGameSettingsStore settingsStore,
         IGameDataLocations locations,
         IDataDirectoryAclInspector aclInspector,
@@ -43,6 +45,7 @@ public sealed class DiagnosticsService : IDiagnosticsService
         _powerPlanInspector = powerPlanInspector;
         _priorityStore = priorityStore;
         _systemInformation = systemInformation;
+        _hardwareInspector = hardwareInspector;
         _settingsStore = settingsStore;
         _locations = locations;
         _aclInspector = aclInspector;
@@ -74,6 +77,8 @@ public sealed class DiagnosticsService : IDiagnosticsService
             IsElevated = Environment.IsPrivilegedProcess,
             DataDirectory = _locations.DataDirectory,
             System = InspectSystem(),
+            PowerSupply = InspectPowerSupply(),
+            ProcessorTopology = InspectProcessorTopology(),
             AntiCheatWmi = InspectWmi(
                 KnownIdentifiers.AntiCheatWmiFilterName,
                 KnownIdentifiers.AntiCheatWmiConsumerName,
@@ -140,6 +145,30 @@ public sealed class DiagnosticsService : IDiagnosticsService
         catch (Exception ex)
         {
             return WmiSubscriptionState.Failed(filterName, consumerName, ex.Message);
+        }
+    }
+
+    private DiagnosticsSection<PowerSupplyStatus> InspectPowerSupply()
+    {
+        try
+        {
+            return DiagnosticsSection<PowerSupplyStatus>.Ok(_hardwareInspector.GetPowerSupply());
+        }
+        catch (Exception ex)
+        {
+            return DiagnosticsSection<PowerSupplyStatus>.Fail(ex.Message);
+        }
+    }
+
+    private DiagnosticsSection<ProcessorTopology> InspectProcessorTopology()
+    {
+        try
+        {
+            return DiagnosticsSection<ProcessorTopology>.Ok(_hardwareInspector.GetProcessorTopology());
+        }
+        catch (Exception ex)
+        {
+            return DiagnosticsSection<ProcessorTopology>.Fail(ex.Message);
         }
     }
 

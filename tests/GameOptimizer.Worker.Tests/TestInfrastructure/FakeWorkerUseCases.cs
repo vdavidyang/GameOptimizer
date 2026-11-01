@@ -56,6 +56,8 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
     /// <summary>selfcheck 的健康报告现场（分节可注入失败以锁定日志留痕）。</summary>
     public static DiagnosticsReport HealthySelfCheck(
         DiagnosticsSection<SystemCapabilities>? system = null,
+        DiagnosticsSection<PowerSupplyStatus>? powerSupply = null,
+        DiagnosticsSection<ProcessorTopology>? processorTopology = null,
         WmiSubscriptionState? antiCheatWmi = null,
         WmiSubscriptionState? gameAffinityWmi = null,
         PowerPlanStatus? powerPlan = null,
@@ -70,6 +72,23 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
         IsElevated = true,
         DataDirectory = @"C:\ProgramData\GameOptimizer",
         System = system ?? DiagnosticsSection<SystemCapabilities>.Ok(new SystemCapabilities(8)),
+        PowerSupply = powerSupply ?? DiagnosticsSection<PowerSupplyStatus>.Ok(new PowerSupplyStatus
+        {
+            State = PowerSupplyState.Ac,
+            HasBattery = true,
+            BatteryPercent = 100,
+        }),
+        ProcessorTopology = processorTopology ?? DiagnosticsSection<ProcessorTopology>.Ok(new ProcessorTopology
+        {
+            LogicalProcessorCount = 16,
+            PhysicalCoreCount = 8,
+            EfficiencyClasses = [0],
+            PerformanceCoreCount = 8,
+            ProcessorGroupCount = 1,
+            MaxProcessorsPerGroup = 64,
+            CurrentProcessAffinityMask = 0xFFFF,
+            CurrentAffinityKnown = true,
+        }),
         AntiCheatWmi = antiCheatWmi ?? new WmiSubscriptionState
         {
             FilterName = KnownIdentifiers.AntiCheatWmiFilterName,

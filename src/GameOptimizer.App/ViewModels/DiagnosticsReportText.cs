@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using GameOptimizer.Core.Diagnostics;
+using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
 
@@ -34,6 +35,17 @@ internal static class DiagnosticsReportText
         builder.AppendLine(report.System is { QuerySucceeded: true, Value: { } system }
             ? $"逻辑处理器：{system.LogicalProcessorCount}（反作弊末核绑定：{(system.Exceeds64LogicalProcessors ? "不支持，超过 64 逻辑处理器" : "支持")}）"
             : $"查询失败：{T(report.System.Error)}");
+
+        AppendSectionHeader(builder, "供电状态");
+        builder.AppendLine(report.PowerSupply is { QuerySucceeded: true, Value: { } supply }
+            ? T(ViewModelText.PowerSupplyDetail(supply))
+            : $"查询失败：{T(report.PowerSupply.Error)}");
+        AppendPowerSettingsMatrix(builder);
+
+        AppendSectionHeader(builder, "核心拓扑");
+        builder.AppendLine(report.ProcessorTopology is { QuerySucceeded: true, Value: { } topology }
+            ? T(ViewModelText.ProcessorTopologyDetail(topology))
+            : $"查询失败：{T(report.ProcessorTopology.Error)}");
 
         AppendSectionHeader(builder, "WMI 订阅");
         builder.AppendLine($"反作弊订阅：{T(ViewModelText.WmiSubscriptionDetail(report.AntiCheatWmi))}");
@@ -108,6 +120,24 @@ internal static class DiagnosticsReportText
     {
         builder.AppendLine();
         builder.AppendLine($"[{title}]");
+    }
+
+    /// <summary>
+    /// 电源设置矩阵（PWR-04）：逐项列出电池供电时降级的设置 —— 与写入端的唯一来源
+    /// <see cref="GamePowerPlanSettings"/> 同源，界面说明不会与实际写入值漂移。
+    /// </summary>
+    private static void AppendPowerSettingsMatrix(StringBuilder builder)
+    {
+        var reduced = GamePowerPlanSettings.ReducedOnBattery;
+        var unchanged = GamePowerPlanSettings.All.Except(reduced).ToList();
+        builder.AppendLine($"交流（AC）列：性能优先，共写入 {GamePowerPlanSettings.All.Count} 项设置。");
+        builder.AppendLine(reduced.Count == 0
+            ? "电池（DC）列：与交流列相同。"
+            : $"电池（DC）列：{reduced.Count} 项降级为 Windows 节能默认值：{string.Join("、", reduced.Select(s => s.Name))}。");
+        if (unchanged.Count > 0)
+        {
+            builder.AppendLine($"交流 / 电池相同：{string.Join("、", unchanged.Select(s => s.Name))}。");
+        }
     }
 
     /// <summary>电源计划分节：按固定 GUID 判定的存在 / 激活态，附改名与同名外部方案说明（PWR-01）。</summary>

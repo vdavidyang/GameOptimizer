@@ -222,6 +222,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Battery-aware game power plan and read-only hardware awareness (engineering
+  review PWR-04)**: the game power plan's 11 settings now have separate AC and DC
+  values with a single Core-owned matrix (`GamePowerPlanSettings`). The AC column
+  keeps the previous performance-first values; the DC column uses the Windows
+  Balanced battery defaults for 10 of the 11 settings (the heterogeneous-thread
+  policy stays identical on both columns because hybrid semantics are still
+  unverified), so a laptop on battery no longer pins the maximum processor state
+  or turns USB power saving off. Both columns are always written unconditionally —
+  Windows selects the column by supply state, so an unknown supply never skips a
+  column, and per-setting failures remain warnings that do not prevent the plan
+  from being created or activated. A new read-only `ISystemHardwareInspector`
+  (`GetSystemPowerStatus`, `GetLogicalProcessorInformationEx`,
+  `GetActiveProcessorCount` / `GetActiveProcessorGroupCount`,
+  `GetProcessAffinityMask`) feeds the status page (two new cards: AC / battery
+  supply and processor topology), the diagnostics report (`[供电状态]` with the
+  AC / DC matrix summary and `[核心拓扑]`) and `selfcheck` (`selfcheck[供电状态]` /
+  `selfcheck[核心拓扑]`); AC / battery / unknown, battery charge, P/E core counts,
+  EfficiencyClass, processor groups and the current affinity are shown as facts,
+  a failed query shows "unknown" instead of guessing AC or non-hybrid, and CCD
+  count is explicitly reported as unknown because Windows has no public query API.
+  The frozen SYS-01 behavior is untouched: the anti-cheat last-core binding,
+  the game clear-bit-0 rule and the conservative >64 logical-processor refusal
+  are unchanged, and topology is presentation-only. Verified on this machine
+  (AMD Ryzen 7 5800H, 16 logical processors, one EfficiencyClass, laptop on AC):
+  the probes matched the hardware, and a real `PowerPlanAdapter` run against a
+  temporary duplicated scheme wrote and read back all 9 writable AC / DC values
+  as expected; the two core-parking DC values (25 / 0) are rejected by this AMD
+  firmware with Power API error 13 and are reported as per-setting warnings.
+  Hybrid hardware, an actual battery discharge and the new cards' visual
+  appearance are pending (open-risks entry 42).
+
 - **CI pipeline hardening (engineering review CI-02)**: the release workflow now
   caches `~/.nuget/packages` with a key derived from `global.json` and
   `Directory.Packages.props` content hashes (OS-prefixed `restore-keys` keep the

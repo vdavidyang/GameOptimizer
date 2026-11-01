@@ -34,6 +34,7 @@ internal sealed class AppTestHarness
     public FakePowerPlanInspector PowerPlanInspector { get; }
     public FakeProcessController Processes { get; } = new();
     public FakeSystemInformation SystemInformation { get; } = new();
+    public FakeSystemHardwareInspector Hardware { get; } = new();
     public FakeLoLPathProber Prober { get; } = new();
     public FakeRunningProcessScanner Scanner { get; } = new();
 
@@ -97,7 +98,7 @@ internal sealed class AppTestHarness
             AffinityRefresher,
             GameExitRefresher,
             new WorkerInstallation(WorkerExePath));
-        StatusService = new OptimizerStatusService(WmiManager, PowerPlanInspector, PriorityStore, SettingsStore);
+        StatusService = new OptimizerStatusService(WmiManager, PowerPlanInspector, PriorityStore, Hardware, SettingsStore);
         CrossCleaner = new CrossCacheService(Prober, Scanner);
         Worker = new WorkerInstallation(WorkerExePath);
         // FEAT-11：场景配置档（档案目录为内存假件；写前备份目标是设置存储声明的临时 games.json）。
@@ -111,7 +112,7 @@ internal sealed class AppTestHarness
             Worker);
         // FEAT-04：真实诊断用例（与组合根同一批只读检查器，ACL 检查为内存假件）。
         Diagnostics = new DiagnosticsService(
-            WmiManager, PowerPlanInspector, PriorityStore, SystemInformation,
+            WmiManager, PowerPlanInspector, PriorityStore, SystemInformation, Hardware,
             SettingsStore, Locations, AclInspector, Worker);
         // FEAT-05：健康修复用例（与组合根同一批用例服务；ACL 修复为内存假件）。
         HealthRepair = new HealthRepairService(

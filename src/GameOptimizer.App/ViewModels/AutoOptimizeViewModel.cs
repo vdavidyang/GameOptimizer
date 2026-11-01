@@ -171,7 +171,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
 
         AntiCheatDetail = ViewModelText.WmiSubscriptionDetail(status.AntiCheatWmi);
         GameAffinityDetail = ViewModelText.WmiSubscriptionDetail(status.GameAffinityWmi);
-        PowerPlanDetail = DescribePowerPlan(status.PowerPlan);
+        PowerPlanDetail = DescribePowerPlan(status.PowerPlan, status.PowerSupply);
         GameExitDetail = ViewModelText.WmiSubscriptionDetail(gameExit);
 
         StatesKnown = true;
@@ -491,7 +491,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
         _logger.LogInformation("{Operation}：{Outcome}", operation, LastMessage);
     }
 
-    private static string DescribePowerPlan(PowerPlanStatus status)
+    private static string DescribePowerPlan(PowerPlanStatus status, PowerSupplyStatus powerSupply)
     {
         if (!status.QuerySucceeded)
         {
@@ -508,7 +508,13 @@ public partial class AutoOptimizeViewModel : ObservableObject
             ? $"已创建并激活（GUID：{status.Guid}）"
             : $"已创建（未激活；GUID：{status.Guid}）";
         var notes = ViewModelText.PowerPlanNotes(status);
-        return notes.Length == 0 ? text : $"{text}；{notes}";
+        if (notes.Length > 0)
+        {
+            text += $"；{notes}";
+        }
+
+        // PWR-04：已创建的方案按 AC / DC 两列写入，界面说明当前生效的是哪一列（拔插电自动切换）。
+        return $"{text}；{ViewModelText.PowerSupplyColumnNote(powerSupply)}";
     }
 
     private static string DescribeRuntime(string kind, RuntimeOptimizationResult result)

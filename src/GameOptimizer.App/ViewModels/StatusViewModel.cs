@@ -61,6 +61,8 @@ public partial class StatusViewModel : ObservableObject
         new() { Title = "反作弊进程自动优化（WMI 订阅）" },
         new() { Title = "游戏进程 CPU 相关性（WMI 订阅）" },
         new() { Title = "游戏专用电源计划" },
+        new() { Title = "供电状态（交流 / 电池）" },
+        new() { Title = "处理器拓扑能力（只读）" },
     ];
 
     public ObservableCollection<GameListItem> Games { get; } = [];
@@ -124,6 +126,54 @@ public partial class StatusViewModel : ObservableObject
                 : "未创建";
             powerPlan.DetailText = DescribePowerPlanDetail(status.PowerPlan);
         }
+
+        var powerSupply = Items[3];
+        if (!status.PowerSupply.QuerySucceeded)
+        {
+            powerSupply.StateLevel = "Error";
+            powerSupply.StateText = "查询失败";
+        }
+        else
+        {
+            powerSupply.StateLevel = status.PowerSupply.State switch
+            {
+                PowerSupplyState.Ac => "Normal",
+                PowerSupplyState.Battery => "Caution",
+                _ => "Caution",
+            };
+            powerSupply.StateText = status.PowerSupply.State switch
+            {
+                PowerSupplyState.Ac => "交流电供电",
+                PowerSupplyState.Battery => "电池供电",
+                _ => "未知",
+            };
+        }
+
+        powerSupply.DetailText = ViewModelText.PowerSupplyDetail(status.PowerSupply);
+
+        var topology = Items[4];
+        if (!status.Topology.QuerySucceeded)
+        {
+            topology.StateLevel = "Error";
+            topology.StateText = "查询失败";
+        }
+        else if (status.Topology.PhysicalCoreCount <= 0)
+        {
+            topology.StateLevel = "Caution";
+            topology.StateText = "未知";
+        }
+        else if (status.Topology.LogicalProcessorCount > 64)
+        {
+            topology.StateLevel = "Caution";
+            topology.StateText = "超过 64 逻辑处理器";
+        }
+        else
+        {
+            topology.StateLevel = status.Topology.IsHybrid ? "Caution" : "Normal";
+            topology.StateText = status.Topology.IsHybrid ? "混合架构（P/E 核）" : "非混合架构";
+        }
+
+        topology.DetailText = ViewModelText.ProcessorTopologyDetail(status.Topology);
 
         Games.Clear();
         foreach (var game in status.Games)

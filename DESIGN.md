@@ -76,6 +76,12 @@ Do not hard-code red, green, or orange values for the light theme. Never communi
 - While the system state is being read, show progress and disable the toggle. Do not show a default value as if it were the actual system state.
 - Show success, skipped, and failed outcomes in text. A failure should include a practical next step; keep detailed exceptions in the log.
 
+### Read-only Capability Cards
+
+- Read-only hardware facts — current power supply (AC / battery / unknown, battery charge) and processor topology (physical / logical cores, EfficiencyClass, processor groups, current affinity) — use the same card surface and status severity as toggles. A failed query or an undefined native value is explicitly labelled unknown (Caution) or failed (Error); never render it as AC or non-hybrid by default.
+- The power plan card states which AC / DC column is currently in effect and, on battery, how many settings fall back to the Windows energy-saving defaults. Battery-mode degradation is expected behavior, not a failure.
+- Topology is presentation-only: the UI must not imply that it changes the frozen anti-cheat last-core binding or the game clear-bit-0 rule. CCD count has no public Windows API and must be shown as unknown rather than inferred.
+
 ### Actions, Progress, and Undo
 
 - Give each page one visually primary action. Use clear labels for broad actions such as “Write all” or “Restore all,” distinct from per-item controls.

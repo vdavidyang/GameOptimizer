@@ -61,6 +61,60 @@ public sealed class SelfCheckReportLoggerTests
             string.Join(" | ", logger.Entries));
     }
 
+    /// <summary>PWR-04：供电与拓扑行如实留痕；电池 / 混合架构按 Warning，交流 / 非混合按 Information。</summary>
+    [Fact]
+    public void Log_PowerSupplyAndTopology_ReportStateAndWarnings()
+    {
+        var ac = Log(FakeWorkerUseCases.HealthySelfCheck());
+        Assert.True(
+            ac.Has(LogLevel.Information, "selfcheck[供电状态]：交流电供电，电池 100%，游戏电源计划按交流（AC）列生效"),
+            string.Join(" | ", ac.Entries));
+        Assert.True(
+            ac.Has(LogLevel.Information, "selfcheck[核心拓扑]：非混合架构，物理核心 8，逻辑处理器 16"),
+            string.Join(" | ", ac.Entries));
+
+        var battery = Log(FakeWorkerUseCases.HealthySelfCheck(
+            powerSupply: DiagnosticsSection<PowerSupplyStatus>.Ok(new PowerSupplyStatus
+            {
+                State = PowerSupplyState.Battery,
+                HasBattery = true,
+                BatteryPercent = 30,
+            }),
+            processorTopology: DiagnosticsSection<ProcessorTopology>.Ok(new ProcessorTopology
+            {
+                LogicalProcessorCount = 24,
+                PhysicalCoreCount = 16,
+                EfficiencyClasses = [0, 1],
+                PerformanceCoreCount = 8,
+                EfficiencyCoreCount = 8,
+                ProcessorGroupCount = 1,
+                MaxProcessorsPerGroup = 64,
+                CurrentProcessAffinityMask = 0xFFFFFF,
+                CurrentAffinityKnown = true,
+            })));
+
+        Assert.True(
+            battery.Has(LogLevel.Warning,
+                "selfcheck[供电状态]：电池供电，电池 30%，游戏电源计划按电池（DC）列生效（10 项降级为 Windows 节能默认值）"),
+            string.Join(" | ", battery.Entries));
+        Assert.True(
+            battery.Has(LogLevel.Warning, "selfcheck[核心拓扑]：混合架构（性能核 8 / 能效核 8，EfficiencyClass 0 / 1），物理核心 16"),
+            string.Join(" | ", battery.Entries));
+    }
+
+    [Fact]
+    public void Log_PowerSupplyAndTopologyFailures_AreErrors()
+    {
+        var logger = Log(FakeWorkerUseCases.HealthySelfCheck(
+            powerSupply: DiagnosticsSection<PowerSupplyStatus>.Fail("注入的供电查询失败"),
+            processorTopology: DiagnosticsSection<ProcessorTopology>.Fail("注入的拓扑查询失败")));
+
+        Assert.True(logger.Has(LogLevel.Error, "selfcheck[供电状态]：查询失败：注入的供电查询失败"),
+            string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Error, "selfcheck[核心拓扑]：查询失败：注入的拓扑查询失败"),
+            string.Join(" | ", logger.Entries));
+    }
+
     [Fact]
     public void Log_IfeoOwnershipUnclassifiableOrEmpty_IsReportedAsSuch()
     {

@@ -1,3 +1,4 @@
+using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Windows.SystemInterop;
 using Xunit;
 
@@ -30,17 +31,47 @@ public sealed class PowerPlanAdapterTests
         Assert.Equal(11, api.Calls.Count(c => c.Mode == "AC"));
         Assert.Equal(11, api.Calls.Count(c => c.Mode == "DC"));
         Assert.All(api.Calls, c => Assert.Equal(SchemeGuid, c.Scheme));
-        // 冻结矩阵抽查（漂移即失败）：最小处理器状态 100、USB 选择性暂停 0、性能时间检查间隔 5000、性能提高阈值 1。
+        // PWR-04 AC / DC 分离抽查（漂移即失败）：AC 保持性能优先，DC 降级为 Balanced 默认值。
+        var minProcessor = new Guid("893dee8e-2bef-41e0-89c6-b55d0929964c");
         Assert.Contains(api.Calls, c => c.SubGroup == ProcessorSubGroup
-            && c.Setting == new Guid("893dee8e-2bef-41e0-89c6-b55d0929964c") && c.Mode == "AC" && c.Value == 100);
+            && c.Setting == minProcessor && c.Mode == "AC" && c.Value == 100);
         Assert.Contains(api.Calls, c => c.SubGroup == ProcessorSubGroup
-            && c.Setting == new Guid("893dee8e-2bef-41e0-89c6-b55d0929964c") && c.Mode == "DC" && c.Value == 100);
+            && c.Setting == minProcessor && c.Mode == "DC" && c.Value == 5);
+
+        var usbSuspend = new Guid("48e6b7a6-50f5-4782-a5d4-53bb8f07e226");
         Assert.Contains(api.Calls, c => c.SubGroup == UsbSubGroup
-            && c.Setting == new Guid("48e6b7a6-50f5-4782-a5d4-53bb8f07e226") && c.Mode == "AC" && c.Value == 0);
+            && c.Setting == usbSuspend && c.Mode == "AC" && c.Value == 0);
+        Assert.Contains(api.Calls, c => c.SubGroup == UsbSubGroup
+            && c.Setting == usbSuspend && c.Mode == "DC" && c.Value == 1);
+
+        var interval = new Guid("4d2b0152-7d5c-498b-88e2-34345392a2c5");
         Assert.Contains(api.Calls, c => c.SubGroup == ProcessorSubGroup
-            && c.Setting == new Guid("4d2b0152-7d5c-498b-88e2-34345392a2c5") && c.Mode == "DC" && c.Value == 5000);
+            && c.Setting == interval && c.Mode == "AC" && c.Value == 5000);
         Assert.Contains(api.Calls, c => c.SubGroup == ProcessorSubGroup
-            && c.Setting == new Guid("06cadf0e-64ed-448a-8927-ce7bf90eb35d") && c.Mode == "AC" && c.Value == 1);
+            && c.Setting == interval && c.Mode == "DC" && c.Value == 30);
+
+        // 异类线程调度策略是唯一 AC / DC 相同的设置（混合架构语义未验证，本轮不差异化）。
+        var heterogeneous = new Guid("93b8b6dc-0698-4d1c-9ee4-0644e900c85d");
+        Assert.Contains(api.Calls, c => c.SubGroup == ProcessorSubGroup
+            && c.Setting == heterogeneous && c.Mode == "AC" && c.Value == 0);
+        Assert.Contains(api.Calls, c => c.SubGroup == ProcessorSubGroup
+            && c.Setting == heterogeneous && c.Mode == "DC" && c.Value == 0);
+    }
+
+    [Fact]
+    public void ApplyOptimizationSettings_BatteryReducedSettings_WriteBalancedDcDefaults()
+    {
+        var api = new RecordingPowerApi();
+        var adapter = new PowerPlanAdapter(api);
+
+        adapter.ApplyOptimizationSettings(SchemeGuidString);
+
+        // 电池降级的 10 项（PWR-04）：逐项断言 DC 值来自 Core 矩阵的降级列。
+        Assert.All(
+            GamePowerPlanSettings.ReducedOnBattery,
+            setting => Assert.Contains(api.Calls, c => c.SubGroup == setting.SubGroup
+                && c.Setting == setting.Setting && c.Mode == "DC" && c.Value == (uint)setting.DcValue));
+        Assert.Equal(10, GamePowerPlanSettings.ReducedOnBattery.Count);
     }
 
     [Fact]

@@ -41,6 +41,10 @@ public sealed class DiagnosticsServiceTests
         Assert.True(report.System.QuerySucceeded);
         Assert.Equal(8, report.System.Value!.LogicalProcessorCount);
         Assert.False(report.System.Value.Exceeds64LogicalProcessors);
+        Assert.True(report.PowerSupply.QuerySucceeded);
+        Assert.Equal(PowerSupplyState.Ac, report.PowerSupply.Value!.State);
+        Assert.True(report.ProcessorTopology.QuerySucceeded);
+        Assert.False(report.ProcessorTopology.Value!.IsHybrid);
         Assert.True(report.AntiCheatWmi.IsComplete);
         Assert.Equal(WmiSubscriptionCompleteness.Complete, report.AntiCheatWmi.ContentCompleteness);
         Assert.True(report.GameAffinityWmi.IsComplete);
@@ -264,6 +268,28 @@ public sealed class DiagnosticsServiceTests
         Assert.True(report.Settings.QuerySucceeded);
     }
 
+    /// <summary>PWR-04：供电 / 拓扑查询失败只隔离到各自分节，报告其余部分照常产出。</summary>
+    [Fact]
+    public void Report_HardwareInspectorThrows_IsolatedToItsOwnSections()
+    {
+        var hardware = new FakeHardwareInspector
+        {
+            PowerSupplyThrowing = new InvalidOperationException("注入的供电查询失败"),
+            TopologyThrowing = new InvalidOperationException("注入的拓扑查询失败"),
+        };
+
+        var report = CreateService(hardwareInspector: hardware).GetReport();
+
+        Assert.False(report.PowerSupply.QuerySucceeded);
+        Assert.Equal("注入的供电查询失败", report.PowerSupply.Error);
+        Assert.False(report.ProcessorTopology.QuerySucceeded);
+        Assert.Equal("注入的拓扑查询失败", report.ProcessorTopology.Error);
+        Assert.True(report.System.QuerySucceeded);
+        Assert.True(report.AntiCheatWmi.QuerySucceeded);
+        Assert.True(report.PowerPlan.QuerySucceeded);
+        Assert.True(report.Settings.QuerySucceeded);
+    }
+
     [Fact]
     public void Report_SettingsStoreThrows_IsolatedToItsSection()
     {
@@ -372,6 +398,7 @@ public sealed class DiagnosticsServiceTests
         FakePowerPlanInspector? powerPlanInspector = null,
         FakePriorityStore? priorityStore = null,
         FakeSystemInfo? systemInformation = null,
+        FakeHardwareInspector? hardwareInspector = null,
         FakeSettingsStore? settingsStore = null,
         FakeAclInspector? aclInspector = null,
         string? workerPath = null) => new(
@@ -379,6 +406,7 @@ public sealed class DiagnosticsServiceTests
             powerPlanInspector ?? new FakePowerPlanInspector(),
             priorityStore ?? new FakePriorityStore(),
             systemInformation ?? new FakeSystemInfo(),
+            hardwareInspector ?? new FakeHardwareInspector(),
             settingsStore ?? new FakeSettingsStore(),
             new TestLocations(),
             aclInspector ?? new FakeAclInspector(),
@@ -501,6 +529,38 @@ public sealed class DiagnosticsServiceTests
 
             return [.. BackedUp];
         }
+    }
+
+    private sealed class FakeHardwareInspector : ISystemHardwareInspector
+    {
+        public PowerSupplyStatus PowerSupply { get; init; } = new()
+        {
+            State = PowerSupplyState.Ac,
+            HasBattery = true,
+            BatteryPercent = 100,
+        };
+
+        public ProcessorTopology Topology { get; init; } = new()
+        {
+            LogicalProcessorCount = 8,
+            PhysicalCoreCount = 4,
+            EfficiencyClasses = [0],
+            PerformanceCoreCount = 4,
+            ProcessorGroupCount = 1,
+            MaxProcessorsPerGroup = 64,
+            CurrentProcessAffinityMask = 0xFF,
+            CurrentAffinityKnown = true,
+        };
+
+        public Exception? PowerSupplyThrowing { get; init; }
+
+        public Exception? TopologyThrowing { get; init; }
+
+        public PowerSupplyStatus GetPowerSupply() =>
+            PowerSupplyThrowing is null ? PowerSupply : throw PowerSupplyThrowing;
+
+        public ProcessorTopology GetProcessorTopology() =>
+            TopologyThrowing is null ? Topology : throw TopologyThrowing;
     }
 
     private sealed class FakeSystemInfo : ISystemInformation

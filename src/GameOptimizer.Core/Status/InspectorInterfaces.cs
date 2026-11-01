@@ -19,3 +19,15 @@ public interface IProcessPriorityInspector
 {
     GamePriorityStatus GetPriorityState(string processName);
 }
+
+/// <summary>
+/// 只读查询当前供电状态与处理器拓扑能力（PWR-04）。实现位于 GameOptimizer.Windows
+/// （GetSystemPowerStatus / GetLogicalProcessorInformationEx）；两项查询互不依赖，
+/// 任一项失败由调用方隔离到各自分节，不得把未知值猜成交流电或非混合架构。
+/// </summary>
+public interface ISystemHardwareInspector
+{
+    PowerSupplyStatus GetPowerSupply();
+
+    ProcessorTopology GetProcessorTopology();
+}

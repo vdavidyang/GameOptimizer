@@ -49,6 +49,8 @@ public sealed class ViewModelTextTests
         AntiCheatWmi = Wmi(),
         GameAffinityWmi = Wmi(querySucceeded: false, filter: false, consumer: false, binding: false),
         PowerPlan = new PowerPlanStatus(),
+        PowerSupply = new PowerSupplyStatus(),
+        Topology = new ProcessorTopology(),
         SettingsSource = source,
         SettingsOutcome = outcome,
         GameListCount = gameCount,

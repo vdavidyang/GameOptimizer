@@ -23,6 +23,27 @@ public sealed class OptimizerStatusServiceTests
         public GamePriorityStatus GetPriorityState(string processName) => impl(processName);
     }
 
+    private sealed class FakeHardwareInspector(
+        Func<PowerSupplyStatus>? powerSupply = null,
+        Func<ProcessorTopology>? topology = null) : ISystemHardwareInspector
+    {
+        public PowerSupplyStatus GetPowerSupply() => powerSupply?.Invoke()
+            ?? new PowerSupplyStatus { State = PowerSupplyState.Ac, HasBattery = true, BatteryPercent = 85 };
+
+        public ProcessorTopology GetProcessorTopology() => topology?.Invoke()
+            ?? new ProcessorTopology
+            {
+                LogicalProcessorCount = 16,
+                PhysicalCoreCount = 8,
+                EfficiencyClasses = [0],
+                PerformanceCoreCount = 8,
+                ProcessorGroupCount = 1,
+                MaxProcessorsPerGroup = 64,
+                CurrentProcessAffinityMask = 0xFFFF,
+                CurrentAffinityKnown = true,
+            };
+    }
+
     private sealed class FixedStore(
         OptimizerSettings settings,
         SettingsSource source = SettingsSource.File,
@@ -86,6 +107,7 @@ public sealed class OptimizerStatusServiceTests
             new FakeWmiInspector(Complete),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = true, Guid = "0b7ba5e7-0000-0000-0000-000000000000", IsActive = true }),
             new FakePriorityInspector(p => OwnedFacts(p, CpuPriority.High, IoPriority.High)),
+            new FakeHardwareInspector(),
             new FixedStore(TestSettings));
 
         var status = service.GetStatus(StatusRequest.Default);
@@ -99,6 +121,58 @@ public sealed class OptimizerStatusServiceTests
     }
 
     [Fact]
+    public void GetStatus_HardwareSections_SurfacePowerSupplyAndTopology()
+    {
+        var service = new OptimizerStatusService(
+            new FakeWmiInspector((f, c) => new WmiSubscriptionState { FilterName = f, ConsumerName = c }),
+            new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = false }),
+            new FakePriorityInspector(AbsentFacts),
+            new FakeHardwareInspector(
+                () => new PowerSupplyStatus { State = PowerSupplyState.Battery, HasBattery = true, BatteryPercent = 40 },
+                () => new ProcessorTopology
+                {
+                    LogicalProcessorCount = 24,
+                    PhysicalCoreCount = 16,
+                    EfficiencyClasses = [0, 1],
+                    PerformanceCoreCount = 8,
+                    EfficiencyCoreCount = 8,
+                    ProcessorGroupCount = 1,
+                    MaxProcessorsPerGroup = 64,
+                }),
+            new FixedStore(TestSettings));
+
+        var status = service.GetStatus(StatusRequest.Default);
+
+        Assert.Equal(PowerSupplyState.Battery, status.PowerSupply.State);
+        Assert.Equal(40, status.PowerSupply.BatteryPercent);
+        Assert.True(status.Topology.IsHybrid);
+        Assert.Equal(8, status.Topology.EfficiencyCoreCount);
+    }
+
+    /// <summary>PWR-04：供电 / 拓扑查询失败只隔离到各自分节，未知状态绝不伪装成交流电或非混合架构。</summary>
+    [Fact]
+    public void GetStatus_HardwareQueryFailure_IsolatesSections()
+    {
+        var service = new OptimizerStatusService(
+            new FakeWmiInspector((f, c) => new WmiSubscriptionState { FilterName = f, ConsumerName = c }),
+            new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = false }),
+            new FakePriorityInspector(AbsentFacts),
+            new FakeHardwareInspector(
+                () => throw new InvalidOperationException("供电查询失败"),
+                () => throw new InvalidOperationException("拓扑查询失败")),
+            new FixedStore(TestSettings));
+
+        var status = service.GetStatus(StatusRequest.Default);
+
+        Assert.False(status.PowerSupply.QuerySucceeded);
+        Assert.Equal(PowerSupplyState.Unknown, status.PowerSupply.State);
+        Assert.Contains("供电查询失败", status.PowerSupply.Error);
+        Assert.False(status.Topology.QuerySucceeded);
+        Assert.Contains("拓扑查询失败", status.Topology.Error);
+        Assert.Equal(2, status.GameListCount);
+    }
+
+    [Fact]
     public void GetStatus_PartialFailure_IsolatesSections()
     {
         static WmiSubscriptionState Throwing(string f, string c) => throw new InvalidOperationException("WMI 爆炸");
@@ -107,6 +181,7 @@ public sealed class OptimizerStatusServiceTests
             new FakeWmiInspector(Throwing),
             new FakePowerPlanInspector(() => throw new InvalidOperationException("powercfg 失败")),
             new FakePriorityInspector(AbsentFacts),
+            new FakeHardwareInspector(),
             new FixedStore(TestSettings));
 
         var status = service.GetStatus(new StatusRequest { IncludeGamePriorities = true });
@@ -138,6 +213,7 @@ public sealed class OptimizerStatusServiceTests
             new FakeWmiInspector(NoBinding),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = false }),
             new FakePriorityInspector(AbsentFacts),
+            new FakeHardwareInspector(),
             new FixedStore(TestSettings));
 
         var status = service.GetStatus(StatusRequest.Default);
@@ -155,6 +231,7 @@ public sealed class OptimizerStatusServiceTests
             new FakePriorityInspector(p => p == "game1.exe"
                 ? OwnedFacts(p, CpuPriority.High, IoPriority.High)
                 : AbsentFacts(p)),
+            new FakeHardwareInspector(),
             new FixedStore(TestSettings));
 
         var status = service.GetStatus(new StatusRequest { IncludeGamePriorities = true });
@@ -170,6 +247,7 @@ public sealed class OptimizerStatusServiceTests
             new FakeWmiInspector((f, c) => new WmiSubscriptionState { FilterName = f, ConsumerName = c }),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = false }),
             new FakePriorityInspector(AbsentFacts),
+            new FakeHardwareInspector(),
             new FixedStore(DefaultSettings.Create(), SettingsSource.Defaults, SettingsLoadOutcome.Missing));
 
         var status = service.GetStatus(StatusRequest.Default);
@@ -220,6 +298,7 @@ public sealed class OptimizerStatusServiceTests
                 "game2.exe" => OwnedFacts(p, CpuPriority.AboveNormal, IoPriority.Normal),
                 _ => AbsentFacts(p),
             }),
+            new FakeHardwareInspector(),
             new FixedStore(TestSettings));
 
         var status = service.GetStatus(new StatusRequest { IncludeGamePriorities = true });
@@ -236,6 +315,7 @@ public sealed class OptimizerStatusServiceTests
             new FakeWmiInspector((f, c) => new WmiSubscriptionState { FilterName = f, ConsumerName = c }),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = false }),
             new FakePriorityInspector(p => ForeignFacts(p, CpuPriority.High, IoPriority.High)),
+            new FakeHardwareInspector(),
             new FixedStore(TestSettings));
 
         var status = service.GetStatus(new StatusRequest { IncludeGamePriorities = true });
