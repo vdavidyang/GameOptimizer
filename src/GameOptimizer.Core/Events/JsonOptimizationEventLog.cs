@@ -1,8 +1,8 @@
 using System.Globalization;
-using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using GameOptimizer.Core.Logging;
 using GameOptimizer.Core.Operations;
 
 namespace GameOptimizer.Core.Events;
@@ -13,39 +13,31 @@ namespace GameOptimizer.Core.Events;
 /// Core 拥有格式与文件读写，路径由调用方给出；UTF-8 无 BOM、非 ASCII 不转义。
 /// 大小上限与轮转备份沿用统一日志口径（5 MB、保留 <c>.1</c> / <c>.2</c>），因为同一个 Worker
 /// 在同一个已加固的 <c>logs\</c> 目录里写两个文件，两套轮转语义必须一致。
-/// **写入是跨进程串行的（LIFECYCLE-01）**：见 <see cref="Append"/> 的说明。
+/// **写入是跨进程串行的（LIFECYCLE-01）**：与统一日志共用 <see cref="ReliableFileAppender"/>（LOG-01）——
+/// 共享冲突有界重试、整批一次句柄写完、轮转与追加同一临界区；轮转失败继续追加原文件。
 /// 追加失败只如实返回原因、从不抛出：事件面板是诊断的镜像，权威记录仍是 <c>worker.log</c>。
 /// </summary>
 public sealed class JsonOptimizationEventLog : IOptimizationEventLog
 {
     /// <summary>与 <see cref="Logging.FileLoggerOptions"/> 一致的单文件上限。</summary>
-    public const long MaxBytes = 5 * 1024 * 1024;
+    public const long MaxBytes = ReliableFileAppender.DefaultMaxBytes;
 
     /// <summary>与 <see cref="Logging.FileLoggerOptions"/> 一致的备份份数（<c>.1</c> / <c>.2</c>）。</summary>
-    public const int MaxBackups = 2;
+    public const int MaxBackups = ReliableFileAppender.DefaultMaxBackups;
 
     /// <summary>默认的追加重试次数（配合 <see cref="DefaultAppendRetryDelay"/> ≈ 500 ms 上限）。</summary>
-    public const int DefaultAppendAttempts = 20;
+    public const int DefaultAppendAttempts = ReliableFileAppender.DefaultAppendAttempts;
 
     /// <summary>默认的追加重试间隔：另一个写者正在写一行的时间量级，远小于一次回调的容忍度。</summary>
-    public static readonly TimeSpan DefaultAppendRetryDelay = TimeSpan.FromMilliseconds(25);
+    public static readonly TimeSpan DefaultAppendRetryDelay = ReliableFileAppender.DefaultAppendRetryDelay;
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
-
-    /// <summary>
-    /// 进程内写者门闩（静态）：同一进程里可能存在多个实例（App 只有一个，但测试与将来的多面板会），
-    /// 按实例加锁会让它们互相看不到对方，跨进程的文件句柄互斥才是真正的串行点，这里只省掉无谓的重试。
-    /// </summary>
-    private static readonly object WriteGate = new();
-
     private readonly string _filePath;
-    private readonly int _appendAttempts;
-    private readonly TimeSpan _appendRetryDelay;
+    private readonly ReliableFileAppender _appender;
 
     public JsonOptimizationEventLog(string filePath)
         : this(filePath, DefaultAppendAttempts, DefaultAppendRetryDelay)
@@ -56,16 +48,14 @@ public sealed class JsonOptimizationEventLog : IOptimizationEventLog
     internal JsonOptimizationEventLog(string filePath, int appendAttempts, TimeSpan appendRetryDelay)
     {
         _filePath = filePath;
-        _appendAttempts = Math.Max(1, appendAttempts);
-        _appendRetryDelay = appendRetryDelay;
+        _appender = new ReliableFileAppender(filePath, MaxBytes, MaxBackups, appendAttempts, appendRetryDelay);
     }
 
     /// <summary>
-    /// 追加一批事件。跨进程串行化靠**文件句柄的共享模式**而不是命名互斥量：写入以
-    /// <see cref="FileShare.Read"/> 打开（只允许别人读），第二个写者会拿到共享冲突并重试有限次 ——
-    /// Core 不依赖 Windows 专有原语，读方（事件面板）仍可随时打开同一个文件。
-    /// 重试只在共享冲突时进行；路径不可写等确定性失败立即如实返回，不做无谓等待。
-    /// 每次写入都以一个完整批次（每条一行）落在一次句柄持有期内，因此不会出现两个写者交错出半行。
+    /// 追加一批事件。跨进程串行化、共享冲突有界重试与整批写入由
+    /// <see cref="ReliableFileAppender"/> 统一承担：重试只在共享冲突时进行，路径不可写等确定性失败
+    /// 立即如实返回，不做无谓等待。每次写入都以一个完整批次（每条一行）落在一次句柄持有期内，
+    /// 因此不会出现两个写者交错出半行。
     /// </summary>
     public OptimizationEventAppendResult Append(IReadOnlyList<OptimizationEvent> events)
     {
@@ -74,69 +64,17 @@ public sealed class JsonOptimizationEventLog : IOptimizationEventLog
             return OptimizationEventAppendResult.Ok;
         }
 
-        Exception? lastError = null;
-        for (var attempt = 1; attempt <= _appendAttempts; attempt++)
+        var lines = new string[events.Count];
+        for (var i = 0; i < events.Count; i++)
         {
-            lock (WriteGate)
-            {
-                lastError = TryAppend(events);
-            }
-
-            if (lastError is null)
-            {
-                return OptimizationEventAppendResult.Ok;
-            }
-
-            if (!IsSharingViolation(lastError) || attempt == _appendAttempts)
-            {
-                break;
-            }
-
-            Thread.Sleep(_appendRetryDelay);
+            lines[i] = SerializeLine(events[i]);
         }
 
-        return new OptimizationEventAppendResult(false, lastError?.Message ?? "追加优化事件失败");
+        var outcome = _appender.Append(lines);
+        return outcome.Succeeded
+            ? OptimizationEventAppendResult.Ok
+            : new OptimizationEventAppendResult(false, outcome.Error ?? "追加优化事件失败");
     }
-
-    /// <summary>一次完整的"轮转判定 + 追加"；成功返回 null，失败返回异常（共享冲突由调用方重试）。</summary>
-    private Exception? TryAppend(IReadOnlyList<OptimizationEvent> events)
-    {
-        try
-        {
-            var directory = Path.GetDirectoryName(_filePath);
-            if (!string.IsNullOrEmpty(directory))
-            {
-                Directory.CreateDirectory(directory);
-            }
-
-            if (File.Exists(_filePath) && new FileInfo(_filePath).Length > MaxBytes)
-            {
-                Rotate();
-            }
-
-            // FileShare.Read：允许面板读（它用 FileShare.ReadWrite 打开），拒绝第二个写者 ——
-            // 这就是跨进程的追加锁。轮转在上面、句柄之外完成，失败按既有政策吞掉并继续追加。
-            using var stream = new FileStream(_filePath, FileMode.Append, FileAccess.Write, FileShare.Read);
-            using var writer = new StreamWriter(stream, Utf8NoBom);
-            foreach (var entry in events)
-            {
-                writer.WriteLine(SerializeLine(entry));
-            }
-
-            return null;
-        }
-        catch (Exception ex)
-        {
-            return ex;
-        }
-    }
-
-    /// <summary>
-    /// 只有共享冲突（ERROR_SHARING_VIOLATION 32 / ERROR_LOCK_VIOLATION 33）才值得重试：
-    /// 那是"另一个进程正在写"，等一会儿就轮到我们；其余失败（路径不可写、磁盘满）重试也无用。
-    /// </summary>
-    private static bool IsSharingViolation(Exception error) =>
-        error is IOException && (error.HResult & 0xFFFF) is 32 or 33;
 
     public IReadOnlyList<OptimizationEvent> ReadRecent(int maxCount)
     {
@@ -172,30 +110,6 @@ public sealed class JsonOptimizationEventLog : IOptimizationEventLog
         }
 
         return events;
-    }
-
-    private void Rotate()
-    {
-        // 与 FileLoggerProvider 同一政策：轮转失败就继续往原文件追加（宁可暂时超出上限，
-        // 也不丢掉这次回调的事件）。
-        try
-        {
-            for (var backup = MaxBackups; backup >= 1; backup--)
-            {
-                var source = backup == 1 ? _filePath : $"{_filePath}.{backup - 1}";
-                var target = $"{_filePath}.{backup}";
-                if (File.Exists(source))
-                {
-                    File.Move(source, target, overwrite: true);
-                }
-            }
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
     }
 
     private static string SerializeLine(OptimizationEvent entry) =>

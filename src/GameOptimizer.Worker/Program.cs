@@ -24,10 +24,12 @@ internal static class Program
         // 先供应数据目录（受 ACL 保护，ACL-01：每次都校验并修复），日志才能写入受保护位置。
         var provisioning = new DataDirectoryProvisioner().EnsureDataDirectory(locations);
 
+        // LOG-01：日志写入失败要有可见面 —— 保留提供器实例，供 selfcheck 报告本进程的写入统计。
+        var fileLoggerProvider = new FileLoggerProvider(new FileLoggerOptions { FilePath = locations.WorkerLogPath });
         using var loggerFactory = LoggerFactory.Create(builder =>
         {
             builder.SetMinimumLevel(LogLevel.Information);
-            builder.AddFileLogger(new FileLoggerOptions { FilePath = locations.WorkerLogPath });
+            builder.AddProvider(fileLoggerProvider);
         });
         var logger = loggerFactory.CreateLogger("GameOptimizer.Worker");
 
@@ -44,6 +46,7 @@ internal static class Program
             logger,
             locations,
             new WorkerUseCases(locations),
-            new JsonOptimizationEventLog(locations.OptimizationEventsPath)).Run(args);
+            new JsonOptimizationEventLog(locations.OptimizationEventsPath),
+            fileLoggerProvider).Run(args);
     }
 }

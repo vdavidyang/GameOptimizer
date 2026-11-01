@@ -115,6 +115,8 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<
 
 NSIS 使用 SID 设置 ACL：SYSTEM 和 Administrators 完全控制，Users 只读 / 执行，关闭继承。`DataDirectoryProvisioner` 在 App 与 Worker **每次启动**时校验同一基线并修复漂移（ACL-01）：目录缺失时以安全描述符一步创建（不留下"先创建、后收权"的窗口）；已存在时读取 DACL 与基线比对，不一致就按基线重写并复核——基线之外的 Allow 授权（例如后来添加的 Everyone 写 ACE）与缺失的基线授权都会被纠正，修复动作与修复前的漂移项写入日志，修完仍不达标按 Error 留痕、绝不静默。关键配置文件 `games.json` 一并检查：它必须仍然继承数据目录（没有受保护 / 独立的 DACL 与显式授权），否则恢复继承。修复只收敛到基线且**只收紧不放开**：显式 Deny 原样保留，上级继承的 Deny（例如 GPO 施加）在禁用继承后回填为同主体 / 同权限的显式规则继续生效——删除 Deny（显式或继承）等于放开权限；继承的 Allow 仍随继承关闭一并移除（基线取代全部授权项）。加固基线（三个主体 + `(OI)(CI)` 声明）由 `DataDirectoryAclBaseline` 单点维护，供应器与检查器共用（ACL-02）。ACL 未达标不阻断回调，但诊断报告与 selfcheck 会如实标注。数据格式与导入规则见[数据与迁移](data-and-migrations.md)。
 
+两个日志文件与优化事件记录的追加共用 `ReliableFileAppender`（LOG-01）：写句柄以 `FileShare.Read` 打开，并发写者只在共享 / 锁定冲突时有界重试（20 × 25 ms），轮转与追加同临界区，确定性失败（权限拒绝、磁盘满、路径不可写）立即返回且**从不抛出**——日志不可写不会改变任何命令的退出码。写失败不再完全静默：进程内计数，下一次成功写入先落一行 `[WARN] [GameOptimizer.Log] 日志写入失败 N 次（…）`，Worker `selfcheck` 以 `selfcheck[日志写入]` 分节报告；跨进程轮转竞争与"永久不可写"的外部通道仍未取证，见[开放风险登记表条目 40](development/open-risks.md)。
+
 ## Worker 命令契约
 
 Worker 每次只接收一个固定命令：
@@ -126,7 +128,7 @@ Worker 每次只接收一个固定命令：
 | `restore-power-plan` | WMI 回调（FEAT-08 第三条订阅）；已配置游戏进程全部退出且当前是游戏方案时恢复游戏前方案（记录不可用回退“平衡”），其余情况零写入 |
 | `migrate-wmi` | NSIS 升级路径；把旧脚本订阅迁移为 Worker 回调 |
 | `uninstall` | NSIS 卸载路径；移除本工具 WMI 订阅（三条）、还原 IFEO 值、删除本工具电源计划，并在收尾复核三条订阅确实已不存在（任一步失败即退出 `1`，安装器据此保留 Worker） |
-| `selfcheck` | 只读诊断：版本 / 运行身份 / 系统能力（含 >64 判定）/ 两类订阅三要素与内容归属（FEAT-07 冲突检测：内容不是当前配置写入的按 Warning 留痕并单行记录现网 WQL / 回调）/ IFEO 备份与 IFEO 归属（配置内进程逐项按 IFEO-01 归类，外部值与漂移按 Warning 留痕）/ 电源计划（同名外部方案按 Warning 留痕）/ Worker 可达性 / 数据目录 ACL / 配置来源与警告，逐节写入 `worker.log`（FEAT-04：经 `IWorkerUseCases` 与 App 生成报告共用同一只读聚合用例；报告产出即退出码 0，分节失败只在日志如实留痕；冲突只报告，不接管） |
+| `selfcheck` | 只读诊断：版本 / 运行身份 / 系统能力（含 >64 判定）/ 两类订阅三要素与内容归属（FEAT-07 冲突检测：内容不是当前配置写入的按 Warning 留痕并单行记录现网 WQL / 回调）/ IFEO 备份与 IFEO 归属（配置内进程逐项按 IFEO-01 归类，外部值与漂移按 Warning 留痕）/ 电源计划（同名外部方案按 Warning 留痕）/ Worker 可达性 / 数据目录 ACL / 配置来源与警告，逐节写入 `worker.log`（FEAT-04：经 `IWorkerUseCases` 与 App 生成报告共用同一只读聚合用例；报告产出即退出码 0，分节失败只在日志如实留痕；冲突只报告，不接管）；末节 `selfcheck[日志写入]` 报告**本进程**的统一日志写入计数（LOG-01：成功写入次数、失败次数、轮转失败次数与最近失败原因；无失败时也写一行"无失败"，有失败按 Warning 留痕——这是"日志写不进去"唯一能落盘时的可见面，写不进去时本身也写不出，见开放风险条目 40） |
 | `export-state [路径]` | 全量状态快照导出（FEAT-06，只读）：捕获配置加载结局（可读时内嵌 `games.json` 内容）/ 每进程 IFEO 值事实与所有权（含仅见于备份键的进程）/ 三条订阅的完整度、WQL 与回调命令行 / 电源计划存在性与当时活动方案，写为 `schemaVersion: 1` 的 JSON；默认路径 `%ProgramData%\GameOptimizer\snapshots\state-<时间戳>.json`（继承数据目录 ACL），也可显式给路径；全程只读 |
 | `restore-state <路径> [--dry-run] [--include-foreign]` | 按快照恢复（FEAT-06）：**只经既有收敛路径**逐项执行——IFEO 走所有权语义的写入 / 还原（外部值默认跳过并逐条说明，`--include-foreign` 才接管）、订阅走 WMI-01 事务（WQL 取快照，**回调命令行永远按当前 Worker 安装生成**，旧路径不复活）、电源计划走 PWR-01 的创建 / 删除、配置写回前必备份 `games.json.Restore-<时间戳>.bak`（备份失败即取消该分节）；任一项失败不阻断其余项，已与快照一致的项零写入跳过，快照侧未知与现网查询失败一律保守跳过；`--dry-run` 完整逐项判定并输出待执行预览但不调用任何写接口 |
 | `verify-state <路径>` | 现网与快照逐分节核对（FEAT-06，只读）：一致退出 `0`；发现差异**或**任一分节无法核对（快照侧未知 / 现网查询失败）退出 `1`——这是给脚本用的"现网是否回到快照状态"判定，不是诊断报告（selfcheck 承担后者） |
