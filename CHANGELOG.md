@@ -174,6 +174,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Unhandled UI exceptions are triaged instead of silently swallowed
+  (engineering review ERR-03)**: the global `UnhandledException` handler no
+  longer sets `Handled = true` unconditionally. A new testable policy
+  (`UnhandledExceptionPolicy`) classifies every exception in a fixed order —
+  startup fatal while the main window does not exist yet, known recoverable
+  (user cancellation only), or unknown / state-uncertain — and a repeated
+  unknown exception (same type + message + throwing member, 3 times within a
+  one-minute sliding window) escalates to "exit only". Startup keeps the existing
+  visible `MessageBox` and exit code `1` verbatim; recoverable exceptions log a
+  warning and continue; unknown exceptions show a system-modal error dialog
+  offering **exit and restart** (relaunches the current executable) or **reload
+  the current page** (the page is detached and re-attached, keeping the
+  composition-root singleton and its ViewModels) — a failed restart or reload
+  reports that failure visibly and exits instead of pretending to recover. The
+  handler itself never throws: a failing classification is treated as unknown,
+  a failing recovery path is logged critically before exiting, and duplicate
+  exceptions arriving while the dialog is open are only logged so dialogs never
+  stack. Page-level expected failures stay where they were (the per-page
+  `ExclusiveOperationRunner` gate and startup maintenance still fold their own
+  errors). Covered by 8 net new App test cases; deterministic suite 1117 passed
+  + 10 skipped → 1125 passed + 10 skipped. The visible dialog, restart timing
+  and page reload were not observed in an interactive elevated session
+  (open-risks entry 41).
+
 - **File-log appends no longer fail silently or collide across processes
   (engineering review LOG-01)**: `gui.log`, `worker.log` and
   `optimize-events.jsonl` now append through one shared `ReliableFileAppender`.

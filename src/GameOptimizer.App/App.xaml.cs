@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 using GameOptimizer.App.ViewModels;
@@ -45,6 +46,15 @@ public partial class App : Application
 
     /// <summary>DI 容器是否已随窗口关闭释放（RES-01）：释放后的迟到异常处理不再触碰已释放容器。</summary>
     private volatile bool _servicesDisposed;
+
+    /// <summary>UI 未处理异常的分类策略（ERR-03）：纯逻辑，可在 App.Tests 中直接锁定。</summary>
+    private readonly UnhandledExceptionPolicy _exceptionPolicy = new();
+
+    /// <summary>
+    /// 异常恢复对话框是否已打开（ERR-03）：MessageBox 是系统模态并会泵消息，
+    /// 弹窗期间到达的重复异常只记录、不叠加对话框。
+    /// </summary>
+    private int _exceptionDialogActive;
 
     public IServiceProvider Services { get; private set; } = default!;
 
@@ -435,22 +445,61 @@ public partial class App : Application
         return services.BuildServiceProvider();
     }
 
+    /// <summary>
+    /// UI 线程未处理异常的最后一道兜底（ERR-03）。处置由 <see cref="UnhandledExceptionPolicy"/> 分类：
+    /// 启动期（主窗口尚未创建）沿用既有可见报错 + 退出码 1；已知可恢复异常只记 Warning 并继续；
+    /// 未知异常给出可见错误对话框，由用户选择“退出并重启”或“重新加载当前页继续”；
+    /// 同一签名的未知异常在重复窗口内达到上限后只提示退出，避免异常循环。
+    /// 处理器自身不得抛出：恢复流程另有独立兜底。
+    /// </summary>
     private void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs args)
     {
         var logger = _servicesDisposed
             ? null
             : Services?.GetService<ILoggerFactory>()?.CreateLogger("GameOptimizer.App");
-        logger?.LogCritical(args.Exception, "UI 未处理异常：{Message}", args.Message);
+
         args.Handled = true;
 
-        // 主窗口尚未创建 = 启动期异常：只标记 Handled 会留下一个无窗口、静默退出的进程
-        // （用户视角"双击无反应"，1.0.0 的 MainWindow XamlParseException 即如此）。
-        // 此时 ContentDialog 不可用（没有窗口），用 Win32 MessageBox 给出可见报错后退出。
-        if (_mainWindow is not null)
+        UiExceptionDecision decision;
+        try
         {
-            return;
+            decision = _exceptionPolicy.Classify(args.Exception, _mainWindow is not null);
+        }
+        catch (Exception policyFailure)
+        {
+            // 分类本身失败时不假设状态安全：按“未知”处理，至少给用户一条可见出口。
+            logger?.LogCritical(policyFailure, "UI 异常分类失败，按未知异常处理：{Message}", args.Message);
+            decision = new UiExceptionDecision(UiExceptionDisposition.Unknown, "unclassified", 1);
         }
 
+        switch (decision.Disposition)
+        {
+            case UiExceptionDisposition.StartupFatal:
+                // 主窗口尚未创建 = 启动期异常：只标记 Handled 会留下一个无窗口、静默退出的进程
+                // （用户视角“双击无反应”，1.0.0 的 MainWindow XamlParseException 即如此）。
+                logger?.LogCritical(args.Exception, "UI 未处理异常（启动期致命）：{Message}", args.Message);
+                ShowStartupFailure(args);
+                break;
+
+            case UiExceptionDisposition.Recoverable:
+                logger?.LogWarning(args.Exception, "UI 已知可恢复异常（继续运行）：{Message}", args.Message);
+                break;
+
+            default:
+                logger?.LogCritical(args.Exception,
+                    "UI 未处理异常（{Disposition}，同签名第 {RepeatCount} 次）：{Message}",
+                    decision.Disposition, decision.RepeatCount, args.Message);
+                HandleUnknownUiException(decision, args.Exception, logger);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// 启动期致命错误的可见报错（与 ERR-03 前逐字一致）：此时 ContentDialog 不可用（没有窗口），
+    /// 用 Win32 MessageBox 给出可见报错后退出 1，绝不静默退出。
+    /// </summary>
+    private void ShowStartupFailure(Microsoft.UI.Xaml.UnhandledExceptionEventArgs args)
+    {
         var logPath = Services?.GetService<IGameDataLocations>()?.GuiLogPath;
         var message = "GameOptimizer 启动失败：" + args.Message
             + (string.IsNullOrEmpty(logPath) ? string.Empty : $"{Environment.NewLine}{Environment.NewLine}详细信息见日志：{logPath}");
@@ -458,9 +507,115 @@ public partial class App : Application
         Environment.Exit(1);
     }
 
+    /// <summary>
+    /// 未知 / 状态不确定异常的可见恢复入口（ERR-03）：用户选“是”则退出并重启，选“否”则重新加载
+    /// 当前页面后继续；重复次数达到上限或页面重载失败时只提供退出。任何一步失败都必须留下
+    /// 可见提示或日志，不在无窗口 / 损坏状态下静默继续。
+    /// </summary>
+    private void HandleUnknownUiException(UiExceptionDecision decision, Exception exception, ILogger? logger)
+    {
+        if (Interlocked.Exchange(ref _exceptionDialogActive, 1) == 1)
+        {
+            logger?.LogWarning("异常恢复对话框已打开，本次异常只记录不重复弹窗：{Message}", exception.Message);
+            return;
+        }
+
+        try
+        {
+            var logPath = _servicesDisposed ? null : Services?.GetService<IGameDataLocations>()?.GuiLogPath;
+            var detail = exception.Message
+                + (string.IsNullOrEmpty(logPath)
+                    ? string.Empty
+                    : $"{Environment.NewLine}{Environment.NewLine}详细信息见日志：{logPath}");
+
+            if (decision.Disposition == UiExceptionDisposition.ExitRequired)
+            {
+                MessageBoxW(IntPtr.Zero,
+                    $"同一界面错误在短时间内已出现 {decision.RepeatCount} 次，继续运行可能反复失败。"
+                    + Environment.NewLine + Environment.NewLine + detail
+                    + Environment.NewLine + Environment.NewLine + "点击“确定”退出程序，请重新启动。",
+                    "GameOptimizer", MbIconError | MbSystemModal);
+                Environment.Exit(1);
+                return;
+            }
+
+            var choice = MessageBoxW(IntPtr.Zero,
+                "GameOptimizer 界面遇到未预期错误，当前页面状态可能已不一致。"
+                + Environment.NewLine + Environment.NewLine + detail
+                + Environment.NewLine + Environment.NewLine
+                + "选择“是”：退出并重启程序。"
+                + Environment.NewLine
+                + "选择“否”：重新加载当前页面后继续使用。",
+                "GameOptimizer", MbIconError | MbSystemModal | MbYesNo);
+
+            if (choice == MessageBoxResultYes)
+            {
+                // 新实例靠既有的 3 秒单实例等待接管互斥量：本进程随后立即退出，不会留下第二个常驻实例。
+                if (!TryRestartApplication(logger))
+                {
+                    MessageBoxW(IntPtr.Zero,
+                        "无法自动重启 GameOptimizer，请手动重新打开程序。",
+                        "GameOptimizer", MbIconError | MbSystemModal);
+                }
+
+                Environment.Exit(1);
+                return;
+            }
+
+            if (_mainWindow?.TryReloadCurrentPage() == true)
+            {
+                logger?.LogInformation("已按用户选择重新加载当前页面，界面继续运行");
+                return;
+            }
+
+            MessageBoxW(IntPtr.Zero,
+                "重新加载当前页面失败，请重新启动 GameOptimizer。",
+                "GameOptimizer", MbIconError | MbSystemModal);
+            Environment.Exit(1);
+        }
+        catch (Exception recoveryFailure)
+        {
+            // 恢复流程本身失败时不再假装可继续：记录后结束进程。
+            logger?.LogCritical(recoveryFailure, "异常恢复流程本身失败，退出程序");
+            Environment.Exit(1);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _exceptionDialogActive, 0);
+        }
+    }
+
+    /// <summary>
+    /// “退出并重启”的具体动作：以当前可执行文件启动一个新实例（同权限、无命令行参数）。
+    /// 启动失败只返回 false，由调用方给出可见提示；不在此处吞掉失败。
+    /// </summary>
+    private static bool TryRestartApplication(ILogger? logger)
+    {
+        var executable = Environment.ProcessPath;
+        if (string.IsNullOrEmpty(executable))
+        {
+            logger?.LogError("无法自动重启：当前进程的可执行文件路径不可用");
+            return false;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(executable) { UseShellExecute = true });
+            logger?.LogInformation("已请求重新启动：{Executable}", executable);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger?.LogError(ex, "自动重启失败：{Executable}", executable);
+            return false;
+        }
+    }
+
     private const uint MbIconError = 0x10;       // MB_ICONERROR
     private const uint MbIconInformation = 0x40; // MB_ICONINFORMATION（"已在运行"提示）
     private const uint MbSystemModal = 0x1000;   // MB_SYSTEMMODAL：置顶显示，避免被其他窗口遮挡而再次"看不到报错"
+    private const uint MbYesNo = 0x04;           // MB_YESNO（ERR-03 未知异常：是 = 退出并重启，否 = 重新加载当前页）
+    private const int MessageBoxResultYes = 6;   // IDYES
 
     /// <summary>
     /// 启动期致命错误的可见报错（无窗口时 ContentDialog 不可用）。源生成 UTF-16 封送 + 只从 System32

@@ -91,6 +91,34 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
+    /// 重新加载当前页面（ERR-03）：未知 UI 异常后用户选择“重新加载当前页”时的恢复动作。
+    /// 页面实例仍是组合根的单例（ViewModel 与 Core 用例不变），这里只把页面从可视树摘下再挂回，
+    /// 让受损的控件状态被重新构建；重建失败返回 false，由调用方给出可见提示并退出，
+    /// 不把宿主异常吞成“看似恢复”。
+    /// </summary>
+    internal bool TryReloadCurrentPage()
+    {
+        if (ContentFrame.Content is not Page current)
+        {
+            _logger.LogWarning("重新加载当前页面失败：当前没有已加载的页面");
+            return false;
+        }
+
+        try
+        {
+            ContentFrame.Content = null;
+            ContentFrame.Content = current;
+            _logger.LogInformation("已重新加载当前页面：{Page}", current.GetType().Name);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "重新加载当前页面失败：{Page}", current.GetType().Name);
+            return false;
+        }
+    }
+
+    /// <summary>
     /// 存在在途操作时取消本次关闭并登记"待关闭"，操作全部完成后再自动关闭。
     /// 覆盖范围包括启动维护（旧 WMI 迁移 + 订阅核对，LIFECYCLE-01）：它在窗口出现前就登记在途，
     /// 因此"双击启动后立刻关窗"会延迟到维护结束，而不是把 WMI 替换截断在中间。
