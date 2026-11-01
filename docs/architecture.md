@@ -114,6 +114,7 @@ sequenceDiagram
 
 - 机器配置与日志位于 `%ProgramData%\GameOptimizer`；`ProgramDataLocations` 为 App 和 Worker 提供一致路径。
 - `games.json` 的所有写入经配置写入工作单元（SET-03）：同目录 `games.json.lock` 是跨进程串行点，唯一临时文件与写前备份都在锁内完成（行为细节见[数据与迁移 · 读取、写入和备份行为](data-and-migrations.md#读取写入和备份行为)）。
+- 两个机器级日志文件（`logs\gui.log`、`logs\worker.log`）与 `logs\optimize-events.jsonl` 的追加都经同一实现 `ReliableFileAppender`（LOG-01）：按路径的进程内门闩 → 整批写入（`FileShare.Read`，读者不阻塞）→ 轮转与追加同临界区，仅 `ERROR_SHARING_VIOLATION` / `ERROR_LOCK_VIOLATION` 有界重试（20 × 25 ms），确定性失败立即返回且从不抛出。轮转失败继续追加原文件；写失败计入进程内统计，并在下一次成功写入时以 `[WARN]` 行可见（Worker `selfcheck` 另以 `selfcheck[日志写入]` 分节呈现）。
 - 优化事件记录（`logs\optimize-events.jsonl`）由 Worker 回调追加、"优化事件"页只读；格式与文件读写在 `GameOptimizer.Core.Events`（与 `games.json` 的 `JsonGameSettingsStore` 同一形态：Core 拥有格式，路径来自 `IGameDataLocations`）。
 - App 与 Worker 共享同一配置；Worker 不依赖交互用户配置文件。
 - 系统写入范围为 IFEO `PerfOptions`、WMI 永久订阅、进程调度 / 亲和性和电源计划；另有机器级应用偏好 `HKLM\SOFTWARE\GameOptimizer\UpdateCheck`（仅存更新检查开关，默认关，卸载随 `Software\GameOptimizer` 整键删除）。
@@ -133,7 +134,8 @@ sequenceDiagram
 | `src/GameOptimizer.Worker/CommandRouter.cs` | 命令表分发与退出码契约（`IWorkerUseCases` 接缝可替换，矩阵由 `Worker.Tests` 锁定）：七个固定命令经 `RunFixedCommand` 单点校验"只接受命令本身"；回调结局同时追加进优化事件记录（MAINT-04） |
 | `src/GameOptimizer.Worker/SelfCheckReportLogger.cs` / `StateSnapshotCommandRunner.cs` | MAINT-04 从 `CommandRouter` 外提：前者把纯结构化 `DiagnosticsReport` 渲染为八分节日志行（可直接注入测试），后者承载 FEAT-06 三命令的参数形态、逐项留痕与退出码折算 |
 | `src/GameOptimizer.Worker/WorkerUseCases.cs` | Worker 组合根：逐命令装配 Core 用例与 Windows 适配器 |
-| `src/GameOptimizer.Core/Events/JsonOptimizationEventLog.cs` | 优化事件记录的格式、追加与尾部读取（FEAT-01；`logs\optimize-events.jsonl`） |
+| `src/GameOptimizer.Core/Events/JsonOptimizationEventLog.cs` | 优化事件记录的格式、追加与尾部读取（FEAT-01；`logs\optimize-events.jsonl`）；追加走共享的 `ReliableFileAppender`（LOG-01） |
+| `src/GameOptimizer.Core/Logging/ReliableFileAppender.cs` | 共享的高可靠文件追加单元（LOG-01）：按路径门闩、整批写入（`FileShare.Read`）、轮转与追加同临界区、仅共享 / 锁定冲突的有界重试、失败计数；统一日志（`FileLoggerProvider`）与优化事件记录共用 |
 | `src/GameOptimizer.Core/Events/OptimizationEventSessions.cs` | 事件记录的消费侧会话分组（FEAT-09）：纯函数、规则版本化；按空闲窗口切段并在会话内按目标聚类，只对已读尾部生效 |
 | `src/GameOptimizer.App/ViewModels/EventsViewModel.cs` | 优化事件面板：会话卡片映射、会话 / 行排序、PID 脱敏与只读刷新门控 |
 | `src/GameOptimizer.Core/Updates/UpdateCheckService.cs` | 只读更新检查用例（FEAT-10）：消费 `IReleaseFeed` 的结构化结果并比较版本，五种结局不抛异常；`ReleaseVersion.TryParseTag` 与适配器共用标签解析口径 |

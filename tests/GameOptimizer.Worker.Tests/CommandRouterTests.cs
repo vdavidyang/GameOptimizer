@@ -1,6 +1,7 @@
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
+using GameOptimizer.Core.Logging;
 using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
@@ -939,6 +940,54 @@ public sealed class CommandRouterTests
         var useCases = new FakeWorkerUseCases { VerifyStateOutcome = StateSnapshotVerifyOutcome.LoadFailed("状态快照文件不存在：注入路径") };
 
         Assert.Equal(WorkerExitCodes.Failure, Run(new CollectingLogger(), useCases, VerifyStateCommand, @"C:\snap\missing.json"));
+    }
+
+    [Fact]
+    public void Run_SelfCheck_ReportsLogWriteStatistics()
+    {
+        // LOG-01：日志写入失败不再只存在于被吞掉的 catch 里 —— selfcheck 必须把本进程的
+        // worker.log 写入统计（失败 / 轮转失败 / 最近原因）写进诊断输出。
+        var directory = Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var logPath = Path.Combine(directory, "worker.log");
+
+        try
+        {
+            var provider = new FileLoggerProvider(new FileLoggerOptions { FilePath = logPath });
+            provider.CreateLogger("Test").LogInformation("基线行");
+
+            // 竞争者按"不配合的旧写者"打开写权，本次日志写入必然在有限重试后失败。
+            using (var competitor = new FileStream(logPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+            {
+                provider.CreateLogger("Test").LogWarning("被挡住的一行");
+            }
+
+            var logger = new CollectingLogger();
+            var exitCode = new CommandRouter(
+                logger,
+                new ProgramDataLocations(directory),
+                new FakeWorkerUseCases(),
+                new FakeOptimizationEventLog(),
+                provider).Run([SelfCheckCommand]);
+
+            Assert.Equal(WorkerExitCodes.Success, exitCode);
+            Assert.True(
+                logger.Has(LogLevel.Warning, "selfcheck[日志写入]"),
+                string.Join(" | ", logger.Entries));
+            Assert.True(
+                logger.Has(LogLevel.Warning, "失败 1 次"),
+                string.Join(" | ", logger.Entries));
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
     }
 
     [Theory]

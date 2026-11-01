@@ -172,6 +172,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   + 10 skipped. Real-partial-subscription and real-ACL-drift end-to-end
   sequences are pending isolated-VM evidence (open-risks entry 28).
 
+### Fixed
+
+- **File-log appends no longer fail silently or collide across processes
+  (engineering review LOG-01)**: `gui.log`, `worker.log` and
+  `optimize-events.jsonl` now append through one shared `ReliableFileAppender`.
+  Every append takes a per-path gate, opens with `FileShare.Read` (readers keep
+  their `FileShare.ReadWrite` handle and never observe partial lines), and does
+  rotation (5 MB, `.1` / `.2`) and the whole batch inside the same critical
+  section, so two processes can no longer rotate past each other. Only
+  `ERROR_SHARING_VIOLATION (32)` / `ERROR_LOCK_VIOLATION (33)` are retried
+  (bounded at 20 attempts × 25 ms); deterministic failures return immediately
+  instead of spinning, and appending never throws. Failures that were previously
+  swallowed are now counted and surfaced: the next successful write first emits
+  a `[WARN] [GameOptimizer.Log]` notice with the failure / rotation counts and
+  the last error, `selfcheck` prints a `selfcheck[日志写入]` section (or a
+  warning when writes failed), and a rotation that fails while the append still
+  succeeds is reported rather than lost. File names, UTF-8 without BOM, the
+  5 MB cap / two backups and the optimization-event fields and result types are
+  unchanged. Covered by 8 net new cases (Core 7 / Worker 1); deterministic
+  suite 1109 passed + 10 skipped → 1117 passed + 10 skipped. Antivirus / backup
+  tools holding the file for long periods, cross-process rotation races and a
+  permanently unwritable log directory (no external fallback) stay unevidenced
+  on a hardened machine (open-risks entry 40).
+
 ### Changed
 
 - **CI pipeline hardening (engineering review CI-02)**: the release workflow now

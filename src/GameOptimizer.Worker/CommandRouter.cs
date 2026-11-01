@@ -1,5 +1,6 @@
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
+using GameOptimizer.Core.Logging;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.PowerPlan;
@@ -58,6 +59,7 @@ internal sealed class CommandRouter
     private readonly ProgramDataLocations _locations;
     private readonly IWorkerUseCases _useCases;
     private readonly IOptimizationEventLog _events;
+    private readonly FileLoggerProvider? _fileLogger;
     private readonly SelfCheckReportLogger _selfCheckReport;
     private readonly Dictionary<string, Func<IReadOnlyList<string>, int>> _commands;
 
@@ -65,12 +67,14 @@ internal sealed class CommandRouter
         ILogger logger,
         ProgramDataLocations locations,
         IWorkerUseCases useCases,
-        IOptimizationEventLog events)
+        IOptimizationEventLog events,
+        FileLoggerProvider? fileLogger = null)
     {
         _logger = logger;
         _locations = locations;
         _useCases = useCases;
         _events = events;
+        _fileLogger = fileLogger;
         _selfCheckReport = new SelfCheckReportLogger(logger);
 
         var snapshots = new StateSnapshotCommandRunner(logger, useCases, UsageError);
@@ -131,9 +135,39 @@ internal sealed class CommandRouter
         _logger.LogInformation("selfcheck 开始：进程 {ProcessId}，版本 {Version}，用户 {User}，是否提升 {Elevated}",
             Environment.ProcessId, GetVersion(), Environment.UserName, IsElevated());
         _selfCheckReport.Log(_useCases.SelfCheck());
+        LogOwnLogWrites();
         _logger.LogInformation("selfcheck 完成：数据目录 {DataDir}，日志写入受 ACL 保护的 {LogPath}",
             _locations.DataDirectory, _locations.WorkerLogPath);
         return WorkerExitCodes.Success;
+    }
+
+    /// <summary>
+    /// LOG-01 的诊断面：把本进程对 <c>worker.log</c> 的写入统计如实加入报告。
+    /// 日志写入失败过去只存在于被吞掉的 catch 里；现在至少能在 selfcheck 输出里看到失败计数与最近原因
+    /// （含共享冲突重试耗尽 / 轮转失败）。没有注入提供器（测试替身）时不输出该分节。
+    /// </summary>
+    private void LogOwnLogWrites()
+    {
+        if (_fileLogger is null)
+        {
+            return;
+        }
+
+        var statistics = _fileLogger.GetWriteStatistics();
+        if (!statistics.HasFailures)
+        {
+            _logger.LogInformation("selfcheck[日志写入]：{Path}：本进程成功写入 {Succeeded} 次，无失败",
+                _locations.WorkerLogPath, statistics.SucceededWrites);
+            return;
+        }
+
+        _logger.LogWarning(
+            "selfcheck[日志写入]：{Path}：本进程成功写入 {Succeeded} 次，失败 {Failed} 次，轮转失败 {Rotations} 次（最近失败：{Error}）",
+            _locations.WorkerLogPath,
+            statistics.SucceededWrites,
+            statistics.FailedWrites,
+            statistics.RotationFailures,
+            statistics.LastFailureError ?? "未知原因");
     }
 
     /// <summary>
