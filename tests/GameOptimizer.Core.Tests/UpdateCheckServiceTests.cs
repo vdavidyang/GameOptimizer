@@ -11,14 +11,14 @@ public sealed class UpdateCheckServiceTests
 {
     private sealed class FakeReleaseFeed : IReleaseFeed
     {
-        public ReleaseFeedResult Result { get; set; } =
+        public ReleaseFeedResult Response { get; set; } =
             ReleaseFeedResult.Failed(ReleaseFeedFailure.NetworkFailure, "未设置");
 
         public Exception? Throw { get; set; }
 
         public int Calls { get; private set; }
 
-        public ReleaseFeedResult QueryLatestRelease()
+        public Task<ReleaseFeedResult> QueryLatestReleaseAsync(CancellationToken cancellationToken)
         {
             Calls++;
             if (Throw is not null)
@@ -26,7 +26,7 @@ public sealed class UpdateCheckServiceTests
                 throw Throw;
             }
 
-            return Result;
+            return Task.FromResult(Response);
         }
     }
 
@@ -37,14 +37,14 @@ public sealed class UpdateCheckServiceTests
     }
 
     [Fact]
-    public void Check_NewerTag_ReportsNewVersionAndReleaseUrl()
+    public async Task CheckAsync_NewerTag_ReportsNewVersionAndReleaseUrl()
     {
         var (service, feed) = Create();
-        feed.Result = ReleaseFeedResult.Found(
+        feed.Response = ReleaseFeedResult.Found(
             "v9.9.9",
             "https://github.com/vdavidyang/GameOptimizer/releases/tag/v9.9.9");
 
-        var result = service.Check("1.0.0");
+        var result = await service.CheckAsync("1.0.0");
 
         Assert.Equal(UpdateCheckOutcome.NewVersionAvailable, result.Outcome);
         Assert.Equal("9.9.9", result.LatestVersion);
@@ -55,12 +55,12 @@ public sealed class UpdateCheckServiceTests
     }
 
     [Fact]
-    public void Check_SameVersionWithoutPrefix_ReportsUpToDate()
+    public async Task CheckAsync_SameVersionWithoutPrefix_ReportsUpToDate()
     {
         var (service, feed) = Create();
-        feed.Result = ReleaseFeedResult.Found("1.2.3", null);
+        feed.Response = ReleaseFeedResult.Found("1.2.3", null);
 
-        var result = service.Check("1.2.3");
+        var result = await service.CheckAsync("1.2.3");
 
         Assert.Equal(UpdateCheckOutcome.UpToDate, result.Outcome);
         Assert.Equal("1.2.3", result.LatestVersion);
@@ -68,24 +68,24 @@ public sealed class UpdateCheckServiceTests
     }
 
     [Fact]
-    public void Check_OlderTag_ReportsUpToDate()
+    public async Task CheckAsync_OlderTag_ReportsUpToDate()
     {
         var (service, feed) = Create();
         // 字符串比较会把 1.9.9 判成"更新"，版本比较必须按数值段回退。
-        feed.Result = ReleaseFeedResult.Found("v1.9.9", null);
+        feed.Response = ReleaseFeedResult.Found("v1.9.9", null);
 
-        var result = service.Check("1.10.0");
+        var result = await service.CheckAsync("1.10.0");
 
         Assert.Equal(UpdateCheckOutcome.UpToDate, result.Outcome);
     }
 
     [Fact]
-    public void Check_FeedNetworkFailure_IsReportedStructurally()
+    public async Task CheckAsync_FeedNetworkFailure_IsReportedStructurally()
     {
         var (service, feed) = Create();
-        feed.Result = ReleaseFeedResult.Failed(ReleaseFeedFailure.NetworkFailure, "connection refused");
+        feed.Response = ReleaseFeedResult.Failed(ReleaseFeedFailure.NetworkFailure, "connection refused");
 
-        var result = service.Check("1.0.0");
+        var result = await service.CheckAsync("1.0.0");
 
         Assert.Equal(UpdateCheckOutcome.NetworkFailure, result.Outcome);
         Assert.Equal("connection refused", result.Error);
@@ -94,24 +94,24 @@ public sealed class UpdateCheckServiceTests
     }
 
     [Fact]
-    public void Check_FeedTimeout_IsReportedStructurally()
+    public async Task CheckAsync_FeedTimeout_IsReportedStructurally()
     {
         var (service, feed) = Create();
-        feed.Result = ReleaseFeedResult.Failed(ReleaseFeedFailure.Timeout, "请求超过 10 秒未完成");
+        feed.Response = ReleaseFeedResult.Failed(ReleaseFeedFailure.Timeout, "请求超过 10 秒未完成");
 
-        var result = service.Check("1.0.0");
+        var result = await service.CheckAsync("1.0.0");
 
         Assert.Equal(UpdateCheckOutcome.Timeout, result.Outcome);
         Assert.False(result.Succeeded);
     }
 
     [Fact]
-    public void Check_NonJsonResponse_IsNotParsed()
+    public async Task CheckAsync_NonJsonResponse_IsNotParsed()
     {
         var (service, feed) = Create();
-        feed.Result = ReleaseFeedResult.Failed(ReleaseFeedFailure.InvalidResponse, "发布接口返回的不是 JSON");
+        feed.Response = ReleaseFeedResult.Failed(ReleaseFeedFailure.InvalidResponse, "发布接口返回的不是 JSON");
 
-        var result = service.Check("1.0.0");
+        var result = await service.CheckAsync("1.0.0");
 
         Assert.Equal(UpdateCheckOutcome.InvalidResponse, result.Outcome);
         Assert.Null(result.LatestVersion);
@@ -120,12 +120,12 @@ public sealed class UpdateCheckServiceTests
     }
 
     [Fact]
-    public void Check_UncomparableTag_IsInvalidResponseWithDetail()
+    public async Task CheckAsync_UncomparableTag_IsInvalidResponseWithDetail()
     {
         var (service, feed) = Create();
-        feed.Result = ReleaseFeedResult.Found("release-latest", "https://github.com/x");
+        feed.Response = ReleaseFeedResult.Found("release-latest", "https://github.com/x");
 
-        var result = service.Check("1.0.0");
+        var result = await service.CheckAsync("1.0.0");
 
         Assert.Equal(UpdateCheckOutcome.InvalidResponse, result.Outcome);
         Assert.Null(result.LatestVersion);
@@ -133,35 +133,35 @@ public sealed class UpdateCheckServiceTests
     }
 
     [Fact]
-    public void Check_EmptyTag_IsInvalidResponse()
+    public async Task CheckAsync_EmptyTag_IsInvalidResponse()
     {
         var (service, feed) = Create();
-        feed.Result = ReleaseFeedResult.Found("  ", null);
+        feed.Response = ReleaseFeedResult.Found("  ", null);
 
-        var result = service.Check("1.0.0");
+        var result = await service.CheckAsync("1.0.0");
 
         Assert.Equal(UpdateCheckOutcome.InvalidResponse, result.Outcome);
     }
 
     [Fact]
-    public void Check_UppercaseVTag_IsParsed()
+    public async Task CheckAsync_UppercaseVTag_IsParsed()
     {
         var (service, feed) = Create();
-        feed.Result = ReleaseFeedResult.Found("V2.0.0", null);
+        feed.Response = ReleaseFeedResult.Found("V2.0.0", null);
 
-        var result = service.Check("1.0.0");
+        var result = await service.CheckAsync("1.0.0");
 
         Assert.Equal(UpdateCheckOutcome.NewVersionAvailable, result.Outcome);
         Assert.Equal("2.0.0", result.LatestVersion);
     }
 
     [Fact]
-    public void Check_FeedThrows_IsDowngradedToNetworkFailure()
+    public async Task CheckAsync_FeedThrows_IsDowngradedToNetworkFailure()
     {
         var (service, feed) = Create();
         feed.Throw = new HttpRequestException("DNS 解析失败");
 
-        var result = service.Check("1.0.0");
+        var result = await service.CheckAsync("1.0.0");
 
         Assert.Equal(UpdateCheckOutcome.NetworkFailure, result.Outcome);
         Assert.Contains("DNS", result.Error ?? string.Empty);
@@ -169,14 +169,65 @@ public sealed class UpdateCheckServiceTests
     }
 
     [Fact]
-    public void Check_UnparsableCurrentVersion_IsInvalidResponse()
+    public async Task CheckAsync_UnparsableCurrentVersion_IsInvalidResponse()
     {
         var (service, feed) = Create();
-        feed.Result = ReleaseFeedResult.Found("v1.0.0", null);
+        feed.Response = ReleaseFeedResult.Found("v1.0.0", null);
 
-        var result = service.Check("开发版");
+        var result = await service.CheckAsync("开发版");
 
         Assert.Equal(UpdateCheckOutcome.InvalidResponse, result.Outcome);
         Assert.Equal("开发版", result.CurrentVersion);
+    }
+
+    [Fact]
+    public async Task CheckAsync_PreCanceledToken_DoesNotQueryFeed()
+    {
+        var (service, feed) = Create();
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        var result = await service.CheckAsync("1.0.0", cancellation.Token);
+
+        Assert.Equal(UpdateCheckOutcome.Canceled, result.Outcome);
+        Assert.False(result.Succeeded);
+        Assert.Equal(0, feed.Calls);
+    }
+
+    [Fact]
+    public async Task CheckAsync_CanceledFeedResult_IsReportedAsCanceled()
+    {
+        var (service, feed) = Create();
+        feed.Response = ReleaseFeedResult.Failed(ReleaseFeedFailure.Canceled, "检查已取消");
+
+        var result = await service.CheckAsync("1.0.0");
+
+        Assert.Equal(UpdateCheckOutcome.Canceled, result.Outcome);
+        Assert.False(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task CheckAsync_TokenCanceledWhileFeedRuns_IsCanceledNotNetworkFailure()
+    {
+        var feed = new CancelOnQueryFeed();
+        var service = new UpdateCheckService(feed);
+
+        var result = await service.CheckAsync("1.0.0", feed.Token);
+
+        Assert.Equal(UpdateCheckOutcome.Canceled, result.Outcome);
+        Assert.False(result.Succeeded);
+    }
+
+    private sealed class CancelOnQueryFeed : IReleaseFeed
+    {
+        private readonly CancellationTokenSource _cancellation = new();
+
+        public CancellationToken Token => _cancellation.Token;
+
+        public Task<ReleaseFeedResult> QueryLatestReleaseAsync(CancellationToken cancellationToken)
+        {
+            _cancellation.Cancel();
+            throw new OperationCanceledException(cancellationToken);
+        }
     }
 }

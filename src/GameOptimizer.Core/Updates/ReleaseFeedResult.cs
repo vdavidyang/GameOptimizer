@@ -1,12 +1,16 @@
 namespace GameOptimizer.Core.Updates;
 
-/// <summary>发布源查询的失败类别（FEAT-10）；<see cref="None"/> 表示查询成功。</summary>
+/// <summary>
+/// 发布源查询的失败类别（FEAT-10）；<see cref="None"/> 表示查询成功。
+/// <see cref="Canceled"/> 专指调用方通过取消令牌主动结束查询，与超时分开呈现。
+/// </summary>
 public enum ReleaseFeedFailure
 {
     None = 0,
     NetworkFailure,
     Timeout,
     InvalidResponse,
+    Canceled,
 }
 
 /// <summary>

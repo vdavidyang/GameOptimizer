@@ -7,8 +7,10 @@ namespace GameOptimizer.Windows.Updates;
 /// GitHub Releases 最新版本标签的只读查询适配器（FEAT-10）：单次 GET（最近若干条发布）、固定超时、
 /// 沿用系统代理设置。请求只带 GitHub API 必需的 User-Agent（产品名 + 版本）与 Accept，
 /// 不携带任何本机标识、Cookie 或遥测；不下载发布物，发布页地址只接受 https://github.com 的可信地址。
-/// 选取口径是"最近发布中版本号最高的 vX.Y.Z 标签"（跳过 draft / prerelease / main 等分支标签），
-/// 网络失败 / 超时 / 响应异常都折算为结构化失败，不向用例抛异常。
+/// 选取口径是"最近发布中版本号最高的 vX.Y.Z 标签"（跳过 draft / prerelease / main 等分支标签）。
+/// 查询全程原生异步：10 秒上限是可链接的取消令牌，调用方取消折算为
+/// <see cref="ReleaseFeedFailure.Canceled"/>，超时折算为 <see cref="ReleaseFeedFailure.Timeout"/>，
+/// 网络失败 / 响应异常都折算为结构化失败，不向用例抛异常。
 /// </summary>
 public sealed class GitHubReleaseFeed : IReleaseFeed, IDisposable
 {
@@ -34,15 +36,23 @@ public sealed class GitHubReleaseFeed : IReleaseFeed, IDisposable
     {
         _timeout = timeout;
         _userAgent = userAgent;
-        _client = new HttpClient(handler, disposeHandler: false)
+        _client = new HttpClient(handler, disposeHandler: true)
         {
-            Timeout = timeout,
+            // 超时由每次查询的可链接令牌承担，这样调用方取消与截止超时能被分别识别。
+            Timeout = Timeout.InfiniteTimeSpan,
             MaxResponseContentBufferSize = MaxResponseBytes,
         };
     }
 
-    public ReleaseFeedResult QueryLatestRelease()
+    public async Task<ReleaseFeedResult> QueryLatestReleaseAsync(CancellationToken cancellationToken)
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ReleaseFeedResult.Failed(ReleaseFeedFailure.Canceled, "检查已取消");
+        }
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(_timeout);
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, ReleasesUrl);
@@ -50,10 +60,9 @@ public sealed class GitHubReleaseFeed : IReleaseFeed, IDisposable
             request.Headers.UserAgent.ParseAdd(_userAgent);
             request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
 
-            // 端口是同步形状（Core 既有端口同形），实际调用方在后台线程（ViewModel 的 Task.Run）；
-            // 用 SendAsync + GetResult 而不是 Send，保持对自定义测试 handler 的兼容。
-            using var response = _client.SendAsync(request, HttpCompletionOption.ResponseContentRead)
-                .GetAwaiter().GetResult();
+            using var response = await _client
+                .SendAsync(request, HttpCompletionOption.ResponseContentRead, deadline.Token)
+                .ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
                 return ReleaseFeedResult.Failed(
@@ -61,8 +70,12 @@ public sealed class GitHubReleaseFeed : IReleaseFeed, IDisposable
                     $"HTTP {(int)response.StatusCode} {response.ReasonPhrase}");
             }
 
-            var body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            var body = await response.Content.ReadAsStringAsync(deadline.Token).ConfigureAwait(false);
             return ParseLatestVersionRelease(body);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return ReleaseFeedResult.Failed(ReleaseFeedFailure.Canceled, "检查已取消");
         }
         catch (OperationCanceledException)
         {

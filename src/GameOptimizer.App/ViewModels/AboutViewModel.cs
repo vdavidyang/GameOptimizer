@@ -20,6 +20,7 @@ public partial class AboutViewModel : ObservableObject
     private readonly ILogger<AboutViewModel> _logger;
     private bool _suppressPreferenceWrite;
     private bool _startupCheckAttempted;
+    private CancellationTokenSource? _checkCancellation;
 
     public AboutViewModel(
         UpdateCheckService updates,
@@ -71,9 +72,10 @@ public partial class AboutViewModel : ObservableObject
     [ObservableProperty]
     public partial string UpdateStatusText { get; set; } = NotCheckedStatus;
 
-    /// <summary>检查在途（按钮禁用；不登记 UiBusyTracker —— 网络检查不阻塞关窗）。</summary>
+    /// <summary>检查在途（检查与取消按钮按此切换；不登记 UiBusyTracker —— 网络检查不阻塞关窗）。</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(CheckForUpdatesCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CancelCheckCommand))]
     public partial bool IsCheckingUpdates { get; set; }
 
     /// <summary>发布页地址（仅当发布源给出可信地址时存在）。</summary>
@@ -97,8 +99,14 @@ public partial class AboutViewModel : ObservableObject
 
     public bool CanCheckForUpdates => !IsCheckingUpdates;
 
+    public bool CanCancelCheck => IsCheckingUpdates;
+
     [RelayCommand(CanExecute = nameof(CanCheckForUpdates))]
     private Task CheckForUpdatesAsync() => RunCheckAsync();
+
+    /// <summary>取消在途检查：只结束本次查询，不写任何系统状态。</summary>
+    [RelayCommand(CanExecute = nameof(CanCancelCheck))]
+    private void CancelCheck() => _checkCancellation?.Cancel();
 
     /// <summary>
     /// 启动时一次检查（默认关）：偏好开启时才发起，每次进程生命周期最多尝试一次。
@@ -161,12 +169,14 @@ public partial class AboutViewModel : ObservableObject
             return null;
         }
 
+        using var cancellation = new CancellationTokenSource();
+        _checkCancellation = cancellation;
         IsCheckingUpdates = true;
         UpdateStatusText = "正在检查更新…";
         try
         {
             var current = CurrentVersion;
-            var result = await Task.Run(() => _updates.Check(current));
+            var result = await _updates.CheckAsync(current, cancellation.Token);
             ApplyResult(result);
             _logger.LogInformation(
                 "更新检查完成：{Outcome}（当前 {CurrentVersion}，最新 {LatestVersion}）",
@@ -185,6 +195,7 @@ public partial class AboutViewModel : ObservableObject
         }
         finally
         {
+            _checkCancellation = null;
             IsCheckingUpdates = false;
         }
     }
@@ -207,6 +218,8 @@ public partial class AboutViewModel : ObservableObject
                 "无法检查更新：网络不可用或请求被拒绝。不影响本次使用，可稍后重试。",
             UpdateCheckOutcome.InvalidResponse =>
                 "无法检查更新：发布侧没有可比较的版本标签（或接口返回异常）。请直接打开 GitHub Releases 页面查看。",
+            UpdateCheckOutcome.Canceled =>
+                "已取消更新检查。可稍后重新检查。",
             _ => NotCheckedStatus,
         };
     }

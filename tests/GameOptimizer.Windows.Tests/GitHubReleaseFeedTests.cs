@@ -9,7 +9,7 @@ namespace GameOptimizer.Windows.Tests;
 /// <summary>
 /// GitHub Releases 只读适配器（FEAT-10）：单次 GET 的目标与请求头（无本机标识）、
 /// 版本标签选取口径（最高 vX.Y.Z、跳过 draft / prerelease / 分支标签）、
-/// 非 JSON / 非列表 / 无可比较标签不解析，以及网络失败 / 超时的结构化折算。全部使用 fake handler，不访问网络。
+/// 非 JSON / 非列表 / 无可比较标签不解析，以及网络失败 / 截止超时 / 调用方取消的结构化折算。全部使用 fake handler，不访问网络。
 /// </summary>
 public sealed class GitHubReleaseFeedTests
 {
@@ -33,6 +33,8 @@ public sealed class GitHubReleaseFeedTests
 
         public bool HasCookie { get; private set; }
 
+        public bool Disposed { get; private set; }
+
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
@@ -53,6 +55,27 @@ public sealed class GitHubReleaseFeedTests
                 return Task.FromException<HttpResponseMessage>(ex);
             }
         }
+
+        protected override void Dispose(bool disposing)
+        {
+            Disposed = disposing;
+            base.Dispose(disposing);
+        }
+    }
+
+    private sealed class HangingHandler : HttpMessageHandler
+    {
+        public TaskCompletionSource Entered { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new InvalidOperationException("不可达");
+        }
     }
 
     private static GitHubReleaseFeed CreateFeed(
@@ -64,7 +87,7 @@ public sealed class GitHubReleaseFeedTests
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 
     [Fact]
-    public void QueryLatestRelease_SendsSingleGetWithoutIdentifiers_AndPicksVersionTag()
+    public async Task QueryLatestReleaseAsync_SendsSingleGetWithoutIdentifiers_AndPicksVersionTag()
     {
         var handler = new FakeHandler(_ => Json(
             $$"""
@@ -75,7 +98,7 @@ public sealed class GitHubReleaseFeedTests
             """));
         var feed = new GitHubReleaseFeed(handler, TimeSpan.FromSeconds(5), UserAgent);
 
-        var result = feed.QueryLatestRelease();
+        var result = await feed.QueryLatestReleaseAsync(CancellationToken.None);
 
         Assert.True(result.Succeeded);
         Assert.Equal("v1.2.3", result.TagName);
@@ -89,7 +112,7 @@ public sealed class GitHubReleaseFeedTests
     }
 
     [Fact]
-    public void QueryLatestRelease_PicksHighestNumericVersion_NotMostRecentEntry()
+    public async Task QueryLatestReleaseAsync_PicksHighestNumericVersion_NotMostRecentEntry()
     {
         var feed = CreateFeed(_ => Json(
             """
@@ -99,13 +122,13 @@ public sealed class GitHubReleaseFeedTests
             ]
             """));
 
-        var result = feed.QueryLatestRelease();
+        var result = await feed.QueryLatestReleaseAsync(CancellationToken.None);
 
         Assert.Equal("v1.10.0", result.TagName);
     }
 
     [Fact]
-    public void QueryLatestRelease_SkipsDraftAndPrerelease()
+    public async Task QueryLatestReleaseAsync_SkipsDraftAndPrerelease()
     {
         var feed = CreateFeed(_ => Json(
             """
@@ -116,62 +139,62 @@ public sealed class GitHubReleaseFeedTests
             ]
             """));
 
-        var result = feed.QueryLatestRelease();
+        var result = await feed.QueryLatestReleaseAsync(CancellationToken.None);
 
         Assert.Equal("v1.4.0", result.TagName);
     }
 
     [Fact]
-    public void QueryLatestRelease_OnlyBranchTag_IsInvalidResponse()
+    public async Task QueryLatestReleaseAsync_OnlyBranchTag_IsInvalidResponse()
     {
         var feed = CreateFeed(_ => Json(
             """[{"tag_name":"main","draft":false,"prerelease":false}]"""));
 
-        var result = feed.QueryLatestRelease();
+        var result = await feed.QueryLatestReleaseAsync(CancellationToken.None);
 
         Assert.Equal(ReleaseFeedFailure.InvalidResponse, result.Failure);
         Assert.Contains("vX.Y.Z", result.Error ?? string.Empty);
     }
 
     [Fact]
-    public void QueryLatestRelease_NonJsonBody_IsInvalidResponse()
+    public async Task QueryLatestReleaseAsync_NonJsonBody_IsInvalidResponse()
     {
         var feed = CreateFeed(_ => Json("<html>代理登录页</html>"));
 
-        var result = feed.QueryLatestRelease();
+        var result = await feed.QueryLatestReleaseAsync(CancellationToken.None);
 
         Assert.Equal(ReleaseFeedFailure.InvalidResponse, result.Failure);
         Assert.Null(result.TagName);
     }
 
     [Fact]
-    public void QueryLatestRelease_EmptyBody_IsInvalidResponse()
+    public async Task QueryLatestReleaseAsync_EmptyBody_IsInvalidResponse()
     {
         var feed = CreateFeed(_ => Json(string.Empty));
 
-        var result = feed.QueryLatestRelease();
+        var result = await feed.QueryLatestReleaseAsync(CancellationToken.None);
 
         Assert.Equal(ReleaseFeedFailure.InvalidResponse, result.Failure);
     }
 
     [Fact]
-    public void QueryLatestRelease_ObjectInsteadOfList_IsInvalidResponse()
+    public async Task QueryLatestReleaseAsync_ObjectInsteadOfList_IsInvalidResponse()
     {
         var feed = CreateFeed(_ => Json("""{"tag_name":"v1.2.3"}"""));
 
-        var result = feed.QueryLatestRelease();
+        var result = await feed.QueryLatestReleaseAsync(CancellationToken.None);
 
         Assert.Equal(ReleaseFeedFailure.InvalidResponse, result.Failure);
         Assert.Contains("不是发布列表", result.Error ?? string.Empty);
     }
 
     [Fact]
-    public void QueryLatestRelease_UntrustedReleaseUrl_IsDropped()
+    public async Task QueryLatestReleaseAsync_UntrustedReleaseUrl_IsDropped()
     {
         var feed = CreateFeed(_ => Json(
             """[{"tag_name":"v1.2.3","html_url":"http://evil.example/download"}]"""));
 
-        var result = feed.QueryLatestRelease();
+        var result = await feed.QueryLatestReleaseAsync(CancellationToken.None);
 
         Assert.True(result.Succeeded);
         Assert.Equal("v1.2.3", result.TagName);
@@ -179,36 +202,78 @@ public sealed class GitHubReleaseFeedTests
     }
 
     [Fact]
-    public void QueryLatestRelease_HttpError_IsNetworkFailure()
+    public async Task QueryLatestReleaseAsync_HttpError_IsNetworkFailure()
     {
         var feed = CreateFeed(_ => new HttpResponseMessage(HttpStatusCode.Forbidden)
         {
             ReasonPhrase = "rate limited",
         });
 
-        var result = feed.QueryLatestRelease();
+        var result = await feed.QueryLatestReleaseAsync(CancellationToken.None);
 
         Assert.Equal(ReleaseFeedFailure.NetworkFailure, result.Failure);
         Assert.Contains("403", result.Error ?? string.Empty);
     }
 
     [Fact]
-    public void QueryLatestRelease_Timeout_IsReportedAsTimeout()
+    public async Task QueryLatestReleaseAsync_DeadlineElapsed_IsReportedAsTimeout()
     {
-        var feed = CreateFeed(_ => throw new TaskCanceledException("请求超时"));
+        var feed = new GitHubReleaseFeed(
+            new HangingHandler(), TimeSpan.FromMilliseconds(100), UserAgent);
 
-        var result = feed.QueryLatestRelease();
+        var result = await feed.QueryLatestReleaseAsync(CancellationToken.None);
 
         Assert.Equal(ReleaseFeedFailure.Timeout, result.Failure);
-        Assert.Contains("5", result.Error ?? string.Empty);
+        Assert.Contains("秒未完成", result.Error ?? string.Empty);
     }
 
     [Fact]
-    public void QueryLatestRelease_NetworkException_IsNetworkFailure()
+    public async Task QueryLatestReleaseAsync_CallerCancellation_IsCanceledNotTimeout()
+    {
+        var handler = new HangingHandler();
+        var feed = new GitHubReleaseFeed(handler, TimeSpan.FromSeconds(30), UserAgent);
+        using var cancellation = new CancellationTokenSource();
+
+        var query = feed.QueryLatestReleaseAsync(cancellation.Token);
+        await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        cancellation.Cancel();
+
+        var result = await query;
+
+        Assert.Equal(ReleaseFeedFailure.Canceled, result.Failure);
+    }
+
+    [Fact]
+    public async Task QueryLatestReleaseAsync_PreCanceledToken_SendsNoRequest()
+    {
+        var handler = new FakeHandler(_ => throw new InvalidOperationException("不应发送请求"));
+        var feed = new GitHubReleaseFeed(handler, TimeSpan.FromSeconds(5), UserAgent);
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        var result = await feed.QueryLatestReleaseAsync(cancellation.Token);
+
+        Assert.Equal(ReleaseFeedFailure.Canceled, result.Failure);
+        Assert.Null(handler.Uri);
+    }
+
+    [Fact]
+    public void Dispose_DisposesTheOwnedHttpHandler()
+    {
+        var handler = new FakeHandler(_ => Json("[]"));
+        var feed = new GitHubReleaseFeed(handler, TimeSpan.FromSeconds(5), UserAgent);
+
+        feed.Dispose();
+
+        Assert.True(handler.Disposed);
+    }
+
+    [Fact]
+    public async Task QueryLatestReleaseAsync_NetworkException_IsNetworkFailure()
     {
         var feed = CreateFeed(_ => throw new HttpRequestException("无法连接到代理"));
 
-        var result = feed.QueryLatestRelease();
+        var result = await feed.QueryLatestReleaseAsync(CancellationToken.None);
 
         Assert.Equal(ReleaseFeedFailure.NetworkFailure, result.Failure);
         Assert.Contains("代理", result.Error ?? string.Empty);

@@ -222,6 +222,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The update check is asynchronous end to end and can be cancelled
+  (engineering review NET-01)**: `IReleaseFeed` / `UpdateCheckService` now expose
+  `Task`-returning ports with a `CancellationToken` instead of a synchronous call
+  that blocked a thread-pool thread on `SendAsync(...).GetAwaiter().GetResult()`.
+  The GitHub adapter uses the native async path with `HttpClient.Timeout`
+  disabled and a 10 s deadline linked to the caller's token, so a caller
+  cancellation is reported as the new `Canceled` outcome while the deadline stays
+  `Timeout`; a pre-cancelled token sends no request at all. The About page awaits
+  the use case directly (no `Task.Run` for I/O) and gains a "取消检查" button that
+  is enabled only while a check is running; cancelling restores the buttons and
+  shows "已取消更新检查" as a non-failure message, while the startup check stays
+  opt-in, once per process and deliberately not registered with
+  `UiBusyTracker` (a check can never defer window close). The `HttpClient` is
+  built over its handler with `disposeHandler: true`, so disposing the feed also
+  disposes the handler. No `.GetAwaiter().GetResult()` / `.Result` / `.Wait()`
+  remains on the update path. Covered by 7 net new deterministic cases
+  (Core 3 / App 1 / Windows 3); deterministic suite 1148 passed + 10 skipped →
+  1155 passed + 10 skipped. A real unauthenticated GET against the public
+  Releases API (5.9 s, mapped to `InvalidResponse` because the only published
+  release is tagged `main`) and a real mid-flight cancellation (208 ms) were
+  observed on this machine; the interactive cancel button / window close and the
+  offline / proxy paths are unevidenced (open-risks entry 36).
+
 - **Battery-aware game power plan and read-only hardware awareness (engineering
   review PWR-04)**: the game power plan's 11 settings now have separate AC and DC
   values with a single Core-owned matrix (`GamePowerPlanSettings`). The AC column

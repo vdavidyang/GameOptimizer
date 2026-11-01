@@ -1,9 +1,10 @@
 namespace GameOptimizer.Core.Updates;
 
 /// <summary>
-/// 只读更新检查用例（FEAT-10）：查询发布源的最新标签并与当前版本比较，输出结构化结局。
+/// 只读更新检查用例（FEAT-10）：异步查询发布源的最新标签并与当前版本比较，输出结构化结局。
 /// 只读取版本号与发布页地址；不下载、不安装、不写任何系统状态，
-/// 网络异常一律折算为"无法检查"的结局，不向界面抛出。
+/// 网络异常一律折算为"无法检查"的结局，不向界面抛出；取消令牌触发时返回
+/// <see cref="UpdateCheckOutcome.Canceled"/>，与超时区分。
 /// </summary>
 public sealed class UpdateCheckService
 {
@@ -14,12 +15,28 @@ public sealed class UpdateCheckService
         _feed = feed;
     }
 
-    public UpdateCheckResult Check(string currentVersion)
+    public async Task<UpdateCheckResult> CheckAsync(
+        string currentVersion,
+        CancellationToken cancellationToken = default)
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Failure(UpdateCheckOutcome.Canceled, currentVersion, "检查已取消");
+        }
+
         ReleaseFeedResult feedResult;
         try
         {
-            feedResult = _feed.QueryLatestRelease();
+            feedResult = await _feed.QueryLatestReleaseAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return Failure(UpdateCheckOutcome.Canceled, currentVersion, "检查已取消");
+        }
+        catch (OperationCanceledException ex)
+        {
+            // 调用方未取消却收到取消异常：视为端口内部的超时形态，与主动取消分开。
+            return Failure(UpdateCheckOutcome.Timeout, currentVersion, ex.Message);
         }
         catch (Exception ex)
         {
@@ -58,6 +75,7 @@ public sealed class UpdateCheckService
     {
         ReleaseFeedFailure.Timeout => UpdateCheckOutcome.Timeout,
         ReleaseFeedFailure.InvalidResponse => UpdateCheckOutcome.InvalidResponse,
+        ReleaseFeedFailure.Canceled => UpdateCheckOutcome.Canceled,
         _ => UpdateCheckOutcome.NetworkFailure,
     };
 
