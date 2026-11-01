@@ -4,12 +4,15 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:GameOptimizer.App.ViewModels">
 
-    <!-- 其他工具页（P5）：Cross 清理 + 一键自检诊断报告（FEAT-04）+ 健康中心一键修复（FEAT-05）。
+    <!-- 其他工具页（P5）：Cross 清理 + 一键自检诊断报告（FEAT-04）+ 健康中心一键修复（FEAT-05）
+         + 状态快照与回滚（FEAT-12）。
          Cross 清理是两阶段的（CROSS-01）：先预览目标 / 条目数 / 大小（零删除），确认后才删除；
          占用阻断时经用户明确确认才忽略重试。诊断报告全程只读，不写盘、不改系统状态，
          报告文本可选中复制（"复制报告"进剪贴板），脱敏开关隐藏用户名与路径且只重画不重读。
          健康中心（FEAT-05）闭环：诊断 → 修复计划 → 逐项勾选确认 → 执行 → 自动复检；
          修复项默认全部未勾选（不自动修复），每项展示问题 / 将执行 / 影响 / 回滚。
+         快照区块（FEAT-12）同样是两阶段的：预览恢复只产出逐项计划（dry-run 零写入），确认后才执行，
+         删除也需二次确认；恢复只经既有收敛路径，外部写入的 IFEO 值默认跳过。
          UI-01 布局规则：手动路径输入占满星号列随窗口伸缩（无固定最小宽度），提示文本 Auto；
          卡片 / 标题 / 次要文本使用 Styles/AppStyles.xaml 共享样式。 -->
     <ScrollViewer Padding="20,16,20,16"
@@ -126,6 +129,71 @@
                              Visibility="{x:Bind ToVisibility(ViewModel.HasRepairResult), Mode=OneWay}"
                              AutomationProperties.AutomationId="ToolsRepairResultBox"
                              AutomationProperties.Name="修复执行结果" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="状态快照与回滚" Style="{StaticResource AppCardTitleStyle}" />
+                    <TextBlock Text="捕获当前配置、IFEO、WMI 订阅与电源计划的只读快照；恢复只经既有收敛路径（订阅回调始终按当前安装的 Worker 重新生成），外部写入的 IFEO 值默认跳过，勾选“包含外部写入”后才恢复。预览不写入任何系统状态，确认后才执行；快照保存在数据目录 snapshots 文件夹内。"
+                               Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Command="{x:Bind ViewModel.Snapshots.CreateSnapshotCommand}" Content="创建快照"
+                                Style="{ThemeResource AccentButtonStyle}"
+                                AutomationProperties.AutomationId="ToolsSnapshotCreateButton" />
+                        <Button Command="{x:Bind ViewModel.Snapshots.RefreshCommand}" Content="刷新列表"
+                                AutomationProperties.AutomationId="ToolsSnapshotRefreshButton" />
+                        <CheckBox Content="包含外部写入" MinWidth="0"
+                                  IsChecked="{x:Bind ViewModel.Snapshots.IncludeForeign, Mode=TwoWay}"
+                                  AutomationProperties.AutomationId="ToolsSnapshotIncludeForeignCheckBox"
+                                  AutomationProperties.Name="恢复时包含外部写入的 IFEO 值" />
+                    </StackPanel>
+                    <ListView x:Name="SnapshotList" MaxHeight="180" SelectionMode="Single"
+                              DisplayMemberPath="DisplayName"
+                              ItemsSource="{x:Bind ViewModel.Snapshots.Items, Mode=OneWay}"
+                              SelectedItem="{x:Bind ViewModel.Snapshots.SelectedItem, Mode=OneWay}"
+                              SelectionChanged="SnapshotList_SelectionChanged"
+                              AutomationProperties.AutomationId="ToolsSnapshotList"
+                              AutomationProperties.Name="状态快照列表" />
+                    <TextBlock Text="尚未创建任何快照。创建快照后可在此查看详情、与现网核对并回滚。"
+                               Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap"
+                               Visibility="{x:Bind ToVisibility(ViewModel.Snapshots.HasNoSnapshots), Mode=OneWay}"
+                               AutomationProperties.AutomationId="ToolsSnapshotEmptyText" />
+                    <TextBlock Text="{x:Bind ViewModel.Snapshots.StatusMessage, Mode=OneWay}" TextWrapping="Wrap"
+                               AutomationProperties.AutomationId="ToolsSnapshotStatusText" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Command="{x:Bind ViewModel.Snapshots.ViewDetailCommand}" Content="查看详情"
+                                AutomationProperties.AutomationId="ToolsSnapshotDetailButton" />
+                        <Button Command="{x:Bind ViewModel.Snapshots.VerifyCommand}" Content="与现网核对"
+                                AutomationProperties.AutomationId="ToolsSnapshotVerifyButton" />
+                        <Button Command="{x:Bind ViewModel.Snapshots.PreviewRestoreCommand}" Content="预览恢复（不写入）"
+                                AutomationProperties.AutomationId="ToolsSnapshotPreviewButton" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Command="{x:Bind ViewModel.Snapshots.ConfirmRestoreCommand}" Content="确认恢复"
+                                Style="{ThemeResource AccentButtonStyle}"
+                                Visibility="{x:Bind ToVisibility(ViewModel.Snapshots.CanConfirmRestore), Mode=OneWay}"
+                                AutomationProperties.AutomationId="ToolsSnapshotConfirmRestoreButton" />
+                        <Button Command="{x:Bind ViewModel.Snapshots.RequestDeleteCommand}" Content="删除快照"
+                                AutomationProperties.AutomationId="ToolsSnapshotDeleteButton" />
+                        <Button Command="{x:Bind ViewModel.Snapshots.ConfirmDeleteCommand}" Content="确认删除"
+                                Visibility="{x:Bind ToVisibility(ViewModel.Snapshots.CanConfirmDelete), Mode=OneWay}"
+                                AutomationProperties.AutomationId="ToolsSnapshotConfirmDeleteButton" />
+                    </StackPanel>
+                    <TextBox IsReadOnly="True" FontFamily="Consolas" IsSpellCheckEnabled="False"
+                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="0" MaxHeight="200"
+                             Text="{x:Bind ViewModel.Snapshots.DetailText, Mode=OneWay}"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             Visibility="{x:Bind ToVisibility(ViewModel.Snapshots.HasDetail), Mode=OneWay}"
+                             AutomationProperties.AutomationId="ToolsSnapshotDetailBox"
+                             AutomationProperties.Name="状态快照详情" />
+                    <TextBox IsReadOnly="True" FontFamily="Consolas" IsSpellCheckEnabled="False"
+                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="0" MaxHeight="240"
+                             Text="{x:Bind ViewModel.Snapshots.ResultText, Mode=OneWay}"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             Visibility="{x:Bind ToVisibility(ViewModel.Snapshots.HasResult), Mode=OneWay}"
+                             AutomationProperties.AutomationId="ToolsSnapshotResultBox"
+                             AutomationProperties.Name="快照核对与恢复结果" />
                 </StackPanel>
             </Border>
 

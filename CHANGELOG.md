@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **GUI state snapshot and rollback center (engineering review FEAT-12)**: the
+  Tools page now has a snapshot card that creates, lists, inspects and verifies
+  snapshots, previews a restore with `DryRun`, and only applies it after an
+  explicit second confirmation; deleting a snapshot is likewise two-phase.
+  Selecting another snapshot or changing “Include foreign” invalidates the
+  pending confirmation, foreign IFEO values stay skipped by default, and the
+  preview writes nothing. The App uses Core directly through
+  `StateSnapshotLibraryService` over the existing `StateSnapshotService` / file
+  store — it never launches the Worker process, and restore still runs only
+  through the existing `StateSnapshotRestorer` paths (callback command lines are
+  regenerated from the current Worker installation). The managed snapshot
+  directory lists/deletes direct children only, gives same-second default names
+  a numeric suffix, uses GUID-unique temporary files, and keeps the latest 10
+  snapshots — the just-written file is never pruned, and pruned paths / pruning
+  failures are logged by the App and Worker. Like the Worker commands (which now
+  log their retention pruning), snapshots stay `schemaVersion: 1` and contain no
+  user name or PID. Nothing is restored at startup and nothing is captured
+  automatically before one-click / import / profile switch. The interactive
+  full-path UI run and the isolated-VM restore / ACL evidence remain open
+  (open-risk items 43 and 29).
 - **Interactive UI automation smoke and accessibility contract tests (engineering
   review UI-02)**: a separate, elevated FlaUI / UI Automation suite
   (`tests/GameOptimizer.UiSmoke`, launched by `pwsh scripts/ui-smoke.ps1`) drives

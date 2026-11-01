@@ -794,6 +794,31 @@ public sealed class CommandRouterTests
     }
 
     [Fact]
+    public void Run_ExportState_RetentionDeletionsAndFailures_AreLogged()
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            ExportStateResult = FakeWorkerUseCases.ExportSucceeded() with
+            {
+                PrunedPaths = [@"C:\ProgramData\GameOptimizer\snapshots\state-20260101-000000.json"],
+                RetentionFailures = [@"C:\ProgramData\GameOptimizer\snapshots\state-20260101-000001.json：被占用"],
+            },
+        };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, ExportStateCommand));
+
+        Assert.True(logger.Has(
+            LogLevel.Information,
+            @"快照保留策略：已删除最旧快照 C:\ProgramData\GameOptimizer\snapshots\state-20260101-000000.json"),
+            string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(
+            LogLevel.Warning,
+            @"快照保留策略：删除最旧快照失败 C:\ProgramData\GameOptimizer\snapshots\state-20260101-000001.json：被占用"),
+            string.Join(" | ", logger.Entries));
+    }
+
+    [Fact]
     public void Run_ExportState_WriteFailure_IsExecutionFailure()
     {
         var useCases = new FakeWorkerUseCases

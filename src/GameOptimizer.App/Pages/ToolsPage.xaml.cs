@@ -10,10 +10,36 @@ public sealed partial class ToolsPage : Page
 {
     public ToolsViewModel ViewModel { get; }
 
+    private bool _autoRefreshed;
+
     public ToolsPage(ToolsViewModel viewModel)
     {
         InitializeComponent();
         ViewModel = viewModel;
+
+        // 窗口无 Loaded 事件，挂内容控件：首次加载时读取一次快照列表（只读），切回本页不重复读。
+        ((FrameworkElement)Content).Loaded += (_, _) =>
+        {
+            if (_autoRefreshed)
+            {
+                return;
+            }
+
+            _autoRefreshed = true;
+            if (ViewModel.Snapshots.RefreshCommand.CanExecute(null))
+            {
+                ViewModel.Snapshots.RefreshCommand.Execute(null);
+            }
+        };
+    }
+
+    /// <summary>列表选择单向转发给区块 ViewModel（列表重建时由 OneWay 绑定回写选中项）。</summary>
+    private void SnapshotList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (sender is ListView list)
+        {
+            ViewModel.Snapshots.Select(list.SelectedItem as SnapshotFileItem);
+        }
     }
 
     private bool HasMessage(string message) =>

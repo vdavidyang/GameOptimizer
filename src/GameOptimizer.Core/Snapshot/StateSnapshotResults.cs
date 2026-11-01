@@ -32,11 +32,43 @@ public sealed record StateSnapshotReadResult(StateSnapshotReadOutcome Outcome, S
     public static StateSnapshotReadResult Fail(StateSnapshotReadOutcome outcome, string error) => new(outcome, null, error);
 }
 
-/// <summary>快照文件写入结果（失败时 Error 非空；原子替换保证目标文件要么旧内容要么完整新内容）。</summary>
-public sealed record StateSnapshotWriteResult(bool Succeeded, string Path, string? Error = null);
+/// <summary>
+/// 快照文件写入结果（失败时 Error 非空；原子替换保证目标文件要么旧内容要么完整新内容）。
+/// 写入托管目录后按保留策略删除最旧快照：<see cref="PrunedPaths"/> 是已删除的文件，
+/// <see cref="RetentionFailures"/> 是删除失败原因（写入本身仍成功，失败留痕供调用方记录）。
+/// </summary>
+public sealed record StateSnapshotWriteResult(
+    bool Succeeded,
+    string Path,
+    string? Error = null,
+    IReadOnlyList<string>? PrunedPaths = null,
+    IReadOnlyList<string>? RetentionFailures = null);
 
 /// <summary>导出结果：捕获 + 写文件的总出口（失败时 Error 非空、Snapshot 为 null）。</summary>
-public sealed record StateSnapshotExportResult(bool Succeeded, string Path, string? Error = null, StateSnapshot? Snapshot = null);
+public sealed record StateSnapshotExportResult(
+    bool Succeeded,
+    string Path,
+    string? Error = null,
+    StateSnapshot? Snapshot = null,
+    IReadOnlyList<string>? PrunedPaths = null,
+    IReadOnlyList<string>? RetentionFailures = null);
+
+/// <summary>快照目录中的一个文件（列表只读文件元数据，不解析内容）。</summary>
+public sealed record StateSnapshotFileInfo(string Path, string FileName, DateTimeOffset LastWriteTime, long SizeBytes);
+
+/// <summary>快照列表结果：目录不存在视为空列表（首次运行不是错误），枚举失败如实返回原因。</summary>
+public sealed record StateSnapshotListResult(bool Succeeded, IReadOnlyList<StateSnapshotFileInfo> Files, string? Error = null)
+{
+    public static StateSnapshotListResult Ok(IReadOnlyList<StateSnapshotFileInfo> files) => new(true, files);
+
+    public static StateSnapshotListResult Fail(string error) => new(false, [], error);
+}
+
+/// <summary>删除结果：不存在的文件按幂等成功处理；托管目录之外的路径拒绝删除。</summary>
+public sealed record StateSnapshotDeleteResult(bool Succeeded, string Path, string? Error = null)
+{
+    public static StateSnapshotDeleteResult Fail(string path, string error) => new(false, path, error);
+}
 
 /// <summary>单个核对项的状态。</summary>
 public enum StateVerificationStatus

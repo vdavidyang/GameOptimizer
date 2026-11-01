@@ -10,6 +10,7 @@ using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Profiles;
 using GameOptimizer.Core.Repair;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
 using GameOptimizer.Core.Updates;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -60,6 +61,9 @@ internal sealed class AppTestHarness
     public FakeGameDataLocations Locations { get; } = new();
     public DiagnosticsService Diagnostics { get; }
     public HealthRepairService HealthRepair { get; }
+    public StateSnapshotService Snapshots { get; }
+    public StateSnapshotFileStore SnapshotFiles { get; }
+    public StateSnapshotLibraryService SnapshotLibrary { get; }
     public FakeReleaseFeed ReleaseFeed { get; } = new();
     public FakeUpdateCheckPreferences UpdateCheckPreferences { get; } = new();
     public UpdateCheckService Updates { get; }
@@ -119,6 +123,12 @@ internal sealed class AppTestHarness
             SettingsStore, Worker, AntiCheatRefresher, AffinityRefresher, AclRepairer, Locations);
         // FEAT-10：只读更新检查（发布源为内存假件；偏好默认关）。
         Updates = new UpdateCheckService(ReleaseFeed);
+        // FEAT-12：GUI 快照库（快照目录为一次性临时目录；快照内容来自同一批内存假件）。
+        Snapshots = new StateSnapshotService(
+            SettingsStore, PriorityStore, WmiManager, PowerPlans, PowerPlanAdapter, Locations, Worker);
+        SnapshotFiles = new StateSnapshotFileStore(
+            Path.Combine(Locations.DataDirectory, StateSnapshotFileStore.DefaultDirectoryName));
+        SnapshotLibrary = new StateSnapshotLibraryService(Snapshots, SnapshotFiles);
     }
 
     public StatusViewModel CreateStatusViewModel() =>
@@ -134,7 +144,7 @@ internal sealed class AppTestHarness
             Tracker, NullLogger<GamePriorityViewModel>.Instance);
 
     public ToolsViewModel CreateToolsViewModel() =>
-        new(CrossCleaner, Diagnostics, HealthRepair, Tracker, NullLogger<ToolsViewModel>.Instance);
+        new(CrossCleaner, Diagnostics, HealthRepair, SnapshotLibrary, Tracker, NullLogger<ToolsViewModel>.Instance);
 
     public LogViewModel CreateLogViewModel(IGameDataLocations locations) =>
         new(locations, Tracker, NullLogger<LogViewModel>.Instance);

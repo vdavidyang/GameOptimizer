@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Repair;
+using GameOptimizer.Core.Snapshot;
 using Microsoft.Extensions.Logging;
 
 namespace GameOptimizer.App.ViewModels;
@@ -35,6 +36,7 @@ public partial class ToolsViewModel : ObservableObject
         CrossCacheService crossCleaner,
         IDiagnosticsService diagnostics,
         HealthRepairService healthRepair,
+        StateSnapshotLibraryService snapshots,
         UiBusyTracker tracker,
         ILogger<ToolsViewModel> logger)
     {
@@ -43,7 +45,23 @@ public partial class ToolsViewModel : ObservableObject
         _healthRepair = healthRepair;
         _logger = logger;
         _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LastMessage = message);
+        // FEAT-12：快照区块与清理 / 诊断 / 健康修复共用页面的忙碌门控（不新增第二套并发入口）。
+        Snapshots = new SnapshotPanelViewModel(
+            snapshots,
+            (operationName, operation) => _runner.RunAsync(
+                operationName,
+                async () =>
+                {
+                    await operation();
+                    return null;
+                },
+                NotifyCommands),
+            () => IsBusy,
+            logger);
     }
+
+    /// <summary>状态快照与回滚区块（FEAT-12）：创建 / 列表 / 详情 / 核对 / 预览 / 确认恢复 / 删除。</summary>
+    public SnapshotPanelViewModel Snapshots { get; }
 
     [ObservableProperty]
     public partial bool IsBusy { get; set; }
@@ -252,7 +270,10 @@ public partial class ToolsViewModel : ObservableObject
         GenerateDiagnosticsCommand.NotifyCanExecuteChanged();
         DiagnoseAndPlanCommand.NotifyCanExecuteChanged();
         ExecuteRepairCommand.NotifyCanExecuteChanged();
+        Snapshots?.NotifyCommands();
     }
+
+    partial void OnIsBusyChanged(bool value) => Snapshots?.NotifyBusyChanged(value);
 
     private void RenderReport() =>
         ReportText = _lastReport is null ? string.Empty : DiagnosticsReportText.Build(_lastReport, MaskSensitiveInfo);

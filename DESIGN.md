@@ -88,6 +88,7 @@ Do not hard-code red, green, or orange values for the light theme. Never communi
 - For longer operations, show inline progress and prevent duplicate submissions. Offer Cancel only when the operation supports cancellation.
 - Show one-click results step by step as succeeded, skipped, or failed. Offer undo only for steps that actually changed state in that operation.
 - Before irreversible actions such as deletion or cache cleanup, explain the actual target and consequence. Afterward, describe what was processed instead of showing a generic “Done.”
+- Snapshot restore and delete are two-phase: “Preview restore (no writes)” renders the per-item plan and is the only way to enable “Confirm restore”; selecting another snapshot or changing “Include foreign” invalidates the pending confirmation and requires a new preview. Delete needs its own explicit second confirmation. A dry-run must never be labelled or presented as a restore, and nothing is restored on startup.
 
 ### Forms and Lists
 
@@ -99,7 +100,7 @@ Do not hard-code red, green, or orange values for the light theme. Never communi
 
 - Use the right `InfoBar` or status severity, a short title, a specific result, and any needed follow-up action. Do not render errors as ordinary unmarked text.
 - Unhandled UI exceptions are the only surface that falls back to a system-modal Win32 dialog (it must work when XAML itself is suspect and while no page can render): state that the page state may be inconsistent, show the exception message and the `gui.log` path, and offer two explicit choices — exit and restart, or reload the current page. Repeated identical exceptions collapse into an exit-only notice. Page-level expected failures still belong in the page's own `InfoBar` / result text, never in this dialog.
-- Empty states such as no configured games, no detected install path, or no logs should explain why and offer a useful action instead of leaving a large blank area.
+- Empty states such as no configured games, no detected install path, no snapshot files, or no logs should explain why and offer a useful action instead of leaving a large blank area. The snapshot card distinguishes “no snapshots yet” (offer “Create snapshot”) from “the list could not be read” (show the error and a retry), and never claims there are no snapshots when the read failed.
 - Use a monospaced face in the log area and clearly show the log source and file path. Scroll long logs independently so they do not force the whole page to scroll.
 
 ## Window Adaptation and Accessibility
