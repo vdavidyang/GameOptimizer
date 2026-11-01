@@ -92,6 +92,7 @@ Do not hard-code red, green, or orange values for the light theme. Never communi
 ### Feedback, Empty States, and Logs
 
 - Use the right `InfoBar` or status severity, a short title, a specific result, and any needed follow-up action. Do not render errors as ordinary unmarked text.
+- Unhandled UI exceptions are the only surface that falls back to a system-modal Win32 dialog (it must work when XAML itself is suspect and while no page can render): state that the page state may be inconsistent, show the exception message and the `gui.log` path, and offer two explicit choices — exit and restart, or reload the current page. Repeated identical exceptions collapse into an exit-only notice. Page-level expected failures still belong in the page's own `InfoBar` / result text, never in this dialog.
 - Empty states such as no configured games, no detected install path, or no logs should explain why and offer a useful action instead of leaving a large blank area.
 - Use a monospaced face in the log area and clearly show the log source and file path. Scroll long logs independently so they do not force the whole page to scroll.
 

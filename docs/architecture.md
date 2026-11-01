@@ -70,6 +70,7 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 4. 解析并激活 `MainWindow`。
 5. 后台执行旧 WMI 迁移，并按最终配置核对已启用的订阅：每次启动都执行，一致时只读跳过，WQL 或回调命令行漂移时才幂等重建。这一步在窗口出现前就登记为**在途工作**（`UiBusyTracker`），因此启动后立刻关窗会被延迟到维护结束，不会把 WMI 替换截断在中间。
 6. 窗口激活后按机器级偏好发起一次更新检查（FEAT-10，默认关）：组合根 fire-and-forget 调用"关于"页 ViewModel，每进程最多一次、不登记在途，网络失败或超时只更新关于页文案，不阻塞启动或关窗。
+7. 进程存续期间发生的 UI 线程未处理异常由全局处理器按 `UnhandledExceptionPolicy`（ERR-03）分诊：主窗口尚未创建（启动期）沿用可见 MessageBox + 退出码 `1`；用户取消是唯一的"已知可恢复"类型，只记 Warning 并继续；其余未知异常弹系统模态错误对话框，用户可选"退出并重启"（以当前可执行文件启动新实例）或"重新加载当前页"（页面从 `ContentFrame` 摘下再挂回，复用组合根单例）。同一签名在 1 分钟窗口内出现 3 次后只提供退出；页面自己的预期失败仍由 `ExclusiveOperationRunner` / `TrackedBackgroundWork` 折算，不上移到全局处理器。
 
 升级时 NSIS 还会在删除旧入口文件前调用 `Worker.exe migrate-wmi`。安装期迁移与 App 首次启动顺序都属于当前实现的一部分；其与冻结迁移契约的关系见[数据与迁移](data-and-migrations.md)与 [MIG-01 任务档案](development/review-tasks/2026-10-06/MIG-01.md)。
 
@@ -126,6 +127,7 @@ sequenceDiagram
 | 路径 | 职责 |
 | --- | --- |
 | `src/GameOptimizer.App/App.xaml.cs` | App 启动、单实例入口、依赖注册、旧配置导入与后台启动维护 |
+| `src/GameOptimizer.App/UnhandledExceptionPolicy.cs` | UI 未处理异常的分类策略（ERR-03）：启动期 / 已知可恢复 / 未知三类与滑动窗口重复检测，纯逻辑、不依赖 WinUI |
 | `src/GameOptimizer.App/TrackedBackgroundWork.cs` | 启动维护的关闭保护（LIFECYCLE-01）：先登记在途再开跑，窗口关闭延迟到维护结束 |
 | `src/GameOptimizer.Core/Concurrency/ISystemStateLock.cs` | 机器级写入的跨进程锁端口与共享超时口径（LIFECYCLE-01） |
 | `src/GameOptimizer.Windows/SystemInterop/GlobalSystemStateLock.cs` | 命名互斥量实现的跨进程锁与 App 单实例守卫（LIFECYCLE-01） |
