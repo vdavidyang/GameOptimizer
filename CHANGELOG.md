@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Interactive UI automation smoke and accessibility contract tests (engineering
+  review UI-02)**: a separate, elevated FlaUI / UI Automation suite
+  (`tests/GameOptimizer.UiSmoke`, launched by `pwsh scripts/ui-smoke.ps1`) drives
+  the real WinUI window through all seven pages at the default 1040×720 and narrow
+  800×600 client sizes, then at 200% text scale and high contrast. It asserts
+  navigation and page titles, accessible names, keyboard focus, key-control
+  bounds (no horizontal clipping), toggle-state readability after refresh, busy
+  disabling, the error InfoBar on an invalid preview path, and writes structured
+  node evidence + screenshots under `artifacts/ui-smoke/` (never tracked). The
+  suite is read-only, is deliberately not part of `GameOptimizer.slnx`, the
+  deterministic test counts or CI, and restores the user's text scale / high
+  contrast even if a previous run was force-terminated. The pages and navigation
+  shell now expose stable automation IDs and accessible names, and deterministic
+  XAML contract tests in `GameOptimizer.App.Tests` pin those IDs / names and the
+  per-row accessible names for the priority and repair lists. Screen-reader
+  narration, non-100% display DPI, dialog flows, dark theme and human visual
+  design review remain manual.
 - **Scenario profiles for one-click game / daily switching (engineering review
   FEAT-11)**: the Auto-optimize page can now save the current configuration as a
   named profile — the game / anti-cheat list plus the four switches (anti-cheat

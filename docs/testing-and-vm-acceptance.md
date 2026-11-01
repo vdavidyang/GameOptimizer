@@ -11,7 +11,7 @@ GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常
 | Windows 适配器测试 | `tests/GameOptimizer.Windows.Tests` | 解析、受控文件系统与进程间原语（命名互斥量：跨进程锁 / 单实例，每例独立名字、不触 WMI / 注册表 / powercfg）测试默认运行 |
 | Worker 命令路由测试 | `tests/GameOptimizer.Worker.Tests` | 确定性运行：假 `IWorkerUseCases` 与假 `IOptimizationEventLog` 注入真实 `CommandRouter`，锁定命令 × 关键分支的退出码矩阵（含三个快照命令的参数形态与旗标）与固定命令约定，并锁定回调结局 → 事件字段的折算（不触碰 WMI / 注册表 / powercfg / 真实进程）；另含 `SelfCheckReportLogger` 的直接渲染用例（注入结构化诊断报告断言日志行，MAINT-04） |
 | Windows 集成检查 | `tests/GameOptimizer.Windows.Tests` | 检查当前 Windows 环境的测试要求 `GAMEOPTIMIZER_ITEST=1`；未设置时在测试报告中显示为 skipped（`IntegrationFactAttribute` 发现期置 `Skip`，不混入通过数——TEST-04），设置后 10 例真实执行：`SystemIntegrationTests` 8 例是只读冒烟检查，`WmiMigrationIntegrationTests` 2 例含 WMI 写入（自建唯一命名对象并清理）；均不等于完整安装 / 升级验收 |
-| XAML 布局与真机 UI 自动化 | 未覆盖 | 页面布局、窄窗 / DPI / 高对比度仍需手工检查（见 [2026-10-06 轮 UI-01 档案](development/review-tasks/2026-10-06/UI-01.md)）；真机 UI 自动化留作 Windows CI/VM 后续工作 |
+| 交互式 UI 自动化冒烟 | `tests/GameOptimizer.UiSmoke`（经 `pwsh scripts/ui-smoke.ps1`） | **需可交互的提升会话，不在解决方案、默认计数或 CI 中**。FlaUI / UIA3 只读驱动真实 App：七页 × 1040×720 / 800×600、200% 文本缩放、高对比度，断言导航 / 标题 / 可访问名称 / 键盘焦点 / 关键控件水平边界 / 刷新后开关状态可读 / 忙碌禁用 / 错误 InfoBar，截图与结构化节点证据写入被忽略的 `artifacts/ui-smoke/`；不改系统显示缩放，文本缩放与高对比度含崩溃标记还原。覆盖范围与未覆盖项见 [UI-02 档案](development/review-tasks/2026-10-31/UI-02.md)；讲述人、非 100% 显示 DPI、深色主题、对话框路径与人工视觉走查仍属人工 / 后续工作（开放风险条目 8） |
 | 安装与系统行为 | 隔离 Windows 10/11 x64 VM | 更改 WMI、IFEO、电源计划、迁移、ACL 或卸载行为时需要验证 |
 
 设置 `GAMEOPTIMIZER_ITEST=1` 前，先检查集成测试源码，并只在适合的测试机上运行。修改系统状态的验收使用可还原快照的 VM。隔离 VM 批次运行 `dotnet test` 时把确定性用例与 10 例集成检查**分开计数**（报告中的 `skipped` 不混入通过数，未设置环境变量的运行不得记为"集成检查已执行"）。
@@ -38,6 +38,10 @@ Remove-Item Env:GAMEOPTIMIZER_ITEST
 
 # 完整本机构建 / 测试 / 发布 / 安装包流程
 pwsh scripts/build-winui.ps1
+
+# 交互式 UI 自动化冒烟（自提升；不在解决方案 / 确定性计数 / CI）
+# 只读交互；证据写入被忽略的 artifacts/ui-smoke/<时间戳>/
+pwsh scripts/ui-smoke.ps1
 
 # 已跟踪文件卫生检查
 pwsh scripts/check-repo-hygiene.ps1
@@ -103,7 +107,7 @@ CI-02 起，构建 job 设 60 分钟超时；NuGet 还原缓存 `~/.nuget/packag
 | 自检诊断报告内容核对（FEAT-04，真机手工核对，非隔离 VM 验收行） | 在已启用订阅 / 有 IFEO 备份 / 已建电源计划的真实机器上：工具页"生成报告"，另在 Worker 上跑一次 `selfcheck` 对照 `worker.log` 逐节行 | 报告十分节齐全且与机器真实状态一致（系统能力、供电状态与 AC/DC 矩阵摘要、核心拓扑、反作弊 / 游戏亲和性两条创建订阅的三要素与内容归属、IFEO 备份名单与 IFEO 归属、电源计划激活态与同名冲突、Worker 路径、ACL 加固口径、配置来源与计数）；分节查询失败只标注该节；勾选"脱敏"后用户名与绝对路径不再出现在文本中；复制到剪贴板的内容与页面一致；全程未发生任何系统状态变化；游戏退出还原订阅不在报告 / 修复范围，另按 FEAT-08 行核对 |
 | 供电状态与核心拓扑的只读呈现（PWR-04） | 在笔记本上分别用电池 / 插电打开"状态总览"与工具页诊断并刷新；另在混合架构或 >64 逻辑处理器机器上核对同一卡片与 `selfcheck[核心拓扑]` | 供电卡片显示实际状态（交流 / 电池）与电池电量，查询失败显示"未知"而不是交流电；拓扑卡片显示物理 / 逻辑核心数、EfficiencyClass、处理器组与当前进程掩码，CCD 标注未知；混合架构标注"末核绑定与清 bit 0 是否合适待 SYS-01 评审，本轮行为不变"，>64 逻辑处理器标注末核绑定保守拒绝；两处呈现全程零系统写入 —— 见 [PWR-04 任务档案](development/review-tasks/2026-10-31/PWR-04.md)、[开放风险登记表](development/open-risks.md)条目 42 |
 | 并发与生命周期（LIFECYCLE-01，真机时序，不属隔离 VM 行） | ① 双击两次 App；② 启动后立刻关闭窗口；③ 在 App 启动维护进行中运行安装器的 `migrate-wmi`（或 `uninstall`）；④ 让三条回调命令几乎同时触发 | ① 第二个实例提示"已在运行"后退出，`games.json` 无第二次导入痕迹；② 窗口延迟关闭（InfoBar 提示），维护完成后自动关闭，`gui.log` 有"后台维护完成"且订阅三要素齐全；③ `worker.log` 里两个进程的 WMI 操作不交错，最终三要素完整或如实报"等待锁超时"；④ `optimize-events.jsonl` 行数 = 三次回调各自的条目数之和，无半行（面板读不到的行不会出现）；见 [LIFECYCLE-01 任务档案](development/review-tasks/2026-10-24/LIFECYCLE-01.md) 与[开放风险登记表](development/open-risks.md)条目 17 |
-| DPI 和无障碍 | 检查窄窗口、高 DPI、高对比度和至少 200% 文本缩放 | 核心操作仍可见可用；文字不裁切；键盘焦点和屏幕阅读器名称可用；主题资源正确切换 |
+| DPI 和无障碍 | 检查窄窗口、高 DPI、高对比度和至少 200% 文本缩放 | 核心操作仍可见可用；文字不裁切；键盘焦点和屏幕阅读器名称可用；主题资源正确切换。**UI-02 已在 100% DPI 下自动化覆盖**七页 × 1040×720 / 800×600、200% 文本缩放与高对比度（879 项检查，见 [UI-02 档案](development/review-tasks/2026-10-31/UI-02.md)）；非 100% 显示 DPI、讲述人、深色主题、对话框路径与人工视觉走查仍须按本行人工验收（开放风险条目 8） |
 
 升级场景必须同时检查安装器迁移门控和 App 启动的导入 / 核对路径（MIG-01 定案：安装期迁移是安全门，最终一致性由 App 启动的核对保证）。仅安装器退出码成功，不能证明导入的设置与 WQL 已一致。
 

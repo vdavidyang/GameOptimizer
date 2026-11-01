@@ -11,14 +11,20 @@
     <ScrollViewer Padding="20,16,20,16">
         <StackPanel Spacing="12">
             <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                <TextBlock Text="系统状态总览" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center" />
-                <Button Command="{x:Bind ViewModel.RefreshCommand}" Content="刷新状态" VerticalAlignment="Center" />
-                <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center" />
+                <TextBlock Text="系统状态总览" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center"
+                           AutomationProperties.AutomationId="StatusPageTitle" />
+                <Button Command="{x:Bind ViewModel.RefreshCommand}" Content="刷新状态" VerticalAlignment="Center"
+                        AutomationProperties.AutomationId="StatusRefreshButton" />
+                <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center"
+                              AutomationProperties.AutomationId="StatusProgressRing"
+                              AutomationProperties.Name="状态刷新进度" />
             </StackPanel>
 
             <TextBlock Text="{x:Bind ViewModel.SettingsSummary, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
 
-            <ItemsControl ItemsSource="{x:Bind ViewModel.Items}">
+            <ItemsControl ItemsSource="{x:Bind ViewModel.Items}"
+                          AutomationProperties.AutomationId="StatusItemsList"
+                          AutomationProperties.Name="系统状态卡片">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:StatusItem">
                         <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="14,10" Margin="0,0,0,8">
@@ -43,7 +49,9 @@
             </ItemsControl>
 
             <TextBlock Text="游戏优先级（IFEO 目标配置）" Style="{StaticResource AppCardTitleStyle}" Margin="0,8,0,0" />
-            <ListView ItemsSource="{x:Bind ViewModel.Games}" SelectionMode="None">
+            <ListView ItemsSource="{x:Bind ViewModel.Games}" SelectionMode="None"
+                      AutomationProperties.AutomationId="StatusGamesList"
+                      AutomationProperties.Name="游戏优先级列表">
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="vm:GameListItem">
                         <Grid ColumnSpacing="12" Padding="4,6">

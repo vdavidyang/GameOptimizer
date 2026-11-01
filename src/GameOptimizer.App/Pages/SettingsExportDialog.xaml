@@ -10,12 +10,16 @@
     <!-- 配置导出预览（FEAT-03）：先展示与 games.json 同 schema 的完整内容（写盘与预览逐字节相同），
          用户确认后才弹出保存位置选择器。导入文件不含任何路径、账号或本机标识。 -->
     <StackPanel Spacing="12" MinWidth="520">
-        <TextBlock x:Name="SummaryText" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+        <TextBlock x:Name="SummaryText" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap"
+                   AutomationProperties.AutomationId="ExportSummaryText"
+                   AutomationProperties.Name="导出摘要" />
         <TextBlock Text="以下内容将写入导出文件（与 games.json 同格式，可直接编辑或分享）："
                    Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
         <ScrollViewer MaxHeight="320" HorizontalScrollBarVisibility="Auto">
             <TextBox x:Name="ContentBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
-                     FontFamily="Consolas" FontSize="12" />
+                     FontFamily="Consolas" FontSize="12"
+                     AutomationProperties.AutomationId="ExportContentBox"
+                     AutomationProperties.Name="导出文件内容" />
         </ScrollViewer>
     </StackPanel>
 </ContentDialog>
