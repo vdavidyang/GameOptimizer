@@ -118,8 +118,8 @@ public partial class App : Application
 
     /// <summary>
     /// 取得（或确认拿不到）单实例权。<see cref="SingleInstanceStatus.AlreadyRunning"/> 时提示并退出：
-    /// 两个实例会各自持有 <c>games.json.tmp</c> 的原子写入路径、各跑一次启动维护并并发替换同一批
-    /// WMI 订阅。互斥量不可用（权限 / 内核对象异常）时不阻断用户 —— 但要留痕，不能假装有保护。
+    /// 两个实例会各自保存同一份 <c>games.json</c>、各跑一次启动维护并并发替换同一批 WMI 订阅。
+    /// 互斥量不可用（权限 / 内核对象异常）时不阻断用户 —— 但要留痕，不能假装有保护。
     /// </summary>
     private bool TryBecomeSingleInstance()
     {

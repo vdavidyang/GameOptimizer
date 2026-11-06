@@ -108,8 +108,8 @@ public enum SingleInstanceStatus
 
 /// <summary>
 /// App 单实例守卫（LIFECYCLE-01）：<c>Global\</c> 命名互斥量，进程启动时尝试持有，持有到进程退出。
-/// 两个实例同时运行会各自持有 <c>games.json.tmp</c> 的原子写入路径、各跑一次启动维护并并发替换同一批
-/// WMI 订阅 —— 单实例是第一道闸门，跨进程系统状态锁是第二道（覆盖 Worker 与安装器）。
+/// 两个实例同时运行会各自保存同一份 <c>games.json</c>、各跑一次启动维护并并发替换同一批 WMI 订阅 ——
+/// 单实例是第一道闸门，跨进程系统状态锁是第二道（覆盖 Worker 与安装器）。
 /// 上一实例被强杀留下的"已放弃"互斥量按可用处理（<see cref="SingleInstanceStatus.Primary"/>）：
 /// 僵尸锁不该让用户再也打不开程序。
 /// </summary>
