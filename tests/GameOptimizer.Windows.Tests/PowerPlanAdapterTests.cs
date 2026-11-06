@@ -5,8 +5,8 @@ using Xunit;
 namespace GameOptimizer.Windows.Tests;
 
 /// <summary>
-/// PowerPlanAdapter 的 Power API 写入矩阵回归（PWR-02）：11 项设置 × AC / DC 共 22 次进程内写入
-/// （替代旧实现的 22 个 powercfg 子进程）、逐项错误如实收集且不中断其余项（best-effort 语义的适配器半边）、
+/// PowerPlanAdapter 的 Power API 写入矩阵回归（PWR-02）：12 项设置 × AC / DC 共 24 次进程内写入
+/// （替代旧实现的 24 个 powercfg 子进程）、逐项错误如实收集且不中断其余项（best-effort 语义的适配器半边）、
 /// 激活经 PowerSetActiveScheme 且错误码透传。Power API 以记录替身注入，不触真实电源计划。
 /// </summary>
 public sealed class PowerPlanAdapterTests
@@ -26,10 +26,10 @@ public sealed class PowerPlanAdapterTests
 
         Assert.True(result.Succeeded);
         Assert.Empty(result.Errors);
-        // 11 项设置 × (AC + DC) = 22 次进程内写入，全部面向同一方案。
-        Assert.Equal(22, api.Calls.Count);
-        Assert.Equal(11, api.Calls.Count(c => c.Mode == "AC"));
-        Assert.Equal(11, api.Calls.Count(c => c.Mode == "DC"));
+        // 12 项设置 × (AC + DC) = 24 次进程内写入，全部面向同一方案。
+        Assert.Equal(24, api.Calls.Count);
+        Assert.Equal(12, api.Calls.Count(c => c.Mode == "AC"));
+        Assert.Equal(12, api.Calls.Count(c => c.Mode == "DC"));
         Assert.All(api.Calls, c => Assert.Equal(SchemeGuid, c.Scheme));
         // PWR-04 AC / DC 分离抽查（漂移即失败）：AC 保持性能优先，DC 降级为 Balanced 默认值。
         var minProcessor = new Guid("893dee8e-2bef-41e0-89c6-b55d0929964c");
@@ -50,7 +50,13 @@ public sealed class PowerPlanAdapterTests
         Assert.Contains(api.Calls, c => c.SubGroup == ProcessorSubGroup
             && c.Setting == interval && c.Mode == "DC" && c.Value == 30);
 
-        // 异类线程调度策略是唯一 AC / DC 相同的设置（混合架构语义未验证，本轮不差异化）。
+        var maxProcessor = new Guid("bc5038f7-23e0-4960-96da-33abaf5935ec");
+        Assert.Contains(api.Calls, c => c.SubGroup == ProcessorSubGroup
+            && c.Setting == maxProcessor && c.Mode == "AC" && c.Value == 100);
+        Assert.Contains(api.Calls, c => c.SubGroup == ProcessorSubGroup
+            && c.Setting == maxProcessor && c.Mode == "DC" && c.Value == 100);
+
+        // 最大处理器状态与异类线程调度策略是 AC / DC 相同的两项。
         var heterogeneous = new Guid("93b8b6dc-0698-4d1c-9ee4-0644e900c85d");
         Assert.Contains(api.Calls, c => c.SubGroup == ProcessorSubGroup
             && c.Setting == heterogeneous && c.Mode == "AC" && c.Value == 0);
@@ -91,8 +97,8 @@ public sealed class PowerPlanAdapterTests
         Assert.Contains("允许节流状态", result.Errors[0]);
         Assert.Contains("DC", result.Errors[0]);
         Assert.Contains("259", result.Errors[0]);
-        // 单项失败不中断其余设置（best-effort）：写入次数仍是完整的 22 次。
-        Assert.Equal(22, api.Calls.Count);
+        // 单项失败不中断其余设置（best-effort）：写入次数仍是完整的 24 次。
+        Assert.Equal(24, api.Calls.Count);
     }
 
     [Fact]
@@ -104,7 +110,7 @@ public sealed class PowerPlanAdapterTests
         var result = adapter.ApplyOptimizationSettings(SchemeGuidString);
 
         Assert.False(result.Succeeded);
-        Assert.Equal(22, result.Errors.Count); // AC 与 DC 各自逐条报告
+        Assert.Equal(24, result.Errors.Count); // AC 与 DC 各自逐条报告
         Assert.All(result.Errors, e => Assert.Contains("Power API 错误码 5", e));
     }
 

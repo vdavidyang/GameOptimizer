@@ -107,7 +107,7 @@ sequenceDiagram
 - **绑定查询单点（WMI-03）**：`__FilterToConsumerBinding` 的枚举、`__RELPATH` 后缀精确匹配与删除收敛在 Windows 适配器的 `WmiSubscriptionBindings`，检查器 / 旧订阅适配器 / 事务清理共用；原始 Store 不再反向调用编排层，依赖方向固定为"编排 → 原始操作面"。
 - **幂等协调**：订阅按完整度核对、电源计划按固定 GUID 认领（显示名只用于创建 / 改回标准名称 / 同名冲突提示），避免无控制地重复创建；电源计划创建失败会删除本次复制出的方案。
 - **结构化状态与故障隔离**：Inspector 将状态输入 `OptimizerStatusService`；单个检查器失败不应抹掉其他区块的结果。
-- **电源策略分段与只读硬件能力（PWR-04）**：游戏电源计划的 11 项设置由 Core 的 `GamePowerPlanSettings` 持有 AC / DC 两列——AC 保持性能优先值，DC 把 10 项降级为 Windows Balanced 的电池默认值，异类线程调度策略两列相同（混合架构语义未验证）。Windows 适配器无条件写入两列，由系统按供电状态选择；写入端不按当前供电状态分支，未知供电不会漏写。新增只读 `ISystemHardwareInspector`（供电状态 / 电池事实 / 物理与逻辑核心 / EfficiencyClass / 处理器组 / 当前进程相关性）只进入状态页、诊断报告与 Worker `selfcheck` 的呈现链路，查询失败显示未知、绝不猜成交流电或非混合架构；CCD 无公开接口，明示未知。该能力不参与任何核心选择，SYS-01 的末核绑定 / 清 bit 0 / >64 保守拒绝保持不变。
+- **电源策略分段与只读硬件能力（PWR-04）**：游戏电源计划的 12 项设置由 Core 的 `GamePowerPlanSettings` 持有 AC / DC 两列——AC 保持性能优先值，DC 把 10 项降级为 Windows Balanced 的电池默认值，最大处理器状态与异类线程调度策略两列相同（前者防止模板把上限压到 99%，后者因混合架构语义未验证）。Windows 适配器无条件写入两列，由系统按供电状态选择；写入端不按当前供电状态分支，未知供电不会漏写。新增只读 `ISystemHardwareInspector`（供电状态 / 电池事实 / 物理与逻辑核心 / EfficiencyClass / 处理器组 / 当前进程相关性）只进入状态页、诊断报告与 Worker `selfcheck` 的呈现链路，查询失败显示未知、绝不猜成交流电或非混合架构；CCD 无公开接口，明示未知。该能力不参与任何核心选择，SYS-01 的末核绑定 / 清 bit 0 / >64 保守拒绝保持不变。
 - **只读外发检查（FEAT-10 / NET-01）**：`UpdateCheckService.CheckAsync` 只消费 `IReleaseFeed` 的结构化结果（新版本 / 无更新 / 网络失败 / 超时 / 响应不可解析 / 调用方取消），不抛异常、不下载、不改系统状态；端口与用例都是异步签名并接收 `CancellationToken`，预先取消不再发起查询。适配器对公开 Releases 列表发一次 GET（10 秒上限以可链接令牌实现、系统代理、无认证 / Cookie / 机器标识），按共享的 `ReleaseVersion.TryParseTag` 选最高 `vX.Y.Z` 并跳过草稿 / 预发布；调用方取消与截止超时分别折算为 `Canceled` / `Timeout`，`HttpClient` 自身无限超时并负责释放 handler，生产路径没有同步等待异步。启动检查偏好经 `IUpdateCheckPreferences` 存为机器级应用设置（`HKLM\SOFTWARE\GameOptimizer\UpdateCheck`，默认关），与 IFEO / WMI / 电源计划等系统调度状态相互独立。
 - **读侧纯函数聚合（FEAT-09）**：优化事件页不解析记录里的自由文本，也不新增写入面；消费侧的会话分组是 `OptimizationEventSessions` 的纯函数（时间窗切段 + 会话内目标聚类），规则版本化，界面把"约 N 分钟"与版本一起标注。分组只作用于已读尾部，不回填历史，也不推断"游戏结束"语义。
 - **并发与生命周期（LIFECYCLE-01）**：单实例互斥量挡住第二个 App；跨进程机器级写入锁（Core 定义 `ISystemStateLock`，Windows 提供命名互斥量实现）串行化多步的 WMI 订阅写入，锁顺序固定为"进程内门闩 → 全局锁"；启动维护登记在 `UiBusyTracker` 里参与"关闭延迟"；事件记录用文件句柄的共享模式做跨进程追加互斥；`games.json` 写入用同目录 `games.json.lock` 的独占句柄串行（有界等待、不与上述全局锁嵌套，SET-03）。拿不到锁时一律如实失败、绝不无锁写入；被强杀的进程不在此保护内，由 WMI 事务的快照恢复与下次启动的核对收敛。
@@ -132,7 +132,7 @@ sequenceDiagram
 | `src/GameOptimizer.App/TrackedBackgroundWork.cs` | 启动维护的关闭保护（LIFECYCLE-01）：先登记在途再开跑，窗口关闭延迟到维护结束 |
 | `src/GameOptimizer.Core/Concurrency/ISystemStateLock.cs` | 机器级写入的跨进程锁端口与共享超时口径（LIFECYCLE-01） |
 | `src/GameOptimizer.Windows/SystemInterop/GlobalSystemStateLock.cs` | 命名互斥量实现的跨进程锁与 App 单实例守卫（LIFECYCLE-01） |
-| `src/GameOptimizer.Core/PowerPlan/GamePowerPlanSettings.cs` | 游戏电源计划的 AC / DC 设置矩阵（PWR-04）：11 项设置、两组 GUID、`Reduced` / `Same` 电池策略与 `ReducedOnBattery`（UI 文案的唯一来源） |
+| `src/GameOptimizer.Core/PowerPlan/GamePowerPlanSettings.cs` | 游戏电源计划的 AC / DC 设置矩阵（PWR-04）：12 项设置、两组 GUID、`Reduced` / `Same` 电池策略与 `ReducedOnBattery`（UI 文案的唯一来源） |
 | `src/GameOptimizer.Core/Status/HardwareModels.cs` | 只读硬件能力模型（PWR-04）：`PowerSupplyStatus`（交流 / 电池 / 未知、电池信息与电量）与 `ProcessorTopology`（物理 / 逻辑核心、EfficiencyClass、处理器组、当前相关性） |
 | `src/GameOptimizer.Windows/SystemInterop/WindowsSystemHardwareInspector.cs` | 只读硬件探针（PWR-04）：`GetSystemPowerStatus` / `GetLogicalProcessorInformationEx` / 处理器组与当前相关性；未定义值映射为未知，P/Invoke 按 SEC-04 硬化 |
 | `src/GameOptimizer.App/MainWindow.xaml` / `.xaml.cs` | 导航外壳和页面选择 |

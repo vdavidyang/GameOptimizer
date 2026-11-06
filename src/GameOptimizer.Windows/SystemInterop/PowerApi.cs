@@ -5,7 +5,7 @@ namespace GameOptimizer.Windows.SystemInterop;
 /// <summary>
 /// Power API（powrprof.dll）的进程内封装接缝（PWR-02）：设置写入（PowerWriteACValueIndex /
 /// PowerWriteDCValueIndex）与方案激活（PowerSetActiveScheme）不再经 powercfg 子进程 ——
-/// 应用一次优化设置不再启动 22 个进程。所有方法返回 Win32 错误码（0 = ERROR_SUCCESS），
+/// 应用一次优化设置不再启动 24 个进程。所有方法返回 Win32 错误码（0 = ERROR_SUCCESS），
 /// 错误如实上抛给调用方折算为逐项警告 / 失败，绝不吞掉。
 /// 语义对齐被替代的 powercfg 子命令：PowerWrite* 的改动在方案**重新激活**时生效，
 /// 调用方（PowerPlanService 的两条启用路径）都在设置写入之后调用 <see cref="SetActiveScheme"/>，时序不变。

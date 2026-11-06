@@ -87,17 +87,17 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<
 
 ## 电源计划所有权
 
-- 产品方案的稳定名称为 `游戏专用高性能`，固定 GUID 为 `af527407-532b-4391-90c8-5e943dd66c90`。
+- 产品方案的稳定名称为 `鱼腥味的游戏专用电源计划`，固定 GUID 为 `af527407-532b-4391-90c8-5e943dd66c90`。
 - **识别一律按固定 GUID**（PWR-01）：启用、删除与状态查询都不依赖显示名称，因此用户改名或系统显示语言变化不会让本工具方案"消失"；名称只用于创建、改回标准名称与同名冲突提示。
 - 新方案从 Windows 内置“高性能”模板 GUID 复制而来；重复启用时复用并更新已有方案。被改名的方案在启用时改回标准名称（改名失败只记警告，不影响复用与激活）。
 - **同名不同 GUID 的方案属于别的所有者**：启用时如实报冲突并**零写入**（不改名、不覆盖、不删除，提示用户重命名或删除该方案）；删除路径只提示"不属于本工具"，不删除它。健康中心（FEAT-05，已实现）的诊断与修复面同样不接管外部方案——同名冲突只报告并给出手工处置建议，任何路径都不默认接管外部对象。
 - 创建是多步写入（复制 → 改名 → 应用设置 → 记录原活动方案 → 激活），**任一步失败都删除本次复制出的方案**；补偿删除失败时，失败文本给出可能残留的 GUID。`/duplicatescheme` 返回的 GUID 与固定 GUID 不一致同样按失败处理并补偿，避免产生无法识别的孤儿方案。已存在的本工具方案在激活失败时**不删除**——它在本操作前就存在。
 - 设置项是 **best-effort**：个别设置项在当前 Windows 版本不存在时逐项降级为警告，方案仍创建并激活；"方案可用"因此不再等价于"全部设置已写入"，警告随操作结果文本（`PowerPlanOperationResult.Warnings`）呈现。
-- **AC / DC 分段（PWR-04）**：11 项游戏电源设置由 Core 的 `GamePowerPlanSettings` 持有两列值。AC 列保持既有性能优先值；DC 列把 10 项降级为 Windows Balanced 方案的电池默认值（最小处理器状态 5、核心停放 25 / 0、性能提高阈值 90、闲置降级阈值 20、时间检查间隔 30 ms、允许节流 2、USB 选择性暂停 1、USB3 链接电源管理 2），异类线程调度策略保持 `0 / 0` —— 混合架构语义尚未验证，本轮不做供电差异化。适配器**无条件写入两列**（每项分别检查错误码），拔插电后由 Windows 选择对应列；写入端不按当前供电状态分支，未知供电状态不会漏写任何一列。电池供电时状态页与自动优化页说明 DC 列生效及降级项数，诊断报告与 `selfcheck` 同步给出 AC / DC 矩阵摘要。
+- **AC / DC 分段（PWR-04）**：12 项游戏电源设置由 Core 的 `GamePowerPlanSettings` 持有两列值。AC 列保持既有性能优先值；DC 列把 10 项降级为 Windows Balanced 方案的电池默认值（最小处理器状态 5、核心停放 25 / 0、性能提高阈值 90、闲置降级阈值 20、时间检查间隔 30 ms、允许节流 2、USB 选择性暂停 1、USB3 链接电源管理 2），最大处理器状态保持 `100 / 100`（防止模板把上限压到 99% 而压掉睿频），异类线程调度策略保持 `0 / 0` —— 混合架构语义尚未验证，本轮不做供电差异化。适配器**无条件写入两列**（每项分别检查错误码），拔插电后由 Windows 选择对应列；写入端不按当前供电状态分支，未知供电状态不会漏写任何一列。电池供电时状态页与自动优化页说明 DC 列生效及降级项数，诊断报告与 `selfcheck` 同步给出 AC / DC 矩阵摘要。
 - **硬件能力只读呈现（PWR-04）**：`WindowsSystemHardwareInspector` 通过 `GetSystemPowerStatus`（交流 / 电池 / 未知、电池标志与电量）、`GetLogicalProcessorInformationEx(RelationProcessorCore)`（物理核心与 EfficiencyClass）、`GetActiveProcessorCount` / `GetActiveProcessorGroupCount`（逻辑处理器与组）与 `GetProcessAffinityMask`（当前进程主组相关性）提供只读能力。255 与其他未定义值一律映射为未知，查询失败返回结构化失败，绝不猜成交流电或非混合架构；CCD 没有公开查询接口，模型与呈现均明示未知。该能力只进入状态页、诊断报告与 `selfcheck`，不参与末核绑定、清 bit 0 或任何亲和性计算（SYS-01 冻结行为不变）。本机（AMD Ryzen 7 5800H）实测：AC / DC 值经真实 Power API 写入并回读一致；两项核心停放设置的 DC 值（25 / 0）在本机被固件以 Power API 错误码 13 拒绝（`powercfg /setdcvalueindex` 也只接受 100），按 best-effort 转为逐项警告，方案仍创建并激活。混合架构真机与电池实际放电证据待补（开放风险条目 42）。
 - 激活本工具方案前，`PowerPlanStateStore` 保存原活动方案 GUID。读取或写入失败都会以警告报告（不再静默），删除时据此回退内置"平衡"。若删除时无法读取当前活动方案，操作会取消，避免在不知道还原目标时删除当前方案。
 - 若原方案记录缺失、已不存在或切换失败，移除流程会回退到内置“平衡”方案；恢复 / 切换成功后才删除本工具方案。
-- 设置应用与激活经 **Power API**（`PowerWriteACValueIndex` / `PowerWriteDCValueIndex` / `PowerSetActiveScheme`，powrprof.dll）进程内完成（PWR-02）：应用一次优化设置不再启动 22 个 `powercfg` 子进程（启用一次方案合计约 4 个）。枚举 / 复制 / 改名 / 删除仍走 `powercfg` 子进程，每条命令检查退出码并把 stderr 并入失败详情；子进程超过 30 秒未退出时终止整个进程树并返回明确错误，不留残留进程；输出按**系统** OEM 代码页（`GetOEMCP`，与用户文化无关）解码，SYSTEM 上下文与中文方案名不受用户语言影响。PowerWrite* 的改动在方案**重新激活**时生效——两条启用路径都在设置写入之后调用激活，刷新时序不变。
+- 设置应用与激活经 **Power API**（`PowerWriteACValueIndex` / `PowerWriteDCValueIndex` / `PowerSetActiveScheme`，powrprof.dll）进程内完成（PWR-02）：应用一次优化设置不再启动 24 个 `powercfg` 子进程（启用一次方案合计约 4 个）。枚举 / 复制 / 改名 / 删除仍走 `powercfg` 子进程，每条命令检查退出码并把 stderr 并入失败详情；子进程超过 30 秒未退出时终止整个进程树并返回明确错误，不留残留进程；输出按**系统** OEM 代码页（`GetOEMCP`，与用户文化无关）解码，SYSTEM 上下文与中文方案名不受用户语言影响。PowerWrite* 的改动在方案**重新激活**时生效——两条启用路径都在设置写入之后调用激活，刷新时序不变。
 - `powercfg` 以固定全路径 `%WINDIR%\System32\powercfg.exe` 启动、参数逐项经 `ArgumentList` 传递（PWR-03）：不按 PATH / 工作目录解析（SYSTEM 上下文无歧义），方案名即使含 `"` 也作为单个参数原样到达。超时杀树后在确认进程退出的前提下等待异步输出回调排空，再返回已产生的 stdout / stderr，尾部输出不丢。
 - 原生调用统一硬化（SEC-04）：全库 P/Invoke 声明均为 `[LibraryImport]` 源生成封送并带 `[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]`——powrprof（`PowerWriteACValueIndex` / `PowerWriteDCValueIndex` / `PowerSetActiveScheme`）、kernel32（`GetOEMCP`）、user32（`MessageBoxW`）共 5 个声明；不依赖默认 DLL 搜索顺序（含工作目录等），`unsafe` 只存在于源生成桩内。签名、入口点与错误码语义不变；`MessageBoxW` 仍是启动期致命错误的可见报错路径。
 - 方案解析使用 GUID，不依赖本地化显示名称。
@@ -136,7 +136,7 @@ Worker 每次只接收一个固定命令：
 | `verify-state <路径>` | 现网与快照逐分节核对（FEAT-06，只读）：一致退出 `0`；发现差异**或**任一分节无法核对（快照侧未知 / 现网查询失败）退出 `1`——这是给脚本用的"现网是否回到快照状态"判定，不是诊断报告（selfcheck 承担后者） |
 | `--version` | 输出 Worker 版本 |
 
-GUI 的“其他工具”页快照卡片**不调用 Worker 进程**：App 组合根直接注册并使用 Core 的 `StateSnapshotLibraryService`，与上表三命令共用同一份捕获 / 核对 / 恢复语义和同一个托管快照目录（FEAT-12）。界面恢复同样是两阶段——“预览恢复（不写入）”是 `DryRun`，只有“确认恢复”才进入 `StateSnapshotRestorer` 的既有写回路径；切换选中快照或修改“包含外部写入”会使待确认预览作废。界面的创建 / 删除同样受托管目录约束（只列 / 只删该目录的直接子文件），保留策略与 `export-state` 一致，删除最旧快照与删除失败写入 `gui.log`。
+GUI 的“其他工具”页快照卡片**不调用 Worker 进程**：App 组合根直接注册并使用 Core 的 `StateSnapshotLibraryService`，与上表三命令共用同一份捕获 / 核对 / 恢复语义和同一个托管快照目录（FEAT-12）。界面恢复同样是两阶段——“预览恢复”是 `DryRun`，只有“确认恢复”才进入 `StateSnapshotRestorer` 的既有写回路径；切换选中快照或修改“包含外部写入”会使待确认预览作废。界面的创建 / 删除同样受托管目录约束（只列 / 只删该目录的直接子文件），保留策略与 `export-state` 一致，删除最旧快照与删除失败写入 `gui.log`。
 
 退出码：`0` 成功、`1` 执行失败、`2` 用法错误（未知命令 / 参数个数或形态错误——七个固定命令不收参数，三个快照命令只接受上表的形态）。回调命令与工作目录显式设置；不得改为通过 PATH 查找 Worker。`migrate-wmi` / `uninstall` 的 WMI 写入要取跨进程锁，拿不到锁（30 秒超时）按执行失败退出 `1`：安装器的删除门因此保留旧脚本与旧订阅，而不是在"不知道另一进程在写什么"的情况下继续。快照命令的退出 `1` 另含两类：`restore-state` 存在失败项（含快照读取失败），`verify-state` 有差异或无法核对；用法形态错误一律 `2`。
 

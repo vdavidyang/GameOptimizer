@@ -2,7 +2,8 @@ namespace GameOptimizer.Core.Domain;
 
 /// <summary>
 /// 本工具拥有的系统对象标识（WMI 订阅的 filter/consumer 名称与游戏电源计划名称）。
-/// 这些名称与旧版 PowerShell 实现保持字面一致，升级迁移靠它们定位既有对象。
+/// WMI 名称与旧版 PowerShell 实现保持字面一致，升级迁移靠它们定位既有对象；
+/// 电源方案按固定 GUID 识别，显示名称只用于创建 / 改回名称 / 同名冲突提示。
 /// </summary>
 public static class KnownIdentifiers
 {
@@ -28,7 +29,7 @@ public static class KnownIdentifiers
     /// 游戏专用电源计划的标准显示名称：**只用于创建 / 改回标准名称 / 同名冲突提示**。
     /// 方案识别一律按 <see cref="GamePowerPlanGuid"/>（PWR-01）—— 用户改名或系统语言变化不能让本工具方案"消失"。
     /// </summary>
-    public const string PowerPlanName = "游戏专用高性能";
+    public const string PowerPlanName = "鱼腥味的游戏专用电源计划";
 
     /// <summary>Windows 内置"高性能"电源方案固定 GUID（跨语言环境可用的复制模板）。</summary>
     public const string HighPerformancePlanTemplateGuid = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
@@ -56,8 +57,8 @@ public static class KnownIdentifiers
 
     /// <summary>
     /// App 单实例互斥量（LIFECYCLE-01）：<c>Global\</c> 命名空间，同一台机器上只允许一个交互式实例。
-    /// 两个实例会各自持有 <c>games.json.tmp</c> 的原子写入路径、各跑一次启动核对并并发写同一批 WMI
-    /// 订阅，因此互斥在进程入口处就要建立（UI 侧不做"第二个实例"的降级形态）。
+    /// 两个实例会各自保存同一份 <c>games.json</c>、各跑一次启动核对并并发写同一批 WMI 订阅，
+    /// 因此互斥在进程入口处就要建立（UI 侧不做"第二个实例"的降级形态）。
     /// </summary>
     public const string AppSingleInstanceMutexName = @"Global\GameOptimizer.App";
 
