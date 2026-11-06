@@ -1,6 +1,6 @@
 # 数据格式与迁移
 
-本文说明机器级配置、备份行为和从旧 PowerShell / WPF 版本升级的路径。主要实现位于 `GameOptimizer.Core.Settings` 和 `GameOptimizer.Windows.IO`。
+本文说明机器级配置、备份行为和从旧 PowerShell / WPF 版本升级的路径。主要实现位于 `GameOptimizer.Core`（`Settings` / `Profiles` / `Snapshot` / `Events` / `Logging`）与 `GameOptimizer.Windows.IO`。
 
 ## 数据位置与所有权
 
