@@ -142,7 +142,7 @@ public sealed class EventsViewModelTests
     }
 
     [Fact]
-    public async Task Refresh_EmptyRecord_ExplainsHowEventsAreProduced()
+    public async Task Refresh_EmptyRecord_ShowsNoEvents()
     {
         var harness = new AppTestHarness();
         var vm = harness.CreateEventsViewModel(new FakeOptimizationEventLog(), new FakeGameDataLocations());

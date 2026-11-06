@@ -259,6 +259,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The main window has a minimum size**: the default overlapped presenter now
+  enforces `PreferredMinimumWidth` / `PreferredMinimumHeight` of
+  820 × 640 physical pixels — about an 800 × 600 client area at 100% scale, the
+  narrow layout covered by the UI smoke — so the window can no longer be
+  shrunk to an unreadable size.
+
+- **Game power plan renamed and its processor ceiling pinned to 100%**: the plan
+  is now called `鱼腥味的游戏专用电源计划`. Ownership is unchanged — the fixed
+  GUID `af527407-532b-4391-90c8-5e943dd66c90` identifies the plan, and the name
+  is used only for creation, renaming back and the same-name conflict report.
+  The AC / DC matrix grows from 11 to 12 settings: maximum processor state is
+  now written as `100 / 100`, closing the one real gap against the installed
+  `Driver Booster Power Plan`. The plan is duplicated from the built-in High
+  Performance template, whose maximum processor state is 99% on this machine
+  (registry AC / DC `0x63`), which disables Turbo; the other Driver Booster
+  deviations (never sleeping / turning the display off, 100% brightness,
+  gentler USB suspend and processor thresholds) are power / display trade-offs
+  rather than gaming performance and were deliberately not absorbed. Both
+  columns are still written unconditionally and per-item failures stay
+  best-effort warnings.
+
+- **Second-round UI copy polish**: the status settings summary is a single line
+  without parentheses and no longer repeats “games.json 不存在（已回退内置默认列表）”
+  when the file is simply missing; the empty snapshot list relies on its own
+  empty-state text instead of duplicating it in the status line; the
+  Auto-optimize action now reads “立即优化游戏相关性” (matching the documented
+  “游戏 CPU 相关性” wording instead of the jargon “亲和性”); the About author
+  line reads “鱼腥味 / vdavidyang”; and the Optimization-events header is
+  shortened while keeping the approximate idle-window grouping note.
+
+- **Cleaner primary UI copy and a Chinese desktop shortcut name**: the Status,
+  Auto-optimize, Game-priority, Tools, Log and About pages no longer repeat
+  implementation jargon in labels and descriptions — parentheticals such as
+  “WMI 订阅”, “交流 / 电池”, “只读” and the filter / consumer / binding
+  completeness details are gone, WMI cards only surface a query failure reason,
+  and the Auto-optimize cards rely on their switch state instead of a duplicate
+  status paragraph. The About page drops the top “打开 GitHub 主页” button (the
+  project link is now a hyperlink under the disclaimer), hides “取消检查” unless
+  a check is actually running, and shortens the unchecked-update text. The
+  installer creates the desktop shortcut as “鱼腥味的游戏优化工具箱” (the old
+  `GameOptimizer.lnk` is removed on upgrade, and both names are cleaned on
+  uninstall).
+
 - **The update check is asynchronous end to end and can be cancelled
   (engineering review NET-01)**: `IReleaseFeed` / `UpdateCheckService` now expose
   `Task`-returning ports with a `CancellationToken` instead of a synchronous call

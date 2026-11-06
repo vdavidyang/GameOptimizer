@@ -22,7 +22,7 @@ public sealed record ScenarioProfileItem
     public bool IsActive { get; init; }
 
     /// <summary>当前档在名称后加标记（ComboBox 只显示一行文本，标记必须进显示名）。</summary>
-    public string DisplayName => IsActive ? $"{Name}（当前档）" : Name;
+    public string DisplayName => IsActive ? $"{Name} · 当前档" : Name;
 }
 
 /// <summary>
@@ -196,9 +196,9 @@ public partial class ScenarioProfileViewModel : ObservableObject
         }
 
         StatusMessage = Items.Count == 0
-            ? "尚未保存任何配置档：把当前配置保存为“游戏模式”或“日常模式”后即可一键切换"
+            ? "尚未保存任何配置档"
             : $"已读取 {Items.Count} 个配置档"
-              + (loaded.Warnings.Count > 0 ? $"（{loaded.Warnings.Count} 条条目已跳过）" : string.Empty);
+              + (loaded.Warnings.Count > 0 ? $"；{loaded.Warnings.Count} 条条目已跳过" : string.Empty);
     }
 
     /// <summary>整表重建（保持原选中项；没有选中过时落在当前档，其次第一项）。</summary>

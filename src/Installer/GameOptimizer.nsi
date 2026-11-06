@@ -331,10 +331,11 @@ Section "Main" SEC01
     DetailPrint "警告：旧 WMI 订阅迁移未完成（退出码 $0）。旧订阅与旧版入口文件保持不变，请查看数据目录 logs\worker.log。"
   ${EndIf}
 
-  ; 快捷方式
+  ; 快捷方式（桌面使用产品中文名；升级时清掉旧英文名，避免出现两个图标）
   CreateDirectory "$SMPROGRAMS\GameOptimizer"
   CreateShortcut "$SMPROGRAMS\GameOptimizer\GameOptimizer.lnk" "$INSTDIR\GameOptimizer.App.exe"
-  CreateShortcut "$DESKTOP\GameOptimizer.lnk" "$INSTDIR\GameOptimizer.App.exe"
+  Delete "$DESKTOP\GameOptimizer.lnk"
+  CreateShortcut "$DESKTOP\鱼腥味的游戏优化工具箱.lnk" "$INSTDIR\GameOptimizer.App.exe"
   CreateShortcut "$SMPROGRAMS\GameOptimizer\卸载 GameOptimizer.lnk" "$INSTDIR\Uninstall.exe"
 
   SectionGetSize ${SEC01} $0

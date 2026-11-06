@@ -17,8 +17,8 @@
             <ComboBox SelectedIndex="{x:Bind ViewModel.SelectedLogIndex, Mode=TwoWay}" MinWidth="160" VerticalAlignment="Center"
                       AutomationProperties.AutomationId="LogSourceSelector"
                       AutomationProperties.Name="日志来源">
-                <ComboBoxItem Content="GUI 日志（gui.log）" />
-                <ComboBoxItem Content="Worker 日志（worker.log）" />
+                <ComboBoxItem Content="GUI 日志" />
+                <ComboBoxItem Content="Worker 日志" />
             </ComboBox>
             <Button Command="{x:Bind ViewModel.LoadSelectedCommand}" Content="刷新" VerticalAlignment="Center"
                     AutomationProperties.AutomationId="LogRefreshButton" />

@@ -4,9 +4,9 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:GameOptimizer.App.ViewModels">
 
-    <!-- 自动优化页（P5）：开关展示从系统读取的真实状态；加载中显示"检测中…"且禁用，
+    <!-- 自动优化页（P5）：开关展示从系统读取的真实状态；加载中禁用，
          回填不触发修改；一键全开逐步展示进度并区分成功/跳过/失败，提供撤销恢复入口。
-         UI-01 布局规则：头部与按钮行的说明文本位于星号列，随窗口收缩换行，
+         UI-01 布局规则：头部说明文本位于星号列，随窗口收缩换行，
          按钮与开关保持 Auto 不被裁切；卡片 / 标题 / 次要文本使用 Styles/AppStyles.xaml 共享样式。 -->
     <ScrollViewer Padding="20,16,20,16"
                   AutomationProperties.AutomationId="AutoPageScroll"
@@ -33,8 +33,6 @@
                            AutomationProperties.Name="自动优化结果" />
             </Grid>
 
-            <TextBlock Text="开关显示系统当前真实状态；状态未知（检测中）时开关不可用。" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
-
             <!-- 反作弊自动优化订阅 -->
             <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <Grid ColumnSpacing="12">
@@ -43,9 +41,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="反作弊进程自动优化（WMI 订阅）" Style="{StaticResource AppCardTitleStyle}" />
-                        <TextBlock Text="{x:Bind ViewModel.AntiCheatDetail, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
-                                   IsTextScaleFactorEnabled="False" TextWrapping="Wrap" />
+                        <TextBlock Text="反作弊进程自动优化" Style="{StaticResource AppCardTitleStyle}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.AntiCheatOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
@@ -64,9 +60,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="游戏进程 CPU 相关性自动优化（WMI 订阅）" Style="{StaticResource AppCardTitleStyle}" />
-                        <TextBlock Text="{x:Bind ViewModel.GameAffinityDetail, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
-                                   TextWrapping="Wrap" />
+                        <TextBlock Text="游戏进程 CPU 相关性自动优化" Style="{StaticResource AppCardTitleStyle}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.GameAffinityOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
@@ -85,9 +79,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="游戏专用电源计划（游戏专用高性能）" Style="{StaticResource AppCardTitleStyle}" />
-                        <TextBlock Text="{x:Bind ViewModel.PowerPlanDetail, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
-                                   TextWrapping="Wrap" />
+                        <TextBlock Text="游戏专用电源计划" Style="{StaticResource AppCardTitleStyle}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.PowerPlanOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
@@ -106,9 +98,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="游戏退出自动还原电源计划（WMI 退出事件订阅）" Style="{StaticResource AppCardTitleStyle}" />
-                        <TextBlock Text="{x:Bind ViewModel.GameExitDetail, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
-                                   TextWrapping="Wrap" />
+                        <TextBlock Text="游戏退出自动还原电源计划" Style="{StaticResource AppCardTitleStyle}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.GameExitOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
@@ -122,16 +112,7 @@
             <!-- 场景配置档（FEAT-11）：把游戏列表与上面四个开关一起记住，一键在"游戏 / 日常"之间切换 -->
             <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <StackPanel Spacing="10">
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="场景配置档" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-                        <TextBlock Grid.Column="1"
-                                   Text="切换 = 保存当前为“上一档” + 按档案写入配置、订阅与电源计划；半切换会如实提示并可重试。"
-                                   Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
-                    </Grid>
+                    <TextBlock Text="场景配置档" Style="{StaticResource AppCardTitleStyle}" />
 
                     <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
@@ -145,7 +126,7 @@
                                   SelectedItem="{x:Bind ViewModel.Profiles.SelectedItem, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.Profiles.CanSwitch, Mode=OneWay}"
                                   SelectionChanged="OnProfileSelectionChanged"
-                                  PlaceholderText="尚未保存配置档"
+                                  PlaceholderText="选择配置档"
                                   HorizontalAlignment="Stretch"
                                   AutomationProperties.AutomationId="ProfileSelector"
                                   AutomationProperties.Name="场景配置档选择">
@@ -177,7 +158,7 @@
                         </Grid.ColumnDefinitions>
                         <TextBox Grid.Column="0"
                                  Text="{x:Bind ViewModel.Profiles.NewProfileName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                 PlaceholderText="档案名称（例如：游戏模式 / 日常模式）"
+                                 PlaceholderText="例如：游戏模式 / 日常模式"
                                  MaxLength="32"
                                  AutomationProperties.AutomationId="ProfileNameBox"
                                  AutomationProperties.Name="新配置档名称" />
@@ -191,44 +172,28 @@
             </Border>
 
             <!-- 立即优化 -->
-            <Grid ColumnSpacing="12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <Button Grid.Column="0" Command="{x:Bind ViewModel.OptimizeAntiCheatNowCommand}" Content="立即优化反作弊进程"
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button Command="{x:Bind ViewModel.OptimizeAntiCheatNowCommand}" Content="立即优化反作弊进程"
                         AutomationProperties.AutomationId="OptimizeAntiCheatNowButton" />
-                <Button Grid.Column="1" Command="{x:Bind ViewModel.OptimizeGameAffinityNowCommand}" Content="立即优化游戏亲和性"
+                <Button Command="{x:Bind ViewModel.OptimizeGameAffinityNowCommand}" Content="立即优化游戏相关性"
                         AutomationProperties.AutomationId="OptimizeGameAffinityNowButton" />
-                <TextBlock Grid.Column="2" Text="对当前正在运行的目标进程立即应用优化；未运行时提示跳过。"
-                           Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
-            </Grid>
+            </StackPanel>
 
             <!-- 一键全开 -->
             <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <StackPanel Spacing="10">
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="一键全开" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-                        <Button Grid.Column="1" Command="{x:Bind ViewModel.RunOneClickCommand}" Content="一键全开"
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <TextBlock Text="一键全开" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <Button Command="{x:Bind ViewModel.RunOneClickCommand}" Content="一键全开"
                                 Style="{ThemeResource AccentButtonStyle}"
                                 AutomationProperties.AutomationId="OneClickRunButton" />
-                        <Button Grid.Column="2" Command="{x:Bind ViewModel.CancelOneClickCommand}" Content="取消"
+                        <Button Command="{x:Bind ViewModel.CancelOneClickCommand}" Content="取消"
                                 Visibility="{x:Bind ToVisibility(ViewModel.OneClickRunning), Mode=OneWay}"
                                 AutomationProperties.AutomationId="OneClickCancelButton" />
-                        <Button Grid.Column="3" Command="{x:Bind ViewModel.RevertOneClickCommand}" Content="撤销已应用步骤"
+                        <Button Command="{x:Bind ViewModel.RevertOneClickCommand}" Content="撤销已应用步骤"
                                 Visibility="{x:Bind ToVisibility(ViewModel.HasRevertableSteps), Mode=OneWay}"
                                 AutomationProperties.AutomationId="OneClickRevertButton" />
-                        <TextBlock Grid.Column="4" Text="依次应用：反作弊订阅 → 立即优化 → 游戏优先级 → 相关性订阅 → 电源计划。"
-                                   Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
-                    </Grid>
+                    </StackPanel>
 
                     <ItemsControl ItemsSource="{x:Bind ViewModel.OneClickSteps}"
                                   AutomationProperties.AutomationId="OneClickStepsList"

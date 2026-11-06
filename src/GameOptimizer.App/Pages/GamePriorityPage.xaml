@@ -40,40 +40,24 @@
 
         <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.SettingsSummary, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
 
-        <Grid Grid.Row="2" ColumnSpacing="10" Margin="0,2,0,2">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
-                <Button Content="新增游戏" Style="{ThemeResource AccentButtonStyle}" Click="OnAddGameClick"
-                        AutomationProperties.AutomationId="PriorityAddButton" />
-                <Button Content="添加预设" Click="OnAddPresetClick"
-                        AutomationProperties.AutomationId="PriorityPresetButton" />
-                <Button Command="{x:Bind ViewModel.SetAllPrioritiesCommand}" Content="全部写入"
-                        AutomationProperties.AutomationId="PriorityWriteAllButton" />
-                <Button Command="{x:Bind ViewModel.RemoveAllPrioritiesCommand}" Content="全部恢复"
-                        AutomationProperties.AutomationId="PriorityRestoreAllButton" />
-            </StackPanel>
-            <TextBlock Grid.Column="1" Text="开关 = 本工具写入的 IFEO 优先级状态；外部工具写入的值会标注“外部写入”（拨开即接管，原值会先备份）。新增/编辑/删除/添加预设自动保存 games.json。"
-                       Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
-        </Grid>
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10" Margin="0,2,0,2">
+            <Button Content="新增游戏" Style="{ThemeResource AccentButtonStyle}" Click="OnAddGameClick"
+                    AutomationProperties.AutomationId="PriorityAddButton" />
+            <Button Content="添加预设" Click="OnAddPresetClick"
+                    AutomationProperties.AutomationId="PriorityPresetButton" />
+            <Button Command="{x:Bind ViewModel.SetAllPrioritiesCommand}" Content="全部写入"
+                    AutomationProperties.AutomationId="PriorityWriteAllButton" />
+            <Button Command="{x:Bind ViewModel.RemoveAllPrioritiesCommand}" Content="全部恢复"
+                    AutomationProperties.AutomationId="PriorityRestoreAllButton" />
+        </StackPanel>
 
-        <!-- 配置迁移（FEAT-03）单独一行：与列表编辑动作分开放置，窄窗下两行按钮都不会挤压同行文本。 -->
-        <Grid Grid.Row="3" ColumnSpacing="10" Margin="0,2,0,2">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
-                <Button Content="导出配置" Click="OnExportSettingsClick"
-                        AutomationProperties.AutomationId="PriorityExportButton" />
-                <Button Content="导入配置" Click="OnImportSettingsClick"
-                        AutomationProperties.AutomationId="PriorityImportButton" />
-            </StackPanel>
-            <TextBlock Grid.Column="1" Text="导出 / 导入为与 games.json 同格式的文件：先预览（导入会列出新增 / 覆盖 / 同名同值 / 无效），确认后才写盘，导入前自动备份原配置。"
-                       Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
-        </Grid>
+        <!-- 配置迁移（FEAT-03）与列表编辑动作分开放置。 -->
+        <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="10" Margin="0,2,0,2">
+            <Button Content="导出配置" Click="OnExportSettingsClick"
+                    AutomationProperties.AutomationId="PriorityExportButton" />
+            <Button Content="导入配置" Click="OnImportSettingsClick"
+                    AutomationProperties.AutomationId="PriorityImportButton" />
+        </StackPanel>
 
         <ListView Grid.Row="4" ItemsSource="{x:Bind ViewModel.Games}" SelectionMode="None"
                   AutomationProperties.AutomationId="PriorityGamesList"

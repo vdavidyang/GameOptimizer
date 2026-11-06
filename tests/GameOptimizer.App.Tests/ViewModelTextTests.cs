@@ -8,8 +8,8 @@ using Xunit;
 namespace GameOptimizer.App.Tests;
 
 /// <summary>
-/// 页面共享呈现文本回归（MAINT-02）：WMI 订阅详情、设置来源汇总与批量失败摘要各只有一份实现，
-/// 用例逐字锁定收敛前三处调用点的既有文案（自动优化页开关说明 / 状态页卡片 / 两页汇总 / 批量结局）。
+/// 页面与诊断报告共享呈现文本回归（MAINT-02）：WMI 订阅详情、设置来源汇总与批量失败摘要各只有一份实现，
+/// 用例逐字锁定诊断报告分节、状态页汇总与批量结局的既有文案。
 /// </summary>
 public sealed class ViewModelTextTests
 {
@@ -110,14 +110,14 @@ public sealed class ViewModelTextTests
     }
 
     [Theory]
-    [InlineData(SettingsSource.File, "来源：games.json（2 项）")]
-    [InlineData(SettingsSource.Defaults, "来源：内置默认（2 项）")]
+    [InlineData(SettingsSource.File, "来源：games.json · 2 项")]
+    [InlineData(SettingsSource.Defaults, "来源：内置默认 · 2 项")]
     public void SettingsSummary_KeepsEachPageOwnPrefix(SettingsSource source, string expected) =>
         Assert.Equal(expected, ViewModelText.SettingsSummary(Status(source: source), "来源"));
 
     [Fact]
     public void SettingsSummary_AppendsFallbackReasonAndParseWarningCount() =>
-        Assert.Equal("配置来源：内置默认（2 项）；配置文件缺失；1 条解析警告",
+        Assert.Equal("配置来源：内置默认 · 2 项；配置文件缺失；1 条解析警告",
             ViewModelText.SettingsSummary(
                 Status(source: SettingsSource.Defaults, fallbackReason: "配置文件缺失", warnings: ["第 3 项无效，已跳过"]),
                 "配置来源"));
@@ -128,17 +128,17 @@ public sealed class ViewModelTextTests
     /// </summary>
     [Fact]
     public void SettingsSummary_UnreadableConfig_ReportsLastKnownGoodAndPausedAutomation() =>
-        Assert.Equal("来源：上次读取成功的配置（2 项）；配置不可读，自动优化已暂停；读取 games.json 失败",
+        Assert.Equal("来源：上次读取成功的配置 · 2 项；配置不可读，自动优化已暂停；读取 games.json 失败",
             ViewModelText.SettingsSummary(
                 Status(SettingsSource.LastKnownGood, SettingsLoadOutcome.Transient, 2, "读取 games.json 失败", []),
                 "来源"));
 
-    /// <summary>文件不存在（Missing）仍按既有口径显示"内置默认"，不额外提示暂停。</summary>
+    /// <summary>文件不存在（Missing）仍按既有口径显示"内置默认"，不额外提示暂停；回退原因不重复解释。</summary>
     [Fact]
     public void SettingsSummary_MissingConfig_KeepsDefaultsWording() =>
-        Assert.Equal("来源：内置默认（2 项）",
+        Assert.Equal("来源：内置默认 · 2 项",
             ViewModelText.SettingsSummary(
-                Status(SettingsSource.Defaults, SettingsLoadOutcome.Missing, 2, null, []),
+                Status(SettingsSource.Defaults, SettingsLoadOutcome.Missing, 2, "games.json 不存在（已回退内置默认列表）", []),
                 "来源"));
 
     /// <summary>PWR-01：本工具方案（固定 GUID）存在时没有附加说明；被改名时说明当前名称。</summary>

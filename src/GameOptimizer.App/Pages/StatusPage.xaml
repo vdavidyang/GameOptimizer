@@ -48,7 +48,7 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <TextBlock Text="游戏优先级（IFEO 目标配置）" Style="{StaticResource AppCardTitleStyle}" Margin="0,8,0,0" />
+            <TextBlock Text="游戏优先级" Style="{StaticResource AppCardTitleStyle}" Margin="0,8,0,0" />
             <ListView ItemsSource="{x:Bind ViewModel.Games}" SelectionMode="None"
                       AutomationProperties.AutomationId="StatusGamesList"
                       AutomationProperties.Name="游戏优先级列表">

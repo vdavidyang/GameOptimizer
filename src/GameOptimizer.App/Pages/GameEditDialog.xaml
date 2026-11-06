@@ -18,7 +18,7 @@
         </StackPanel>
         <StackPanel Spacing="4">
             <TextBlock Text="进程名" FontSize="12" />
-            <TextBox x:Name="ProcessBox" PlaceholderText="如：League of Legends.exe（含 .exe 更佳）"
+            <TextBox x:Name="ProcessBox" PlaceholderText="如：League of Legends.exe"
                      AutomationProperties.AutomationId="GameEditProcessBox"
                      AutomationProperties.Name="进程名" />
         </StackPanel>

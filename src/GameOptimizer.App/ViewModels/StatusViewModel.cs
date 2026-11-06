@@ -58,11 +58,11 @@ public partial class StatusViewModel : ObservableObject
 
     public ObservableCollection<StatusItem> Items { get; } =
     [
-        new() { Title = "反作弊进程自动优化（WMI 订阅）" },
-        new() { Title = "游戏进程 CPU 相关性（WMI 订阅）" },
+        new() { Title = "反作弊进程自动优化" },
+        new() { Title = "游戏进程 CPU 相关性" },
         new() { Title = "游戏专用电源计划" },
-        new() { Title = "供电状态（交流 / 电池）" },
-        new() { Title = "处理器拓扑能力（只读）" },
+        new() { Title = "供电状态" },
+        new() { Title = "处理器拓扑能力" },
     ];
 
     public ObservableCollection<GameListItem> Games { get; } = [];
@@ -104,12 +104,12 @@ public partial class StatusViewModel : ObservableObject
         var antiCheat = Items[0];
         antiCheat.StateLevel = MapLevel(status.AntiCheatWmi);
         antiCheat.StateText = MapText(status.AntiCheatWmi);
-        antiCheat.DetailText = ViewModelText.WmiSubscriptionDetail(status.AntiCheatWmi);
+        antiCheat.DetailText = DescribeWmiDetail(status.AntiCheatWmi);
 
         var affinity = Items[1];
         affinity.StateLevel = MapLevel(status.GameAffinityWmi);
         affinity.StateText = MapText(status.GameAffinityWmi);
-        affinity.DetailText = ViewModelText.WmiSubscriptionDetail(status.GameAffinityWmi);
+        affinity.DetailText = DescribeWmiDetail(status.GameAffinityWmi);
 
         var powerPlan = Items[2];
         if (!status.PowerPlan.QuerySucceeded)
@@ -122,9 +122,9 @@ public partial class StatusViewModel : ObservableObject
         {
             powerPlan.StateLevel = status.PowerPlan.Exists && status.PowerPlan.IsActive == true ? "Normal" : "Caution";
             powerPlan.StateText = status.PowerPlan.Exists
-                ? (status.PowerPlan.IsActive == true ? "已创建并激活" : "已创建（未激活）")
+                ? (status.PowerPlan.IsActive == true ? "已创建并激活" : "已创建，未激活")
                 : "未创建";
-            powerPlan.DetailText = DescribePowerPlanDetail(status.PowerPlan);
+            powerPlan.DetailText = ViewModelText.PowerPlanNotes(status.PowerPlan);
         }
 
         var powerSupply = Items[3];
@@ -170,7 +170,7 @@ public partial class StatusViewModel : ObservableObject
         else
         {
             topology.StateLevel = status.Topology.IsHybrid ? "Caution" : "Normal";
-            topology.StateText = status.Topology.IsHybrid ? "混合架构（P/E 核）" : "非混合架构";
+            topology.StateText = status.Topology.IsHybrid ? "混合架构" : "非混合架构";
         }
 
         topology.DetailText = ViewModelText.ProcessorTopologyDetail(status.Topology);
@@ -235,16 +235,7 @@ public partial class StatusViewModel : ObservableObject
 
     private static string MapText(WmiSubscriptionState state) => !state.QuerySucceeded ? "查询失败" : state.IsComplete ? "已开启" : "未开启";
 
-    /// <summary>电源计划卡片详情：GUID（存在时）+ 改名 / 同名外部方案说明（PWR-01）。</summary>
-    private static string DescribePowerPlanDetail(PowerPlanStatus plan)
-    {
-        var detail = plan.Guid is null ? string.Empty : $"GUID：{plan.Guid}";
-        var notes = ViewModelText.PowerPlanNotes(plan);
-        if (notes.Length == 0)
-        {
-            return detail;
-        }
-
-        return detail.Length == 0 ? notes : $"{detail}；{notes}";
-    }
+    /// <summary>订阅卡片只在查询失败时补充原因；正常 / 未开启由状态标签表达，不再重复技术细节。</summary>
+    private static string DescribeWmiDetail(WmiSubscriptionState state) =>
+        state.QuerySucceeded ? string.Empty : state.Error ?? "查询失败";
 }

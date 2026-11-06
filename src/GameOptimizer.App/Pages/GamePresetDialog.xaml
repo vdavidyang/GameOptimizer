@@ -13,11 +13,11 @@
          预设不自动启用订阅、不改电源计划（订阅监控列表在下次启动核对时收敛）。 -->
     <ScrollViewer MinWidth="560" MaxHeight="460">
         <StackPanel Spacing="12">
-            <TextBlock Text="勾选要加入游戏列表的预设条目。添加经统一校验与进程名去重（大小写不敏感），已存在的条目跳过并注明；反作弊预设只写入列表，订阅开关仍在自动优化页。"
+            <TextBlock Text="勾选要加入游戏列表的预设条目。"
                        Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
 
             <StackPanel Spacing="4">
-                <TextBlock Text="游戏预设（IFEO CPU / I/O 优先级）" FontWeight="SemiBold" />
+                <TextBlock Text="游戏预设" FontWeight="SemiBold" />
                 <ListView ItemsSource="{x:Bind GamePresets}" SelectionMode="None" MaxHeight="200">
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:PresetItem">
@@ -43,7 +43,7 @@
             </StackPanel>
 
             <StackPanel Spacing="4">
-                <TextBlock Text="反作弊预设（运行时优先级；自动优化页的反作弊订阅按此列表监控）" FontWeight="SemiBold" />
+                <TextBlock Text="反作弊预设" FontWeight="SemiBold" />
                 <ListView ItemsSource="{x:Bind AntiCheatPresets}" SelectionMode="None" MaxHeight="200">
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:PresetItem">

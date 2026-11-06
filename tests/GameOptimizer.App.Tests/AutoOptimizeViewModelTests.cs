@@ -30,8 +30,6 @@ public sealed class AutoOptimizeViewModelTests
         Assert.False(vm.GameAffinityOn);
         Assert.False(vm.PowerPlanOn);
         Assert.False(vm.GameExitOn);
-        Assert.All(new[] { vm.AntiCheatDetail, vm.GameAffinityDetail, vm.PowerPlanDetail, vm.GameExitDetail },
-            d => Assert.Equal("检测中…", d));
         Assert.Empty(vm.LastMessage);
         Assert.Empty(vm.OneClickSteps);
         Assert.False(vm.OneClickRunning);
@@ -55,15 +53,12 @@ public sealed class AutoOptimizeViewModelTests
         Assert.True(vm.StatesKnown);
         Assert.True(vm.CanToggle);
         Assert.True(vm.AntiCheatOn);
-        Assert.Equal("filter / consumer / binding 三要素齐全", vm.AntiCheatDetail);
         Assert.False(vm.GameAffinityOn);
-        Assert.Equal("三要素缺失：filter=False，consumer=False，binding=False", vm.GameAffinityDetail);
         Assert.False(vm.PowerPlanOn);
-        Assert.Equal("未创建", vm.PowerPlanDetail);
     }
 
     [Fact]
-    public async Task RefreshStates_PowerPlanCreatedButInactive_ReportsNotActive()
+    public async Task RefreshStates_PowerPlanCreatedButInactive_KeepsToggleOff()
     {
         var harness = new AppTestHarness();
         var vm = harness.CreateAutoOptimizeViewModel();
@@ -73,14 +68,11 @@ public sealed class AutoOptimizeViewModelTests
         await vm.RefreshStatesCommand.ExecuteAsync(null);
 
         Assert.False(vm.PowerPlanOn);
-        Assert.Equal(
-            $"已创建（未激活；GUID：{KnownIdentifiers.GamePowerPlanGuid}）；游戏电源计划按交流（AC）列生效：性能优先。",
-            vm.PowerPlanDetail);
     }
 
-    /// <summary>PWR-04：已创建的方案说明当前生效的电源列；电池供电时说明降级（写入端两列都写）。</summary>
+    /// <summary>PWR-04：电池供电不影响开关回填；当前生效电源列由状态页与诊断报告呈现。</summary>
     [Fact]
-    public async Task RefreshStates_PowerPlanOnBattery_ExplainsColumnSwitch()
+    public async Task RefreshStates_PowerPlanOnBattery_KeepsToggleOn()
     {
         var harness = new AppTestHarness();
         var vm = harness.CreateAutoOptimizeViewModel();
@@ -95,11 +87,9 @@ public sealed class AutoOptimizeViewModelTests
         await vm.RefreshStatesCommand.ExecuteAsync(null);
 
         Assert.True(vm.PowerPlanOn);
-        Assert.Contains("按电池（DC）列生效", vm.PowerPlanDetail);
-        Assert.Contains("10 项处理器 / USB 节能设置降级为 Windows 节能默认值", vm.PowerPlanDetail);
     }
 
-    /// <summary>PWR-01：方案被改名仍按固定 GUID 认领，开关照常回填，详情说明当前显示名称。</summary>
+    /// <summary>PWR-01：方案被改名仍按固定 GUID 认领，开关照常回填。</summary>
     [Fact]
     public async Task RefreshStates_PowerPlanRenamed_StillRecognizedByGuid()
     {
@@ -113,13 +103,11 @@ public sealed class AutoOptimizeViewModelTests
         await vm.RefreshStatesCommand.ExecuteAsync(null);
 
         Assert.True(vm.PowerPlanOn);
-        Assert.Contains($"GUID：{KnownIdentifiers.GamePowerPlanGuid}", vm.PowerPlanDetail);
-        Assert.Contains("当前显示名称：我的游戏方案", vm.PowerPlanDetail);
     }
 
-    /// <summary>同名不同 GUID 的方案不是本工具的：开关不亮，详情说明归属（不接管、不删除）。</summary>
+    /// <summary>同名不同 GUID 的方案不是本工具的：开关不亮，不接管、不删除。</summary>
     [Fact]
-    public async Task RefreshStates_ForeignSameNamePlan_ReportsNotOwned()
+    public async Task RefreshStates_ForeignSameNamePlan_IsNotOwned()
     {
         var harness = new AppTestHarness();
         var vm = harness.CreateAutoOptimizeViewModel();
@@ -129,7 +117,6 @@ public sealed class AutoOptimizeViewModelTests
         await vm.RefreshStatesCommand.ExecuteAsync(null);
 
         Assert.False(vm.PowerPlanOn);
-        Assert.Equal("未创建（存在同名但 GUID 不同的方案（foreign-guid），不属于本工具）", vm.PowerPlanDetail);
     }
 
     [Fact]
@@ -220,7 +207,6 @@ public sealed class AutoOptimizeViewModelTests
         await vm.RefreshStatesCommand.ExecuteAsync(null);
 
         Assert.True(vm.GameExitOn);
-        Assert.Equal("filter / consumer / binding 三要素齐全", vm.GameExitDetail);
     }
 
     [Fact]
@@ -433,7 +419,7 @@ public sealed class AutoOptimizeViewModelTests
         await vm.OptimizeGameAffinityNowCommand.ExecuteAsync(null);
 
         Assert.Equal(0xFE, process.AffinityMask);
-        Assert.Equal("游戏进程亲和性：已优化 1 项", vm.LastMessage);
+        Assert.Equal("游戏进程 CPU 相关性：已优化 1 项", vm.LastMessage);
     }
 
     [Fact]

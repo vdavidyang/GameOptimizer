@@ -8,13 +8,8 @@
          启动检查偏好（默认关）写入本工具机器级设置。 -->
     <ScrollViewer Padding="20,16,20,16">
         <StackPanel Spacing="12" MaxWidth="720" HorizontalAlignment="Left">
-            <StackPanel Orientation="Horizontal" Spacing="12">
-                <TextBlock Text="关于" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center"
-                           AutomationProperties.AutomationId="AboutPageTitle" />
-                <Button Command="{x:Bind ViewModel.OpenProjectSiteCommand}" Content="打开 GitHub 主页"
-                        VerticalAlignment="Center"
-                        AutomationProperties.AutomationId="AboutOpenSiteButton" />
-            </StackPanel>
+            <TextBlock Text="关于" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center"
+                       AutomationProperties.AutomationId="AboutPageTitle" />
 
             <TextBlock Text="{x:Bind ViewModel.ProductName}" FontSize="18" FontWeight="SemiBold" />
             <TextBlock Text="{x:Bind ViewModel.Author}" FontSize="13" Opacity="0.85" />
@@ -27,6 +22,7 @@
                 <Button Command="{x:Bind ViewModel.CheckForUpdatesCommand}" Content="检查更新"
                         AutomationProperties.AutomationId="AboutCheckUpdatesButton" />
                 <Button Command="{x:Bind ViewModel.CancelCheckCommand}" Content="取消检查"
+                        Visibility="{x:Bind ToVisibility(ViewModel.IsCheckingUpdates), Mode=OneWay}"
                         AutomationProperties.AutomationId="AboutCancelCheckButton" />
                 <Button Command="{x:Bind ViewModel.OpenReleasePageCommand}" Content="打开发布页"
                         Visibility="{x:Bind ToVisibility(ViewModel.HasReleasePage), Mode=OneWay}"
@@ -37,7 +33,7 @@
                               AutomationProperties.Name="更新检查进度" />
             </StackPanel>
             <ToggleSwitch IsOn="{x:Bind ViewModel.CheckOnStartup, Mode=TwoWay}"
-                          Header="启动时自动检查更新（默认关；只查询公开版本号）"
+                          Header="启动时自动检查更新"
                           AutomationProperties.AutomationId="AboutStartupCheckToggle"
                           AutomationProperties.Name="启动时自动检查更新" />
             <TextBlock Text="{x:Bind ViewModel.PreferenceMessageText, Mode=OneWay}"
@@ -56,9 +52,9 @@
 
             <TextBlock Text="免责声明" Style="{StaticResource AppCardTitleStyle}" Margin="0,8,0,0" />
             <TextBlock Text="{x:Bind ViewModel.Disclaimer}" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
-
-            <TextBlock Text="GitHub 主页（欢迎 Star / Issue / PR）：" FontSize="13" Margin="0,8,0,0" />
-            <TextBlock Text="{x:Bind ViewModel.ProjectUrl}" Style="{StaticResource AppSecondaryTextStyle}" />
+            <HyperlinkButton Content="GitHub 主页" Command="{x:Bind ViewModel.OpenProjectSiteCommand}"
+                             Margin="0,2,0,0" Padding="0"
+                             AutomationProperties.AutomationId="AboutOpenSiteLink" />
         </StackPanel>
     </ScrollViewer>
 </Page>

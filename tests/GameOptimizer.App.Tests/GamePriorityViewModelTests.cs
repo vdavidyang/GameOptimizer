@@ -30,11 +30,11 @@ public sealed class GamePriorityViewModelTests
         await vm.ReloadCommand.ExecuteAsync(null);
 
         Assert.Equal(2, vm.Games.Count);
-        Assert.Equal("已写入 IFEO", vm.Games[0].StateText);
+        Assert.Equal("已写入", vm.Games[0].StateText);
         Assert.True(vm.Games[0].PriorityOn);
         Assert.Equal("未写入", vm.Games[1].StateText);
         Assert.False(vm.Games[1].PriorityOn);
-        Assert.Equal("配置来源：games.json（2 项）", vm.SettingsSummary);
+        Assert.Equal("配置来源：games.json · 2 项", vm.SettingsSummary);
         Assert.False(vm.IsBusy);
         Assert.False(vm.IsLoading);
         Assert.True(vm.CanModify);
@@ -50,7 +50,7 @@ public sealed class GamePriorityViewModelTests
 
         await vm.ReloadCommand.ExecuteAsync(null);
 
-        Assert.Equal("配置来源：内置默认（2 项）；配置文件缺失", vm.SettingsSummary);
+        Assert.Equal("配置来源：内置默认 · 2 项；配置文件缺失", vm.SettingsSummary);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class GamePriorityViewModelTests
 
         await vm.ReloadCommand.ExecuteAsync(null);
 
-        Assert.Equal("外部写入（非本工具）", vm.Games[0].StateText);
+        Assert.Equal("外部写入", vm.Games[0].StateText);
         Assert.False(vm.Games[0].PriorityOn);
 
         vm.ApplyItemToggle(vm.Games[0], true);
@@ -87,7 +87,7 @@ public sealed class GamePriorityViewModelTests
         Assert.Equal("已接管 游戏一 的 IFEO 优先级（外部原值已备份，可随时恢复）", vm.LastMessage);
         // 操作完成后按系统实况重建：本工具写入且与配置一致 → 已写入。
         Assert.True(vm.Games[0].PriorityOn);
-        Assert.Equal("已写入 IFEO", vm.Games[0].StateText);
+        Assert.Equal("已写入", vm.Games[0].StateText);
     }
 
     /// <summary>IFEO-01 接管闭环：接管后恢复，外部原值被还原，状态回到外部写入（快照-恢复语义）。</summary>
@@ -105,7 +105,7 @@ public sealed class GamePriorityViewModelTests
         await TestWait.UntilAsync(() => !vm.IsBusy, "恢复收敛");
 
         Assert.Equal("已恢复 游戏一 的原始优先级", vm.LastMessage);
-        Assert.Equal("外部写入（非本工具）", vm.Games[0].StateText);
+        Assert.Equal("外部写入", vm.Games[0].StateText);
         Assert.False(vm.Games[0].PriorityOn);
     }
 
@@ -120,7 +120,7 @@ public sealed class GamePriorityViewModelTests
 
         await vm.ReloadCommand.ExecuteAsync(null);
 
-        Assert.Equal("已写入 IFEO（与当前配置不一致）", vm.Games[0].StateText);
+        Assert.Equal("已写入，与配置不一致", vm.Games[0].StateText);
         Assert.True(vm.Games[0].PriorityOn);
         Assert.Equal("未写入", vm.Games[1].StateText);
     }
@@ -139,7 +139,7 @@ public sealed class GamePriorityViewModelTests
         Assert.Equal("已写入 游戏一 的 CPU/I/O 优先级", vm.LastMessage);
         // 操作完成后按系统实况重建列表条目（旧实例被替换，以重建后的开关状态为准）。
         Assert.True(vm.Games[0].PriorityOn);
-        Assert.Equal("已写入 IFEO", vm.Games[0].StateText);
+        Assert.Equal("已写入", vm.Games[0].StateText);
     }
 
     [Fact]
