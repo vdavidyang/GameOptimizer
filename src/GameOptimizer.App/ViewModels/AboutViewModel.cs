@@ -12,8 +12,7 @@ namespace GameOptimizer.App.ViewModels;
 /// </summary>
 public partial class AboutViewModel : ObservableObject
 {
-    private const string NotCheckedStatus =
-        "尚未检查更新（只查询 GitHub 上的公开版本号，不会下载或安装任何内容）。";
+    private const string NotCheckedStatus = "尚未检查更新。";
 
     private readonly UpdateCheckService _updates;
     private readonly IUpdateCheckPreferences _preferences;
@@ -41,7 +40,7 @@ public partial class AboutViewModel : ObservableObject
 
     public string ProductName => "鱼腥味的游戏优化工具箱";
 
-    public string Author => "作者：鱼腥味（vdavidyang）";
+    public string Author => "作者：鱼腥味 / vdavidyang";
 
     public string License => "许可证：MIT";
 
@@ -58,8 +57,8 @@ public partial class AboutViewModel : ObservableObject
     public string Version => $"版本：{CurrentVersion}";
 
     public string Description =>
-        "本工具仅调整系统调度规则（注册表 IFEO / WMI 永久订阅 / 电源计划 / 进程优先级与亲和性），"
-        + "不修改任何游戏内存或文件。WMI 回调由无界面的 GameOptimizer.Worker 在系统上下文中完成。";
+        "本工具仅调整系统调度规则，不修改任何游戏内存或文件；"
+        + "自动优化由无界面的 GameOptimizer.Worker 在系统上下文中完成。";
 
     public string Disclaimer =>
         "本工具仅供学习和技术研究使用；优化效果取决于硬件配置与游戏环境，作者不对使用本工具导致的任何后果负责。"

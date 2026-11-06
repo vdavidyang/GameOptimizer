@@ -25,7 +25,7 @@ public sealed partial class OneClickStepItem : ObservableObject
 }
 
 /// <summary>
-/// 自动优化页 ViewModel（P5）：三个开关展示从系统读取的真实状态（加载中禁用并显示"检测中…"，
+/// 自动优化页 ViewModel（P5）：四个开关展示从系统读取的真实状态（加载中禁用，
 /// 回填不触发修改）；一键全开逐步展示进度与成功/失败，失败不计为成功且提供"撤销已应用步骤"
 /// 恢复入口；全部耗时操作经 Task.Run 异步执行，操作期间通过 UiBusyTracker 延迟窗口关闭。
 /// FEAT-08：第四个开关「游戏退出还原」独立于其余开关（默认关，只在订阅存在时才生效），
@@ -112,18 +112,6 @@ public partial class AutoOptimizeViewModel : ObservableObject
     [ObservableProperty]
     public partial bool GameExitOn { get; set; }
 
-    [ObservableProperty]
-    public partial string AntiCheatDetail { get; set; } = "检测中…";
-
-    [ObservableProperty]
-    public partial string GameAffinityDetail { get; set; } = "检测中…";
-
-    [ObservableProperty]
-    public partial string PowerPlanDetail { get; set; } = "检测中…";
-
-    [ObservableProperty]
-    public partial string GameExitDetail { get; set; } = "检测中…";
-
     /// <summary>最近一次操作的用户可读结果（供页面提示条展示）。</summary>
     [ObservableProperty]
     public partial string LastMessage { get; set; } = string.Empty;
@@ -168,11 +156,6 @@ public partial class AutoOptimizeViewModel : ObservableObject
         GameAffinityOn = status.GameAffinityWmi.IsComplete;
         PowerPlanOn = status.PowerPlan.QuerySucceeded && status.PowerPlan.Exists && status.PowerPlan.IsActive == true;
         GameExitOn = gameExit.IsComplete;
-
-        AntiCheatDetail = ViewModelText.WmiSubscriptionDetail(status.AntiCheatWmi);
-        GameAffinityDetail = ViewModelText.WmiSubscriptionDetail(status.GameAffinityWmi);
-        PowerPlanDetail = DescribePowerPlan(status.PowerPlan, status.PowerSupply);
-        GameExitDetail = ViewModelText.WmiSubscriptionDetail(gameExit);
 
         StatesKnown = true;
     }
@@ -316,12 +299,12 @@ public partial class AutoOptimizeViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRunImmediate))]
     private async Task OptimizeGameAffinityNowAsync()
     {
-        await RunExclusiveAsync("立即优化游戏亲和性", async () =>
+        await RunExclusiveAsync("立即优化游戏相关性", async () =>
         {
             var games = LoadSettings().Games;
             var result = await Task.Run(() => _gameAffinity.OptimizeRunningGames(games));
-            LastMessage = DescribeRuntime("游戏进程亲和性", result);
-            _logger.LogInformation("立即优化游戏亲和性完成：{Message}", LastMessage);
+            LastMessage = DescribeRuntime("游戏进程 CPU 相关性", result);
+            _logger.LogInformation("立即优化游戏相关性完成：{Message}", LastMessage);
         }, refreshAfter: false);
     }
 
@@ -489,32 +472,6 @@ public partial class AutoOptimizeViewModel : ObservableObject
     {
         LastMessage = succeeded ? $"{operation}成功" : $"{operation}失败：{detail}";
         _logger.LogInformation("{Operation}：{Outcome}", operation, LastMessage);
-    }
-
-    private static string DescribePowerPlan(PowerPlanStatus status, PowerSupplyStatus powerSupply)
-    {
-        if (!status.QuerySucceeded)
-        {
-            return status.Error ?? "查询失败";
-        }
-
-        if (!status.Exists)
-        {
-            var absentNotes = ViewModelText.PowerPlanNotes(status);
-            return absentNotes.Length == 0 ? "未创建" : $"未创建（{absentNotes}）";
-        }
-
-        var text = status.IsActive == true
-            ? $"已创建并激活（GUID：{status.Guid}）"
-            : $"已创建（未激活；GUID：{status.Guid}）";
-        var notes = ViewModelText.PowerPlanNotes(status);
-        if (notes.Length > 0)
-        {
-            text += $"；{notes}";
-        }
-
-        // PWR-04：已创建的方案按 AC / DC 两列写入，界面说明当前生效的是哪一列（拔插电自动切换）。
-        return $"{text}；{ViewModelText.PowerSupplyColumnNote(powerSupply)}";
     }
 
     private static string DescribeRuntime(string kind, RuntimeOptimizationResult result)

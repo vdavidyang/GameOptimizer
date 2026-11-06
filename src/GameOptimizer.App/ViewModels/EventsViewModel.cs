@@ -37,7 +37,7 @@ public partial class EventsViewModel : ObservableObject
     public const int MaxEvents = 200;
 
     /// <summary>回调整体条目（事件记录里目标为空）的呈现文本：结构性拒绝、CFG-01 门禁与退出还原（FEAT-08）同形。</summary>
-    public const string CallbackWideTarget = "（本次回调整体）";
+    public const string CallbackWideTarget = "本次回调整体";
 
     private readonly IOptimizationEventLog _eventLog;
     private readonly ExclusiveOperationRunner _runner;
@@ -49,7 +49,7 @@ public partial class EventsViewModel : ObservableObject
     {
         _eventLog = eventLog;
         _sourcePrefix = $"记录文件：{locations.OptimizationEventsPath}";
-        EventSourceText = $"{_sourcePrefix}（尚未读取）";
+        EventSourceText = _sourcePrefix;
         _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LastMessage = message);
     }
 
@@ -100,8 +100,8 @@ public partial class EventsViewModel : ObservableObject
         }
 
         EventSourceText = _sessions.Count == 0
-            ? $"{_sourcePrefix}（尚无事件记录 —— 游戏 / 反作弊进程启动或游戏退出并由 Worker 回调后才会产生）"
-            : $"{_sourcePrefix} · 最近 {_loaded.Count} 条事件，归为 {_sessions.Count} 个会话（最新在前）· 按约 {DescribeIdleWindow()} 分钟空闲窗口近似归组（规则 v{OptimizationEventSessions.GroupingRulesVersion}）· 逐条原因见日志页的 worker.log";
+            ? $"{_sourcePrefix} · 尚无事件记录"
+            : $"{_sourcePrefix} · 最近 {_loaded.Count} 条事件，归为 {_sessions.Count} 个会话 · 约 {DescribeIdleWindow()} 分钟窗口归组，规则 v{OptimizationEventSessions.GroupingRulesVersion} · 逐条原因见 worker.log";
     }
 
     private OptimizationEventItem Map(OptimizationEvent entry) =>

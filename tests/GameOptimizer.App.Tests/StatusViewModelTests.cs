@@ -59,7 +59,7 @@ public sealed class StatusViewModelTests
         Assert.Equal("Normal", vm.Items[2].StateLevel);
         Assert.Equal("已创建并激活", vm.Items[2].StateText);
         Assert.Equal(
-            $"GUID：{KnownIdentifiers.GamePowerPlanGuid}；当前显示名称：我的游戏方案（标准名称：{KnownIdentifiers.PowerPlanName}）",
+            $"当前显示名称：我的游戏方案（标准名称：{KnownIdentifiers.PowerPlanName}）",
             vm.Items[2].DetailText);
 
         // 换成"只有同名外部方案"的机器：本工具方案不存在，但必须说清楚那个同名方案是谁的。
@@ -90,7 +90,7 @@ public sealed class StatusViewModelTests
         var antiCheat = vm.Items[0];
         Assert.Equal("Normal", antiCheat.StateLevel);
         Assert.Equal("已开启", antiCheat.StateText);
-        Assert.Equal("filter / consumer / binding 三要素齐全", antiCheat.DetailText);
+        Assert.Empty(antiCheat.DetailText);
 
         var affinity = vm.Items[1];
         Assert.Equal("Normal", affinity.StateLevel);
@@ -99,12 +99,12 @@ public sealed class StatusViewModelTests
         var powerPlan = vm.Items[2];
         Assert.Equal("Normal", powerPlan.StateLevel);
         Assert.Equal("已创建并激活", powerPlan.StateText);
-        Assert.Equal($"GUID：{KnownIdentifiers.GamePowerPlanGuid}", powerPlan.DetailText);
+        Assert.Empty(powerPlan.DetailText);
 
         // PWR-04：供电与拓扑卡片只读呈现，默认假件为交流供电、非混合架构。
         Assert.Equal("Normal", vm.Items[3].StateLevel);
         Assert.Equal("交流电供电", vm.Items[3].StateText);
-        Assert.Contains("按交流（AC）列生效", vm.Items[3].DetailText);
+        Assert.Contains("按交流列生效", vm.Items[3].DetailText);
         Assert.Equal("Normal", vm.Items[4].StateLevel);
         Assert.Equal("非混合架构", vm.Items[4].StateText);
         Assert.Contains("物理核心 8", vm.Items[4].DetailText);
@@ -121,7 +121,7 @@ public sealed class StatusViewModelTests
         Assert.Equal("Caution", vm.Games[1].PriorityLevel);
         Assert.Equal("未写入", vm.Games[1].PriorityText);
 
-        Assert.Equal("来源：games.json（2 项）", vm.SettingsSummary);
+        Assert.Equal("来源：games.json · 2 项", vm.SettingsSummary);
     }
 
     /// <summary>
@@ -165,7 +165,7 @@ public sealed class StatusViewModelTests
 
         Assert.Equal("Caution", vm.Items[0].StateLevel);
         Assert.Equal("未开启", vm.Items[0].StateText);
-        Assert.Equal("三要素缺失：filter=True，consumer=True，binding=False", vm.Items[0].DetailText);
+        Assert.Empty(vm.Items[0].DetailText);
         // 其他分节不受影响（该分节为默认的"未开启"完整查询）。
         Assert.Equal("未开启", vm.Items[1].StateText);
         Assert.Equal("未创建", vm.Items[2].StateText);
@@ -195,7 +195,7 @@ public sealed class StatusViewModelTests
         Assert.Equal("Error", vm.Games[0].PriorityLevel);
         Assert.Equal("查询失败", vm.Games[0].PriorityText);
         Assert.Equal("Caution", vm.Games[1].PriorityLevel);
-        Assert.Equal("来源：games.json（2 项）", vm.SettingsSummary);
+        Assert.Equal("来源：games.json · 2 项", vm.SettingsSummary);
     }
 
     /// <summary>PWR-04：电池供电与混合架构都按 Caution 呈现，并说明当前生效的电源列 / 拓扑不影响冻结行为。</summary>
@@ -228,11 +228,11 @@ public sealed class StatusViewModelTests
         Assert.Equal("Caution", vm.Items[3].StateLevel);
         Assert.Equal("电池供电", vm.Items[3].StateText);
         Assert.Contains("电池 35%", vm.Items[3].DetailText);
-        Assert.Contains("按电池（DC）列生效", vm.Items[3].DetailText);
+        Assert.Contains("按电池列生效", vm.Items[3].DetailText);
         Assert.Equal("Caution", vm.Items[4].StateLevel);
-        Assert.Equal("混合架构（P/E 核）", vm.Items[4].StateText);
-        Assert.Contains("性能核 8 / 能效核 8", vm.Items[4].DetailText);
-        Assert.Contains("不改变末核绑定", vm.Items[4].DetailText);
+        Assert.Equal("混合架构", vm.Items[4].StateText);
+        Assert.Contains("性能核 8，能效核 8", vm.Items[4].DetailText);
+        Assert.Contains("逻辑处理器 24", vm.Items[4].DetailText);
     }
 
     /// <summary>PWR-04：查询失败与未知状态必须按未知 / 失败呈现，绝不伪装成交流电或非混合架构。</summary>
@@ -276,7 +276,7 @@ public sealed class StatusViewModelTests
 
         Assert.Equal("Caution", vm.Items[4].StateLevel);
         Assert.Equal("超过 64 逻辑处理器", vm.Items[4].StateText);
-        Assert.Contains("保守拒绝", vm.Items[4].DetailText);
+        Assert.Contains("末核绑定已禁用", vm.Items[4].DetailText);
         Assert.Contains("当前进程相关性未知", vm.Items[4].DetailText);
     }
 
@@ -291,7 +291,7 @@ public sealed class StatusViewModelTests
 
         await vm.RefreshCommand.ExecuteAsync(null);
 
-        Assert.Equal("来源：内置默认（2 项）；配置文件缺失；1 条解析警告", vm.SettingsSummary);
+        Assert.Equal("来源：内置默认 · 2 项；配置文件缺失；1 条解析警告", vm.SettingsSummary);
     }
 
     [Fact]

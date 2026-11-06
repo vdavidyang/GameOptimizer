@@ -93,10 +93,10 @@ public sealed class OneClickOptimizationService
     /// <summary>计划步骤（与 Enable 的执行顺序一致）。</summary>
     public static IReadOnlyList<OneClickStepDefinition> PlannedSteps { get; } =
     [
-        new(OneClickStepIds.AntiCheatSubscription, "开启反作弊自动优化（WMI 订阅）"),
+        new(OneClickStepIds.AntiCheatSubscription, "开启反作弊自动优化"),
         new(OneClickStepIds.AntiCheatImmediate, "立即优化运行中的反作弊进程"),
-        new(OneClickStepIds.GamePriority, "写入游戏进程优先级（IFEO）"),
-        new(OneClickStepIds.GameAffinitySubscription, "开启游戏 CPU 相关性自动优化（WMI 订阅）"),
+        new(OneClickStepIds.GamePriority, "写入游戏进程优先级"),
+        new(OneClickStepIds.GameAffinitySubscription, "开启游戏 CPU 相关性自动优化"),
         new(OneClickStepIds.PowerPlan, "创建并激活游戏专用电源计划"),
     ];
 

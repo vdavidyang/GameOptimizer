@@ -32,7 +32,7 @@ public sealed class LogViewModelTests : IDisposable
         var vm = harness.CreateLogViewModel(_locations);
 
         vm.SelectedLogIndex = 0;
-        await TestWait.UntilAsync(() => !vm.IsBusy && vm.LogContent == "（日志文件尚不存在）", "GUI 日志缺失提示");
+        await TestWait.UntilAsync(() => !vm.IsBusy && vm.LogContent == "日志文件尚不存在", "GUI 日志缺失提示");
 
         Assert.Equal(_locations.GuiLogPath, vm.LogPathText);
         Assert.False(vm.IsBusy);
@@ -40,7 +40,7 @@ public sealed class LogViewModelTests : IDisposable
 
         // 切到 Worker 日志只换路径来源（同样未创建）。
         vm.SelectedLogIndex = 1;
-        await TestWait.UntilAsync(() => !vm.IsBusy && vm.LogContent.StartsWith("（日志文件尚不存在）"), "Worker 日志缺失提示");
+        await TestWait.UntilAsync(() => !vm.IsBusy && vm.LogContent.StartsWith("日志文件尚不存在"), "Worker 日志缺失提示");
         Assert.Equal(_locations.WorkerLogPath, vm.LogPathText);
     }
 

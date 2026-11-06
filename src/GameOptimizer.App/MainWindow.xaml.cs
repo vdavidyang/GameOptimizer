@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -47,6 +48,15 @@ public sealed partial class MainWindow : Window
 
         Title = "GameOptimizer";
         AppWindow.ResizeClient(new global::Windows.Graphics.SizeInt32(1040, 720));
+
+        // 最小尺寸按含边框的物理像素设置：820 × 640 对应约 800 × 600 客户区
+        // （UI 冒烟验证过的窄窗布局），防止窗口被拖到无法阅读。
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.PreferredMinimumWidth = 820;
+            presenter.PreferredMinimumHeight = 640;
+        }
+
         ApplyWindowIcon(logger);
 
         Nav.SelectedItem = Nav.MenuItems[0];

@@ -13,7 +13,7 @@
         <TextBlock x:Name="SummaryText" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap"
                    AutomationProperties.AutomationId="ExportSummaryText"
                    AutomationProperties.Name="导出摘要" />
-        <TextBlock Text="以下内容将写入导出文件（与 games.json 同格式，可直接编辑或分享）："
+        <TextBlock Text="以下内容将写入导出文件："
                    Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
         <ScrollViewer MaxHeight="320" HorizontalScrollBarVisibility="Auto">
             <TextBox x:Name="ContentBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"

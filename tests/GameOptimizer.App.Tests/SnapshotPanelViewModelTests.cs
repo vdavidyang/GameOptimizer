@@ -43,7 +43,7 @@ public sealed class SnapshotPanelViewModelTests
         Assert.Empty(panel.Items);
         Assert.False(panel.HasSnapshots);
         Assert.True(panel.HasNoSnapshots);
-        Assert.Equal("尚未创建任何快照", panel.StatusMessage);
+        Assert.Equal(string.Empty, panel.StatusMessage);
         Assert.False(panel.CanUseSelection);
         Assert.False(panel.ViewDetailCommand.CanExecute(null));
         Assert.False(panel.VerifyCommand.CanExecute(null));

@@ -7,15 +7,15 @@ using GameOptimizer.Core.Status;
 namespace GameOptimizer.App.ViewModels;
 
 /// <summary>
-/// 页面共享呈现文本（MAINT-02）：同一事实在自动优化页与状态页、优先级页只保留一份格式化实现，
+/// 页面与诊断报告共享的呈现文本（MAINT-02）：同一事实只保留一份格式化实现，
 /// 逐页差异（如汇总前缀文案）由调用方作为参数给出。
 /// </summary>
 internal static class ViewModelText
 {
     /// <summary>
-    /// WMI 订阅状态详情：三要素齐全 / 缺失清单 / 查询失败原因。内容归类（FEAT-07）优先于结构口径：
+    /// WMI 订阅结构详情（诊断报告使用）：三要素齐全 / 缺失清单 / 查询失败原因。内容归类（FEAT-07）优先于结构口径：
     /// 报告分节携带 <c>ContentCompleteness</c> 时按它呈现（Foreign = 同名订阅、旧版本残留或
-    /// 回调指向其他程序）；状态页的未归类状态保持原结构口径。
+    /// 回调指向其他程序）。
     /// </summary>
     public static string WmiSubscriptionDetail(WmiSubscriptionState state)
     {
@@ -46,13 +46,15 @@ internal static class ViewModelText
             SettingsSource.LastKnownGood => "上次读取成功的配置",
             _ => "内置默认",
         };
-        var text = $"{sourceLabel}：{source}（{status.GameListCount} 项）";
+        var text = $"{sourceLabel}：{source} · {status.GameListCount} 项";
         if (!status.SettingsOutcome.CanApplyToSystem())
         {
             text += "；配置不可读，自动优化已暂停";
         }
 
-        if (!string.IsNullOrEmpty(status.SettingsFallbackReason))
+        // Missing 是正常的"尚未创建配置"，来源已写明内置默认，不再重复解释回退原因。
+        if (status.SettingsOutcome != SettingsLoadOutcome.Missing
+            && !string.IsNullOrEmpty(status.SettingsFallbackReason))
         {
             text += $"；{status.SettingsFallbackReason}";
         }
@@ -137,16 +139,16 @@ internal static class ViewModelText
 
         return status.State switch
         {
-            PowerSupplyState.Ac => "游戏电源计划按交流（AC）列生效：性能优先。",
+            PowerSupplyState.Ac => "游戏电源计划按交流列生效，性能优先。",
             PowerSupplyState.Battery =>
-                $"游戏电源计划按电池（DC）列生效：{GamePowerPlanSettings.ReducedOnBattery.Count} 项处理器 / USB 节能设置降级为 Windows 节能默认值。",
+                $"游戏电源计划按电池列生效，{GamePowerPlanSettings.ReducedOnBattery.Count} 项处理器 / USB 节能设置降级为 Windows 节能默认值。",
             _ => "供电方式未知，无法确认当前生效的电源列；Windows 会按交流 / 电池自动切换。",
         };
     }
 
     /// <summary>
-    /// 处理器拓扑能力详情（PWR-04，只读呈现）：P/E 核、EfficiencyClass、处理器组与当前进程相关性。
-    /// CCD 数量没有公开查询接口，明示为未知；拓扑不参与核心选择，SYS-01 冻结行为不变。
+    /// 处理器拓扑能力详情（PWR-04，只读呈现）：P/E 核、能效等级、处理器组与当前进程相关性。
+    /// 拓扑不参与核心选择，SYS-01 冻结行为不变。
     /// </summary>
     public static string ProcessorTopologyDetail(ProcessorTopology topology)
     {
@@ -157,27 +159,27 @@ internal static class ViewModelText
 
         if (topology.PhysicalCoreCount <= 0)
         {
-            return "处理器拓扑未知（系统未返回物理核心信息）";
+            return "处理器拓扑未知";
         }
 
         var classes = topology.EfficiencyClasses.Count == 0
-            ? "未知"
-            : string.Join(" / ", topology.EfficiencyClasses);
+            ? string.Empty
+            : $"，能效等级 {string.Join(" / ", topology.EfficiencyClasses)}";
         var architecture = topology.IsHybrid
-            ? $"混合架构（性能核 {topology.PerformanceCoreCount} / 能效核 {topology.EfficiencyCoreCount}，EfficiencyClass {classes}）"
-            : $"非混合架构（EfficiencyClass {classes}）";
+            ? $"混合架构，性能核 {topology.PerformanceCoreCount}，能效核 {topology.EfficiencyCoreCount}{classes}"
+            : $"非混合架构{classes}";
         var affinity = topology.CurrentAffinityKnown
             ? $"当前进程相关性 0x{topology.CurrentProcessAffinityMask:X}"
             : "当前进程相关性未知";
 
         var text = $"{architecture}，物理核心 {topology.PhysicalCoreCount}，逻辑处理器 {topology.LogicalProcessorCount}，"
-            + $"处理器组 {topology.ProcessorGroupCount}（每组最多 {topology.MaxProcessorsPerGroup}），{affinity}，CCD 未知（无公开查询接口）";
+            + $"处理器组 {topology.ProcessorGroupCount}，每组最多 {topology.MaxProcessorsPerGroup} 个处理器，{affinity}";
 
         if (topology.LogicalProcessorCount > 64)
         {
-            text += "；超过 64 逻辑处理器：反作弊末核绑定按 SYS-01 保守拒绝";
+            text += "；超过 64 逻辑处理器，末核绑定已禁用";
         }
 
-        return text + "。拓扑仅用于呈现，不改变末核绑定与游戏清 bit 0 的冻结行为。";
+        return text + "。";
     }
 }

@@ -33,7 +33,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <TextBlock Text="清理英雄联盟 Cross 文件夹" Style="{StaticResource AppCardTitleStyle}" VerticalAlignment="Center" />
                     </StackPanel>
-                    <TextBlock Text="自动探测安装目录；探测失败时可在下方填入安装目录（支持“英雄联盟\\Cross”或其父目录）重试。目标必须是英雄联盟安装目录（含 LeagueClient.exe 或 Game\\League of Legends.exe）；先预览条目数与大小，确认后才删除，链接（reparse point）一律跳过。"
+                    <TextBlock Text="自动探测安装目录；先预览条目数与大小，确认后才删除。"
                                Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <Button Command="{x:Bind ViewModel.CleanCrossCommand}" Content="自动探测并预览"
@@ -46,25 +46,17 @@
                                 Visibility="{x:Bind ToVisibility(ViewModel.CanConfirmClean), Mode=OneWay}"
                                 AutomationProperties.AutomationId="ToolsConfirmCleanButton" />
                     </StackPanel>
-                    <Grid ColumnSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBox x:Name="ManualPathBox" PlaceholderText="（可选）手动指定安装目录，如 D:\\WeGame\\英雄联盟"
-                                 Text="{x:Bind ViewModel.ManualPathInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                 AutomationProperties.AutomationId="ToolsManualPathBox"
-                                 AutomationProperties.Name="英雄联盟安装目录" />
-                        <TextBlock Grid.Column="1" Text="填写后将优先使用该路径。" Style="{StaticResource AppSecondaryTextStyle}"
-                                   VerticalAlignment="Center" />
-                    </Grid>
+                    <TextBox x:Name="ManualPathBox" PlaceholderText="手动指定安装目录，如 D:\\WeGame\\英雄联盟"
+                             Text="{x:Bind ViewModel.ManualPathInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             AutomationProperties.AutomationId="ToolsManualPathBox"
+                             AutomationProperties.Name="英雄联盟安装目录" />
                 </StackPanel>
             </Border>
 
             <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <StackPanel Spacing="10">
                     <TextBlock Text="一键自检诊断报告" Style="{StaticResource AppCardTitleStyle}" />
-                    <TextBlock Text="只读检查 WMI 订阅三要素、IFEO 备份、电源计划、Worker 可达性与数据目录 ACL，生成可复制的报告；不修改任何系统状态、不写入磁盘。"
+                    <TextBlock Text="检查订阅、IFEO 备份、电源计划、Worker 状态与数据目录权限，生成可复制的报告。"
                                Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <Button Command="{x:Bind ViewModel.GenerateDiagnosticsCommand}" Content="生成报告"
@@ -72,10 +64,10 @@
                                 AutomationProperties.AutomationId="ToolsGenerateReportButton" />
                         <Button Click="CopyReport_Click" Content="复制报告"
                                 AutomationProperties.AutomationId="ToolsCopyReportButton" />
-                        <CheckBox Content="脱敏（隐藏用户名与路径）" MinWidth="0"
+                        <CheckBox Content="隐藏敏感信息" MinWidth="0"
                                   IsChecked="{x:Bind ViewModel.MaskSensitiveInfo, Mode=TwoWay}"
                                   AutomationProperties.AutomationId="ToolsMaskCheckBox"
-                                  AutomationProperties.Name="脱敏（隐藏用户名与路径）" />
+                                  AutomationProperties.Name="隐藏敏感信息" />
                     </StackPanel>
                     <TextBox IsReadOnly="True" FontFamily="Consolas" IsSpellCheckEnabled="False"
                              AcceptsReturn="True" TextWrapping="NoWrap" Height="320"
@@ -91,7 +83,7 @@
             <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <StackPanel Spacing="10">
                     <TextBlock Text="健康中心 / 一键修复" Style="{StaticResource AppCardTitleStyle}" />
-                    <TextBlock Text="根据自检诊断结果生成修复计划（WMI 订阅收敛、数据目录 ACL 加固）。不会自动执行：逐项勾选并确认后才会修复，执行后自动复检；无法自动修复的问题会给出手工处置建议。"
+                    <TextBlock Text="根据诊断结果生成修复计划；逐项勾选并确认后才执行，执行后自动复检。"
                                Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <Button Command="{x:Bind ViewModel.DiagnoseAndPlanCommand}" Content="诊断并生成修复计划"
@@ -135,7 +127,7 @@
             <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <StackPanel Spacing="10">
                     <TextBlock Text="状态快照与回滚" Style="{StaticResource AppCardTitleStyle}" />
-                    <TextBlock Text="捕获当前配置、IFEO、WMI 订阅与电源计划的只读快照；恢复只经既有收敛路径（订阅回调始终按当前安装的 Worker 重新生成），外部写入的 IFEO 值默认跳过，勾选“包含外部写入”后才恢复。预览不写入任何系统状态，确认后才执行；快照保存在数据目录 snapshots 文件夹内。"
+                    <TextBlock Text="捕获当前配置与系统状态；预览不写入，确认后才恢复；外部写入的 IFEO 值默认跳过。快照保存在数据目录 snapshots 文件夹内。"
                                Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <Button Command="{x:Bind ViewModel.Snapshots.CreateSnapshotCommand}" Content="创建快照"
@@ -155,7 +147,7 @@
                               SelectionChanged="SnapshotList_SelectionChanged"
                               AutomationProperties.AutomationId="ToolsSnapshotList"
                               AutomationProperties.Name="状态快照列表" />
-                    <TextBlock Text="尚未创建任何快照。创建快照后可在此查看详情、与现网核对并回滚。"
+                    <TextBlock Text="尚未创建任何快照。"
                                Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap"
                                Visibility="{x:Bind ToVisibility(ViewModel.Snapshots.HasNoSnapshots), Mode=OneWay}"
                                AutomationProperties.AutomationId="ToolsSnapshotEmptyText" />
@@ -166,7 +158,7 @@
                                 AutomationProperties.AutomationId="ToolsSnapshotDetailButton" />
                         <Button Command="{x:Bind ViewModel.Snapshots.VerifyCommand}" Content="与现网核对"
                                 AutomationProperties.AutomationId="ToolsSnapshotVerifyButton" />
-                        <Button Command="{x:Bind ViewModel.Snapshots.PreviewRestoreCommand}" Content="预览恢复（不写入）"
+                        <Button Command="{x:Bind ViewModel.Snapshots.PreviewRestoreCommand}" Content="预览恢复"
                                 AutomationProperties.AutomationId="ToolsSnapshotPreviewButton" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="10">

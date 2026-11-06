@@ -78,7 +78,7 @@ public partial class LogViewModel : ObservableObject
     {
         if (!File.Exists(path))
         {
-            return "（日志文件尚不存在）";
+            return "日志文件尚不存在";
         }
 
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
@@ -94,6 +94,6 @@ public partial class LogViewModel : ObservableObject
             lines.Enqueue(line);
         }
 
-        return lines.Count == 0 ? "（日志文件为空）" : string.Join(Environment.NewLine, lines);
+        return lines.Count == 0 ? "日志文件为空" : string.Join(Environment.NewLine, lines);
     }
 }

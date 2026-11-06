@@ -74,7 +74,7 @@ public partial class SnapshotPanelViewModel : ObservableObject
 
     /// <summary>本区块最近一次操作的说明（读取失败 / 预览完成 / 恢复失败都在这里如实呈现）。</summary>
     [ObservableProperty]
-    public partial string StatusMessage { get; set; } = "尚未读取快照列表";
+    public partial string StatusMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasNoSnapshots))]
@@ -131,7 +131,7 @@ public partial class SnapshotPanelViewModel : ObservableObject
 
             RenderItems(listed.Files);
             StatusMessage = Items.Count == 0
-                ? "尚未创建任何快照"
+                ? string.Empty
                 : $"已有 {Items.Count} 个快照（自动保留最近 {StateSnapshotFileStore.RetentionCount} 份）";
         });
     }
@@ -237,7 +237,7 @@ public partial class SnapshotPanelViewModel : ObservableObject
     {
         if (_pendingRestorePath is not { } path)
         {
-            StatusMessage = "没有待确认的恢复预览，请先点击“预览恢复（不写入）”";
+            StatusMessage = "没有待确认的恢复预览，请先点击“预览恢复”";
             return;
         }
 

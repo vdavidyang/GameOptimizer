@@ -45,7 +45,7 @@ public sealed class OperationResultTests
     {
         var failed = new OneClickResult(
         [
-            new OneClickStepResult(OneClickStepIds.GamePriority, "写入游戏进程优先级（IFEO）", OperationStatus.EnumerationFailed, "进程枚举失败"),
+            new OneClickStepResult(OneClickStepIds.GamePriority, "写入游戏进程优先级", OperationStatus.EnumerationFailed, "进程枚举失败"),
         ]);
         var skippedOnly = new OneClickResult(
         [

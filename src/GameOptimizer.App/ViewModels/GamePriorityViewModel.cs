@@ -171,9 +171,9 @@ public partial class GamePriorityViewModel : ObservableObject
     /// <summary>IFEO 所有权状态文本（IFEO-01）：外部值不显示为"本工具已写入"，漂移明示与当前配置不一致。</summary>
     private static string DescribeOwnership(IfeoPriorityOwnership ownership) => ownership switch
     {
-        IfeoPriorityOwnership.Owned => "已写入 IFEO",
-        IfeoPriorityOwnership.Drift => "已写入 IFEO（与当前配置不一致）",
-        IfeoPriorityOwnership.Foreign => "外部写入（非本工具）",
+        IfeoPriorityOwnership.Owned => "已写入",
+        IfeoPriorityOwnership.Drift => "已写入，与配置不一致",
+        IfeoPriorityOwnership.Foreign => "外部写入",
         _ => "未写入",
     };
 
