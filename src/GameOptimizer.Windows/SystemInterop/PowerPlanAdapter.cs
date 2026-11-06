@@ -5,7 +5,7 @@ namespace GameOptimizer.Windows.SystemInterop;
 
 /// <summary>
 /// 电源计划适配器（P3-4 / PWR-01 / PWR-02 / PWR-03）：**设置写入与激活走 Power API（进程内 P/Invoke）**，
-/// 不再为 11 项设置 × AC / DC 启动 22 个 powercfg 进程；枚举 / 复制 / 改名 / 删除仍用 powercfg 子进程。
+/// 不再为 12 项设置 × AC / DC 启动 24 个 powercfg 进程；枚举 / 复制 / 改名 / 删除仍用 powercfg 子进程。
 /// 每条命令的成功 / 失败判定统一经 <see cref="PowerCfgRunner.DescribeFailure"/>（运行层失败与退出码非 0 同一形态，
 /// stderr 并入详情）；powercfg 参数逐项经 ArgumentList 传递（方案名含引号不被破坏）；
 /// 进入 Power API 前先校验 GUID（非法值返回结构化失败而不是抛异常）；超时由 <see cref="PowerCfgRunner"/> 终止进程树。
@@ -106,7 +106,7 @@ public sealed class PowerPlanAdapter : IPowerPlanAdapter
     }
 
     /// <summary>
-    /// 应用"游戏专用高性能"的 USB / 处理器电源管理设置（PWR-02：经 <see cref="IPowerApi"/> 进程内写入，
+    /// 应用游戏专用电源计划的 USB / 处理器电源管理设置（PWR-02：经 <see cref="IPowerApi"/> 进程内写入，
     /// 每项检查错误码；个别项失败逐条收集、不中断其余项 —— best-effort 语义由用例折算为警告）。
     /// 设置矩阵由 Core 的 <see cref="GamePowerPlanSettings"/> 持有（PWR-04）：AC / DC 两列都显式写入，
     /// 写入端不按当前供电状态分支，拔插电后由 Windows 使用对应列。

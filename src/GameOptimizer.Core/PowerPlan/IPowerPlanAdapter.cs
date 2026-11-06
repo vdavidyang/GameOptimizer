@@ -52,7 +52,7 @@ public sealed record PowerPlanListResult
 public sealed record PowerPlanGuidResult(bool Succeeded, int ExitCode = 0, string? Guid = null, string? Error = null);
 
 /// <summary>
-/// 应用"游戏专用高性能"优化设置的结果（每条命令均检查退出码，失败逐条收集）。
+/// 应用游戏专用电源计划优化设置的结果（每条命令均检查退出码，失败逐条收集）。
 /// <see cref="Succeeded"/> 表示**全部**设置项都写入成功；个别设置项在当前 Windows 版本不存在时
 /// 由用例折算为警告而不是整体失败（PWR-01 的 best-effort 口径在 <see cref="PowerPlanService"/>）。
 /// </summary>
@@ -86,7 +86,7 @@ public interface IPowerPlanAdapter
     /// <summary>删除方案。</summary>
     PowerPlanStepResult DeleteScheme(string schemeGuid);
 
-    /// <summary>应用"游戏专用高性能"的 USB / 处理器电源管理设置（Power API PowerWriteACValueIndex /
+    /// <summary>应用游戏专用电源计划的 USB / 处理器电源管理设置（Power API PowerWriteACValueIndex /
     /// PowerWriteDCValueIndex 进程内写入，每项检查错误码；个别项失败逐条收集，best-effort 语义由用例折算为警告）。</summary>
     PowerPlanSettingsApplyResult ApplyOptimizationSettings(string schemeGuid);
 }

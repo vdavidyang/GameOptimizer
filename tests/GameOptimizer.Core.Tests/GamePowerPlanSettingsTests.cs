@@ -10,10 +10,10 @@ namespace GameOptimizer.Core.Tests;
 public sealed class GamePowerPlanSettingsTests
 {
     [Fact]
-    public void Matrix_HasElevenUniqueSettings_AcrossTwoSubGroups()
+    public void Matrix_HasTwelveUniqueSettings_AcrossTwoSubGroups()
     {
-        Assert.Equal(11, GamePowerPlanSettings.All.Count);
-        Assert.Equal(11, GamePowerPlanSettings.All.Select(s => s.Setting).Distinct().Count());
+        Assert.Equal(12, GamePowerPlanSettings.All.Count);
+        Assert.Equal(12, GamePowerPlanSettings.All.Select(s => s.Setting).Distinct().Count());
         Assert.Equal(2, GamePowerPlanSettings.All.Select(s => s.SubGroup).Distinct().Count());
         Assert.All(GamePowerPlanSettings.All, s => Assert.False(string.IsNullOrWhiteSpace(s.Name)));
     }
@@ -32,6 +32,7 @@ public sealed class GamePowerPlanSettingsTests
         AssertValue("4b92d758-5a24-4851-a470-815d78aee119", ac: 100, dc: 20);
         AssertValue("4d2b0152-7d5c-498b-88e2-34345392a2c5", ac: 5000, dc: 30);
         AssertValue("893dee8e-2bef-41e0-89c6-b55d0929964c", ac: 100, dc: 5);
+        AssertValue("bc5038f7-23e0-4960-96da-33abaf5935ec", ac: 100, dc: 100);
         AssertValue("93b8b6dc-0698-4d1c-9ee4-0644e900c85d", ac: 0, dc: 0);
     }
 
@@ -49,8 +50,11 @@ public sealed class GamePowerPlanSettingsTests
 
         Assert.Equal(10, GamePowerPlanSettings.ReducedOnBattery.Count);
         Assert.Equal(
-            "异类线程调度策略",
-            Assert.Single(GamePowerPlanSettings.All.Except(GamePowerPlanSettings.ReducedOnBattery)).Name);
+            new[] { "异类线程调度策略", "最大处理器状态" },
+            GamePowerPlanSettings.All.Except(GamePowerPlanSettings.ReducedOnBattery)
+                .Select(s => s.Name)
+                .OrderBy(name => name, StringComparer.Ordinal)
+                .ToArray());
     }
 
     [Fact]

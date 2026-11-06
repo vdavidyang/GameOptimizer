@@ -24,9 +24,10 @@ public sealed record GamePowerPlanSetting(
 
 /// <summary>
 /// 游戏专用电源计划的设置矩阵（PWR-04）：AC / DC 两列显式写入，拔插电后由 Windows 自动切换，
-/// 写入端不按当前供电状态分支。AC 列保持旧版实现冻结的"性能优先"值；DC 列降级为
+/// 写入端不按当前供电状态分支。AC 列保持旧版实现冻结的"性能优先"值；DC 列把 10 项降级为
 /// Windows Balanced 方案的 DC 默认值（2026-11-01 在本机笔记本实测：最小处理器状态 5%、
 /// 核心停放 25%、性能提高阈值 90、时间检查间隔 30 ms、允许节流 自动、USB 选择性暂停 开）。
+/// 最大处理器状态显式写入 100%（模板可能被 OEM / 其他工具限制为 99%，会压掉睿频）；
 /// 异类线程调度策略在两种供电下保持相同值 —— 混合架构语义尚未验证，本轮不做供电差异化
 /// （PWR-04 边界：先只读呈现拓扑，不改变 SYS-01 冻结行为）。
 /// </summary>
@@ -57,6 +58,8 @@ public static class GamePowerPlanSettings
             AcValue: 5000, DcValue: 30, GamePowerPlanBatteryPolicy.Reduced),
         new("最小处理器状态", ProcessorSubGroupGuid, new Guid("893dee8e-2bef-41e0-89c6-b55d0929964c"),
             AcValue: 100, DcValue: 5, GamePowerPlanBatteryPolicy.Reduced),
+        new("最大处理器状态", ProcessorSubGroupGuid, new Guid("bc5038f7-23e0-4960-96da-33abaf5935ec"),
+            AcValue: 100, DcValue: 100, GamePowerPlanBatteryPolicy.Same),
         new("异类线程调度策略", ProcessorSubGroupGuid, new Guid("93b8b6dc-0698-4d1c-9ee4-0644e900c85d"),
             AcValue: 0, DcValue: 0, GamePowerPlanBatteryPolicy.Same),
     ];
