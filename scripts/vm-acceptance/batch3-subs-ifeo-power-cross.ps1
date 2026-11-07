@@ -276,13 +276,16 @@ Check '预览不产生 Import 备份' ((Get-ChildItem $dataDir -Filter 'games.js
 
 Write-Output '--- 5c. 导入：备份现文件 → 按进程名合并 → 相关性订阅按新列表核对重建 ---'
 & $harness enable-affinity $worker | Out-Null
+# 备份基线必须取在导入前一刻：$beforeJson 是"本批次开始前"的快照（5a 会先注入测试进程），
+# 用它比对会把产品正确的备份判成失败（2026-11-07 VM-02 批次实测）。
+$beforeImportJson = if (Test-Path $gamesJson) { Get-Content $gamesJson -Raw } else { $null }
 $importOut = (& $harness config-import $importFile | Out-String)
 Write-Output $importOut
 Check '导入已执行（Performed=True）' ($importOut -match 'Performed=True')
 $backup = Get-ChildItem $dataDir -Filter 'games.json.Import-*.bak' -ErrorAction SilentlyContinue | Select-Object -First 1
 Check '导入产生覆盖前备份（games.json.Import-<时间戳>.bak）' ($null -ne $backup)
 if ($backup) {
-    Check '备份内容为覆盖前的原文件' ((Get-Content $backup.FullName -Raw) -eq $beforeJson)
+    Check '备份内容为覆盖前的原文件' ((Get-Content $backup.FullName -Raw) -eq $beforeImportJson)
     Write-Output '--- 备份文件 ACL（应与数据目录同口径：SYSTEM/Administrators 全控、Users 只读）---'
     icacls $backup.FullName
 }

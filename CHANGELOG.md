@@ -446,6 +446,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Stale assertion in the gated WMI migration integration test (VM-02 finding
+  F-1)**: `WmiMigrationIntegrationTests.LegacyFinder_FindsAndPreciselyRemovesScriptReferencingSubscription`
+  asserted that the found consumer command line contains a script name the test
+  never used (`gameoptimizer-itest-fake.ps1`), so the check could never pass — it
+  stayed invisible because the case only runs under `GAMEOPTIMIZER_ITEST=1`. The
+  assertion now checks `KnownIdentifiers.LegacyPowerShellScriptName`, the script
+  the created consumer actually references. With `GAMEOPTIMIZER_ITEST=1` the
+  Windows suite now passes 267/267 with 0 skipped (was 266 passed + 1 failed).
+- **Acceptance-script baseline for the import backup (VM-02 finding F-2)**:
+  `batch3` compared the `config-import` backup against a snapshot taken before the
+  batch injected its test processes, so "the backup equals the pre-overwrite file"
+  could only pass on a machine that had no `games.json`. The comparison now uses a
+  snapshot captured immediately before the import; on a machine with an existing
+  configuration the batch reports 59/59.
 - **Unhandled UI exceptions are triaged instead of silently swallowed
   (engineering review ERR-03)**: the global `UnhandledException` handler no
   longer sets `Handled = true` unconditionally. A new testable policy
