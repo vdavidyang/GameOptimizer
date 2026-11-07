@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Code coverage measurement and ratchet gate (engineering review TEST-05)**:
+  `coverlet.collector` (central package management, `PrivateAssets=all`) is now
+  referenced by the four deterministic test projects, so
+  `dotnet test --collect:"XPlat Code Coverage"` produces one cobertura file per
+  suite without changing the default run or its counts. `pwsh scripts/coverage.ps1`
+  builds, collects, and merges the four files by `assembly + absolute source file +
+  line` (a line hit by any suite counts once, branches take the maximum covered
+  count) into per-layer coverage for Core / Windows / App / Worker, writes
+  `artifacts/coverage/summary.md` + `summary.json`, and enforces a ratchet against
+  `docs/development/coverage-baseline.json`: enforced layers (Core, Worker) may
+  only hold or rise (tolerance 0.1 percentage points) and the script exits 1
+  otherwise. Windows and App are recorded only, `tests/GameOptimizer.UiSmoke` never
+  enters the denominator, and the `GAMEOPTIMIZER_ITEST=1` checks stay outside the
+  deterministic denominator. First baseline (Release, local): Core 92.21%
+  (4191/4545 lines, branches 80.31%), Windows 63.08% (1085/1720), App 21.58%
+  (1845/8550), Worker 83.83% (425/507). A new `.github/workflows/coverage.yml` runs
+  the gate on pushes to `main`, pull requests and manual dispatch and uploads
+  `artifacts/coverage/` even on failure; `build-release.yml` is untouched. No
+  product code or test was modified — the existing passed / skipped counts and
+  assertions are unchanged. Blind spots (App page code-behind and XAML-generated
+  code, gated Windows branches, branch-rate jitter across runs) are registered as
+  open-risk item 44.
 - **GUI state snapshot and rollback center (engineering review FEAT-12)**: the
   Tools page now has a snapshot card that creates, lists, inspects and verifies
   snapshots, previews a restore with `DryRun`, and only applies it after an

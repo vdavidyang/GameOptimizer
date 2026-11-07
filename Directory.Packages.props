@@ -11,6 +11,10 @@
 
   <ItemGroup>
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <!-- 覆盖率采集器（TEST-05）：只在 scripts/coverage.ps1 的 collect 参数下装载，
+         不进入产品运行时；四组确定性测试工程各引用一次，UiSmoke 刻意不引用
+         （交互式冒烟不进覆盖率分母）。 -->
+    <PackageVersion Include="coverlet.collector" Version="10.1.0" />
     <!-- 交互式 UI 冒烟（tests/GameOptimizer.UiSmoke，不进入默认解决方案 / CI）。 -->
     <PackageVersion Include="FlaUI.UIA3" Version="5.0.0" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.11" />

@@ -1,0 +1,74 @@
+name: Coverage
+
+# 代码覆盖率门禁（TEST-05）：四组确定性测试各自产出 cobertura，合并成分层摘要，
+# 并对 enforced 层（Core / Worker）执行 ratchet——行覆盖率只允许持平或上升。
+# 与 build-release.yml 完全独立：发布流水线的步骤、缓存键与产物零修改。
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "LICENSE"
+  pull_request:
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "LICENSE"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一分支上的旧运行没有价值：新的推送直接取消在跑的覆盖率任务。
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: 安装 .NET SDK（global.json 固定版本）
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # 与 build-release.yml 同款键：同一版本的包缓存可以互相复用。
+      - name: 缓存 NuGet 包（~/.nuget/packages）
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', 'Directory.Packages.props') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      # 脚本内部：构建 → 四组 dotnet test --collect:"XPlat Code Coverage" →
+      # 分层并集合并 → 与 docs/development/coverage-baseline.json 比对。
+      # 覆盖率下降时脚本退出 1，本步骤随之为红。
+      - name: 覆盖率采集与 ratchet 门禁
+        shell: pwsh
+        run: ./scripts/coverage.ps1
+
+      # 失败也上传：下降时的摘要与 cobertura 才是定位依据。
+      - name: 上传覆盖率产物（cobertura + 分层摘要）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: artifacts/coverage/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: 写入运行摘要
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path artifacts/coverage/summary.md) {
+            Get-Content artifacts/coverage/summary.md -Encoding utf8 | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          }
