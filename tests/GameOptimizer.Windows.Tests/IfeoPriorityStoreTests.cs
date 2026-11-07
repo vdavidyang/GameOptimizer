@@ -112,6 +112,33 @@ public sealed class IfeoPriorityStoreTests
         Assert.Null(Open(BackupRoot));
     }
 
+    /// <summary>
+    /// 失败注入（ERR-04）：既有值的 kind 读取失败（GetValue 成功、GetValueKind 抛出 —— 模拟两步
+    /// 之间值被外部改动的竞态）时，快照不得用猜测的类型静默落盘：整体失败、零写入、零备份，
+    /// 既有值原样保留（原类型精确还原的备份语义不允许"猜一个 String"）。
+    /// </summary>
+    [Fact]
+    public void SetPriority_ValueKindReadFails_FailsBeforeAnyWriteOrBackup()
+    {
+        using (var perf = _registry.CreateSubKey(PerfPath("game.exe"), writable: true))
+        {
+            perf.SetValue("CpuPriorityClass", 2, RegistryValueKind.DWord); // 他人写入的既有值
+        }
+
+        _registry.BreakValueKindForTest(PerfPath("game.exe"), "CpuPriorityClass");
+
+        var result = _store.SetPriority("game.exe", CpuPriority.High, IoPriority.Normal);
+
+        Assert.False(result.Succeeded);
+        Assert.Null(Open($@"{BackupRoot}\game.exe")); // 备份未创建（快照先于一切写入）
+        using (var after = Open(PerfPath("game.exe")))
+        {
+            Assert.NotNull(after);
+            Assert.Equal(2, (int)after!.GetValue("CpuPriorityClass")!); // 既有值未被改写（值仍是原值 2，而非本次要写的 High）
+            Assert.Equal(1, after.ValueCount); // 本工具的两个目标值一个都没写
+        }
+    }
+
     // ---- GetPriorityState ----
 
     [Fact]
@@ -820,6 +847,16 @@ internal sealed class InMemoryRegistryRoot : IIfeoRegistryRoot
         node.Broken = true;
     }
 
+    /// <summary>
+    /// 测试辅助：标记某个值为"kind 读取失败"（值本身仍可读）——
+    /// 模拟 GetValue 与 GetValueKind 之间值被外部改动的竞态现场（ERR-04 失败注入）。
+    /// </summary>
+    public void BreakValueKindForTest(string path, string valueName)
+    {
+        var node = Navigate(path) ?? throw new ArgumentException($"测试辅助：键不存在 {path}");
+        node.BrokenValueKinds.Add(valueName);
+    }
+
     internal static IRegistryKeyHandle OpenHandle(Node node, InMemoryRegistryRoot root)
     {
         if (node.Broken)
@@ -877,6 +914,9 @@ internal sealed class InMemoryRegistryRoot : IIfeoRegistryRoot
     {
         public bool Broken { get; set; }
 
+        /// <summary>标记为"kind 读取失败"的值名（值本身仍可读；ERR-04 失败注入）。</summary>
+        public HashSet<string> BrokenValueKinds { get; } = new(StringComparer.OrdinalIgnoreCase);
+
         public Dictionary<string, Node> Children { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public Dictionary<string, ValueEntry> Values { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -901,7 +941,8 @@ internal sealed class InMemoryRegistryRoot : IIfeoRegistryRoot
             _node.Values.TryGetValue(name, out var entry) ? entry.Value : null;
 
         public RegistryValueKind GetValueKind(string name) =>
-            _node.Values.TryGetValue(name, out var entry)
+            _node.BrokenValueKinds.Contains(name) ? throw new InvalidOperationException($"模拟值 kind 读取失败：{name}")
+            : _node.Values.TryGetValue(name, out var entry)
                 ? entry.Kind
                 : throw new InvalidOperationException($"值不存在：{name}");
 

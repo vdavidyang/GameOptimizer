@@ -356,6 +356,12 @@ Pre-commit checklist:
 - A failed process lookup is reported as `OperationStatus.EnumerationFailed` (and presented through `IsFailure`), never folded into the `Skipped` "not found" outcome: an access failure cannot prove the process is absent (ERR-01).
 - Power-plan deletion is cancelled when the previously active scheme cannot be determined; `powercfg` parsing never depends on localized display names (fixed GUIDs only; ACLs use SID notation like `*S-1-5-18`).
 
+### Wide Exception Catch
+
+- `catch (Exception)` on callback / diagnostics / best-effort paths is a deliberate design choice ("never throw"), not a defect to be mechanically narrowed (the ERR-04 audit, 2026-11-07, classified all 153 sites: see the [ERR-04 task record](docs/development/review-tasks/2026-11-07/ERR-04.md)).
+- **Every new catch must leave a trace**: a structured failure result, a warnings list, a log line, a failure counter, or a user-visible failure message — any one suffices. A silent catch is acceptable only when the degradation is documented in a comment at the catch site and provably has no correctness impact (benign residue / conservative direction / best-effort estimate).
+- A catch whose reporting lives in a caller is dead code if the callee swallows first: adapters must not swallow exceptions that Core use cases convert into warnings — `PowerPlanStateStore` (read/clear now propagate; a missing key is still "no record") is the reference case, and a guessed fallback value (e.g. a registry kind) must never be persisted where exact restore depends on it.
+
 ### Data & Migration
 
 - `games.json` is a **versioned root object** (`schemaVersion` / `games` / `antiCheat`), written atomically, UTF-8 without BOM; the legacy mixed-array format migrates on load with a `*.Legacy-<ts>.bak` backup; corrupt files are backed up as `*.Invalid-<ts>.bak` and the original is never touched.
