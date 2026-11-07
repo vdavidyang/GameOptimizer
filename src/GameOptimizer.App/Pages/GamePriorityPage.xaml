@@ -46,6 +46,8 @@
                     AutomationProperties.AutomationId="PriorityAddButton" />
             <Button Content="添加预设" Click="OnAddPresetClick"
                     AutomationProperties.AutomationId="PriorityPresetButton" />
+            <Button Content="扫描本机游戏" Click="OnScanGamesClick"
+                    AutomationProperties.AutomationId="PriorityScanGamesButton" />
             <Button Command="{x:Bind ViewModel.SetAllPrioritiesCommand}" Content="全部写入"
                     AutomationProperties.AutomationId="PriorityWriteAllButton" />
             <Button Command="{x:Bind ViewModel.RemoveAllPrioritiesCommand}" Content="全部恢复"

@@ -10,7 +10,7 @@ using Microsoft.UI;
 namespace GameOptimizer.App;
 
 /// <summary>游戏优先级页：输入对话框收集字段（客户端 + 服务端校验错误即时展示）、
-/// 预设库勾选批量添加、配置导出 / 导入（FEAT-03；文件位置选择由本页的 WinUI 选择器完成）、
+/// 预设库勾选批量添加、扫描本机游戏勾选批量添加（FEAT-16）、配置导出 / 导入（FEAT-03；文件位置选择由本页的 WinUI 选择器完成）、
 /// 删除需确认；开关事件转发 ViewModel（回填由比对忽略）。
 /// 代码后置不触碰系统 API —— 导出内容与导入写入全部经 Core 用例。</summary>
 public sealed partial class GamePriorityPage : Page
@@ -41,6 +41,24 @@ public sealed partial class GamePriorityPage : Page
     {
         var dialog = new GamePresetDialog();
         dialog.SubmitValidator = (games, antiCheat) => ViewModel.AddPresetsAsync(games, antiCheat);
+        await ShowDialogAsync(dialog);
+    }
+
+    /// <summary>
+    /// 扫描本机游戏（FEAT-16）：先扫描折算（只读，结果在页面提示条汇总），
+    /// 有可加入的候选时才弹出勾选对话框——确认前不修改任何配置。
+    /// </summary>
+    private async void OnScanGamesClick(object sender, RoutedEventArgs e)
+    {
+        var result = await ViewModel.ScanLocalGamesAsync();
+        if (result is not { Succeeded: true, Addable.Count: > 0 })
+        {
+            // 无候选 / 失败：提示条已由 ViewModel 更新，无内容可确认。
+            return;
+        }
+
+        var dialog = new GameScanDialog(result.Addable);
+        dialog.SubmitValidator = games => ViewModel.AddDiscoveredGamesAsync(games);
         await ShowDialogAsync(dialog);
     }
 

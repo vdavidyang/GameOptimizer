@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using GameOptimizer.Core.Discovery;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
@@ -61,6 +62,7 @@ public partial class GamePriorityViewModel : ObservableObject
     private readonly GameAffinitySubscriptionRefresher _subscriptionRefresher;
     private readonly AntiCheatSubscriptionRefresher _antiCheatSubscriptionRefresher;
     private readonly SettingsTransferService _transfer;
+    private readonly GameDiscoveryService _discovery;
     private readonly WorkerInstallation _worker;
     private readonly ILogger<GamePriorityViewModel> _logger;
     private readonly ExclusiveOperationRunner _runner;
@@ -72,6 +74,7 @@ public partial class GamePriorityViewModel : ObservableObject
         GameAffinitySubscriptionRefresher subscriptionRefresher,
         AntiCheatSubscriptionRefresher antiCheatSubscriptionRefresher,
         SettingsTransferService transfer,
+        GameDiscoveryService discovery,
         WorkerInstallation worker,
         UiBusyTracker tracker,
         ILogger<GamePriorityViewModel> logger)
@@ -82,6 +85,7 @@ public partial class GamePriorityViewModel : ObservableObject
         _subscriptionRefresher = subscriptionRefresher;
         _antiCheatSubscriptionRefresher = antiCheatSubscriptionRefresher;
         _transfer = transfer;
+        _discovery = discovery;
         _worker = worker;
         _logger = logger;
         _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LastMessage = message);
@@ -299,26 +303,96 @@ public partial class GamePriorityViewModel : ObservableObject
     public async Task<string?> AddPresetsAsync(
         IReadOnlyList<GameDefinition> games,
         IReadOnlyList<AntiCheatDefinition> antiCheat) =>
-        await _runner.RunAsync("添加预设条目", async () =>
+        await AddBatchAsync("添加预设条目", "预设添加完成", "未选择任何预设条目", games, antiCheat);
+
+    /// <summary>
+    /// 批量添加扫描发现的游戏（FEAT-16）：与预设添加同一条批量用例
+    /// （<see cref="GameSettingsService.AddGamesAndAntiCheats"/> 统一校验 + 去重 + 原子落盘 + 订阅核对），
+    /// 仅操作名称与汇总前缀不同。
+    /// 返回值：仅当有条目失败时返回汇总（供对话框保持打开并展示原因），否则 null（调用方关闭对话框）。
+    /// </summary>
+    public async Task<string?> AddDiscoveredGamesAsync(IReadOnlyList<GameDefinition> games) =>
+        await AddBatchAsync("添加扫描发现的游戏", "扫描添加完成", "未选择任何发现的游戏", games, []);
+
+    /// <summary>批量添加的共同实现（预设与扫描发现共用；一次折算、至多一次落盘、之后核对订阅）。</summary>
+    private async Task<string?> AddBatchAsync(
+        string operation,
+        string summaryPrefix,
+        string emptyMessage,
+        IReadOnlyList<GameDefinition> games,
+        IReadOnlyList<AntiCheatDefinition> antiCheat) =>
+        await _runner.RunAsync(operation, async () =>
         {
             if (games.Count == 0 && antiCheat.Count == 0)
             {
-                return "未选择任何预设条目";
+                return emptyMessage;
             }
 
             var batch = await Task.Run(() => _settingsService.AddGamesAndAntiCheats(games, antiCheat));
-            var summary = DescribePresetOutcome(batch.Items);
+            var summary = DescribeBatchOutcome(summaryPrefix, batch.Items);
             if (batch.Items.Any(item => item.Status == OperationStatus.Succeeded))
             {
                 summary = await ReconcileSubscriptionsAfterBatchAddAsync(summary);
             }
 
             LastMessage = summary;
-            _logger.LogInformation("预设添加完成：{Summary}", summary);
+            _logger.LogInformation("{Operation}完成：{Summary}", operation, summary);
 
             await ReloadCoreAsync();
             return batch.Items.Any(item => item.Status.IsFailure()) ? summary : null;
         }, NotifyBatchCommands);
+
+    /// <summary>
+    /// 扫描本机已安装游戏（FEAT-16，只读）：经 <see cref="GameDiscoveryService.Discover"/> 折算为准入合规、
+    /// 按进程名去重、排除已在列表后的候选。整条链路零系统写入——确认前的任何结果都不修改配置。
+    /// 返回 null 表示忙碌被拒；其余按 <see cref="GameDiscoveryResult"/> 返回（失败时提示条已给出原因，
+    /// 由页面决定不弹候选对话框）。
+    /// </summary>
+    public async Task<GameDiscoveryResult?> ScanLocalGamesAsync()
+    {
+        GameDiscoveryResult? result = null;
+        var failure = await _runner.RunAsync("扫描本机游戏", async () =>
+        {
+            result = await Task.Run(() => _discovery.Discover());
+            LastMessage = DescribeScanOutcome(result);
+            _logger.LogInformation("本机游戏扫描完成：{Message}", LastMessage);
+            return (string?)null;
+        }, NotifyBatchCommands);
+
+        return failure is null ? result : null;
+    }
+
+    /// <summary>扫描折算的用户可读口径：可加入 / 已在列表 / 准入拒绝三组分开计数，不把拒绝说成发现。</summary>
+    private static string DescribeScanOutcome(GameDiscoveryResult result)
+    {
+        if (!result.Succeeded)
+        {
+            return result.Error ?? "扫描未执行";
+        }
+
+        var parts = new List<string>();
+        if (result.Addable.Count > 0)
+        {
+            var sources = result.Addable.Select(candidate => candidate.Source).Distinct().ToList();
+            parts.Add($"发现 {result.Addable.Count} 项可加入的候选（来源：{string.Join("、", sources)}）");
+        }
+        else
+        {
+            parts.Add("未发现可加入的游戏");
+        }
+
+        if (result.AlreadyListed.Count > 0)
+        {
+            parts.Add($"{result.AlreadyListed.Count} 项已在列表");
+        }
+
+        if (result.Rejected.Count > 0)
+        {
+            parts.Add($"{result.Rejected.Count} 项不符合加入条件（{string.Join("、", result.Rejected)}）");
+        }
+
+        return $"扫描完成：{string.Join("；", parts)}";
+    }
 
     /// <summary>预设写入后按新配置核对两类订阅（SET-01）：与手动保存同一条收敛路径；改动与失败如实追加到提示条。</summary>
     private async Task<string> ReconcileSubscriptionsAfterBatchAddAsync(string summary)
@@ -353,7 +427,7 @@ public partial class GamePriorityViewModel : ObservableObject
         return notes.Count == 0 ? summary : $"{summary}；{string.Join("；", notes)}";
     }
 
-    private static string DescribePresetOutcome(IReadOnlyList<OperationItemResult> items)
+    private static string DescribeBatchOutcome(string prefix, IReadOnlyList<OperationItemResult> items)
     {
         var parts = new List<string>();
         var succeeded = items.Count(item => item.Status == OperationStatus.Succeeded);
@@ -375,7 +449,7 @@ public partial class GamePriorityViewModel : ObservableObject
             parts.Add($"失败 {failed.Count} 项（{ViewModelText.FailureDetails(failed)}）");
         }
 
-        return $"预设添加完成：{string.Join("；", parts)}";
+        return $"{prefix}：{string.Join("；", parts)}";
     }
 
     // ---- 配置导出 / 导入（FEAT-03；文件选择器在页面代码后置，View 侧不触碰配置本身） ----

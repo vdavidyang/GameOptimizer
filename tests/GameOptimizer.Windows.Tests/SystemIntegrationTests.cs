@@ -3,6 +3,7 @@ using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Status;
 using GameOptimizer.Windows.CrossClean;
+using GameOptimizer.Windows.Discovery;
 using GameOptimizer.Windows.IO;
 using GameOptimizer.Windows.SystemInterop;
 using Xunit;
@@ -103,5 +104,23 @@ public sealed class SystemIntegrationTests
         // 只断言多源探测不抛异常（本机是否安装 LoL 不断言）。
         var install = new LoLPathProber().FindInstallPathWithCross();
         _output.WriteLine($"lol install with Cross: {install ?? "<not found>"}");
+    }
+
+    [IntegrationFact]
+    public void GameInstallationScanner_ProbesWithoutThrowing()
+    {
+        // 只断言五源扫描不抛异常且候选形状合法（本机装了什么游戏不断言）。
+        var candidates = new WindowsGameInstallationScanner().Scan();
+        Assert.All(candidates, candidate =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(candidate.Name));
+            Assert.False(string.IsNullOrWhiteSpace(candidate.Process));
+            Assert.False(string.IsNullOrWhiteSpace(candidate.Source));
+        });
+        _output.WriteLine($"game scan candidates: {candidates.Count}");
+        foreach (var candidate in candidates.Take(15))
+        {
+            _output.WriteLine($"  [{candidate.Source}] {candidate.Name} ← {candidate.Process} @ {candidate.InstallLocation}");
+        }
     }
 }

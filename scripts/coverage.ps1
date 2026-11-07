@@ -114,8 +114,15 @@ try {
 
     if (-not $SkipBuild) {
         Write-Host "==> [1/3] Build ($Configuration)" -ForegroundColor Cyan
-        dotnet build GameOptimizer.slnx -c $Configuration --nologo
-        if ($LASTEXITCODE -ne 0) { throw "build failed (exit $LASTEXITCODE)" }
+        # 按测试项目构建而不是 slnx：slnx 构建以解决方案级全局 Platform（Any CPU）压过
+        # Directory.Build.props 的 x64 改写，产物落在 bin/<tfm>/；而下一步按项目执行的
+        # dotnet test --no-build 按项目默认求值（x64）解析 bin/x64/... —— 两边路径错位时
+        # 测试宿主找不到刚构建的程序集。按测试项目构建让两者求值一致（产品程序集经
+        # ProjectReference 一并构建，App 的 XAML 编译随 App.Tests 的引用照常发生）。
+        foreach ($layer in $layers) {
+            dotnet build $layer.Project -c $Configuration --nologo
+            if ($LASTEXITCODE -ne 0) { throw "build failed: $($layer.Suite) (exit $LASTEXITCODE)" }
+        }
     }
     else {
         Write-Host '==> [1/3] Build skipped (-SkipBuild)' -ForegroundColor DarkGray

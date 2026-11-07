@@ -1,6 +1,7 @@
 using GameOptimizer.App.ViewModels;
 using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.Diagnostics;
+using GameOptimizer.Core.Discovery;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.IO;
@@ -38,6 +39,7 @@ internal sealed class AppTestHarness
     public FakeSystemHardwareInspector Hardware { get; } = new();
     public FakeLoLPathProber Prober { get; } = new();
     public FakeRunningProcessScanner Scanner { get; } = new();
+    public FakeGameInstallationScanner GameScanner { get; } = new();
 
     public GameSettingsService SettingsService { get; }
     public GamePriorityService Priorities { get; }
@@ -69,6 +71,7 @@ internal sealed class AppTestHarness
     public FakeReleaseFeed ReleaseFeed { get; } = new();
     public FakeUpdateCheckPreferences UpdateCheckPreferences { get; } = new();
     public UpdateCheckService Updates { get; }
+    public GameDiscoveryService Discovery { get; }
     public UiBusyTracker Tracker { get; } = new();
 
     /// <summary>配置导出 / 导入用例落盘的目录（一次性临时目录，不触碰 %ProgramData%）。</summary>
@@ -129,6 +132,8 @@ internal sealed class AppTestHarness
             SettingsStore, Worker, AntiCheatRefresher, AffinityRefresher, AclRepairer, Locations);
         // FEAT-10：只读更新检查（发布源为内存假件；偏好默认关）。
         Updates = new UpdateCheckService(ReleaseFeed);
+        // FEAT-16：本机游戏只读扫描（扫描源为内存假件；折算与加入列表用真实 Core 用例）。
+        Discovery = new GameDiscoveryService(GameScanner, SettingsStore);
         // FEAT-12：GUI 快照库（快照目录为一次性临时目录；快照内容来自同一批内存假件）。
         Snapshots = new StateSnapshotService(
             SettingsStore, PriorityStore, WmiManager, PowerPlans, PowerPlanAdapter, Locations, Worker);
@@ -146,8 +151,8 @@ internal sealed class AppTestHarness
             Worker, Tracker, NullLogger<AutoOptimizeViewModel>.Instance);
 
     public GamePriorityViewModel CreateGamePriorityViewModel() =>
-        new(StatusService, SettingsService, Priorities, AffinityRefresher, AntiCheatRefresher, Transfer, Worker,
-            Tracker, NullLogger<GamePriorityViewModel>.Instance);
+        new(StatusService, SettingsService, Priorities, AffinityRefresher, AntiCheatRefresher, Transfer, Discovery,
+            Worker, Tracker, NullLogger<GamePriorityViewModel>.Instance);
 
     public ToolsViewModel CreateToolsViewModel() =>
         new(CrossCleaner, Diagnostics, HealthRepair, SnapshotLibrary, Tracker, NullLogger<ToolsViewModel>.Instance);

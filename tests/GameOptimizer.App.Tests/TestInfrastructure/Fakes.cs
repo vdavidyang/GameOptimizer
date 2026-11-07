@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.Diagnostics;
+using GameOptimizer.Core.Discovery;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.IO;
@@ -702,6 +703,20 @@ internal sealed class FakeRunningProcessScanner : IRunningProcessScanner
 
     public IReadOnlyList<string> FindRunning(IEnumerable<string> processNames) =>
         processNames.Where(name => Running.Contains(name, StringComparer.OrdinalIgnoreCase)).Distinct().ToList();
+}
+
+/// <summary>内存版本机游戏扫描（FEAT-16）：只返回注入的候选，不做真实注册表 / 目录枚举。</summary>
+internal sealed class FakeGameInstallationScanner : IGameInstallationScanner
+{
+    public List<GameInstallCandidate> Found { get; } = [];
+
+    public int Calls { get; private set; }
+
+    public IReadOnlyList<GameInstallCandidate> Scan()
+    {
+        Calls++;
+        return [.. Found];
+    }
 }
 
 /// <summary>内存版机器级数据目录：默认指向一次性的临时目录（不触碰 %ProgramData%），路径可按用例覆写。</summary>

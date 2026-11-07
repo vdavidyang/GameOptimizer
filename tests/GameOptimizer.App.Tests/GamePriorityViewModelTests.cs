@@ -1,5 +1,6 @@
 using GameOptimizer.App.Tests.TestInfrastructure;
 using GameOptimizer.App.ViewModels;
+using GameOptimizer.Core.Discovery;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Settings;
@@ -848,5 +849,148 @@ public sealed class GamePriorityViewModelTests
         await reload;
         Assert.Equal(0, harness.SettingsStore.SaveCalls);
         Assert.Empty(harness.WmiManager.CreateCalls);
+    }
+
+    // ---- 本机游戏扫描（FEAT-16：只读折算 + 与预设添加同一条批量写入路径） ----
+
+    /// <summary>扫描零写入：候选与汇总提示条就绪，配置与订阅都不动；页面列表保持原样。</summary>
+    [Fact]
+    public async Task ScanLocalGames_ReturnsAddableCandidatesAndSummarizesWithoutWriting()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        harness.GameScanner.Found.AddRange(
+        [
+            new GameInstallCandidate("Counter-Strike 2", "cs2.exe", "Steam", @"C:\Steam\common\cs2"),
+            new GameInstallCandidate("Sample", "sample.exe", "Epic", @"C:\Epic\Sample"),
+        ]);
+
+        var result = await vm.ScanLocalGamesAsync();
+
+        Assert.NotNull(result);
+        Assert.True(result.Succeeded);
+        Assert.Equal(2, result.Addable.Count);
+        Assert.Contains("发现 2 项可加入的候选（来源：Steam、Epic）", vm.LastMessage);
+        // 扫描不写配置、不动订阅、不改动页面列表。
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+        Assert.Empty(harness.WmiManager.CreateCalls);
+        Assert.Equal(2, vm.Games.Count);
+    }
+
+    /// <summary>折算口径：已在列表（含反作弊）与批内重复、准入拒绝分开计数，不把拒绝说成发现。</summary>
+    [Fact]
+    public async Task ScanLocalGames_FoldsDuplicatesAlreadyListedAndRejected()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        harness.GameScanner.Found.AddRange(
+        [
+            new GameInstallCandidate("游戏一", "GAME1.EXE", "WeGame", @"C:\WeGame\游戏一"),
+            new GameInstallCandidate("反作弊进程", "sguard.exe", "Steam", @"C:\Steam\sguard"),
+            new GameInstallCandidate("重复一", "dup.exe", "Steam", @"C:\A"),
+            new GameInstallCandidate("重复二", "DUP.exe", "WeGame", @"C:\B"),
+            new GameInstallCandidate("受保护", "svchost.exe", "Steam", @"C:\C"),
+        ]);
+
+        var result = await vm.ScanLocalGamesAsync();
+
+        Assert.NotNull(result);
+        _ = Assert.Single(result.Addable);
+        Assert.Equal(["GAME1.EXE", "sguard.exe"], result.AlreadyListed.Select(candidate => candidate.Process));
+        Assert.Equal(["svchost.exe"], result.Rejected);
+        Assert.Contains("发现 1 项可加入的候选", vm.LastMessage);
+        Assert.Contains("2 项已在列表", vm.LastMessage);
+        Assert.Contains("1 项不符合加入条件（svchost.exe）", vm.LastMessage);
+    }
+
+    [Fact]
+    public async Task ScanLocalGames_NoCandidates_ReportsNotFoundWithoutDialogContent()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        var result = await vm.ScanLocalGamesAsync();
+
+        Assert.NotNull(result);
+        Assert.True(result.Succeeded);
+        Assert.Empty(result.Addable);
+        Assert.Equal("扫描完成：未发现可加入的游戏", vm.LastMessage);
+    }
+
+    [Fact]
+    public async Task ScanLocalGames_WhileBusy_IsRejectedWithoutScanning()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        harness.SettingsStore.LoadGate = new ManualResetEventSlim(false);
+
+        var reload = vm.ReloadCommand.ExecuteAsync(null);
+        try
+        {
+            Assert.True(vm.IsBusy);
+            Assert.Null(await vm.ScanLocalGamesAsync());
+            Assert.Equal(0, harness.GameScanner.Calls);
+        }
+        finally
+        {
+            harness.SettingsStore.LoadGate!.Set();
+        }
+
+        await reload;
+    }
+
+    /// <summary>确认后的加入与预设添加同一条批量用例：一次落盘 + 已开启订阅立即按新列表核对。</summary>
+    [Fact]
+    public async Task AddDiscoveredGames_WritesThroughBatchPathAndReconcilesEnabledSubscription()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        harness.GameAffinitySubscriptions.Enable(harness.SettingsService.Load().Settings.Games, AffinityCallback());
+        harness.WmiManager.CreateCalls.Clear();
+
+        var error = await vm.AddDiscoveredGamesAsync(
+            [new GameDefinition { Name = "扫描游戏", Process = "scanned.exe", Cpu = CpuPriority.High, Io = IoPriority.High }]);
+
+        Assert.Null(error);
+        Assert.Equal(1, harness.SettingsStore.SaveCalls);
+        Assert.StartsWith("扫描添加完成：新增 1 项", vm.LastMessage);
+        // 相关性订阅按新列表核对重建（与预设添加同一条收敛路径）。
+        var affinity = Assert.Single(harness.WmiManager.CreateCalls);
+        Assert.Equal(KnownIdentifiers.GameAffinityWmiFilterName, affinity.FilterName);
+        Assert.Contains("scanned.exe", affinity.Query);
+        Assert.Equal(3, vm.Games.Count);
+    }
+
+    [Fact]
+    public async Task AddDiscoveredGames_DuplicateEntry_IsSkippedLikePresets()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        var error = await vm.AddDiscoveredGamesAsync(
+            [new GameDefinition { Name = "游戏一", Process = "GAME1.EXE", Cpu = CpuPriority.High, Io = IoPriority.High }]);
+
+        Assert.Null(error);
+        Assert.Equal("扫描添加完成：已存在跳过 1 项（游戏一）", vm.LastMessage);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+        Assert.Equal(2, vm.Games.Count);
+    }
+
+    [Fact]
+    public async Task AddDiscoveredGames_EmptySelection_ReportsWithoutWriting()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+
+        var error = await vm.AddDiscoveredGamesAsync([]);
+
+        Assert.Equal("未选择任何发现的游戏", error);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
     }
 }

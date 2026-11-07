@@ -96,6 +96,7 @@ Do not hard-code red, green, or orange values for the light theme. Never communi
 - Keep field labels visible; do not use placeholder text as a label. Put validation errors next to the relevant field and explain how to fix them.
 - Give game-list columns clear headings or equivalent labels for display name, process name, priority, state, and row actions. At narrow widths, use stacked row cards rather than hiding toggles or actions.
 - Keep technical values such as process names, GUIDs, and file paths easy to identify and copy. If a value is elided, provide a way to inspect the full value.
+- Discovery candidate lists (local game scan, FEAT-16) show each candidate's source and install location, keep “addable / already listed / rejected” counts separate in the page result text, open the selection dialog only when there is something to confirm, and report “nothing found” honestly instead of inventing candidates.
 
 ### Feedback, Empty States, and Logs
 

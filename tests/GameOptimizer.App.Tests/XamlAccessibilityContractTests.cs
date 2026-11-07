@@ -109,6 +109,11 @@ public sealed class XamlAccessibilityContractTests
         "ToolsRepairCardTitle",
         "ToolsSnapshotCardTitle",
         "PrioritySettingsSummary",
+        // FEAT-16：本机游戏扫描按钮与扫描结果对话框。
+        "PriorityScanGamesButton",
+        "GameScanExplainText",
+        "GameScanToggleAllButton",
+        "GameScanCandidatesList",
     };
 
     private static readonly Lazy<IReadOnlyList<XamlFile>> XamlFiles = new(LoadXamlFiles);
