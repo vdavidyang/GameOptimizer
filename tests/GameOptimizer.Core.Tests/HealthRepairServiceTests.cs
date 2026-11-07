@@ -454,6 +454,11 @@ public sealed class HealthRepairServiceTests
                 FilterName = KnownIdentifiers.GameAffinityWmiFilterName,
                 ConsumerName = KnownIdentifiers.GameAffinityWmiConsumerName,
             },
+            GameLaunchWmi = new WmiSubscriptionState
+            {
+                FilterName = KnownIdentifiers.GameLaunchWmiFilterName,
+                ConsumerName = KnownIdentifiers.GameLaunchWmiConsumerName,
+            },
             PowerPlan = powerPlan ?? new PowerPlanStatus(),
             IfeoBackups = DiagnosticsSection<IReadOnlyList<string>>.Ok([]),
             IfeoOwnership = DiagnosticsSection<IfeoOwnershipDiagnostics>.Ok(new IfeoOwnershipDiagnostics { ConfigUsable = true }),

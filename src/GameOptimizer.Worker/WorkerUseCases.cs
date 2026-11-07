@@ -37,6 +37,10 @@ internal sealed class WorkerUseCases : IWorkerUseCases
         new GameExitPowerPlanService(new WindowsProcessController(), new PowerPlanAdapter(), new PowerPlanStateStore())
             .RestoreIfAllGamesExited(games);
 
+    public GameLaunchPowerPlanResult ActivatePowerPlanOnGameLaunch() =>
+        new GameLaunchPowerPlanService(new PowerPlanAdapter(), new PowerPlanStateStore())
+            .ActivateForGameLaunch();
+
     public WmiMigrationResult MigrateWmi(string workerPath)
     {
         var finder = new LegacyWmiSubscriptionFinder();

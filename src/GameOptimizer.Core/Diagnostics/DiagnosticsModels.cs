@@ -37,6 +37,9 @@ public sealed class DiagnosticsReport
 
     public required WmiSubscriptionState GameAffinityWmi { get; init; }
 
+    /// <summary>游戏启动自动激活电源计划订阅（FEAT-13，默认关）：三要素状态与按当前配置的内容归属。</summary>
+    public required WmiSubscriptionState GameLaunchWmi { get; init; }
+
     public required PowerPlanStatus PowerPlan { get; init; }
 
     /// <summary>本工具记录过 IFEO 快照的进程名（IFEO 备份完整性面）。</summary>

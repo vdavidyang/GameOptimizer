@@ -106,6 +106,36 @@ public sealed class EventsViewModelTests
         Assert.Equal(["SGuard", "游戏一"], launch.Items.Select(e => e.Target));
     }
 
+    /// <summary>FEAT-13：启动激活回调按回调整体呈现，"成功"映射为"已激活"（与退出还原的"已还原"分开）。</summary>
+    [Fact]
+    public async Task Refresh_ActivatePowerPlanEntry_ShowsCallbackWideRowWithActivatedResult()
+    {
+        var harness = new AppTestHarness();
+        var events = new FakeOptimizationEventLog();
+        events.Events.Add(Entry("activate-power-plan", string.Empty, 0, OperationStatus.Succeeded));
+        var vm = harness.CreateEventsViewModel(events, new FakeGameDataLocations());
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        var session = Assert.Single(vm.Sessions);
+        var item = Assert.Single(session.Items);
+        Assert.Equal("游戏启动激活", item.Operation);
+        Assert.Equal("已激活", item.Result);
+    }
+
+    [Fact]
+    public async Task Refresh_ActivatePowerPlanSkippedEntry_ShowsSkippedResult()
+    {
+        var harness = new AppTestHarness();
+        var events = new FakeOptimizationEventLog();
+        events.Events.Add(Entry("activate-power-plan", string.Empty, 0, OperationStatus.Skipped));
+        var vm = harness.CreateEventsViewModel(events, new FakeGameDataLocations());
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.Equal("跳过", Assert.Single(Assert.Single(vm.Sessions).Items).Result);
+    }
+
     [Fact]
     public async Task Refresh_WithinOneSessionPutsRowsNewestFirstAndListsTargetsInTheSummary()
     {

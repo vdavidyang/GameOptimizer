@@ -49,6 +49,9 @@ public sealed class DiagnosticsServiceTests
         Assert.Equal(WmiSubscriptionCompleteness.Complete, report.AntiCheatWmi.ContentCompleteness);
         Assert.True(report.GameAffinityWmi.IsComplete);
         Assert.Equal(WmiSubscriptionCompleteness.Complete, report.GameAffinityWmi.ContentCompleteness);
+        // FEAT-13：启动激活订阅在同一份报告中呈现，内容归属与另两条同一套归类。
+        Assert.True(report.GameLaunchWmi.IsComplete);
+        Assert.Equal(WmiSubscriptionCompleteness.Complete, report.GameLaunchWmi.ContentCompleteness);
         Assert.True(report.PowerPlan.Exists && report.PowerPlan.IsActive == true);
         Assert.True(report.IfeoBackups.QuerySucceeded);
         Assert.Equal(["game1.exe"], report.IfeoBackups.Value);
@@ -437,14 +440,17 @@ public sealed class DiagnosticsServiceTests
             return inspector;
         }
 
-        /// <summary>两条订阅的内容都与当前配置期望一致（健康现场）。</summary>
+        /// <summary>三条订阅的内容都与当前配置期望一致（健康现场；启动激活订阅默认关、开启时同形核对）。</summary>
         public static FakeWmiInspector Matching(FakeSettingsStore settings, string workerPath) => With(
             (KnownIdentifiers.AntiCheatWmiFilterName,
                 (AntiCheatSubscriptionService.BuildQuery(settings.Result.Settings.AntiCheat),
                  WorkerCallbackCommand.Create(workerPath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat).CommandLine)),
             (KnownIdentifiers.GameAffinityWmiFilterName,
                 (GameAffinitySubscriptionService.BuildQuery(settings.Result.Settings.Games),
-                 WorkerCallbackCommand.Create(workerPath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity).CommandLine)));
+                 WorkerCallbackCommand.Create(workerPath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity).CommandLine)),
+            (KnownIdentifiers.GameLaunchWmiFilterName,
+                (GameLaunchSubscriptionService.BuildQuery(settings.Result.Settings.Games),
+                 WorkerCallbackCommand.Create(workerPath, KnownIdentifiers.WorkerCommandActivatePowerPlan).CommandLine)));
 
         public WmiSubscriptionState Inspect(string filterName, string consumerName)
         {

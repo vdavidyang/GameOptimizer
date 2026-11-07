@@ -115,7 +115,27 @@
                 </Grid>
             </Border>
 
-            <!-- 场景配置档（FEAT-11）：把游戏列表与上面四个开关一起记住，一键在"游戏 / 日常"之间切换 -->
+            <!-- 游戏启动自动激活电源计划（FEAT-13）：与退出还原开关成对展示，默认关；开启后才存在创建事件订阅 -->
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="2">
+                        <TextBlock Text="游戏启动自动激活电源计划" Style="{StaticResource AppCardTitleStyle}" TextWrapping="Wrap"
+                                   AutomationProperties.AutomationId="GameLaunchCardTitle" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.GameLaunchOn, Mode=OneWay}"
+                                  IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
+                                  OnContent="已开启" OffContent="未开启" Margin="0,-8,0,-8"
+                                  AutomationProperties.AutomationId="GameLaunchToggle"
+                                  AutomationProperties.Name="游戏启动自动激活电源计划"
+                                  Toggled="OnGameLaunchToggled" />
+                </Grid>
+            </Border>
+
+            <!-- 场景配置档（FEAT-11）：把游戏列表与上面各开关一起记住，一键在"游戏 / 日常"之间切换 -->
             <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <StackPanel Spacing="10">
                     <TextBlock Text="场景配置档" Style="{StaticResource AppCardTitleStyle}" />

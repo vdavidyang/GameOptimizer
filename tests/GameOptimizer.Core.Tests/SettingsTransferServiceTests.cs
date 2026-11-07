@@ -37,6 +37,7 @@ public sealed class SettingsTransferServiceTests : IDisposable
             new AntiCheatSubscriptionRefresher(_wmi),
             new GameAffinitySubscriptionRefresher(_wmi),
             new GameExitSubscriptionRefresher(_wmi),
+            new GameLaunchSubscriptionRefresher(_wmi),
             new WorkerInstallation(WorkerExePath));
     }
 
@@ -521,6 +522,7 @@ public sealed class SettingsTransferServiceTests : IDisposable
             new AntiCheatSubscriptionRefresher(_wmi),
             new GameAffinitySubscriptionRefresher(_wmi),
             new GameExitSubscriptionRefresher(_wmi),
+            new GameLaunchSubscriptionRefresher(_wmi),
             new WorkerInstallation(WorkerExePath));
         var preview = service.PreviewImport(_importPath);
 
@@ -587,9 +589,9 @@ public sealed class SettingsTransferServiceTests : IDisposable
 
         var result = _service.ApplyImport(preview);
 
-        // 配置已写入且不回滚；三类订阅核对失败如实记备注（下次启动的既有核对会再次收敛）。
+        // 配置已写入且不回滚；四条订阅核对失败如实记备注（下次启动的既有核对会再次收敛）。
         Assert.True(result.Performed);
-        Assert.Equal(3, result.Notes.Count);
+        Assert.Equal(4, result.Notes.Count);
         Assert.All(result.Notes, note => Assert.Contains("核对", note));
         Assert.Empty(_wmi.CreateCalls);
         Assert.Contains(_store.Load().Settings.Games, g => g.Process == "new.exe");

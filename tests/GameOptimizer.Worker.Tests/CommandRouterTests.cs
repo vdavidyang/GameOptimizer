@@ -18,8 +18,9 @@ namespace GameOptimizer.Worker.Tests;
 
 /// <summary>
 /// WORKER-01：Worker 命令路由与退出码矩阵（确定性，不触碰 WMI / 注册表 / powercfg / 真实进程）。
-/// 锁定：① 0 / 1 / 2 的取值与参数约定（七个固定命令只接受命令本身；快照三命令按各自定义接受
-/// 路径与开关）；② 七命令 × 关键分支的折算；③ 三个 WMI 回调命令对"结构性拒绝"的对称语义；
+/// 锁定：① 0 / 1 / 2 的取值与参数约定（八个固定命令只接受命令本身；快照三命令按各自定义接受
+/// 路径与开关）；② 八命令 × 关键分支的折算；③ 四个 WMI 回调命令的对称语义（两个优化回调对
+/// "结构性拒绝"同折算，两个电源计划回调按跳过 = 完成 / 失败 → 1）；
 /// ④ 快照三命令（FEAT-06）的参数解析与退出码（verify-state 发现差异 → 1）。失败留痕的日志契约
 /// 经 <see cref="CollectingLogger"/> 同批钉住。
 /// </summary>
@@ -31,6 +32,7 @@ public sealed class CommandRouterTests
     private const string AntiCheatCommand = "optimize-anticheat";
     private const string GameAffinityCommand = "optimize-game-affinity";
     private const string RestorePowerPlanCommand = "restore-power-plan";
+    private const string ActivatePowerPlanCommand = "activate-power-plan";
     private const string MigrateCommand = "migrate-wmi";
     private const string UninstallCommand = "uninstall";
     private const string ExportStateCommand = "export-state";
@@ -69,6 +71,7 @@ public sealed class CommandRouterTests
         Assert.Equal(KnownIdentifiers.WorkerCommandOptimizeAntiCheat, AntiCheatCommand);
         Assert.Equal(KnownIdentifiers.WorkerCommandOptimizeGameAffinity, GameAffinityCommand);
         Assert.Equal(KnownIdentifiers.WorkerCommandRestorePowerPlan, RestorePowerPlanCommand);
+        Assert.Equal(KnownIdentifiers.WorkerCommandActivatePowerPlan, ActivatePowerPlanCommand);
     }
 
     [Theory]
@@ -77,6 +80,7 @@ public sealed class CommandRouterTests
     [InlineData(AntiCheatCommand)]
     [InlineData(GameAffinityCommand)]
     [InlineData(RestorePowerPlanCommand)]
+    [InlineData(ActivatePowerPlanCommand)]
     [InlineData(MigrateCommand)]
     [InlineData(UninstallCommand)]
     public void Run_AllowedCommands_AreRouted(string command)
@@ -523,6 +527,120 @@ public sealed class CommandRouterTests
 
         var entry = Assert.Single(events.Appended);
         Assert.Equal(RestorePowerPlanCommand, entry.Operation);
+        Assert.Equal(OperationStatus.Failed, entry.Status);
+    }
+
+    // ---- FEAT-13：游戏启动自动激活电源计划 ----
+
+    /// <summary>启动激活回调不需要游戏列表：订阅 WQL 已限定触发进程，用例按固定 GUID 判定方案。</summary>
+    [Fact]
+    public void Run_ActivatePowerPlan_DoesNotConsumeGameList()
+    {
+        var useCases = new FakeWorkerUseCases();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(useCases, ActivatePowerPlanCommand));
+
+        Assert.Equal(
+            [nameof(FakeWorkerUseCases.LoadSettings), nameof(FakeWorkerUseCases.ActivatePowerPlanOnGameLaunch)],
+            useCases.Calls);
+        Assert.Null(useCases.ReceivedGames);
+        Assert.Null(useCases.ReceivedRestoreGames);
+    }
+
+    /// <summary>
+    /// 启动激活只有"已激活 / 确认无需处理"是成功；查询失败与激活失败 → 1
+    /// （跳过 = 确认无事可做：方案不存在、已是活动方案都是零写入常态）。
+    /// </summary>
+    [Theory]
+    [InlineData(GameLaunchPowerPlanOutcome.Activated, 0, OperationStatus.Succeeded)]
+    [InlineData(GameLaunchPowerPlanOutcome.SkippedPlanMissing, 0, OperationStatus.Skipped)]
+    [InlineData(GameLaunchPowerPlanOutcome.SkippedPlanAlreadyActive, 0, OperationStatus.Skipped)]
+    [InlineData(GameLaunchPowerPlanOutcome.Failed, 1, OperationStatus.Failed)]
+    public void ActivatePowerPlan_OutcomeMapsToExitCodeAndEvent(
+        GameLaunchPowerPlanOutcome outcome, int expectedExit, OperationStatus expectedStatus)
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            ActivatePowerPlanResult = new GameLaunchPowerPlanResult(outcome, "注入的结局"),
+        };
+        var events = new FakeOptimizationEventLog();
+
+        Assert.Equal(expectedExit, Run(new CollectingLogger(), useCases, events, ActivatePowerPlanCommand));
+
+        var entry = Assert.Single(events.Appended);
+        Assert.Equal(ActivatePowerPlanCommand, entry.Operation);
+        Assert.Equal(string.Empty, entry.Target);
+        Assert.Equal(0, entry.ProcessId);
+        Assert.Equal(expectedStatus, entry.Status);
+    }
+
+    [Fact]
+    public void ActivatePowerPlan_FailureIsLoggedAsError()
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            ActivatePowerPlanResult = new(
+                GameLaunchPowerPlanOutcome.Failed,
+                "激活游戏电源计划失败：注入的 setactive 失败；保持现状"),
+        };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Failure, Run(logger, useCases, ActivatePowerPlanCommand));
+
+        Assert.True(logger.Has(LogLevel.Error,
+            "游戏启动激活失败[Failed]：激活游戏电源计划失败：注入的 setactive 失败；保持现状"),
+            string.Join(" | ", logger.Entries));
+    }
+
+    [Fact]
+    public void ActivatePowerPlan_WarningsAreLoggedWithoutChangingOutcome()
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            ActivatePowerPlanResult = new(
+                GameLaunchPowerPlanOutcome.Activated,
+                "已激活游戏专用电源计划（原方案 11111111-2222-3333-4444-555555555555 已记录）",
+                KnownIdentifiers.GamePowerPlanGuid,
+                ["记录原活动方案失败：注入失败（游戏退出还原将回退内置“平衡”方案）"]),
+        };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, ActivatePowerPlanCommand));
+
+        Assert.True(logger.Has(LogLevel.Warning,
+            "游戏启动激活警告：记录原活动方案失败：注入失败（游戏退出还原将回退内置“平衡”方案）"),
+            string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information,
+            "游戏启动激活完成[Activated]：已激活游戏专用电源计划（原方案 11111111-2222-3333-4444-555555555555 已记录）"),
+            string.Join(" | ", logger.Entries));
+    }
+
+    /// <summary>CFG-01：配置不可用时启动激活同样不调用用例、不触碰电源方案，如实失败并记一条回调整体失败事件。</summary>
+    [Fact]
+    public void ActivatePowerPlan_UnusableSettings_FailsWithoutTouchingPowerPlan()
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            SettingsResult = new SettingsLoadResult
+            {
+                Settings = FakeWorkerUseCases.SampleSettings,
+                Source = SettingsSource.Defaults,
+                Outcome = SettingsLoadOutcome.Corrupt,
+                FallbackReason = "注入的配置损坏",
+            },
+        };
+        var events = new FakeOptimizationEventLog();
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Failure, Run(logger, useCases, events, ActivatePowerPlanCommand));
+
+        Assert.Equal([nameof(FakeWorkerUseCases.LoadSettings)], useCases.Calls);
+        Assert.True(
+            logger.Has(LogLevel.Error, "游戏启动激活未执行：配置不可作为系统写入依据（配置损坏：注入的配置损坏）"),
+            string.Join(" | ", logger.Entries));
+
+        var entry = Assert.Single(events.Appended);
+        Assert.Equal(ActivatePowerPlanCommand, entry.Operation);
         Assert.Equal(OperationStatus.Failed, entry.Status);
     }
 

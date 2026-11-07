@@ -17,9 +17,9 @@ namespace GameOptimizer.Worker;
 /// <see cref="SelfCheckReportLogger"/>。
 /// 多参 / 无参 / 未知命令 → <see cref="WorkerExitCodes.Usage"/>；命令语义经 Core 用例执行，
 /// 用例如实失败 → <see cref="WorkerExitCodes.Failure"/>；流程完成 → <see cref="WorkerExitCodes.Success"/>。
-/// 三个 WMI 回调命令共用同一配置门禁（CFG-01 配置不可读 → 1，且不触碰系统），其中两个优化回调
+/// 四个 WMI 回调命令共用同一配置门禁（CFG-01 配置不可读 → 1，且不触碰系统），其中两个优化回调
 /// 共用同一结果折算（结构性拒绝 → 1；单进程失败逐条记录但流程完成 → 0，即回调与进程启动的天然竞态常态），
-/// 退出还原回调按 <see cref="GameExitPowerPlanResult.Succeeded"/> 折算（跳过 = 确认无事可做 → 0）。
+/// 退出还原 / 启动激活回调按各自结果的 <c>Succeeded</c> 折算（跳过 = 确认无事可做 → 0）。
 /// <c>verify-state</c> 是核对不是修复：发现差异退出 1（供脚本判定），用法错误仍是 2。
 /// </summary>
 internal sealed class CommandRouter
@@ -31,6 +31,7 @@ internal sealed class CommandRouter
         KnownIdentifiers.WorkerCommandOptimizeAntiCheat,
         KnownIdentifiers.WorkerCommandOptimizeGameAffinity,
         KnownIdentifiers.WorkerCommandRestorePowerPlan,
+        KnownIdentifiers.WorkerCommandActivatePowerPlan,
         WorkerCommands.MigrateWmi,
         WorkerCommands.Uninstall,
         WorkerCommands.ExportState,
@@ -53,6 +54,9 @@ internal sealed class CommandRouter
 
         public static readonly CallbackKind RestorePowerPlan =
             new("游戏退出还原", KnownIdentifiers.WorkerCommandRestorePowerPlan);
+
+        public static readonly CallbackKind ActivatePowerPlan =
+            new("游戏启动激活", KnownIdentifiers.WorkerCommandActivatePowerPlan);
     }
 
     private readonly ILogger _logger;
@@ -88,6 +92,8 @@ internal sealed class CommandRouter
                 KnownIdentifiers.WorkerCommandOptimizeGameAffinity, args, () => RunCallback(CallbackKind.GameAffinity)),
             [KnownIdentifiers.WorkerCommandRestorePowerPlan] = args => RunFixedCommand(
                 KnownIdentifiers.WorkerCommandRestorePowerPlan, args, () => RunCallback(CallbackKind.RestorePowerPlan)),
+            [KnownIdentifiers.WorkerCommandActivatePowerPlan] = args => RunFixedCommand(
+                KnownIdentifiers.WorkerCommandActivatePowerPlan, args, () => RunCallback(CallbackKind.ActivatePowerPlan)),
             [WorkerCommands.MigrateWmi] = args => RunFixedCommand(WorkerCommands.MigrateWmi, args, RunMigrateWmi),
             [WorkerCommands.Uninstall] = args => RunFixedCommand(WorkerCommands.Uninstall, args, RunUninstall),
             [WorkerCommands.ExportState] = snapshots.RunExport,
@@ -195,9 +201,14 @@ internal sealed class CommandRouter
             return RunOptimization(kind, _useCases.OptimizeAntiCheat(load.Settings.AntiCheat));
         }
 
-        return kind == CallbackKind.GameAffinity
-            ? RunOptimization(kind, _useCases.OptimizeGameAffinity(load.Settings.Games))
-            : RunPowerPlanRestore(kind, load.Settings.Games);
+        if (kind == CallbackKind.GameAffinity)
+        {
+            return RunOptimization(kind, _useCases.OptimizeGameAffinity(load.Settings.Games));
+        }
+
+        return kind == CallbackKind.RestorePowerPlan
+            ? RunPowerPlanRestore(kind, load.Settings.Games)
+            : RunPowerPlanActivation(kind);
     }
 
     /// <summary>
@@ -235,6 +246,47 @@ internal sealed class CommandRouter
                 GameExitPowerPlanOutcome.Failed => OperationStatus.Failed,
                 GameExitPowerPlanOutcome.Restored or GameExitPowerPlanOutcome.RestoredBalanced
                     => OperationStatus.Succeeded,
+                _ => OperationStatus.Skipped,
+            })]);
+
+        return result.Succeeded ? WorkerExitCodes.Success : WorkerExitCodes.Failure;
+    }
+
+    /// <summary>
+    /// 游戏启动激活回调的结算（FEAT-13）：Core 用例已完成"方案存在 + 当前不是游戏方案"的安全判定，
+    /// 这里只做留痕与退出码折算 —— 激活成功 / 确认无需处理 → 0，查询失败或激活失败 → 1。
+    /// 逐条警告（原方案记录失败等）如实写入日志，事件记录只留结构化结局。
+    /// 激活失败不重试、不阻塞游戏：下一次启动事件重新收敛（FEAT-13 定案）。
+    /// </summary>
+    private int RunPowerPlanActivation(CallbackKind kind)
+    {
+        var result = _useCases.ActivatePowerPlanOnGameLaunch();
+
+        foreach (var warning in result.WarningList)
+        {
+            _logger.LogWarning("{Operation}警告：{Warning}", kind.LogOperation, warning);
+        }
+
+        if (result.Succeeded)
+        {
+            _logger.LogInformation("{Operation}完成[{Outcome}]：{Message}",
+                kind.LogOperation, result.Outcome, result.Message);
+        }
+        else
+        {
+            _logger.LogError("{Operation}失败[{Outcome}]：{Message}",
+                kind.LogOperation, result.Outcome, result.Message);
+        }
+
+        AppendEvents([new OptimizationEvent(
+            DateTimeOffset.Now,
+            kind.EventOperation,
+            string.Empty,
+            0,
+            result.Outcome switch
+            {
+                GameLaunchPowerPlanOutcome.Failed => OperationStatus.Failed,
+                GameLaunchPowerPlanOutcome.Activated => OperationStatus.Succeeded,
                 _ => OperationStatus.Skipped,
             })]);
 

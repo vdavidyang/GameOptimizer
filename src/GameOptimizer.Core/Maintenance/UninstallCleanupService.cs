@@ -14,12 +14,12 @@ public sealed record UninstallResult(bool Succeeded, IReadOnlyList<UninstallStep
 /// <summary>
 /// 卸载清理用例（P4，计划 §3 P4"卸载时精确移除本工具创建的 WMI 对象；按明确的卸载策略处理 IFEO 与电源计划"）。
 /// 卸载策略（明确定义）：
-/// - WMI：三条稳定命名订阅始终精确移除 —— 回调指向将被卸载删除的 Worker，残留即永久断链；
+/// - WMI：四条稳定命名订阅始终精确移除 —— 回调指向将被卸载删除的 Worker，残留即永久断链；
 /// - IFEO：枚举本工具的备份记录，逐进程恢复原始值/类型并清除备份（系统回到安装前状态）；
 /// - 电源计划：删除游戏专用方案并优先恢复记录的原活动方案（PowerPlanService.Remove）；
 /// - 用户数据（games.json、日志）不在本用例处理范围 —— 由安装程序按用户选择保留或删除。
 /// 全部步骤幂等：对象不存在视为成功。
-/// **收尾校验（INS-01）**：移除之后再读一次现网状态，确认三条订阅都不存在；残留或查询失败即
+/// **收尾校验（INS-01）**：移除之后再读一次现网状态，确认四条订阅都不存在；残留或查询失败即
 /// 整体失败 —— 安装器据此保留 Worker，不让"回调指向已删除的程序"这种永久断链被当成卸载成功。
 /// </summary>
 public sealed class UninstallCleanupService
@@ -35,12 +35,13 @@ public sealed class UninstallCleanupService
         _powerPlan = powerPlan;
     }
 
-    /// <summary>本工具拥有的三条订阅（呈现名 + filter / consumer 精确名称）；移除与收尾校验共用这一份清单。</summary>
+    /// <summary>本工具拥有的四条订阅（呈现名 + filter / consumer 精确名称）；移除与收尾校验共用这一份清单。</summary>
     private static readonly (string Label, string FilterName, string ConsumerName)[] OwnedSubscriptions =
     [
         ("反作弊自动优化", KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName),
         ("游戏 CPU 相关性", KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName),
         ("游戏退出还原电源计划", KnownIdentifiers.GameExitWmiFilterName, KnownIdentifiers.GameExitWmiConsumerName),
+        ("游戏启动激活电源计划", KnownIdentifiers.GameLaunchWmiFilterName, KnownIdentifiers.GameLaunchWmiConsumerName),
     ];
 
     public UninstallResult Run()
@@ -71,7 +72,7 @@ public sealed class UninstallCleanupService
     /// </summary>
     private UninstallStepResult VerifySubscriptionsRemoved()
     {
-        const string Step = "校验三条 WMI 订阅已移除";
+        const string Step = "校验四条 WMI 订阅已移除";
         var problems = new List<string>();
 
         foreach (var (label, filterName, consumerName) in OwnedSubscriptions)
@@ -88,7 +89,7 @@ public sealed class UninstallCleanupService
         }
 
         return problems.Count == 0
-            ? new UninstallStepResult(Step, true, "三条订阅均不存在")
+            ? new UninstallStepResult(Step, true, "四条订阅均不存在")
             : new UninstallStepResult(Step, false, string.Join("；", problems));
     }
 

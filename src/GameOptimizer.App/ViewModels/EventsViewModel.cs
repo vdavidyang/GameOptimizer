@@ -149,14 +149,17 @@ public partial class EventsViewModel : ObservableObject
         KnownIdentifiers.WorkerCommandOptimizeAntiCheat => "反作弊优化",
         KnownIdentifiers.WorkerCommandOptimizeGameAffinity => "游戏相关性",
         KnownIdentifiers.WorkerCommandRestorePowerPlan => "游戏退出还原",
+        KnownIdentifiers.WorkerCommandActivatePowerPlan => "游戏启动激活",
         _ => operation,
     };
 
-    /// <summary>退出还原的"成功"是"已还原电源方案"，与优化回调的"已应用"分开呈现（FEAT-08）。</summary>
+    /// <summary>退出还原的"成功"是"已还原电源方案"，与优化回调的"已应用"分开呈现（FEAT-08）；
+    /// 启动激活的"成功"同形呈现为"已激活"（FEAT-13）。</summary>
     private static string DescribeResult(OptimizationEvent entry) =>
-        entry.Operation == KnownIdentifiers.WorkerCommandRestorePowerPlan
-            && entry.Status == OperationStatus.Succeeded
-            ? "已还原"
+        entry.Status == OperationStatus.Succeeded
+            && entry.Operation is KnownIdentifiers.WorkerCommandRestorePowerPlan
+                or KnownIdentifiers.WorkerCommandActivatePowerPlan
+            ? entry.Operation == KnownIdentifiers.WorkerCommandRestorePowerPlan ? "已还原" : "已激活"
             : DescribeStatus(entry.Status);
 
     private string DescribeProcessId(int processId) => processId <= 0

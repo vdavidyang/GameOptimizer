@@ -9,10 +9,10 @@ namespace GameOptimizer.Core.Profiles;
 /// <summary>
 /// 场景配置档用例（FEAT-11）：把"游戏 / 日常模式"这类命名配置档保存下来并一键切换。
 /// <para>档案是 <c>games.json</c> 之上的薄层，**不新增任何第三种写语义**：切换依次经
-/// 既有的机器级配置原子保存、三条订阅的既有开关路径（<c>Enable</c> 幂等重建 / <c>Disable</c> 精确移除）、
+/// 既有的机器级配置原子保存、各条订阅的既有开关路径（<c>Enable</c> 幂等重建 / <c>Disable</c> 精确移除）、
 /// 电源计划的既有创建 / 删除路径（PWR-01）与自动优化页开关完全同源。切换后已开启订阅的内容
 /// 也因此在同一步里按新列表收敛（WMI-01 事务 + WMI-02 分派），不另设核对逻辑。</para>
-/// <para>可回退性先于写入：切换前先把当前机器状态（配置 + 四个开关）保存为"上一档"，并对
+/// <para>可回退性先于写入：切换前先把当前机器状态（配置 + 各开关）保存为"上一档"，并对
 /// <c>games.json</c> 备份为 <c>games.json.Profile-&lt;时间戳&gt;.bak</c>；任何一步准备失败都**不开始切换**。
 /// 开始之后各步骤互不阻断，失败如实计入逐步骤结局——界面据此呈现"半切换"并提供重试
 /// （重试即再调一次 <see cref="SwitchTo"/>，各步骤幂等），不做静默回滚。</para>
@@ -27,6 +27,7 @@ public sealed class ScenarioProfileService
     private const string StepAntiCheat = "反作弊自动优化订阅";
     private const string StepGameAffinity = "游戏相关性自动优化订阅";
     private const string StepGameExit = "游戏退出还原订阅";
+    private const string StepGameLaunch = "游戏启动激活订阅";
     private const string StepPowerPlan = "游戏专用电源计划";
     private const string StepActiveProfile = "当前档标记";
 
@@ -35,6 +36,7 @@ public sealed class ScenarioProfileService
     private readonly AntiCheatSubscriptionService _antiCheatSubscriptions;
     private readonly GameAffinitySubscriptionService _gameAffinitySubscriptions;
     private readonly GameExitSubscriptionService _gameExitSubscriptions;
+    private readonly GameLaunchSubscriptionService _gameLaunchSubscriptions;
     private readonly PowerPlanService _powerPlans;
     private readonly WorkerInstallation _worker;
 
@@ -44,6 +46,7 @@ public sealed class ScenarioProfileService
         AntiCheatSubscriptionService antiCheatSubscriptions,
         GameAffinitySubscriptionService gameAffinitySubscriptions,
         GameExitSubscriptionService gameExitSubscriptions,
+        GameLaunchSubscriptionService gameLaunchSubscriptions,
         PowerPlanService powerPlans,
         WorkerInstallation worker)
     {
@@ -52,6 +55,7 @@ public sealed class ScenarioProfileService
         _antiCheatSubscriptions = antiCheatSubscriptions;
         _gameAffinitySubscriptions = gameAffinitySubscriptions;
         _gameExitSubscriptions = gameExitSubscriptions;
+        _gameLaunchSubscriptions = gameLaunchSubscriptions;
         _powerPlans = powerPlans;
         _worker = worker;
     }
@@ -60,7 +64,7 @@ public sealed class ScenarioProfileService
     public ScenarioProfileLoadResult List() => _store.Load();
 
     /// <summary>
-    /// 把**当前机器状态**保存为一个新的命名档案：机器级配置（可应用时）＋ 三条订阅的现网结构
+    /// 把**当前机器状态**保存为一个新的命名档案：机器级配置（可应用时）＋ 各订阅的现网结构
     /// ＋ 游戏电源计划的存在性。读取当前状态失败时不写盘（不保存一份猜出来的快照）。
     /// 保存成功后该档案即记为当前档。
     /// </summary>
@@ -248,6 +252,7 @@ public sealed class ScenarioProfileService
         steps.Add(RunStep(StepAntiCheat, () => ApplyAntiCheatSubscription(target)));
         steps.Add(RunStep(StepGameAffinity, () => ApplyGameAffinitySubscription(target)));
         steps.Add(RunStep(StepGameExit, () => ApplyGameExitSubscription(target)));
+        steps.Add(RunStep(StepGameLaunch, () => ApplyGameLaunchSubscription(target)));
         steps.Add(RunStep(StepPowerPlan, () => ApplyPowerPlan(target)));
 
         if (!steps.Any(step => step.Status.IsFailure()))
@@ -344,6 +349,24 @@ public sealed class ScenarioProfileService
                 : OperationItemResult.Failure(StepGameExit, result.Error ?? "开启订阅失败");
     }
 
+    /// <summary>游戏启动激活订阅（FEAT-13，默认关）：与其余订阅同一份开关语义，开关互相独立。</summary>
+    private OperationItemResult ApplyGameLaunchSubscription(ScenarioProfile target)
+    {
+        if (!target.Switches.GameLaunchSubscription)
+        {
+            return ToItem(StepGameLaunch, "已按配置档关闭", _gameLaunchSubscriptions.Disable());
+        }
+
+        var result = _gameLaunchSubscriptions.Enable(
+            target.Settings.Games,
+            Callback(KnownIdentifiers.WorkerCommandActivatePowerPlan));
+        return result.RequiresDisable
+            ? ToEmptyTargetItem(StepGameLaunch, "游戏列表", result, _gameLaunchSubscriptions.Disable())
+            : result.Succeeded
+                ? OperationItemResult.Success(StepGameLaunch, "已按配置档开启")
+                : OperationItemResult.Failure(StepGameLaunch, result.Error ?? "开启订阅失败");
+    }
+
     /// <summary>电源计划：档案开启 → 既有创建 / 激活（已存在则幂等更新）；关闭 → 既有删除并恢复原方案。</summary>
     private OperationItemResult ApplyPowerPlan(ScenarioProfile target)
     {
@@ -395,6 +418,12 @@ public sealed class ScenarioProfileService
                 return new CaptureResult(null, null, $"无法确认游戏退出还原订阅状态：{gameExit.Error}");
             }
 
+            var gameLaunch = _gameLaunchSubscriptions.Inspect();
+            if (!gameLaunch.QuerySucceeded)
+            {
+                return new CaptureResult(null, null, $"无法确认游戏启动激活订阅状态：{gameLaunch.Error}");
+            }
+
             var powerPlan = _powerPlans.InspectExistence();
             if (!powerPlan.Succeeded)
             {
@@ -408,6 +437,7 @@ public sealed class ScenarioProfileService
                     AntiCheatSubscription = antiCheat.IsComplete,
                     GameAffinitySubscription = affinity.IsComplete,
                     GameExitSubscription = gameExit.IsComplete,
+                    GameLaunchSubscription = gameLaunch.IsComplete,
                     PowerPlan = powerPlan.Exists,
                 },
                 null);

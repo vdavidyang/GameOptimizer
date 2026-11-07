@@ -60,6 +60,7 @@ public partial class StatusViewModel : ObservableObject
     [
         new() { Title = "反作弊进程自动优化" },
         new() { Title = "游戏进程 CPU 相关性" },
+        new() { Title = "游戏启动自动激活电源计划" },
         new() { Title = "游戏专用电源计划" },
         new() { Title = "供电状态" },
         new() { Title = "处理器拓扑能力" },
@@ -83,8 +84,8 @@ public partial class StatusViewModel : ObservableObject
             // 系统查询是同步调用，放到线程池避免阻塞 UI 线程。
             var status = await Task.Run(() => _statusService.GetStatus(new StatusRequest { IncludeGamePriorities = true }));
             ApplyStatus(status);
-            _logger.LogInformation("状态刷新完成：反作弊订阅 {AntiCheat}，相关性订阅 {Affinity}，电源计划 {PowerPlan}，游戏 {Games} 项",
-                status.AntiCheatWmi.IsComplete, status.GameAffinityWmi.IsComplete, status.PowerPlan.Exists, status.GameListCount);
+            _logger.LogInformation("状态刷新完成：反作弊订阅 {AntiCheat}，相关性订阅 {Affinity}，启动激活订阅 {GameLaunch}，电源计划 {PowerPlan}，游戏 {Games} 项",
+                status.AntiCheatWmi.IsComplete, status.GameAffinityWmi.IsComplete, status.GameLaunchWmi.IsComplete, status.PowerPlan.Exists, status.GameListCount);
         }
         catch (Exception ex)
         {
@@ -111,7 +112,13 @@ public partial class StatusViewModel : ObservableObject
         affinity.StateText = MapText(status.GameAffinityWmi);
         affinity.DetailText = DescribeWmiDetail(status.GameAffinityWmi);
 
-        var powerPlan = Items[2];
+        // FEAT-13：启动激活订阅（默认关、独立生命周期），呈现与另两条订阅同一套口径。
+        var gameLaunch = Items[2];
+        gameLaunch.StateLevel = MapLevel(status.GameLaunchWmi);
+        gameLaunch.StateText = MapText(status.GameLaunchWmi);
+        gameLaunch.DetailText = DescribeWmiDetail(status.GameLaunchWmi);
+
+        var powerPlan = Items[3];
         if (!status.PowerPlan.QuerySucceeded)
         {
             powerPlan.StateLevel = "Error";
@@ -127,7 +134,7 @@ public partial class StatusViewModel : ObservableObject
             powerPlan.DetailText = ViewModelText.PowerPlanNotes(status.PowerPlan);
         }
 
-        var powerSupply = Items[3];
+        var powerSupply = Items[4];
         if (!status.PowerSupply.QuerySucceeded)
         {
             powerSupply.StateLevel = "Error";
@@ -151,7 +158,7 @@ public partial class StatusViewModel : ObservableObject
 
         powerSupply.DetailText = ViewModelText.PowerSupplyDetail(status.PowerSupply);
 
-        var topology = Items[4];
+        var topology = Items[5];
         if (!status.Topology.QuerySucceeded)
         {
             topology.StateLevel = "Error";

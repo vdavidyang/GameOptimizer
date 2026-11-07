@@ -10,8 +10,8 @@ using Xunit;
 namespace GameOptimizer.App.Tests;
 
 /// <summary>
-/// 状态页读取回归（TEST-02 / PWR-04）：五张状态卡（反作弊订阅 / 相关性订阅 / 电源计划 /
-/// 供电状态 / 处理器拓扑）的分档文本、游戏列表与设置来源汇总、查询失败的隔离呈现，
+/// 状态页读取回归（TEST-02 / PWR-04）：六张状态卡（反作弊订阅 / 相关性订阅 / 启动激活订阅 /
+/// 电源计划 / 供电状态 / 处理器拓扑）的分档文本、游戏列表与设置来源汇总、查询失败的隔离呈现，
 /// 以及刷新命令的忙碌门控。
 /// </summary>
 public sealed class StatusViewModelTests
@@ -25,7 +25,7 @@ public sealed class StatusViewModelTests
         var harness = new AppTestHarness();
         var vm = harness.CreateStatusViewModel();
 
-        Assert.Equal(5, vm.Items.Count);
+        Assert.Equal(6, vm.Items.Count);
         Assert.All(vm.Items, item =>
         {
             Assert.Equal("Pending", item.StateLevel);
@@ -56,11 +56,11 @@ public sealed class StatusViewModelTests
 
         await vm.RefreshCommand.ExecuteAsync(null);
 
-        Assert.Equal("Normal", vm.Items[2].StateLevel);
-        Assert.Equal("已创建并激活", vm.Items[2].StateText);
+        Assert.Equal("Normal", vm.Items[3].StateLevel);
+        Assert.Equal("已创建并激活", vm.Items[3].StateText);
         Assert.Equal(
             $"当前显示名称：我的游戏方案（标准名称：{KnownIdentifiers.PowerPlanName}）",
-            vm.Items[2].DetailText);
+            vm.Items[3].DetailText);
 
         // 换成"只有同名外部方案"的机器：本工具方案不存在，但必须说清楚那个同名方案是谁的。
         harness.PowerPlanAdapter.DeleteScheme(KnownIdentifiers.GamePowerPlanGuid);
@@ -69,9 +69,9 @@ public sealed class StatusViewModelTests
 
         await vm.RefreshCommand.ExecuteAsync(null);
 
-        Assert.Equal("Caution", vm.Items[2].StateLevel);
-        Assert.Equal("未创建", vm.Items[2].StateText);
-        Assert.Equal("存在同名但 GUID 不同的方案（foreign-guid），不属于本工具", vm.Items[2].DetailText);
+        Assert.Equal("Caution", vm.Items[3].StateLevel);
+        Assert.Equal("未创建", vm.Items[3].StateText);
+        Assert.Equal("存在同名但 GUID 不同的方案（foreign-guid），不属于本工具", vm.Items[3].DetailText);
     }
 
     [Fact]
@@ -96,18 +96,24 @@ public sealed class StatusViewModelTests
         Assert.Equal("Normal", affinity.StateLevel);
         Assert.Equal("已开启", affinity.StateText);
 
-        var powerPlan = vm.Items[2];
+        // FEAT-13：启动激活订阅未开启时按 Caution 呈现（默认关）。
+        var gameLaunch = vm.Items[2];
+        Assert.Equal("Caution", gameLaunch.StateLevel);
+        Assert.Equal("未开启", gameLaunch.StateText);
+        Assert.Empty(gameLaunch.DetailText);
+
+        var powerPlan = vm.Items[3];
         Assert.Equal("Normal", powerPlan.StateLevel);
         Assert.Equal("已创建并激活", powerPlan.StateText);
         Assert.Empty(powerPlan.DetailText);
 
         // PWR-04：供电与拓扑卡片只读呈现，默认假件为交流供电、非混合架构。
-        Assert.Equal("Normal", vm.Items[3].StateLevel);
-        Assert.Equal("交流电供电", vm.Items[3].StateText);
-        Assert.Contains("按交流列生效", vm.Items[3].DetailText);
         Assert.Equal("Normal", vm.Items[4].StateLevel);
-        Assert.Equal("非混合架构", vm.Items[4].StateText);
-        Assert.Contains("物理核心 8", vm.Items[4].DetailText);
+        Assert.Equal("交流电供电", vm.Items[4].StateText);
+        Assert.Contains("按交流列生效", vm.Items[4].DetailText);
+        Assert.Equal("Normal", vm.Items[5].StateLevel);
+        Assert.Equal("非混合架构", vm.Items[5].StateText);
+        Assert.Contains("物理核心 8", vm.Items[5].DetailText);
 
         // 刷新两次不产生重复条目（每次刷新前清空重建）。
         Assert.Equal(2, vm.Games.Count);
@@ -168,7 +174,7 @@ public sealed class StatusViewModelTests
         Assert.Empty(vm.Items[0].DetailText);
         // 其他分节不受影响（该分节为默认的"未开启"完整查询）。
         Assert.Equal("未开启", vm.Items[1].StateText);
-        Assert.Equal("未创建", vm.Items[2].StateText);
+        Assert.Equal("未创建", vm.Items[3].StateText);
     }
 
     [Fact]
@@ -182,14 +188,14 @@ public sealed class StatusViewModelTests
 
         await vm.RefreshCommand.ExecuteAsync(null);
 
-        Assert.All(vm.Items.Take(2), item =>
+        Assert.All(vm.Items.Take(3), item =>
         {
             Assert.Equal("Error", item.StateLevel);
             Assert.Equal("查询失败", item.StateText);
             Assert.Equal("注入的 WMI 查询失败", item.DetailText);
         });
-        Assert.Equal("Error", vm.Items[2].StateLevel);
-        Assert.Equal("注入的电源查询失败", vm.Items[2].DetailText);
+        Assert.Equal("Error", vm.Items[3].StateLevel);
+        Assert.Equal("注入的电源查询失败", vm.Items[3].DetailText);
 
         // 单游戏查询失败只影响该行，不阻断其余游戏与汇总。
         Assert.Equal("Error", vm.Games[0].PriorityLevel);
@@ -225,14 +231,14 @@ public sealed class StatusViewModelTests
 
         await vm.RefreshCommand.ExecuteAsync(null);
 
-        Assert.Equal("Caution", vm.Items[3].StateLevel);
-        Assert.Equal("电池供电", vm.Items[3].StateText);
-        Assert.Contains("电池 35%", vm.Items[3].DetailText);
-        Assert.Contains("按电池列生效", vm.Items[3].DetailText);
         Assert.Equal("Caution", vm.Items[4].StateLevel);
-        Assert.Equal("混合架构", vm.Items[4].StateText);
-        Assert.Contains("性能核 8，能效核 8", vm.Items[4].DetailText);
-        Assert.Contains("逻辑处理器 24", vm.Items[4].DetailText);
+        Assert.Equal("电池供电", vm.Items[4].StateText);
+        Assert.Contains("电池 35%", vm.Items[4].DetailText);
+        Assert.Contains("按电池列生效", vm.Items[4].DetailText);
+        Assert.Equal("Caution", vm.Items[5].StateLevel);
+        Assert.Equal("混合架构", vm.Items[5].StateText);
+        Assert.Contains("性能核 8，能效核 8", vm.Items[5].DetailText);
+        Assert.Contains("逻辑处理器 24", vm.Items[5].DetailText);
     }
 
     /// <summary>PWR-04：查询失败与未知状态必须按未知 / 失败呈现，绝不伪装成交流电或非混合架构。</summary>
@@ -246,12 +252,12 @@ public sealed class StatusViewModelTests
 
         await vm.RefreshCommand.ExecuteAsync(null);
 
-        Assert.Equal("Caution", vm.Items[3].StateLevel);
-        Assert.Equal("未知", vm.Items[3].StateText);
-        Assert.Contains("供电方式未知", vm.Items[3].DetailText);
-        Assert.Equal("Error", vm.Items[4].StateLevel);
-        Assert.Equal("查询失败", vm.Items[4].StateText);
-        Assert.Equal("处理器拓扑查询失败：注入的拓扑查询失败", vm.Items[4].DetailText);
+        Assert.Equal("Caution", vm.Items[4].StateLevel);
+        Assert.Equal("未知", vm.Items[4].StateText);
+        Assert.Contains("供电方式未知", vm.Items[4].DetailText);
+        Assert.Equal("Error", vm.Items[5].StateLevel);
+        Assert.Equal("查询失败", vm.Items[5].StateText);
+        Assert.Equal("处理器拓扑查询失败：注入的拓扑查询失败", vm.Items[5].DetailText);
         // 其余分节不受影响。
         Assert.Equal("未开启", vm.Items[0].StateText);
     }
@@ -274,10 +280,10 @@ public sealed class StatusViewModelTests
 
         await vm.RefreshCommand.ExecuteAsync(null);
 
-        Assert.Equal("Caution", vm.Items[4].StateLevel);
-        Assert.Equal("超过 64 逻辑处理器", vm.Items[4].StateText);
-        Assert.Contains("末核绑定已禁用", vm.Items[4].DetailText);
-        Assert.Contains("当前进程相关性未知", vm.Items[4].DetailText);
+        Assert.Equal("Caution", vm.Items[5].StateLevel);
+        Assert.Equal("超过 64 逻辑处理器", vm.Items[5].StateText);
+        Assert.Contains("末核绑定已禁用", vm.Items[5].DetailText);
+        Assert.Contains("当前进程相关性未知", vm.Items[5].DetailText);
     }
 
     [Fact]

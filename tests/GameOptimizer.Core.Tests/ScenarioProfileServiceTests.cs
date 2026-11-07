@@ -53,6 +53,7 @@ public sealed class ScenarioProfileServiceTests : IDisposable
         new AntiCheatSubscriptionService(_wmi),
         new GameAffinitySubscriptionService(_wmi),
         new GameExitSubscriptionService(_wmi),
+        new GameLaunchSubscriptionService(_wmi),
         new PowerPlanService(_powerPlans, new FakeStateStore()),
         new WorkerInstallation(@"C:\Program Files\GameOptimizer\Worker\GameOptimizer.Worker.exe"));
 
@@ -62,7 +63,7 @@ public sealed class ScenarioProfileServiceTests : IDisposable
     public void SaveCurrent_CapturesLiveSettingsSwitchesAndMarksActive()
     {
         _settings.Current = SettingsWith(("League of Legends", "LeagueClient"));
-        MarkSubscriptions(antiCheat: true, affinity: true, gameExit: false);
+        MarkSubscriptions(antiCheat: true, affinity: true, gameExit: false, gameLaunch: true);
         _powerPlans.AddGamePlan(active: true);
 
         var result = CreateService().SaveCurrent("  游戏模式  ");
@@ -74,6 +75,7 @@ public sealed class ScenarioProfileServiceTests : IDisposable
         Assert.True(saved.Switches.AntiCheatSubscription);
         Assert.True(saved.Switches.GameAffinitySubscription);
         Assert.False(saved.Switches.GameExitSubscription);
+        Assert.True(saved.Switches.GameLaunchSubscription);
         Assert.True(saved.Switches.PowerPlan);
         Assert.Equal("League of Legends", Assert.Single(saved.Settings.Games).Name);
         Assert.Equal(saved.Id, _profiles.Catalog.ActiveProfileId);
@@ -291,6 +293,7 @@ public sealed class ScenarioProfileServiceTests : IDisposable
                 AntiCheatSubscription = true,
                 GameAffinitySubscription = true,
                 GameExitSubscription = false,
+                GameLaunchSubscription = true,
                 PowerPlan = true,
             });
         _profiles.Catalog = new ScenarioProfileCatalog { Profiles = [target] };
@@ -299,7 +302,7 @@ public sealed class ScenarioProfileServiceTests : IDisposable
 
         Assert.True(result.Succeeded);
         Assert.Null(result.Error);
-        Assert.Equal(7, result.Steps.Count);
+        Assert.Equal(8, result.Steps.Count);
         Assert.All(result.Steps, step => Assert.False(step.Status.IsFailure(), step.Message));
 
         // 上一档：切换前的配置与开关（反作弊 / 相关性关、退出还原开、电源计划开）。
@@ -314,18 +317,21 @@ public sealed class ScenarioProfileServiceTests : IDisposable
         Assert.NotSame(target.Settings, _settings.LastSaved);
         Assert.Equal(2, _settings.LastSaved!.Games.Count);
 
-        // 订阅：档案开启的两条被创建，档案关闭的一条被精确移除；回调都指向 Worker 的三个命令。
+        // 订阅：档案开启的三条被创建，档案关闭的一条被精确移除；回调都指向 Worker 的四个命令。
         Assert.Equal(
             new[]
             {
                 KnownIdentifiers.AntiCheatWmiFilterName,
                 KnownIdentifiers.GameAffinityWmiFilterName,
+                KnownIdentifiers.GameLaunchWmiFilterName,
             },
             _wmi.Requests.Select(request => request.FilterName).ToArray());
         Assert.Contains(_wmi.Requests, request => request.ConsumerCommandLineTemplate.EndsWith(
             KnownIdentifiers.WorkerCommandOptimizeAntiCheat, StringComparison.Ordinal));
         Assert.Contains(_wmi.Requests, request => request.ConsumerCommandLineTemplate.EndsWith(
             KnownIdentifiers.WorkerCommandOptimizeGameAffinity, StringComparison.Ordinal));
+        Assert.Contains(_wmi.Requests, request => request.ConsumerCommandLineTemplate.EndsWith(
+            KnownIdentifiers.WorkerCommandActivatePowerPlan, StringComparison.Ordinal));
         Assert.Contains(_wmi.Removed, removed => removed.Filter == KnownIdentifiers.GameExitWmiFilterName);
 
         // 电源计划：档案要求开启 → 走既有创建 / 激活路径。
@@ -348,7 +354,7 @@ public sealed class ScenarioProfileServiceTests : IDisposable
         var result = CreateService().SwitchTo("p-daily");
 
         Assert.True(result.Succeeded);
-        Assert.Equal(3, _wmi.Removed.Count);
+        Assert.Equal(4, _wmi.Removed.Count);
         Assert.Empty(_wmi.Requests);
         Assert.False(_powerPlans.HasGamePlan);
         Assert.Equal(KnownIdentifiers.BalancedPowerPlanGuid, _powerPlans.ActiveGuid);
@@ -397,7 +403,7 @@ public sealed class ScenarioProfileServiceTests : IDisposable
         // WMI-02：空列表是合法配置——不创建空查询订阅，改为禁用并按"跳过"呈现，不算失败。
         Assert.True(result.Succeeded);
         Assert.Empty(_wmi.Requests);
-        Assert.Equal(3, _wmi.Removed.Count);
+        Assert.Equal(4, _wmi.Removed.Count);
         Assert.Equal(2, result.Steps.Count(step => step.Status == OperationStatus.Skipped));
         Assert.Contains(result.Steps, step => step.Status == OperationStatus.Skipped && step.Message!.Contains("为空"));
     }
@@ -635,12 +641,13 @@ public sealed class ScenarioProfileServiceTests : IDisposable
             Settings = settings,
         };
 
-    /// <summary>把三条订阅的现网状态摆成指定组合（三要素同时存在或同时不存在）。</summary>
-    private void MarkSubscriptions(bool antiCheat, bool affinity, bool gameExit)
+    /// <summary>把各条订阅的现网状态摆成指定组合（三要素同时存在或同时不存在；启动激活订阅未指定时视为关）。</summary>
+    private void MarkSubscriptions(bool antiCheat, bool affinity, bool gameExit, bool gameLaunch = false)
     {
         _wmi.SetExists(KnownIdentifiers.AntiCheatWmiFilterName, antiCheat);
         _wmi.SetExists(KnownIdentifiers.GameAffinityWmiFilterName, affinity);
         _wmi.SetExists(KnownIdentifiers.GameExitWmiFilterName, gameExit);
+        _wmi.SetExists(KnownIdentifiers.GameLaunchWmiFilterName, gameLaunch);
     }
 
     private sealed class FakeProfileStore : IScenarioProfileStore

@@ -257,6 +257,7 @@ internal static class Program
             new AntiCheatSubscriptionRefresher(manager),
             new GameAffinitySubscriptionRefresher(manager),
             new GameExitSubscriptionRefresher(manager),
+            new GameLaunchSubscriptionRefresher(manager),
             WorkerInstallation.FromAppBase());
     }
 }
