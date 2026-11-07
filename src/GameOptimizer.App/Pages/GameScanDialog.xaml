@@ -1,0 +1,53 @@
+<ContentDialog
+    x:Class="GameOptimizer.App.GameScanDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:GameOptimizer.App"
+    Title="添加扫描发现的游戏"
+    PrimaryButtonText="添加所选"
+    CloseButtonText="取消"
+    DefaultButton="Primary">
+
+    <!-- 扫描结果选择对话框（FEAT-16）：候选来自打开对话框前的只读扫描（启动器目录 + 卸载注册表），
+         勾选后逐条经 Core 批量用例（统一校验 + 进程名去重 + 原子保存）加入机器级列表；
+         已在列表 / 不符合准入条件的条目在扫描折算时已被排除或单独计数，不会出现在本列表。 -->
+    <ScrollViewer MinWidth="560" MaxHeight="460">
+        <StackPanel Spacing="12">
+            <TextBlock Text="以下候选来自本机只读扫描。勾选要加入游戏列表的条目（默认 High / High 优先级），确认前不会修改任何配置。"
+                       Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap"
+                       AutomationProperties.AutomationId="GameScanExplainText" />
+
+            <Button Content="全选 / 清除" Click="OnToggleAllClick"
+                    AutomationProperties.AutomationId="GameScanToggleAllButton"
+                    AutomationProperties.Name="全选或清除全部扫描候选" />
+
+            <ListView ItemsSource="{x:Bind Candidates}" SelectionMode="None" MaxHeight="320"
+                      AutomationProperties.AutomationId="GameScanCandidatesList"
+                      AutomationProperties.Name="扫描发现的候选游戏">
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="local:PresetItem">
+                        <Grid ColumnSpacing="10" Padding="0,2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="1.3*" />
+                                <ColumnDefinition Width="1.7*" />
+                                <ColumnDefinition Width="1.6*" />
+                            </Grid.ColumnDefinitions>
+                            <CheckBox Grid.Column="0" IsChecked="{x:Bind IsSelected, Mode=TwoWay}" MinWidth="0"
+                                      AutomationProperties.Name="{x:Bind Name}" />
+                            <TextBlock Grid.Column="1" Text="{x:Bind Name}" FontSize="13" FontWeight="SemiBold"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="2" Text="{x:Bind Process}" Style="{StaticResource AppSecondaryTextStyle}"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="3" Text="{x:Bind Detail}" FontSize="12" VerticalAlignment="Center"
+                                       Opacity="0.85" TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+
+            <TextBlock x:Name="ErrorText" Text="" Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                       FontSize="12" TextWrapping="Wrap" Visibility="Collapsed" />
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>

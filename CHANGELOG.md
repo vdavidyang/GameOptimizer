@@ -42,6 +42,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   health-repair scope as previously recorded). Covered by 44 net new cases
   (Core 29 / App 6 / Worker 9); deterministic suite 1196 passed + 10 skipped →
   1240 passed + 10 skipped.
+- **Local game discovery with one-click add (engineering review FEAT-16)**: the
+  game-priority page gains a “扫描本机游戏” (scan local games) action that
+  read-only probes installed games and offers a checkbox dialog — scan and
+  confirmation write nothing; the actual add goes through the existing batch
+  entry (`GameSettingsService.AddGamesAndAntiCheats`, same validation,
+  dedup, single atomic save and enabled-subscription reconciliation as
+  “添加预设”, with High/High defaults). The Windows adapter
+  `WindowsGameInstallationScanner` scans five sources in priority order — Epic
+  manifests (`LaunchExecutable`), Steam libraries
+  (`libraryfolders.vdf` + `appmanifest_*.acf`), WeGame / Riot directory
+  conventions (`rail_apps` library layout expanded one level, infrastructure
+  directories such as `common_apps` skipped), and the uninstall registry —
+  the latter gated to process names present in the built-in preset catalog
+  (conservative: it cannot tell ordinary software from games). Directory scans
+  recurse up to depth 4 (LoL `Game\`, UE `Binaries\Win64\`, VALORANT
+  `live\ShooterGame\Binaries\Win64\`), keep at most 8 largest executables per
+  game root, skip reparse points, and filter installer / runtime / anti-cheat
+  helper noise (empirical prefix list plus versioned-filename and “卸载”
+  suffix rules, locked by tests and tuned against real Steam / WeGame
+  installs). The Core use case `GameDiscoveryService` folds raw candidates
+  through the shared `ProcessTargetPolicy` admission, dedups by process name
+  case-insensitively (first occurrence wins, source order = priority), splits
+  already-configured processes out, and refuses the whole fold (zero scanning)
+  when the configuration is unusable (CFG-01). No-scan-result states are
+  reported honestly; the page message separates addable / already-listed /
+  rejected counts. Tests: Core +9, Windows +71 (parsers, noise filter,
+  directory scan, uninstall gating, temp-dir end-to-end) plus one
+  `GAMEOPTIMIZER_ITEST=1`-gated real-machine read-only smoke (gated skips
+  10 → 11), App +7 plus accessibility-contract IDs for the new button and
+  dialog; deterministic totals 1196 → **1283 passed + 11 skipped**, coverage
+  ratchet green (Core 92.28%, Worker 83.83%). `scripts/coverage.ps1` now builds
+  the four test projects instead of the solution — the slnx build passes a
+  global `Any CPU` platform that Directory.Build.props cannot override, so the
+  per-project `dotnet test --no-build` evaluation resolved `bin/x64/...` and
+  missed the freshly built assemblies. Real-machine scan evidence (read-only)
+  on a machine with Steam (CS2) and WeGame (NBA2KOL / CrossFire / Delta Force /
+  VALORANT) put the actual main executables at the top of the candidate list.
+  End-to-end on an isolated VM with seeded fake install info and manual dialog
+  verification remain deferred (open-risk item 46 / item 8).
 - **Interactive UI smoke: dialog paths, dark theme, no-clip probes and a CI
   channel (engineering review UI-03)**: the FlaUI / UIA3 suite in
   `tests/GameOptimizer.UiSmoke` now also drives the read-only dialog interaction

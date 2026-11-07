@@ -5,6 +5,7 @@ using GameOptimizer.App.ViewModels;
 
 using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.Diagnostics;
+using GameOptimizer.Core.Discovery;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.IO;
@@ -19,6 +20,7 @@ using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
 using GameOptimizer.Core.Updates;
 using GameOptimizer.Windows.CrossClean;
+using GameOptimizer.Windows.Discovery;
 using GameOptimizer.Windows.IO;
 using GameOptimizer.Windows.SystemInterop;
 using GameOptimizer.Windows.Updates;
@@ -414,6 +416,10 @@ public partial class App : Application
             sp.GetRequiredService<PowerPlanService>(),
             sp.GetRequiredService<WorkerInstallation>()));
         services.AddSingleton<CrossCacheService>();
+        // FEAT-16：本机游戏只读扫描（卸载注册表 + 常见启动器目录），经 ProcessTargetPolicy 准入与进程名去重；
+        // 加入列表仍走 GameSettingsService 的既有批量入口（预览 → 确认），扫描本身零系统写入。
+        services.AddSingleton<IGameInstallationScanner, WindowsGameInstallationScanner>();
+        services.AddSingleton<GameDiscoveryService>();
         // P5：一键全开编排（步骤进度 + 撤销）与 UI 在途操作计数（延迟窗口关闭）。
         services.AddSingleton<OneClickOptimizationService>();
         services.AddSingleton<UiBusyTracker>();

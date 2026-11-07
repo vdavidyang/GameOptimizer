@@ -159,6 +159,9 @@ sequenceDiagram
 | `src/GameOptimizer.Core/Snapshot/StateSnapshotLibraryService.cs` | GUI 快照库门面（FEAT-12）：创建 / 列表 / 详情 / 核对 / dry-run 预览 / 确认恢复 / 删除只委托冻结的 `StateSnapshotService` 与文件库，不保存"已预览"状态、不在启动时恢复；同目录文件库增加托管目录 `List`（按写入时间倒序）、`DeleteManaged`（只允许目录内直接子文件）、同秒默认名序号、GUID 唯一临时文件与"最近 10 份"保留策略（跳过本次刚写入文件，删除路径 / 失败原因随结果返回） |
 | `src/GameOptimizer.App/ViewModels/SnapshotPanelViewModel.cs` | Tools 页快照卡片区块（FEAT-12）：列表 / 详情 / 核对 / 预览 / 确认恢复 / 两阶段删除；切换选中项或修改"包含外部写入"使待确认预览作废；复用页面 `ExclusiveOperationRunner`，忙碌时全部命令禁用，空态只在列表成功读取且为空时显示 |
 | `src/GameOptimizer.App/Pages/SettingsExportDialog.xaml(.cs)` / `SettingsImportDialog.xaml(.cs)` | 导出内容预览 / 导入差异预览对话框（确认前不写盘；文件位置选择由 `GamePriorityPage` 的 WinUI 选择器完成） |
+| `src/GameOptimizer.Core/Discovery/GameDiscoveryService.cs` / `IGameInstallationScanner.cs` | 本机游戏只读扫描的折算用例（FEAT-16）：扫描 → `ProcessTargetPolicy` 准入过滤 → 按进程名去重（保留首现）→ 已在游戏 / 反作弊列表单列；配置不可用（Corrupt / Transient，CFG-01）整体拒绝且不扫描。零系统写入——加入列表仍走 `GameSettingsService.AddGamesAndAntiCheats` 既有批量入口 |
+| `src/GameOptimizer.Windows/Discovery/WindowsGameInstallationScanner.cs` | 本机游戏安装只读扫描器（FEAT-16，实现 Core 接口）：Epic 清单（`LaunchExecutable`）→ Steam 库（`libraryfolders.vdf` + `appmanifest_*.acf` + 目录扫描）→ WeGame / Riot 目录约定（`rail_apps` 布局展开一级、`common_apps` 等基础设施目录跳过）→ 卸载注册表（只收进程名命中 `GamePresetCatalog` 的条目，宁缺勿滥）；目录扫描深度 ≤ 4、单根按大小上限 8、噪音筛（安装器 / 运行库 / 反作弊辅助 / 版本号安装包）、重解析点不跟随；各源失败跳过不抛异常。解析与筛选为 internal 可测函数 |
+| `src/GameOptimizer.App/Pages/GameScanDialog.xaml(.cs)` | 扫描结果勾选对话框（FEAT-16）：候选按来源与安装目录列出，"全选 / 清除"与"至少勾选一项"客户端校验、服务端失败保持打开并回显原因；复用 `PresetItem` 展示模型，确认后经 `GamePriorityViewModel.AddDiscoveredGamesAsync` 走预设同一条批量路径 |
 | `src/GameOptimizer.Core/Domain/KnownIdentifiers.cs` | 稳定 WMI / 电源计划标识；升级兼容名称不得随意改动 |
 | `src/Installer/GameOptimizer.nsi` | 安装、升级、运行中程序门禁、ACL、快捷方式、注册表双视图和卸载流程 |
 | `scripts/build-winui.ps1` | Release 构建、测试、发布、可选 NSIS 打包与 SHA-256 校验清单；发布布局为自包含多文件目录（不用 `PublishSingleFile`——单文件布局破坏 WinUI 窗口子类化，报 `DllNotFoundException`），安装器按原样打包发布目录 |
