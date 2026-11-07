@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Security static analysis and dependency-update automation (engineering review
+  CI-03)**: a new `.github/workflows/codeql.yml` runs CodeQL over the C# sources
+  (manual build mode with an explicit `dotnet build GameOptimizer.slnx -c Release`)
+  on pushes to `main`, pull requests, a weekly schedule and manual dispatch, and
+  uploads the SARIF to the Security tab — deliberately not a PR gate: the first
+  scan's alerts are triaged there first (fixed / false-positive labeled per
+  finding), and a gate upgrade is only considered after that baseline is cleared.
+  The default query suite starts the baseline; enabling `security-extended` is
+  deferred until that triage. A new `.github/dependabot.yml` opens update PRs for
+  two ecosystems — NuGet (weekly; minor and patch grouped into one PR, majors
+  separately) and GitHub Actions (weekly, all grouped) — against the centrally
+  managed versions in `Directory.Packages.props`; Dependabot only raises the PRs,
+  version bumps still follow the explicit-review rule (MAINT-01). The existing
+  `build-release.yml` and `coverage.yml` are untouched. The remote first scan and
+  the first week of Dependabot PR behavior are not yet observable from this
+  machine (local commits are ahead of the remote) — registered as open-risk
+  item 45.
 - **Code coverage measurement and ratchet gate (engineering review TEST-05)**:
   `coverlet.collector` (central package management, `PrivateAssets=all`) is now
   referenced by the four deterministic test projects, so

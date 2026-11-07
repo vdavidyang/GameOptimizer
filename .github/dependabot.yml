@@ -1,0 +1,31 @@
+# 依赖更新自动化（CI-03）：Dependabot 只负责提 PR，版本变更仍按 MAINT-01 口径
+# 显式评审（Directory.Packages.props 集中管理，升级只改本仓库一处）。两个生态均周更；
+# 首周 PR 行为（分组、数量）是 CI-03 的验收面之一。
+version: 2
+updates:
+  # NuGet 包（含中央包管理 Directory.Packages.props）：minor / patch 合并为一个 PR，
+  # major 单独提 PR 逐个评审（避免一次升级掩盖不兼容风险）。
+  - package-ecosystem: "nuget"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    open-pull-requests-limit: 5
+
+  # GitHub Actions 版本（build-release.yml / coverage.yml / codeql.yml 内的 uses）：
+  # 全部分组合并为一个 PR——action 升级面小、失败影响也小，逐个 PR 收益不足。
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      actions:
+        update-types:
+          - "major"
+          - "minor"
+          - "patch"
+    open-pull-requests-limit: 5

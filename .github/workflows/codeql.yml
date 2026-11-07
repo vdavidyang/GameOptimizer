@@ -1,0 +1,73 @@
+name: CodeQL
+
+# 安全静态分析（CI-03）：对 csharp 源码执行 CodeQL 扫描，告警统一进 GitHub Security
+# 标签页分诊收敛。刻意不进 PR 门禁：首批告警分诊清零前，扫描结果不阻断 PR 合入；
+# 基线清零后再评估升级为门禁（评审计划 §4.3 CI-03）。
+# 与 build-release.yml / coverage.yml 完全独立：发布流水线与覆盖率门禁零修改。
+on:
+  # 本仓库现行实践是直接提交 main（无 PR），push main 让安全告警及时进入 Security 标签页；
+  # pull_request 覆盖短生命周期分支场景；schedule 周扫兜底（默认查询套件，首扫基线保持可分诊）；
+  # workflow_dispatch 供首扫取证等手动触发。
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  schedule:
+    # 每周一 01:23 UTC；避开整点高峰，减少排队导致的扫描跳过。
+    - cron: "23 1 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write # 上传 SARIF 到 Security 标签页
+
+# 同一分支上的旧扫描没有价值：新的推送直接取消在跑的 CodeQL 任务。
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: 分析 (csharp)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: 安装 .NET SDK（global.json 固定版本）
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # 与 coverage.yml 同款键：同一版本的包缓存可以互相复用。
+      - name: 缓存 NuGet 包（~/.nuget/packages）
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', 'Directory.Packages.props') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      # 手动构建模式：数据库由下方显式构建步骤生成；默认查询套件起步，
+      # 首扫告警分诊清零后再评估 security-extended（CI-03 验收口径）。
+      - name: 初始化 CodeQL（csharp）
+        uses: github/codeql-action/init@v4
+        with:
+          languages: csharp
+          build-mode: manual
+
+      # 显式构建而非 autobuild：global.json 钉版 SDK 必须先由 setup-dotnet 就位；
+      # 不带 -warnaserror——编译警告的红/绿口径属于 build-release.yml，不属本工作流。
+      - name: 构建（Release）
+        shell: pwsh
+        run: |
+          dotnet build GameOptimizer.slnx -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: 执行 CodeQL 分析并上传 SARIF
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:csharp"

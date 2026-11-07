@@ -134,8 +134,12 @@ GameOptimizer/
 ├── global.json                    # SDK pinned to 10.0.400
 ├── Directory.Build.props          # Shared GameOptimizer.* settings (x64-only, Nullable)
 ├── Directory.Packages.props       # Central NuGet package versions (ManagePackageVersionsCentrally)
-├── .github/workflows/
-│   └── build-release.yml          # CI: NuGet cache → hygiene → doc links → build (-warnaserror gate) → test (trx on failure) → publish → NSIS (pinned) → Release (v* tags / manual; 60-min job timeout)
+├── .github/
+│   ├── workflows/
+│   │   ├── build-release.yml      # CI: NuGet cache → hygiene → doc links → build (-warnaserror gate) → test (trx on failure) → publish → NSIS (pinned) → Release (v* tags / manual; 60-min job timeout)
+│   │   ├── coverage.yml           # CI: coverage collection + layered union + ratchet gate (enforced: Core / Worker; TEST-05)
+│   │   └── codeql.yml             # CI: CodeQL (csharp) security static analysis — alerts triaged in the Security tab, not a PR gate (CI-03)
+│   └── dependabot.yml             # Dependabot: nuget (weekly, minor/patch grouped) + github-actions ecosystems; raises PRs only — version bumps still require explicit review (CI-03)
 ├── src/
 │   ├── GameOptimizer.Core/        # Domain, use cases, interfaces, unified file logger (net10.0, zero Windows deps)
 │   │   ├── Domain/                # OptimizerSettings, priority enums + display names, KnownIdentifiers
@@ -233,7 +237,7 @@ GameOptimizer/
 | `GameOptimizer.slnx` | Solution: 4 src projects + 4 test projects |
 | `global.json` | Pins SDK to 10.0.400 (`rollForward latestFeature`, no prerelease) |
 | `Directory.Build.props` | Shared settings for all `GameOptimizer.*` projects: x64-only platform, `Nullable` enable, `LangVersion latest` |
-| `Directory.Packages.props` | Central NuGet versions (MAINT-01): introduce a package by adding a `PackageVersion` here; csproj `PackageReference` entries carry ids only, and version bumps must be reviewed explicitly (no accidental upgrades) |
+| `Directory.Packages.props` | Central NuGet versions (MAINT-01): introduce a package by adding a `PackageVersion` here; csproj `PackageReference` entries carry ids only, and version bumps must be reviewed explicitly (no accidental upgrades). Dependabot (`.github/dependabot.yml`, CI-03) only raises the update PRs — the review requirement stands |
 | `scripts/build-winui.ps1` | Version defaults to the latest `v*` git tag, falling back to `1.0.0`; finds `makensis.exe` on PATH or `D:\NSIS\` |
 | `scripts/build-release-checksums.ps1` | Release artifact SHA-256 manifest (`SHA256SUMS.txt`, sha256sum format); called by the tag-release workflow and by `build-winui.ps1` for local builds |
 | `scripts/check-repo-hygiene.ps1` | CI gate scanning `git ls-files` for tracked build outputs / logs / publish dirs (mirrors `.gitignore`) |
