@@ -18,7 +18,6 @@ namespace GameOptimizer.Windows.Tests;
 /// </summary>
 public sealed class WmiMigrationIntegrationTests
 {
-    private const string TestScriptMarker = "gameoptimizer-itest-fake.ps1";
     private const string LegacyFilterName = "GOITestLegacyFilter";
     private const string LegacyConsumerName = "GOITestLegacyConsumer";
     private const string WorkingDirFilterName = "GOITestWorkingDirFilter";
@@ -47,7 +46,7 @@ public sealed class WmiMigrationIntegrationTests
             var found = finder.FindReferencing(KnownIdentifiers.LegacyPowerShellScriptName);
 
             var record = Assert.Single(found.Where(r => r.ConsumerName == LegacyConsumerName).ToList());
-            Assert.Contains(TestScriptMarker, record.ConsumerCommandLine, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(KnownIdentifiers.LegacyPowerShellScriptName, record.ConsumerCommandLine, StringComparison.OrdinalIgnoreCase);
             var filter = Assert.Single(record.Filters);
             Assert.Equal(LegacyFilterName, filter.Name);
 
