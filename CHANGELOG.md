@@ -463,6 +463,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Three silent exception swallows that disabled their traceability channels
+  (engineering review ERR-04)**: the full audit of all 153 `catch (Exception)`
+  sites across 49 source files classified every site (124 fully compliant,
+  26 confirmed-benign degradations documented in code, 3 needing repair) and
+  found the catches in `PowerPlanService` / `GameExitPowerPlanService` that turn
+  a state-store failure into a warning were dead code: `PowerPlanStateStore`
+  swallowed registry exceptions internally, silently treating a read failure as
+  "no record" and falling back to the built-in Balanced plan with zero trace.
+  The store now lets those failures propagate (a missing key is still "no
+  record"; only real failures throw), so the existing warning path writes the
+  cause into `worker.log` / the GUI message while the degradation outcome is
+  unchanged. `IfeoPriorityStore.ReadValue` no longer guesses `String` when
+  `GetValueKind` fails between the value read and the kind read: the write has
+  not started at that point, so `SetPriority` now fails whole with zero
+  modifications instead of persisting a wrong registry kind into the backup
+  that exact-restore depends on. Each fixed site has a deterministic
+  failure-injection test (5 new cases; the IFEO kind-race test was mutation-
+  verified to fail against the old implementation), the compensation paths of
+  `WmiSubscriptionTransaction` and `JsonGameSettingsStore` were reviewed and
+  confirmed to leave no half-state, and the 10 `async void` handlers were
+  audited as gated by the page runners / ERR-03. A new convention in AGENTS.md
+  and CONTRIBUTING.md requires every new `catch` to leave a trace.
 - **Stale assertion in the gated WMI migration integration test (VM-02 finding
   F-1)**: `WmiMigrationIntegrationTests.LegacyFinder_FindsAndPreciselyRemovesScriptReferencingSubscription`
   asserted that the found consumer command line contains a script name the test

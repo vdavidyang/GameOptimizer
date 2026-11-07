@@ -115,6 +115,7 @@ chore(ci): build the winui stack only
 - 触及 WMI / 注册表 / 电源计划的改动：隔离 VM 验收结果单独记录（未做时如实说明"留待隔离 VM"及原因），矩阵见 [testing-and-vm-acceptance](docs/testing-and-vm-acceptance.md)
 - 触及 XAML / 页面交互的改动：`dotnet test tests/GameOptimizer.App.Tests` 通过；有交互提升会话时运行 `pwsh scripts/ui-smoke.ps1`（未运行需如实说明，该套件不属于确定性门禁）
 - 没有意外的 `bin/`、`obj/`、`artifacts/`、`dist/`、`temp/` 或临时日志（`pwsh scripts/check-repo-hygiene.ps1` 校验）
+- 新增的 `catch` 必须留痕：结构化失败结果 / 警告列表 / 日志 / 失败计数器 / 用户可见失败消息任一即可；确需静默时在捕获点注释写明降级语义与"无正确性影响"的理由，且不得吞掉调用方准备报告的异常（口径见 `AGENTS.md` 的 Wide Exception Catch 一节，ERR-04 定案）
 - 文档和 CHANGELOG 已同步；行为变更 / 功能落地时按 [dev-spec 文档事实来源](docs/dev-spec.md#文档事实来源)表同步对应分域文档——新增能力至少核对 `architecture.md`、`system-integration.md`（或 `data-and-migrations.md`）与 `troubleshooting.md`，界面 / 交互变更核对 `DESIGN.md`，用户可见行为同步 `README.md` 与 `使用指南.md`；测试计数只更新 dev-spec 基线并在 `docs/development/test-baseline-history.md` 追加记录，不把计数抄进其他文档
 
 推荐流程：

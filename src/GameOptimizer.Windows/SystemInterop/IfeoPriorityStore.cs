@@ -314,17 +314,9 @@ public sealed class IfeoPriorityStore : IProcessPriorityStore
             return null;
         }
 
-        RegistryValueKind kind;
-        try
-        {
-            kind = key.GetValueKind(valueName);
-        }
-        catch (Exception)
-        {
-            kind = RegistryValueKind.String;
-        }
-
-        return new RegistryValueSnapshot(value, kind);
+        // kind 读取失败不猜测类型（ERR-04 审计定案）：猜测会把错误的注册表类型静默持久化进备份，
+        // 违背"按原始 kind 精确还原"。此刻写入尚未开始，异常进入 SetPriority 的整体失败（零修改）。
+        return new RegistryValueSnapshot(value, key.GetValueKind(valueName));
     }
 
     private static void RestoreValue(IRegistryKeyHandle key, string valueName, RegistryValueSnapshot? snapshot)
