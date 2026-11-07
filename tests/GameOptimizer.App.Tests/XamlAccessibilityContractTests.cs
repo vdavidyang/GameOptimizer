@@ -75,6 +75,8 @@ public sealed class XamlAccessibilityContractTests
         "ToolsCleanPreviewButton",
         "ToolsConfirmCleanButton",
         "ToolsGenerateReportButton",
+        "ToolsSaveReportButton",
+        "ToolsOpenFeedbackButton",
         "ToolsDiagnoseButton",
         "ToolsExecuteRepairButton",
         "ToolsSnapshotCreateButton",

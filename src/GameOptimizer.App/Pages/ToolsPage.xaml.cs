@@ -1,6 +1,8 @@
 using GameOptimizer.App.ViewModels;
+using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.Windows.Storage.Pickers;
 using Windows.ApplicationModel.DataTransfer;
 
 namespace GameOptimizer.App;
@@ -69,6 +71,67 @@ public sealed partial class ToolsPage : Page
         catch (Exception ex)
         {
             ViewModel.LastMessage = $"复制到剪贴板失败：{ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// 把报告保存为文本文件（FEAT-17）：文件位置选择器留在呈现层（提升权限下
+    /// Windows.Storage.Pickers 不可用，与游戏优先级页的配置导出同一选择器），写入经
+    /// ViewModel → Core 导出用例（UTF-8 无 BOM）。取消选择 = 零写入，提示与留痕在
+    /// <see cref="ToolsViewModel.SaveReportAsync"/> 单点处理。
+    /// </summary>
+    private async void SaveReport_Click(object sender, RoutedEventArgs e)
+    {
+        var targetPath = await PickSavePathAsync();
+        await ViewModel.SaveReportAsync(targetPath);
+    }
+
+    /// <summary>本页所在窗口的 WindowId（选择器以此定位父窗口）。</summary>
+    private WindowId PickerWindowId => XamlRoot.ContentIslandEnvironment.AppWindowId;
+
+    private async Task<string?> PickSavePathAsync()
+    {
+        try
+        {
+            var picker = new FileSavePicker(PickerWindowId)
+            {
+                SuggestedFileName = $"diagnostics-{DateTime.Now:yyyyMMdd-HHmmss}",
+                DefaultFileExtension = ".txt",
+            };
+            picker.FileTypeChoices.Add("文本文档", [".txt"]);
+            var result = await picker.PickSaveFileAsync();
+            return result?.Path;
+        }
+        catch (Exception ex)
+        {
+            // 选择器打不开等于用户放弃选择：提示即可，不写任何文件（留痕 = 提示条文案）。
+            ViewModel.LastMessage = $"打开保存位置选择器失败：{ex.Message}";
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 打开预填标题 / 正文的 GitHub Issue 页（FEAT-17）：仅启动浏览器跳转，正文是页面当前
+    /// 渲染的报告（脱敏状态与页面一致）；是否提交、提交前如何修改都由用户在浏览器内完成，
+    /// 工具本身不发任何请求。跳转失败只提示，不重试。
+    /// </summary>
+    private void OpenFeedback_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(ViewModel.ReportText))
+        {
+            return;
+        }
+
+        try
+        {
+            var version = typeof(ToolsPage).Assembly.GetName().Version?.ToString(3) ?? "未知";
+            var url = DiagnosticsFeedbackLink.BuildIssueUrl(ViewModel.ReportText, version);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+            ViewModel.LastMessage = "已在浏览器打开 GitHub 反馈页面：请确认预填内容后再提交（工具不会自动发送）";
+        }
+        catch (Exception ex)
+        {
+            ViewModel.LastMessage = $"打开反馈页面失败：{ex.Message}";
         }
     }
 }

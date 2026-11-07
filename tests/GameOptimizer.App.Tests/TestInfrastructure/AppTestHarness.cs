@@ -64,6 +64,7 @@ internal sealed class AppTestHarness
     public FakeDataDirectoryAclRepairer AclRepairer { get; } = new();
     public FakeGameDataLocations Locations { get; } = new();
     public DiagnosticsService Diagnostics { get; }
+    public DiagnosticsReportExporter ReportExport { get; }
     public HealthRepairService HealthRepair { get; }
     public StateSnapshotService Snapshots { get; }
     public StateSnapshotFileStore SnapshotFiles { get; }
@@ -127,6 +128,8 @@ internal sealed class AppTestHarness
         Diagnostics = new DiagnosticsService(
             WmiManager, PowerPlanInspector, PriorityStore, SystemInformation, Hardware,
             SettingsStore, Locations, AclInspector, Worker);
+        // FEAT-17：诊断报告文件导出（真实 Core 用例，写入路径由各用例自建临时目录）。
+        ReportExport = new DiagnosticsReportExporter();
         // FEAT-05：健康修复用例（与组合根同一批用例服务；ACL 修复为内存假件）。
         HealthRepair = new HealthRepairService(
             SettingsStore, Worker, AntiCheatRefresher, AffinityRefresher, AclRepairer, Locations);
@@ -155,7 +158,8 @@ internal sealed class AppTestHarness
             Worker, Tracker, NullLogger<GamePriorityViewModel>.Instance);
 
     public ToolsViewModel CreateToolsViewModel() =>
-        new(CrossCleaner, Diagnostics, HealthRepair, SnapshotLibrary, Tracker, NullLogger<ToolsViewModel>.Instance);
+        new(CrossCleaner, Diagnostics, ReportExport, HealthRepair, SnapshotLibrary, Tracker,
+            NullLogger<ToolsViewModel>.Instance);
 
     public LogViewModel CreateLogViewModel(IGameDataLocations locations) =>
         new(locations, Tracker, NullLogger<LogViewModel>.Instance);

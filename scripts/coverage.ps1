@@ -29,7 +29,7 @@
   不得用来掩盖真实下降。
 
 .PARAMETER SkipBuild
-  跳过脚本内的解决方案构建，直接以 --no-build 运行四组测试（需先自行构建）。
+  跳过脚本内的解决方案构建（项目级测试仍会按各自工程自行构建）。
 
 .PARAMETER NoRatchet
   只采集与写摘要，不做基线比对（不改变基线文件）。
@@ -115,10 +115,11 @@ try {
     if (-not $SkipBuild) {
         Write-Host "==> [1/3] Build ($Configuration)" -ForegroundColor Cyan
         # 按测试项目构建而不是 slnx：slnx 构建以解决方案级全局 Platform（Any CPU）压过
-        # Directory.Build.props 的 x64 改写，产物落在 bin/<tfm>/；而下一步按项目执行的
-        # dotnet test --no-build 按项目默认求值（x64）解析 bin/x64/... —— 两边路径错位时
-        # 测试宿主找不到刚构建的程序集。按测试项目构建让两者求值一致（产品程序集经
-        # ProjectReference 一并构建，App 的 XAML 编译随 App.Tests 的引用照常发生）。
+        # Directory.Build.props 的 x64 改写，产物落在 bin/<tfm>/；而测试按项目求值（x64）
+        # 解析 bin/x64/... —— 两边路径错位时测试宿主找不到刚构建的程序集。这里的显式
+        # 构建让失败在第一步就暴露（产品程序集经 ProjectReference 一并构建，App 的
+        # XAML 编译随 App.Tests 的引用照常发生）；测试步骤仍不带 --no-build，
+        # -SkipBuild 时每组测试也会按各自工程自行构建。
         foreach ($layer in $layers) {
             dotnet build $layer.Project -c $Configuration --nologo
             if ($LASTEXITCODE -ne 0) { throw "build failed: $($layer.Suite) (exit $LASTEXITCODE)" }
@@ -129,20 +130,20 @@ try {
     }
 
     Write-Host "==> [2/3] Tests + coverage ($($layers.Count) suites)" -ForegroundColor Cyan
-    $noBuildArgs = @()
-    if (-not $SkipBuild) { $noBuildArgs = @('--no-build') }
-
     $suiteRuns = @()
     foreach ($layer in $layers) {
         $suiteDir = Join-Path $resultsRoot $layer.Layer.ToLowerInvariant()
         Write-Host ("    {0} → {1}" -f $layer.Suite, $layer.Project) -ForegroundColor DarkCyan
+        # 不带 --no-build：解决方案构建经 slnx 的 "Any CPU" 解析落在 bin\<cfg>（Directory.Build.props
+        # 的 x64 重映射只在项目级生效），而项目级 OutputPath 是 bin\x64\<cfg> —— --no-build 会在干净
+        # 工作区找不到测试程序集。让每组测试按各自工程构建（x64），与采集使用同一产物。
         $testArgs = @(
             'test', $layer.Project,
             '-c', $Configuration,
             '--nologo',
             '--collect:XPlat Code Coverage',
             '--results-directory', $suiteDir
-        ) + $noBuildArgs
+        )
         & dotnet @testArgs
         if ($LASTEXITCODE -ne 0) { throw "$($layer.Suite) failed (exit $LASTEXITCODE)" }
         $suiteRuns += [pscustomobject]@{ Layer = $layer.Layer; Suite = $layer.Suite; Assembly = $layer.Assembly; Directory = $suiteDir }
