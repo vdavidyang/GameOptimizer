@@ -36,6 +36,11 @@ $env:GAMEOPTIMIZER_ITEST = '1'
 dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
 Remove-Item Env:GAMEOPTIMIZER_ITEST
 
+# 代码覆盖率：四组 cobertura + 分层并集摘要 + ratchet（强制层 Core / Worker）
+# 产物：artifacts/coverage/summary.md、summary.json 与四份 coverage.cobertura.xml
+# 基线：docs/development/coverage-baseline.json（用 -UpdateBaseline 显式重定）
+pwsh scripts/coverage.ps1
+
 # 完整本机构建 / 测试 / 发布 / 安装包流程
 pwsh scripts/build-winui.ps1
 
@@ -64,6 +69,16 @@ CI-02 起，构建 job 设 60 分钟超时；NuGet 还原缓存 `~/.nuget/packag
 `Directory.Packages.props` 的内容哈希，未命中或缓存损坏时照常全量还原，正确性不依赖缓存）；四段测试
 逐项目写 trx，失败时上传 `test-results` 产物（保留 7 天，成功运行不上传）；NSIS 固定 Chocolatey 版本
 `3.13.0`。远端 `workflow_dispatch` 的实际缓存命中与产物上传待在可运行的远端复核（开放风险条目 34）。
+
+TEST-05 起，代码覆盖率由 `pwsh scripts/coverage.ps1`（CI 为独立的 `.github/workflows/coverage.yml`，
+push main / PR / 手动触发）机控：`coverlet.collector` 为四组确定性测试各产出一份 cobertura，脚本按
+「程序集 + 绝对源文件 + 行号」取并集得到 Core / Windows / App / Worker 四层覆盖率，与
+`docs/development/coverage-baseline.json` 比对后对**强制层（Core / Worker）**执行 ratchet——行覆盖只允许
+持平或上升，下降超过 0.1 百分点即退出 `1`（容差只吸收并发 / 时钟相关用例的抖动，不用于掩盖真实下降）。
+Windows / App 先只记录：Windows 的门控集成检查默认 skipped、App 的 XAML 生成代码与页面代码隐藏不在确定性
+覆盖内。产物 `artifacts/coverage/`（四份 cobertura + `summary.md` / `summary.json`）在 CI 失败时也上传。
+本机数字与首轮基线见 [dev-spec 覆盖率基线](dev-spec.md#覆盖率基线)。`tests/GameOptimizer.UiSmoke` 不引用
+采集器，不进分母；覆盖率只作度量，不替代隔离 VM 验收。
 
 ## 最近一次记录的基线
 

@@ -79,6 +79,11 @@ dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Rele
 dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
 dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo
 
+# Code coverage: per-suite cobertura + merged layer summary + ratchet gate.
+# Artifacts land in artifacts/coverage/ (summary.md / summary.json); the baseline
+# lives in docs/development/coverage-baseline.json (-UpdateBaseline re-records it).
+pwsh scripts/coverage.ps1
+
 # Full pipeline: build + test + publish (self-contained win-x64) + NSIS installer
 pwsh scripts/build-winui.ps1
 # Artifacts: artifacts/publish/app, artifacts/publish/worker, dist\GameOptimizer-<version>-Setup.exe
@@ -102,6 +107,7 @@ makensis.exe /DVERSION=x.y.z /DROOT=<repo-root> src\Installer\GameOptimizer.nsi
 - **Integration tests are environment-gated**: `GameOptimizer.Windows.Tests` runs its parsing/filesystem tests everywhere, but tests touching real WMI / registry / `powercfg` only execute when `GAMEOPTIMIZER_ITEST=1` is set — those belong on an isolated VM (8 read-only smoke checks; the 2 `WmiMigrationIntegrationTests` cases perform scoped WMI writes with cleanup). When the gate is unset, a custom `IntegrationFactAttribute` skips them at discovery time so the report shows `skipped` instead of counting the empty method bodies as passed (TEST-04); VM batch runs count them separately, never folding skips into the passed total.
 - **Interactive UI smoke is a separate, elevated suite (UI-02)**: `tests/GameOptimizer.UiSmoke` (FlaUI / UIA3) drives the real WinUI window through seven-page navigation, layout at 1040×720 and 800×600, 200% text scale and high contrast, and checks accessible names, keyboard focus, key-control bounds, busy disabling and the error InfoBar, writing structured node evidence + screenshots under `artifacts/ui-smoke/`. It is deliberately **not** in `GameOptimizer.slnx` or the deterministic counts, only performs read-only interactions, and runs via `pwsh scripts/ui-smoke.ps1` (self-elevates; the harness snapshots the original text scale / high contrast and restores them even after a forced termination). `GameOptimizer.App.Tests` additionally has deterministic XAML contract tests for the automation IDs / accessible names the suite relies on.
 - **Publish layout is self-contained multi-file**: `PublishSingleFile` is not used (it breaks WinUI window subclassing with `DllNotFoundException`); the installer packages the publish directories as-is.
+- **Coverage is merged, not averaged (TEST-05)**: `coverlet.collector` is referenced by the four deterministic test projects only (`PrivateAssets=all`, loaded only under an explicit `--collect`), so the default `dotnet test` run and its counts are unchanged. `scripts/coverage.ps1` unions the four cobertura files by `assembly + absolute source file + line` (a line hit by any suite counts once, branches take the max covered count), which is why the layer numbers exceed each suite's own figure. `tests/GameOptimizer.UiSmoke` deliberately does not reference the collector and never enters the denominator; the `GAMEOPTIMIZER_ITEST=1` Windows checks are skipped by default, so their branches are not in the deterministic denominator either.
 
 ### Verification Policy
 
@@ -111,6 +117,7 @@ Run the smallest thing that can catch the mistake; re-running a green suite on u
 - **Before committing**: one `dotnet build` + `dotnet test` (Release, zero warnings/errors) on the final code state — do not re-run on an unchanged tree.
 - **System-behavior changes** (WMI, IFEO, power plans, uninstall cleanup): additionally record isolated-VM acceptance results; if not run, say so explicitly with the reason.
 - **UI / XAML changes**: run `dotnet test tests/GameOptimizer.App.Tests` for the deterministic XAML contract, and `pwsh scripts/ui-smoke.ps1` when an interactive elevated session is available; if the smoke was not run, say so explicitly (it is never part of the deterministic gate).
+- **Coverage ratchet**: when tests or product code change, run `pwsh scripts/coverage.ps1` (CI: `.github/workflows/coverage.yml`). Enforced layers — Core and Worker — may only hold or rise against `docs/development/coverage-baseline.json` (tolerance 0.1 percentage points, only to absorb timing-related jitter); Windows and App are recorded, not enforced. Lowering the baseline is an explicit `-UpdateBaseline` downshift that must be justified in the commit message — never adjust the number to make a red run green.
 - **Docs-only changes**: no test run needed.
 
 ## Project Structure

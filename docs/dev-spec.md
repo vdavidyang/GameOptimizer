@@ -10,6 +10,7 @@
 | 事实 | 位置 |
 | --- | --- |
 | 当前测试基线 | 本文 [当前测试基线](#当前测试基线) |
+| 代码覆盖率基线 | 本文 [覆盖率基线](#覆盖率基线) |
 | 文档事实来源归属 | 本文 [文档事实来源](#文档事实来源) |
 | 评审定案索引 | 本文 [评审定案索引](#评审定案索引) |
 | 架构、入口与运行时流程 | [architecture.md](architecture.md) |
@@ -32,6 +33,30 @@
 - 逐次基线记录（WORKER-01 起的计数、构建门禁与"行为不变"证据）见 [测试基线历史](development/test-baseline-history.md)；本表只维护当前计数。
 - 只读集成检查与隔离 VM 验收政策、环境门控说明见 [testing-and-vm-acceptance.md](testing-and-vm-acceptance.md)。
 
+### 覆盖率基线
+
+维护规则：覆盖率与测试计数同步更新（门禁运行后随代码变更更新并注明日期）。机器判据是
+[coverage-baseline.json](development/coverage-baseline.json)，它与下表由同一次
+`pwsh scripts/coverage.ps1 -UpdateBaseline` 产生，不手工填写；下表只做可读摘要。
+
+采集口径：coverlet.collector（中央包管理登记版本）经 `dotnet test --collect:"XPlat Code Coverage"`
+为四组确定性测试各产出一份 cobertura，再按「程序集 + 源文件绝对路径 + 行号」取并集——同一行被多组
+命中只算一次，分支按已覆盖数取最大（对跨组并集是保守下界）。`tests/GameOptimizer.UiSmoke` 不引用
+采集器，不进分母；`GAMEOPTIMIZER_ITEST=1` 门控的 Windows 集成检查默认 skipped，其分支不在确定性分母内。
+
+| 层 | 程序集 | 行覆盖 | 已覆盖 / 有效行 | 分支覆盖 | ratchet |
+| --- | --- | --- | --- | --- | --- |
+| Core | `GameOptimizer.Core` | 92.21% | 4191 / 4545 | 80.31% | **强制**：只允许持平或上升 |
+| Windows | `GameOptimizer.Windows` | 63.08% | 1085 / 1720 | 61.52% | 仅记录：门控集成检查默认 skipped，先观察 |
+| App | `GameOptimizer.App` | 21.58% | 1845 / 8550 | 17.85% | 仅记录：XAML 生成代码与页面代码隐藏不在确定性覆盖内，先观察 |
+| Worker | `GameOptimizer.Worker` | 83.83% | 425 / 507 | 81.02% | **强制**：只允许持平或上升 |
+
+首轮基线 2026-11-07（TEST-05，本机 Release 实测；既有 1191 通过 + 10 skipped 计数与断言零修改）。
+容差 0.1 百分点，只为吸收并发 / 时钟相关用例造成的覆盖面抖动，不得用于掩盖真实下降；强制层下降超过
+容差时 `.github/workflows/coverage.yml` 变红。基线只能经 `-UpdateBaseline` 显式下调，理由写在提交说明与
+任务档案里。首轮低覆盖区（App 页面代码隐藏、Windows 门控集成分支、分支覆盖的跨组抖动）已登记为
+[开放风险登记表条目 44](development/open-risks.md)，补测试另行立项。
+
 ## 文档事实来源
 
 每类事实只有一个维护位置；行为变更的 PR 必须同步下表对应文档与 `CHANGELOG.md`（流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)），同口径的数字不重复维护（测试计数在本文，验收结论在验收记录）。
@@ -43,7 +68,7 @@
 | WMI 订阅、IFEO 所有权、电源计划、安装与卸载行为 | [system-integration.md](system-integration.md) |
 | 配置格式、迁移顺序与备份语义 | [data-and-migrations.md](data-and-migrations.md) |
 | 测试层级、门禁命令与验收矩阵 | [testing-and-vm-acceptance.md](testing-and-vm-acceptance.md) |
-| 当前测试计数 | 本文 [当前测试基线](#当前测试基线) |
+| 当前测试计数与覆盖率基线 | 本文 [当前测试基线](#当前测试基线) / [覆盖率基线](#覆盖率基线)（机器判据为 [coverage-baseline.json](development/coverage-baseline.json)） |
 | 用户功能介绍与安装说明 | [README.md](../README.md) |
 | 用户操作教程 | [使用指南](使用指南.md)（FAQ 与 README 单源，见文内指针） |
 | UI 视觉与交互规范 | [DESIGN.md](../DESIGN.md) |
