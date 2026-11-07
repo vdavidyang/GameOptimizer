@@ -283,7 +283,8 @@ public sealed class ToolsViewModelTests : IDisposable
         var harness = new AppTestHarness();
         var diagnostics = new FakeDiagnosticsService { Result = DiagnosticsReportFixtures.HealthyReport() };
         var vm = new ToolsViewModel(
-            harness.CrossCleaner, diagnostics, harness.HealthRepair, harness.SnapshotLibrary, harness.Tracker,
+            harness.CrossCleaner, diagnostics, harness.ReportExport, harness.HealthRepair,
+            harness.SnapshotLibrary, harness.Tracker,
             NullLogger<ToolsViewModel>.Instance);
 
         await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
@@ -340,6 +341,7 @@ public sealed class ToolsViewModelTests : IDisposable
         var vm = new ToolsViewModel(
             harness.CrossCleaner,
             new ThrowingDiagnosticsService(),
+            harness.ReportExport,
             harness.HealthRepair,
             harness.SnapshotLibrary,
             harness.Tracker,

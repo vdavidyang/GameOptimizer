@@ -434,6 +434,8 @@ public partial class App : Application
         // Worker selfcheck 与工具页「生成报告」共用同一用例。
         services.AddSingleton<IDataDirectoryAclInspector, DataDirectoryAclInspector>();
         services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
+        // FEAT-17：诊断报告文件导出（UTF-8 无 BOM，内容 = 页面所见；写用户自选路径，非系统写入）。
+        services.AddSingleton<DiagnosticsReportExporter>();
         // FEAT-05：健康中心一键修复（诊断 → 修复计划 → 逐项确认 → 执行 → 复检）。WMI 修复复用两条
         // 订阅 Refresher 的核对收敛，ACL 修复经适配器走供应器的"校验 → 修复 → 复核"。
         services.AddSingleton<IDataDirectoryAclRepairer, DataDirectoryAclRepairer>();

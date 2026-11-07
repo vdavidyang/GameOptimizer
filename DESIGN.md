@@ -90,6 +90,7 @@ Do not hard-code red, green, or orange values for the light theme. Never communi
 - Show one-click results step by step as succeeded, skipped, or failed. Offer undo only for steps that actually changed state in that operation.
 - Before irreversible actions such as deletion or cache cleanup, explain the actual target and consequence. Afterward, describe what was processed instead of showing a generic “Done.”
 - Snapshot restore and delete are two-phase: “Preview restore (no writes)” renders the per-item plan and is the only way to enable “Confirm restore”; selecting another snapshot or changing “Include foreign” invalidates the pending confirmation and requires a new preview. Delete needs its own explicit second confirmation. A dry-run must never be labelled or presented as a restore, and nothing is restored on startup.
+- Export / share actions on a report stay secondary to the report's primary action and stay disabled until the report exists (the diagnostics card's “Save to file” and “Open feedback page”). A canceled save writes nothing and says so; the feedback link only opens the browser with the prefilled issue — the tool never submits anything on the user's behalf, and the prefilled body follows the same masking state the user sees.
 
 ### Forms and Lists
 

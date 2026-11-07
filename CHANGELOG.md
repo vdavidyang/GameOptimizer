@@ -81,6 +81,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   VALORANT) put the actual main executables at the top of the candidate list.
   End-to-end on an isolated VM with seeded fake install info and manual dialog
   verification remain deferred (open-risk item 46 / item 8).
+- **Diagnostics report export and prefilled feedback issue (engineering review
+  FEAT-17)**: the Tools page diagnostics card gains two buttons next to
+  “Copy report” — “Save to file” and “Open feedback page” — enabled only after
+  a report has been generated. “Save to file” opens the same
+  elevated-permission file save picker as the config export (suggested name
+  `diagnostics-<timestamp>.txt`) and writes through a new Core use case
+  (`DiagnosticsReportExporter`) in UTF-8 without BOM — the same encoding as the
+  logs and the config export — so the file is exactly the text shown on the
+  page, masking state included; canceling the picker or a failed write
+  produces no file and an honest message (the exclusive operation template
+  folds the failure into the page info bar, and an unwritable target path
+  means no partial file). “Open feedback page” builds a GitHub new-issue URL
+  with a version-stamped title and the current report as the body
+  (`DiagnosticsFeedbackLink`, a pure function) and opens it in the default
+  browser — the tool itself sends nothing; the user reviews and submits in the
+  browser, and the prefill follows the page's masking toggle. Because
+  percent-encoded CJK reports quickly exceed browser URL limits, the body is
+  proportionally shrunk until the link stays under a 6,000-character cap, with
+  a marker pointing to “Save to file” for the full text. Nine new App tests:
+  exported content equals the page text byte-for-byte with a no-BOM
+  assertion, masking follows the toggle without re-querying, cancel/blank
+  paths and a no-report state write nothing, a missing target directory folds
+  into a message with zero writes, a busy rejection writes nothing, and the
+  link builder round-trips title/body, truncates oversized bodies inside the
+  cap, and still yields an openable link for an empty report; the XAML
+  accessibility contract pins the two new automation IDs. Alongside the
+  coverage gate run, `scripts/coverage.ps1` no longer runs its tests with
+  `--no-build`: the solution-level build lands in the non-x64 output path
+  (the `Directory.Build.props` x64 remap only takes effect at project level),
+  so on a clean workspace — and therefore on a fresh CI runner — the test step
+  could not find the test assemblies; each suite now builds itself and
+  collection uses that same output. The interactive browser-jump check rides
+  the open-risk item 8 / 36 batch.
 - **Interactive UI smoke: dialog paths, dark theme, no-clip probes and a CI
   channel (engineering review UI-03)**: the FlaUI / UIA3 suite in
   `tests/GameOptimizer.UiSmoke` now also drives the read-only dialog interaction

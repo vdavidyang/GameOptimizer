@@ -53,7 +53,7 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 | 自动优化 | 反作弊 / 游戏 WMI 订阅、游戏退出还原订阅（FEAT-08，默认关）、游戏启动自动激活订阅（FEAT-13，默认关）、电源计划、即时操作、一键启用与撤销；场景配置档（FEAT-11：把游戏列表与五个开关保存为命名档案，一键在"游戏 / 日常"之间切换，切换前自动保存"上一档"） |
 | 优化事件 | 只读呈现 Worker 回调写进机器级事件记录的最近结局（时间 / 操作 / 目标 / PID / 结局），按"一次游戏启动"的时间窗近似会话以卡片呈现（含目标与结局汇总），可按开关隐藏 PID |
 | 游戏优先级 | 按进程配置 IFEO CPU / I/O 优先级并显示写入状态；列表条目可手工新增 / 编辑 / 删除，可从内置预设库（`GamePresetCatalog`）勾选批量添加（预设只写 `games.json`，不启用订阅），也可导出 / 导入与 `games.json` 同 schema 的配置文件（先预览、确认后才写盘，导入前备份原配置） |
-| 其他工具 | 清理英雄联盟 Cross 缓存；一键自检诊断报告（只读聚合系统能力 / 供电状态与核心拓扑（PWR-04）、反作弊 / 游戏亲和性**两条创建事件订阅**与游戏启动激活订阅（FEAT-13）的三要素与内容归属、IFEO 备份与归属、电源计划（含 AC / DC 矩阵摘要）、Worker 可达性与数据目录 ACL，生成可复制文本，脱敏开关隐藏用户名与路径，仅进剪贴板不落盘；游戏退出还原订阅不在报告范围）；健康中心 / 一键修复（FEAT-05：诊断 → 修复计划 → 逐项确认 → 执行 → 自动复检，只复用既有收敛路径，不自动执行；同样只覆盖两条创建订阅）；状态快照卡片（FEAT-12：创建 / 列表 / 详情 / 核对 / dry-run 预览 / 二次确认恢复 / 两阶段删除，只经 Core 快照库门面，不调用 Worker 进程） |
+| 其他工具 | 清理英雄联盟 Cross 缓存；一键自检诊断报告（只读聚合系统能力 / 供电状态与核心拓扑（PWR-04）、反作弊 / 游戏亲和性**两条创建事件订阅**与游戏启动激活订阅（FEAT-13）的三要素与内容归属、IFEO 备份与归属、电源计划（含 AC / DC 矩阵摘要）、Worker 可达性与数据目录 ACL，生成可复制文本；FEAT-17 另可保存为 UTF-8 无 BOM 文本文件（位置自选、取消零写入）或打开预填标题 / 正文的 GitHub 反馈页（仅跳转浏览器，用户在浏览器内确认后才提交），脱敏开关隐藏用户名与路径且导出 / 预填与页面所见一致；游戏退出还原订阅不在报告范围）；健康中心 / 一键修复（FEAT-05：诊断 → 修复计划 → 逐项确认 → 执行 → 自动复检，只复用既有收敛路径，不自动执行；同样只覆盖两条创建订阅）；状态快照卡片（FEAT-12：创建 / 列表 / 详情 / 核对 / dry-run 预览 / 二次确认恢复 / 两阶段删除，只经 Core 快照库门面，不调用 Worker 进程） |
 | 日志 | 查看 `gui.log` 或 `worker.log`，打开日志目录 |
 | 关于 | 版本、项目、许可证和产品信息；只读检查 GitHub Releases 上的最新版本号（FEAT-10：手动按钮 + 默认关的启动时一次检查，NET-01：检查全程异步、可随时取消并区分超时），可打开发布页，不下载 / 不安装 / 不改变系统状态 |
 
@@ -99,7 +99,7 @@ sequenceDiagram
 ## Core 用例与设计模式
 
 - **端口与适配器**：Core 定义 `IProcessController`、`IWmiSubscriptionManager`、`IPowerPlanAdapter`、`IGameDataLocations`、`IReleaseFeed`、`IUpdateCheckPreferences` 等接口；Windows 项目提供实现（更新检查的 HTTP 适配器同样在 Windows 层，App 只做组合根）。
-- **用例服务**：配置 CRUD、配置导出 / 导入（FEAT-03）、IFEO 优先级、运行时优化、订阅管理 / 刷新、状态查询、电源计划、游戏退出还原（FEAT-08）、场景配置档（FEAT-11）、缓存清理、卸载清理、只读诊断聚合（FEAT-04）、健康修复（FEAT-05）、状态快照（FEAT-06）与 GUI 快照库门面（FEAT-12）、只读更新检查（FEAT-10）和只读硬件能力查询（PWR-04）各自封装为服务。GUI 快照库只编排既有快照服务与文件库，不新增恢复语义。
+- **用例服务**：配置 CRUD、配置导出 / 导入（FEAT-03）、IFEO 优先级、运行时优化、订阅管理 / 刷新、状态查询、电源计划、游戏退出还原（FEAT-08）、场景配置档（FEAT-11）、缓存清理、卸载清理、只读诊断聚合（FEAT-04）与诊断报告文件导出（FEAT-17）、健康修复（FEAT-05）、状态快照（FEAT-06）与 GUI 快照库门面（FEAT-12）、只读更新检查（FEAT-10）和只读硬件能力查询（PWR-04）各自封装为服务。GUI 快照库只编排既有快照服务与文件库，不新增恢复语义。
 - **配置写入工作单元单点（SET-03）**：`JsonGameSettingsStore.Save` 是所有 `games.json` 写入的唯一次临界区——同目录 `games.json.lock` 跨进程串行（有界等待，等不到即失败）、锁内写前备份（失败取消写回）、进程 ID + GUID 唯一临时文件、原子替换（仅共享 / 锁定冲突有界重试）与自有临时文件清理；锁从不与 WMI 的 `SystemState` 嵌套持有。导入 / 配置档切换 / 快照恢复不再各自复制备份，备份与写回之间不存在可插入的其他写者。
 - **配置档是薄层而非第三条写路径（FEAT-11）**：`ScenarioProfileService` 只做"捕获当前 → 按档案顺序调用既有入口"（配置写入工作单元（含锁内写前备份）、四条订阅的 `Enable` / `Disable`、电源计划的 `CreateOrUpdate` / `Remove`），不新增写语义；准备阶段任一失败即零系统写入，开始后各步互不阻断并把失败如实计入逐步骤结局（半切换可幂等重试），不做静默回滚。
 - **带补偿的编排**：`OneClickOptimizationService` 顺序执行步骤，区分成功 / 跳过 / 失败，在步骤间响应取消，并只撤销本次实际改变过状态的步骤。
@@ -154,6 +154,7 @@ sequenceDiagram
 | `src/GameOptimizer.Core/Settings/SettingsTransferService.cs` | 配置导出 / 导入用例（FEAT-03）：导出用与存储同一写入器序列化后写用户选定路径、导入按进程名合并（写前必备份、备份失败即取消）、写入后按新列表核对四类订阅 |
 | `src/GameOptimizer.Core/Settings/ProcessTargetPolicy.cs` | 关键系统进程与进程名形状的准入门槛（SEC-05）：旧配置导入、全部配置变更入口、订阅目标生成与 IFEO / 运行时写入共用同一判定与拒绝原因；只做进程名准入，不做路径识别或签名校验 |
 | `src/GameOptimizer.Core/Diagnostics/DiagnosticsService.cs` | 只读诊断聚合用例（FEAT-04）：版本 / 系统能力（含 >64 判定）/ 反作弊与游戏亲和性**两条创建事件订阅**与游戏启动激活订阅（FEAT-13）的三要素与内容归属（FEAT-07：齐全但 WQL / 回调不是当前配置生成的记 `Foreign`；退出还原订阅不在诊断范围）/ IFEO 备份与逐配置进程归属（FEAT-07：Owned / Drift / Foreign / Missing）/ 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源逐节容错编排；Worker `selfcheck` 与 App 生成报告共用，报告为纯结构化模型（呈现文案在 App / Worker 侧） |
+| `src/GameOptimizer.Core/Diagnostics/DiagnosticsReportExporter.cs` / `src/GameOptimizer.App/ViewModels/DiagnosticsFeedbackLink.cs` | 诊断报告一键导出（FEAT-17）：前者把呈现层已渲染（含脱敏状态）的报告文本写入用户自选路径（UTF-8 无 BOM，与日志 / 配置导出同一编码口径；异常上抛由页面独占执行模板折算，取消不进入用例）；后者纯函数构建预填标题 / 正文的 GitHub 新建 Issue 链接（标题带版本、正文编码页面当前报告，超长报告按比例收缩并追加"改用保存到文件"的截断说明，链接长度恒在上限内），工具只启动浏览器、不发任何请求 |
 | `src/GameOptimizer.Windows/IO/DataDirectoryAclInspector.cs` / `DataDirectoryAclBaseline.cs` | 数据目录 ACL 只读检查（FEAT-04）：读 DACL 判定与安装器 `icacls` 同基线的加固口径，ACE 判定为 internal 纯函数（确定性测试对齐 `DataDirectoryProvisioner.CreateHardenedSecurity`）；加固基线（三个主体 + `(OI)(CI)`）由 `DataDirectoryAclBaseline` 单点维护、供应器与检查器共用（ACL-02） |
 | `src/GameOptimizer.Core/Snapshot/StateSnapshotService.cs` | 全量状态快照的用例门面（FEAT-06）：公共签名冻结、只做入口编排与按路径读写；捕获 / 核对 / 恢复分别由同目录 `StateSnapshotCapture` / `StateSnapshotVerifier` / `StateSnapshotRestorer` 承担（MAINT-05），捕获全程只读，恢复只经既有收敛路径（IFEO / WMI-01 事务 / PWR-01 / 存储原子保存），回调命令行永远按当前 Worker 安装生成；同目录含版本化模型、手写 JSON 与原子文件存储（默认 `%ProgramData%\GameOptimizer\snapshots\`）及 verify / restore 共用的现网读取与配置内容解析辅助 |
 | `src/GameOptimizer.Core/Snapshot/StateSnapshotLibraryService.cs` | GUI 快照库门面（FEAT-12）：创建 / 列表 / 详情 / 核对 / dry-run 预览 / 确认恢复 / 删除只委托冻结的 `StateSnapshotService` 与文件库，不保存"已预览"状态、不在启动时恢复；同目录文件库增加托管目录 `List`（按写入时间倒序）、`DeleteManaged`（只允许目录内直接子文件）、同秒默认名序号、GUID 唯一临时文件与"最近 10 份"保留策略（跳过本次刚写入文件，删除路径 / 失败原因随结果返回） |

@@ -11,8 +11,9 @@ namespace GameOptimizer.App.ViewModels;
 /// <summary>
 /// 其他工具页 ViewModel（P5）：Cross 清理（自动探测 / 手动路径 / 进程占用阻断后经用户明确
 /// 确认再忽略重试 / 删除前预览条目数与大小并要求确认）、一键自检诊断报告（FEAT-04，
-/// 只读聚合用例 → 可复制文本）与健康中心一键修复（FEAT-05：诊断 → 修复计划 → 逐项勾选确认 →
-/// 执行 → 自动复检的闭环；不自动修复，无法自动修复的问题只给手工处置建议）。
+/// 只读聚合用例 → 可复制文本，FEAT-17 另可保存到文件 / 打开预填 Issue 页）与健康中心
+/// 一键修复（FEAT-05：诊断 → 修复计划 → 逐项勾选确认 → 执行 → 自动复检的闭环；
+/// 不自动修复，无法自动修复的问题只给手工处置建议）。
 /// 失败项与占用进程如实展示，不谎报成功。
 /// </summary>
 /// <remarks>
@@ -25,6 +26,7 @@ public partial class ToolsViewModel : ObservableObject
 {
     private readonly CrossCacheService _crossCleaner;
     private readonly IDiagnosticsService _diagnostics;
+    private readonly DiagnosticsReportExporter _reportExport;
     private readonly HealthRepairService _healthRepair;
     private readonly ILogger<ToolsViewModel> _logger;
     private readonly ExclusiveOperationRunner _runner;
@@ -35,6 +37,7 @@ public partial class ToolsViewModel : ObservableObject
     public ToolsViewModel(
         CrossCacheService crossCleaner,
         IDiagnosticsService diagnostics,
+        DiagnosticsReportExporter reportExport,
         HealthRepairService healthRepair,
         StateSnapshotLibraryService snapshots,
         UiBusyTracker tracker,
@@ -42,6 +45,7 @@ public partial class ToolsViewModel : ObservableObject
     {
         _crossCleaner = crossCleaner;
         _diagnostics = diagnostics;
+        _reportExport = reportExport;
         _healthRepair = healthRepair;
         _logger = logger;
         _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LastMessage = message);
@@ -179,6 +183,43 @@ public partial class ToolsViewModel : ObservableObject
             },
             NotifyCommands,
             failureMessage: message => $"生成诊断报告失败：{message}");
+
+    /// <summary>
+    /// 保存诊断报告到文件（FEAT-17）：写入用户选定路径，内容与页面所见逐字一致
+    /// （脱敏状态跟随页面开关），编码为 UTF-8 无 BOM（Core 导出用例）。取消（未选位置）
+    /// 零写入并如实提示；写入失败经独占执行模板折算为页面提示，打开失败即无文件。
+    /// 返回值仅供页面日志（null = 已写入）。
+    /// </summary>
+    public async Task<string?> SaveReportAsync(string? targetPath)
+    {
+        if (string.IsNullOrWhiteSpace(targetPath))
+        {
+            LastMessage = "未选择保存位置，未写入任何文件";
+            _logger.LogInformation("诊断报告导出取消：未选择保存位置（未写入任何文件）");
+            return "取消";
+        }
+
+        var error = await _runner.RunAsync(
+            "保存诊断报告到文件",
+            async () =>
+            {
+                var text = ReportText;
+                if (text.Length == 0)
+                {
+                    LastMessage = "还没有可保存的诊断报告，请先点击“生成报告”";
+                    return "无报告";
+                }
+
+                await Task.Run(() => _reportExport.Save(targetPath, text));
+                LastMessage = $"诊断报告已保存：{targetPath}";
+                return null;
+            },
+            NotifyCommands,
+            failureMessage: message => $"保存诊断报告失败：{message}");
+
+        _logger.LogInformation("诊断报告导出 {Target}：{Message}", targetPath, LastMessage);
+        return error;
+    }
 
     /// <summary>
     /// 诊断并生成修复计划（FEAT-05 第一步）：重新生成诊断报告（不沿用旧报告，避免按过期现场出计划），

@@ -7,8 +7,11 @@
     <!-- 其他工具页（P5）：Cross 清理 + 一键自检诊断报告（FEAT-04）+ 健康中心一键修复（FEAT-05）
          + 状态快照与回滚（FEAT-12）。
          Cross 清理是两阶段的（CROSS-01）：先预览目标 / 条目数 / 大小（零删除），确认后才删除；
-         占用阻断时经用户明确确认才忽略重试。诊断报告全程只读，不写盘、不改系统状态，
-         报告文本可选中复制（"复制报告"进剪贴板），脱敏开关隐藏用户名与路径且只重画不重读。
+         占用阻断时经用户明确确认才忽略重试。诊断报告全程只读，不改系统状态，
+         报告文本可选中复制（"复制报告"进剪贴板）；FEAT-17 另可保存为 UTF-8 无 BOM 文本文件
+         （位置用户自选，取消 = 零写入），或打开预填标题 / 正文的 GitHub Issue 页
+         （仅跳转浏览器，正文脱敏状态与页面一致，用户在浏览器内确认后才提交）。
+         脱敏开关隐藏用户名与路径且只重画不重读。
          健康中心（FEAT-05）闭环：诊断 → 修复计划 → 逐项勾选确认 → 执行 → 自动复检；
          修复项默认全部未勾选（不自动修复），每项展示问题 / 将执行 / 影响 / 回滚。
          快照区块（FEAT-12）同样是两阶段的：预览恢复只产出逐项计划（dry-run 零写入），确认后才执行，
@@ -58,7 +61,7 @@
                 <StackPanel Spacing="10">
                     <TextBlock Text="一键自检诊断报告" Style="{StaticResource AppCardTitleStyle}"
                                AutomationProperties.AutomationId="ToolsDiagnosticsCardTitle" />
-                    <TextBlock Text="检查订阅、IFEO 备份、电源计划、Worker 状态与数据目录权限，生成可复制的报告。"
+                    <TextBlock Text="检查订阅、IFEO 备份、电源计划、Worker 状态与数据目录权限，生成可复制、可保存的报告；也可一键打开预填内容的 GitHub 反馈页。"
                                Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <Button Command="{x:Bind ViewModel.GenerateDiagnosticsCommand}" Content="生成报告"
@@ -66,6 +69,14 @@
                                 AutomationProperties.AutomationId="ToolsGenerateReportButton" />
                         <Button Click="CopyReport_Click" Content="复制报告"
                                 AutomationProperties.AutomationId="ToolsCopyReportButton" />
+                        <Button Click="SaveReport_Click" Content="保存到文件"
+                                IsEnabled="{x:Bind ViewModel.HasReport, Mode=OneWay}"
+                                AutomationProperties.AutomationId="ToolsSaveReportButton"
+                                AutomationProperties.Name="保存诊断报告到文件" />
+                        <Button Click="OpenFeedback_Click" Content="打开反馈页面"
+                                IsEnabled="{x:Bind ViewModel.HasReport, Mode=OneWay}"
+                                AutomationProperties.AutomationId="ToolsOpenFeedbackButton"
+                                AutomationProperties.Name="打开预填诊断报告的 GitHub 反馈页面" />
                         <CheckBox Content="隐藏敏感信息" MinWidth="0"
                                   IsChecked="{x:Bind ViewModel.MaskSensitiveInfo, Mode=TwoWay}"
                                   AutomationProperties.AutomationId="ToolsMaskCheckBox"
