@@ -25,11 +25,12 @@ public sealed partial class OneClickStepItem : ObservableObject
 }
 
 /// <summary>
-/// 自动优化页 ViewModel（P5）：四个开关展示从系统读取的真实状态（加载中禁用，
+/// 自动优化页 ViewModel（P5）：开关展示从系统读取的真实状态（加载中禁用，
 /// 回填不触发修改）；一键全开逐步展示进度与成功/失败，失败不计为成功且提供"撤销已应用步骤"
 /// 恢复入口；全部耗时操作经 Task.Run 异步执行，操作期间通过 UiBusyTracker 延迟窗口关闭。
-/// FEAT-08：第四个开关「游戏退出还原」独立于其余开关（默认关，只在订阅存在时才生效），
+/// FEAT-08：「游戏退出还原」独立于其余开关（默认关，只在订阅存在时才生效），
 /// 其状态直接取自订阅三要素 —— 它没有"创建电源计划"的前置条件。
+/// FEAT-13：「游戏启动自动激活」同一形态（默认关），状态取自状态聚合的同一套订阅检查。
 /// 系统访问全部经由 Core 用例，不触碰注册表/WMI。
 /// </summary>
 public partial class AutoOptimizeViewModel : ObservableObject
@@ -39,6 +40,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
     private readonly AntiCheatSubscriptionService _antiCheatSubscriptions;
     private readonly GameAffinitySubscriptionService _gameAffinitySubscriptions;
     private readonly GameExitSubscriptionService _gameExitSubscriptions;
+    private readonly GameLaunchSubscriptionService _gameLaunchSubscriptions;
     private readonly PowerPlanService _powerPlans;
     private readonly RuntimeOptimizationService _runtimeOptimization;
     private readonly GameAffinityService _gameAffinity;
@@ -56,6 +58,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
         AntiCheatSubscriptionService antiCheatSubscriptions,
         GameAffinitySubscriptionService gameAffinitySubscriptions,
         GameExitSubscriptionService gameExitSubscriptions,
+        GameLaunchSubscriptionService gameLaunchSubscriptions,
         PowerPlanService powerPlans,
         RuntimeOptimizationService runtimeOptimization,
         GameAffinityService gameAffinity,
@@ -70,6 +73,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
         _antiCheatSubscriptions = antiCheatSubscriptions;
         _gameAffinitySubscriptions = gameAffinitySubscriptions;
         _gameExitSubscriptions = gameExitSubscriptions;
+        _gameLaunchSubscriptions = gameLaunchSubscriptions;
         _powerPlans = powerPlans;
         _runtimeOptimization = runtimeOptimization;
         _gameAffinity = gameAffinity;
@@ -111,6 +115,10 @@ public partial class AutoOptimizeViewModel : ObservableObject
     /// <summary>FEAT-08：游戏退出还原订阅是否存在（默认关）。</summary>
     [ObservableProperty]
     public partial bool GameExitOn { get; set; }
+
+    /// <summary>FEAT-13：游戏启动自动激活订阅是否存在（默认关）。</summary>
+    [ObservableProperty]
+    public partial bool GameLaunchOn { get; set; }
 
     /// <summary>最近一次操作的用户可读结果（供页面提示条展示）。</summary>
     [ObservableProperty]
@@ -156,6 +164,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
         GameAffinityOn = status.GameAffinityWmi.IsComplete;
         PowerPlanOn = status.PowerPlan.QuerySucceeded && status.PowerPlan.Exists && status.PowerPlan.IsActive == true;
         GameExitOn = gameExit.IsComplete;
+        GameLaunchOn = status.GameLaunchWmi.IsComplete;
 
         StatesKnown = true;
     }
@@ -175,6 +184,10 @@ public partial class AutoOptimizeViewModel : ObservableObject
     public void ApplyGameExitToggle(bool enabled) =>
         DispatchToggle(enabled, GameExitOn, "游戏退出还原电源计划", () => ToggleGameExitCoreAsync(enabled));
 
+    /// <summary>FEAT-13：游戏启动自动激活开关（独于其余订阅；默认关，开启后才写入创建事件订阅）。</summary>
+    public void ApplyGameLaunchToggle(bool enabled) =>
+        DispatchToggle(enabled, GameLaunchOn, "游戏启动自动激活电源计划", () => ToggleGameLaunchCoreAsync(enabled));
+
     private void DispatchToggle(bool enabled, bool knownState, string displayName, Func<Task> operation)
     {
         if (!CanToggle || enabled == knownState)
@@ -184,6 +197,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
             OnPropertyChanged(nameof(GameAffinityOn));
             OnPropertyChanged(nameof(PowerPlanOn));
             OnPropertyChanged(nameof(GameExitOn));
+            OnPropertyChanged(nameof(GameLaunchOn));
             return;
         }
 
@@ -256,6 +270,30 @@ public partial class AutoOptimizeViewModel : ObservableObject
         }
 
         SetOutcome("开启游戏退出还原电源计划", result.Succeeded, result.Error ?? "订阅三要素已确认完整");
+    }
+
+    /// <summary>
+    /// FEAT-13：开关游戏启动激活订阅。开启时按当前游戏列表写 <c>__InstanceCreationEvent</c> 订阅；
+    /// 列表为空时与其余订阅同一口径（空列表拼不出合法查询 → 顺手收敛并如实提示，不谎报已开启）。
+    /// </summary>
+    private async Task ToggleGameLaunchCoreAsync(bool enable)
+    {
+        if (!enable)
+        {
+            var disabled = await Task.Run(() => _gameLaunchSubscriptions.Disable());
+            SetOutcome("关闭游戏启动自动激活电源计划", disabled.Succeeded, disabled.Error ?? "订阅已移除");
+            return;
+        }
+
+        var result = await Task.Run(() => _gameLaunchSubscriptions.Enable(
+            LoadSettings().Games, BuildCallback(KnownIdentifiers.WorkerCommandActivatePowerPlan)));
+        if (result.RequiresDisable)
+        {
+            await DisableEmptyTargetSubscriptionAsync("游戏启动自动激活电源计划", result, () => _gameLaunchSubscriptions.Disable());
+            return;
+        }
+
+        SetOutcome("开启游戏启动自动激活电源计划", result.Succeeded, result.Error ?? "订阅三要素已确认完整");
     }
 
     /// <summary>

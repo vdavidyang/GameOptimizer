@@ -29,6 +29,7 @@ public sealed class DiagnosticsService : IDiagnosticsService
     private readonly WorkerInstallation _worker;
     private readonly WorkerCallbackCommand _antiCheatCallback;
     private readonly WorkerCallbackCommand _gameAffinityCallback;
+    private readonly WorkerCallbackCommand _gameLaunchCallback;
 
     public DiagnosticsService(
         IWmiSubscriptionInspector wmiInspector,
@@ -52,6 +53,7 @@ public sealed class DiagnosticsService : IDiagnosticsService
         _worker = worker;
         _antiCheatCallback = WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat);
         _gameAffinityCallback = WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity);
+        _gameLaunchCallback = WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandActivatePowerPlan);
     }
 
     public DiagnosticsReport GetReport()
@@ -89,6 +91,12 @@ public sealed class DiagnosticsService : IDiagnosticsService
                 KnownIdentifiers.GameAffinityWmiConsumerName,
                 ExpectedQuery(load, load?.Settings.Games, GameAffinitySubscriptionService.BuildExpectedQuery),
                 _gameAffinityCallback.CommandLine),
+            // FEAT-13：启动激活订阅默认关，呈现同一套三要素 + 内容归属检查（未开启时三要素全无，归属按期望空查询落空）。
+            GameLaunchWmi = InspectWmi(
+                KnownIdentifiers.GameLaunchWmiFilterName,
+                KnownIdentifiers.GameLaunchWmiConsumerName,
+                ExpectedQuery(load, load?.Settings.Games, GameLaunchSubscriptionService.BuildExpectedQuery),
+                _gameLaunchCallback.CommandLine),
             PowerPlan = InspectPowerPlan(),
             IfeoBackups = InspectIfeoBackups(),
             IfeoOwnership = InspectIfeoOwnership(load),

@@ -131,6 +131,8 @@ internal sealed class StateSnapshotCapture
         CaptureSubscription(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName),
         // FEAT-08：默认关的退出还原订阅也属于本工具拥有的系统对象；存在时如实纳入快照。
         CaptureSubscription(KnownIdentifiers.GameExitWmiFilterName, KnownIdentifiers.GameExitWmiConsumerName),
+        // FEAT-13：启动激活订阅同一口径；存在时如实纳入快照。
+        CaptureSubscription(KnownIdentifiers.GameLaunchWmiFilterName, KnownIdentifiers.GameLaunchWmiConsumerName),
     ];
 
     private SnapshotWmiSubscription CaptureSubscription(string filterName, string consumerName)

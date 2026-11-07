@@ -9,6 +9,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Automatic power-plan activation when configured games launch (engineering
+  review FEAT-13)**: a fourth, independent WMI permanent subscription
+  (`GameProcessLaunched` / `GameLaunchPowerPlanConsumer`, callback
+  `activate-power-plan`) watches process **creation** for the configured games
+  (`__InstanceCreationEvent WITHIN 5`, same `ProcessTargetPolicy` admission,
+  `.exe` normalization, quote escaping and empty-list rejection as the other
+  creation queries). It is **off by default**, has its own toggle on the
+  Auto-Optimize page next to the exit-restore switch, and its lifecycle reuses
+  the WMI-01 transactional replacement and WMI-02 completeness dispatch without
+  touching the other three subscriptions; startup and post-import
+  reconciliation plus scenario-profile switches cover it through the same
+  paths, uninstall now precisely removes and re-verifies all four, and
+  snapshots capture / restore it on the existing ownership rules. The callback
+  is the minimal write per game launch: the game plan is activated only when it
+  exists (fixed GUID) and is not already active — a missing plan is a
+  `Skipped` (plan creation stays the power-plan switch's job), an
+  already-active scheme writes nothing (the exit-restore's just-recorded
+  previous scheme is never overwritten, so the two callbacks converge as
+  "restore only when all exited, activate on any launch"), and the previous
+  scheme is recorded with best-effort persistence before activation (a record
+  failure degrades to a warning and still activates — exit-restore then falls
+  back to the built-in "Balanced" plan). Enumeration / active-scheme query
+  failures write nothing; an activation failure is logged and recorded and the
+  next launch event retries — a failed activation never blocks the game. The
+  Worker command shares the CFG-01 gate, maps "skipped = nothing to do" to exit
+  code `0` and failed checks / writes to `1`, and appends one callback-wide
+  (`target` empty, PID 0) row to `optimize-events.jsonl` rendered as
+  "游戏启动激活 / 已激活" on the events page; the status page gains a row for
+  the new subscription and the diagnostics report covers it (the exit-restore
+  subscription stays outside the status page and the diagnostics /
+  health-repair scope as previously recorded). Covered by 44 net new cases
+  (Core 29 / App 6 / Worker 9); deterministic suite 1196 passed + 10 skipped →
+  1240 passed + 10 skipped.
 - **Interactive UI smoke: dialog paths, dark theme, no-clip probes and a CI
   channel (engineering review UI-03)**: the FlaUI / UIA3 suite in
   `tests/GameOptimizer.UiSmoke` now also drives the read-only dialog interaction

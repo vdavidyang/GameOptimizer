@@ -270,6 +270,80 @@ public sealed class AutoOptimizeViewModelTests
     }
 
     [Fact]
+    public async Task RefreshStates_GameLaunchSubscription_BackfillsFifthToggle()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.GameLaunchSubscriptions.Enable(
+            harness.SettingsService.Load().Settings.Games,
+            Callback(KnownIdentifiers.WorkerCommandActivatePowerPlan));
+
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        Assert.True(vm.GameLaunchOn);
+    }
+
+    [Fact]
+    public async Task Toggle_EnableGameLaunch_CreatesCreationEventSubscription()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        vm.ApplyGameLaunchToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "启动激活开关操作收敛");
+
+        var create = Assert.Single(harness.WmiManager.CreateCalls);
+        Assert.Equal(KnownIdentifiers.GameLaunchWmiFilterName, create.FilterName);
+        Assert.Equal(KnownIdentifiers.GameLaunchWmiConsumerName, create.ConsumerName);
+        Assert.StartsWith("SELECT * FROM __InstanceCreationEvent WITHIN 5", create.Query, StringComparison.Ordinal);
+        Assert.Contains("game1.exe", create.Query);
+        Assert.Equal(
+            $"\"{AppTestHarness.WorkerExePath}\" {KnownIdentifiers.WorkerCommandActivatePowerPlan}",
+            create.ConsumerCommandLineTemplate);
+        Assert.Equal("开启游戏启动自动激活电源计划成功", vm.LastMessage);
+        Assert.True(vm.GameLaunchOn);
+    }
+
+    [Fact]
+    public async Task Toggle_EnableGameLaunchWithEmptyGameList_DisablesInsteadOfCreating()
+    {
+        var harness = new AppTestHarness(new OptimizerSettings());
+        var vm = harness.CreateAutoOptimizeViewModel();
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        vm.ApplyGameLaunchToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "空列表启动激活开关操作收敛");
+
+        Assert.Empty(harness.WmiManager.CreateCalls);
+        Assert.Equal(
+            [(KnownIdentifiers.GameLaunchWmiFilterName, KnownIdentifiers.GameLaunchWmiConsumerName)],
+            harness.WmiManager.RemoveCalls);
+        Assert.Contains("列表为空", vm.LastMessage);
+        Assert.False(vm.GameLaunchOn);
+    }
+
+    [Fact]
+    public async Task Toggle_DisableGameLaunch_RemovesExactSubscription()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.GameLaunchSubscriptions.Enable(
+            harness.SettingsService.Load().Settings.Games,
+            Callback(KnownIdentifiers.WorkerCommandActivatePowerPlan));
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        vm.ApplyGameLaunchToggle(false);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "关闭启动激活开关操作收敛");
+
+        Assert.Equal(
+            [(KnownIdentifiers.GameLaunchWmiFilterName, KnownIdentifiers.GameLaunchWmiConsumerName)],
+            harness.WmiManager.RemoveCalls);
+        Assert.Equal("关闭游戏启动自动激活电源计划成功", vm.LastMessage);
+        Assert.False(vm.GameLaunchOn);
+    }
+
+    [Fact]
     public async Task Toggle_DisableAntiCheat_RemovesExactSubscription()
     {
         var harness = new AppTestHarness();

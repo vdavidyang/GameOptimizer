@@ -10,7 +10,7 @@ namespace GameOptimizer.Core.Tests;
 
 /// <summary>
 /// 卸载清理用例（P4 + INS-01）：WMI 订阅精确移除、IFEO 全量恢复、电源计划删除，
-/// 并在收尾独立复核三条订阅确已不存在；任一步失败不谎报成功。
+/// 并在收尾独立复核四条订阅确已不存在；任一步失败不谎报成功。
 /// </summary>
 public sealed class UninstallCleanupServiceTests
 {
@@ -131,30 +131,32 @@ public sealed class UninstallCleanupServiceTests
         var result = service.Run();
 
         Assert.True(result.Succeeded);
-        Assert.Equal(6, result.Steps.Count);
-        // 三条稳定命名订阅均被精确移除。
+        Assert.Equal(7, result.Steps.Count);
+        // 四条稳定命名订阅均被精确移除。
         Assert.Equal(
             [
                 KnownIdentifiers.AntiCheatWmiConsumerName,
                 KnownIdentifiers.GameAffinityWmiConsumerName,
                 KnownIdentifiers.GameExitWmiConsumerName,
+                KnownIdentifiers.GameLaunchWmiConsumerName,
             ],
             manager.RemovedConsumers);
         // 每个备份记录过的进程都被恢复。
         Assert.Equal(["game1.exe", "game2.exe"], ifeo.RemoveCalls);
         // 电源计划：无同名方案 → 幂等成功。
-        Assert.Equal("删除游戏电源计划并恢复原活动方案", result.Steps[4].Step);
-        // 收尾校验：三条订阅各自被独立复核一次（INS-01）。
+        Assert.Equal("删除游戏电源计划并恢复原活动方案", result.Steps[5].Step);
+        // 收尾校验：四条订阅各自被独立复核一次（INS-01）。
         Assert.Equal(
             [
                 KnownIdentifiers.AntiCheatWmiFilterName,
                 KnownIdentifiers.GameAffinityWmiFilterName,
                 KnownIdentifiers.GameExitWmiFilterName,
+                KnownIdentifiers.GameLaunchWmiFilterName,
             ],
             manager.InspectedFilters);
-        Assert.Equal("校验三条 WMI 订阅已移除", result.Steps[5].Step);
-        Assert.True(result.Steps[5].Succeeded);
-        Assert.Equal("三条订阅均不存在", result.Steps[5].Detail);
+        Assert.Equal("校验四条 WMI 订阅已移除", result.Steps[6].Step);
+        Assert.True(result.Steps[6].Succeeded);
+        Assert.Equal("四条订阅均不存在", result.Steps[6].Detail);
     }
 
     [Fact]
@@ -175,10 +177,11 @@ public sealed class UninstallCleanupServiceTests
         Assert.True(result.Steps[2].Succeeded);
         Assert.True(result.Steps[3].Succeeded);
         Assert.True(result.Steps[4].Succeeded);
+        Assert.True(result.Steps[5].Succeeded);
         // 收尾校验不重复前一步的结论，但必须如实报告现网仍有残留（INS-01）。
-        Assert.False(result.Steps[5].Succeeded);
-        Assert.Contains("反作弊自动优化：仍然存在", result.Steps[5].Detail);
-        Assert.Contains("filter=True", result.Steps[5].Detail);
+        Assert.False(result.Steps[6].Succeeded);
+        Assert.Contains("反作弊自动优化：仍然存在", result.Steps[6].Detail);
+        Assert.Contains("filter=True", result.Steps[6].Detail);
     }
 
     [Fact]
@@ -198,7 +201,7 @@ public sealed class UninstallCleanupServiceTests
         var result = service.Run();
 
         Assert.False(result.Succeeded);
-        var ifeoStep = result.Steps[3];
+        var ifeoStep = result.Steps[4];
         Assert.False(ifeoStep.Succeeded);
         Assert.Contains("bad-game.exe：恢复 IFEO 优先级失败：拒绝访问", ifeoStep.Detail);
         Assert.Contains("恢复 1 项", ifeoStep.Detail);
@@ -215,8 +218,8 @@ public sealed class UninstallCleanupServiceTests
         var result = service.Run();
 
         Assert.False(result.Succeeded);
-        Assert.False(result.Steps[4].Succeeded);
-        Assert.Contains("枚举电源方案失败", result.Steps[4].Detail);
+        Assert.False(result.Steps[5].Succeeded);
+        Assert.Contains("枚举电源方案失败", result.Steps[5].Detail);
     }
 
     [Fact]
@@ -231,7 +234,7 @@ public sealed class UninstallCleanupServiceTests
 
         Assert.True(result.Succeeded);
         Assert.Empty(ifeo.RemoveCalls);
-        Assert.Contains("未找到游戏电源计划", result.Steps[4].Detail, StringComparison.Ordinal);
+        Assert.Contains("未找到游戏电源计划", result.Steps[5].Detail, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -264,7 +267,8 @@ public sealed class UninstallCleanupServiceTests
         Assert.True(result.Steps[0].Succeeded);
         Assert.True(result.Steps[1].Succeeded);
         Assert.True(result.Steps[2].Succeeded);
-        var verification = result.Steps[5];
+        Assert.True(result.Steps[3].Succeeded);
+        var verification = result.Steps[6];
         Assert.False(verification.Succeeded);
         Assert.Contains("游戏 CPU 相关性：仍然存在", verification.Detail);
         Assert.Contains("filter=True，consumer=True，binding=True", verification.Detail);
@@ -292,9 +296,9 @@ public sealed class UninstallCleanupServiceTests
         var result = service.Run();
 
         Assert.False(result.Succeeded);
-        var verification = result.Steps[5];
+        var verification = result.Steps[6];
         Assert.False(verification.Succeeded);
         Assert.Contains("反作弊自动优化：无法确认（RPC 服务器不可用）", verification.Detail);
-        Assert.DoesNotContain("三条订阅均不存在", verification.Detail);
+        Assert.DoesNotContain("四条订阅均不存在", verification.Detail);
     }
 }

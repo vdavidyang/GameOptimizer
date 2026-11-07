@@ -18,8 +18,8 @@ public sealed class ViewModelWiringTests
         var autoOptimize = harness.CreateAutoOptimizeViewModel();
         var gamePriority = harness.CreateGamePriorityViewModel();
 
-        Assert.Equal(5, status.Items.Count);
-        Assert.Equal(5, status.Items.Select(i => i.Title).Distinct().Count());
+        Assert.Equal(6, status.Items.Count);
+        Assert.Equal(6, status.Items.Select(i => i.Title).Distinct().Count());
         Assert.False(autoOptimize.StatesKnown);
         Assert.False(autoOptimize.CanToggle);
         Assert.Empty(gamePriority.Games);

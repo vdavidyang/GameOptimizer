@@ -304,6 +304,13 @@ public partial class App : Application
                     settings,
                     WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandRestorePowerPlan));
             LogSubscriptionRefresh(logger, "游戏退出还原订阅", gameExit);
+
+            // FEAT-13：启动激活订阅同一口径 —— 默认关，开启后按当前游戏列表收敛。
+            var gameLaunch = services.GetRequiredService<GameLaunchSubscriptionRefresher>()
+                .RefreshIfEnabled(
+                    settings,
+                    WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandActivatePowerPlan));
+            LogSubscriptionRefresh(logger, "游戏启动激活订阅", gameLaunch);
         }
         catch (Exception ex)
         {
@@ -359,13 +366,14 @@ public partial class App : Application
         services.AddSingleton<ILoLPathProber, LoLPathProber>();
         services.AddSingleton<IRunningProcessScanner, RunningProcessScanner>();
         services.AddSingleton<GameSettingsService>();
-        // FEAT-03：配置导出 / 导入用例（读写机器级 games.json；导入写盘前先备份，成功后按新配置核对三类订阅，
-        // 与页面保存同一条收敛路径）。构造点在三个 Refresher 注册之后解析，故用工厂注册。
+        // FEAT-03：配置导出 / 导入用例（读写机器级 games.json；导入写盘前先备份，成功后按新配置核对各条订阅，
+        // 与页面保存同一条收敛路径）。构造点在各 Refresher 注册之后解析，故用工厂注册。
         services.AddSingleton(sp => new SettingsTransferService(
             settingsStore,
             sp.GetRequiredService<AntiCheatSubscriptionRefresher>(),
             sp.GetRequiredService<GameAffinitySubscriptionRefresher>(),
             sp.GetRequiredService<GameExitSubscriptionRefresher>(),
+            sp.GetRequiredService<GameLaunchSubscriptionRefresher>(),
             sp.GetRequiredService<WorkerInstallation>()));
         services.AddSingleton<GamePriorityService>();
         services.AddSingleton<RuntimeOptimizationService>();
@@ -376,6 +384,10 @@ public partial class App : Application
         // FEAT-08：游戏退出还原订阅（独立、默认关；开启后才写 __InstanceDeletionEvent 订阅）。
         services.AddSingleton<GameExitSubscriptionService>();
         services.AddSingleton<GameExitSubscriptionRefresher>();
+        // FEAT-13：游戏启动自动激活订阅（独立、默认关；开启后才写 __InstanceCreationEvent 订阅，
+        // 回调经 Worker activate-power-plan 激活游戏电源计划）。
+        services.AddSingleton<GameLaunchSubscriptionService>();
+        services.AddSingleton<GameLaunchSubscriptionRefresher>();
         services.AddSingleton<PowerPlanService>();
         // FEAT-12：全量状态快照的 GUI 入口（复用 FEAT-06 的捕获 / 核对 / 恢复服务与文件存储；
         // 不在 UI 里重新实现恢复语义，也不调用 Worker 进程执行快照逻辑）。
@@ -398,6 +410,7 @@ public partial class App : Application
             sp.GetRequiredService<AntiCheatSubscriptionService>(),
             sp.GetRequiredService<GameAffinitySubscriptionService>(),
             sp.GetRequiredService<GameExitSubscriptionService>(),
+            sp.GetRequiredService<GameLaunchSubscriptionService>(),
             sp.GetRequiredService<PowerPlanService>(),
             sp.GetRequiredService<WorkerInstallation>()));
         services.AddSingleton<CrossCacheService>();

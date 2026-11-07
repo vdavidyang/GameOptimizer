@@ -5,8 +5,9 @@ using GameOptimizer.Core.Settings;
 namespace GameOptimizer.Core.Profiles;
 
 /// <summary>
-/// 一个场景配置档记住的四个开关（与自动优化页的四个开关一一对应）：反作弊订阅、游戏相关性订阅、
-/// 游戏退出还原订阅、游戏专用电源计划。"开启"在捕获侧的含义是该对象现网三要素齐全 / 方案存在，
+/// 一个场景配置档记住的开关（与自动优化页的开关一一对应）：反作弊订阅、游戏相关性订阅、
+/// 游戏退出还原订阅、游戏启动激活订阅（FEAT-13）、游戏专用电源计划。
+/// "开启"在捕获侧的含义是该对象现网三要素齐全 / 方案存在，
 /// 在应用侧的含义是走既有开关路径（创建订阅 / 创建并激活方案；关闭则精确移除）。
 /// </summary>
 public sealed record ScenarioProfileSwitches
@@ -17,11 +18,13 @@ public sealed record ScenarioProfileSwitches
 
     public bool GameExitSubscription { get; init; }
 
+    public bool GameLaunchSubscription { get; init; }
+
     public bool PowerPlan { get; init; }
 }
 
 /// <summary>
-/// 一个命名的场景配置档：名字 + 四个开关 + 一份与 <c>games.json</c> 同 schema 的配置快照
+/// 一个命名的场景配置档：名字 + 五个开关 + 一份与 <c>games.json</c> 同 schema 的配置快照
 /// （<see cref="OptimizerSettings"/> 的条目映射与序列化和机器级配置共用同一份实现）。
 /// </summary>
 public sealed record ScenarioProfile
@@ -50,7 +53,7 @@ public sealed record ScenarioProfile
 
 /// <summary>
 /// <c>profiles.json</c> 的根对象：版本化的档案目录 + 当前档标记。
-/// 档案是 <c>games.json</c> 之上的薄层——它只保存"切到这一档时机器级配置与四个开关应该是什么"，
+/// 档案是 <c>games.json</c> 之上的薄层——它只保存"切到这一档时机器级配置与各开关应该是什么"，
 /// 应用时一律经既有收敛路径写入（见 <see cref="ScenarioProfileService"/>）。
 /// </summary>
 public sealed class ScenarioProfileCatalog

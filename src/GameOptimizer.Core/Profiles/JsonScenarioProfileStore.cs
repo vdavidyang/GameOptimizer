@@ -142,6 +142,7 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
             writer.WriteBoolean("antiCheatSubscription", profile.Switches.AntiCheatSubscription);
             writer.WriteBoolean("gameAffinitySubscription", profile.Switches.GameAffinitySubscription);
             writer.WriteBoolean("gameExitSubscription", profile.Switches.GameExitSubscription);
+            writer.WriteBoolean("gameLaunchSubscription", profile.Switches.GameLaunchSubscription);
             writer.WriteBoolean("powerPlan", profile.Switches.PowerPlan);
             writer.WriteEndObject();
 
@@ -269,7 +270,7 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
         };
     }
 
-    /// <summary>四个开关：缺失 / 非布尔一律按关（与"默认关"的既有语义一致），不做猜测。</summary>
+    /// <summary>各开关：缺失 / 非布尔一律按关（与"默认关"的既有语义一致），不做猜测。</summary>
     private static ScenarioProfileSwitches ReadSwitches(JsonElement profileElement)
     {
         if (!profileElement.TryGetProperty("switches", out var switches) || switches.ValueKind != JsonValueKind.Object)
@@ -282,6 +283,7 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
             AntiCheatSubscription = ReadBoolean(switches, "antiCheatSubscription"),
             GameAffinitySubscription = ReadBoolean(switches, "gameAffinitySubscription"),
             GameExitSubscription = ReadBoolean(switches, "gameExitSubscription"),
+            GameLaunchSubscription = ReadBoolean(switches, "gameLaunchSubscription"),
             PowerPlan = ReadBoolean(switches, "powerPlan"),
         };
     }

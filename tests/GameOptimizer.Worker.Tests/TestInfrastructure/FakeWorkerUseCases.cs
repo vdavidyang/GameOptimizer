@@ -34,6 +34,8 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
     public RuntimeOptimizationResult GameAffinityResult { get; init; } = OptimizationCompleted();
     public GameExitPowerPlanResult RestorePowerPlanResult { get; init; } = new(
         GameExitPowerPlanOutcome.SkippedPlanNotActive, "当前活动方案不是游戏专用电源计划；无需还原");
+    public GameLaunchPowerPlanResult ActivatePowerPlanResult { get; init; } = new(
+        GameLaunchPowerPlanOutcome.SkippedPlanAlreadyActive, "当前活动方案已是游戏专用电源计划；无需激活");
     public WmiMigrationResult MigrateResult { get; init; } = MigrationSucceeded();
     public UninstallResult UninstallResult { get; init; } = UninstallSucceeded();
     public DiagnosticsReport SelfCheckResult { get; init; } = HealthySelfCheck();
@@ -104,6 +106,11 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
             FilterExists = true,
             ConsumerExists = true,
             BindingExists = true,
+        },
+        GameLaunchWmi = new WmiSubscriptionState
+        {
+            FilterName = KnownIdentifiers.GameLaunchWmiFilterName,
+            ConsumerName = KnownIdentifiers.GameLaunchWmiConsumerName,
         },
         PowerPlan = powerPlan ?? new PowerPlanStatus { Exists = true, Guid = KnownIdentifiers.GamePowerPlanGuid, IsActive = true },
         IfeoBackups = ifeoBackups ?? DiagnosticsSection<IReadOnlyList<string>>.Ok(["testgame.exe"]),
@@ -239,6 +246,12 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
         _calls.Add(nameof(RestorePowerPlanOnGameExit));
         ReceivedRestoreGames = games;
         return RestorePowerPlanResult;
+    }
+
+    public GameLaunchPowerPlanResult ActivatePowerPlanOnGameLaunch()
+    {
+        _calls.Add(nameof(ActivatePowerPlanOnGameLaunch));
+        return ActivatePowerPlanResult;
     }
 
     public WmiMigrationResult MigrateWmi(string workerPath)

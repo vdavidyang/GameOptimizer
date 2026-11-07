@@ -56,6 +56,14 @@ public sealed partial class AutoOptimizePage : Page
         }
     }
 
+    private void OnGameLaunchToggled(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleSwitch toggle)
+        {
+            ViewModel.ApplyGameLaunchToggle(toggle.IsOn);
+        }
+    }
+
     /// <summary>档位下拉选择转发（SelectedItem 单向绑定 + 事件，避免重建列表时回写造成循环）。</summary>
     private void OnProfileSelectionChanged(object sender, SelectionChangedEventArgs e)
     {

@@ -907,6 +907,7 @@ internal static class DiagnosticsReportFixtures
         }),
         AntiCheatWmi = antiCheatWmi ?? CompleteState(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName),
         GameAffinityWmi = gameAffinityWmi ?? CompleteState(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName),
+        GameLaunchWmi = CompleteState(KnownIdentifiers.GameLaunchWmiFilterName, KnownIdentifiers.GameLaunchWmiConsumerName),
         PowerPlan = powerPlan ?? new PowerPlanStatus { Exists = true, Guid = KnownIdentifiers.GamePowerPlanGuid, IsActive = true },
         IfeoBackups = ifeoBackups ?? DiagnosticsSection<IReadOnlyList<string>>.Ok(["game1.exe", "game2.exe"]),
         IfeoOwnership = ifeoOwnership ?? DiagnosticsSection<IfeoOwnershipDiagnostics>.Ok(new IfeoOwnershipDiagnostics { ConfigUsable = true }),

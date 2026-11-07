@@ -19,6 +19,12 @@ public sealed class OptimizerStatus
     public required WmiSubscriptionState GameAffinityWmi { get; init; }
     public required PowerPlanStatus PowerPlan { get; init; }
 
+    /// <summary>
+    /// 游戏启动自动激活电源计划订阅的现网状态（FEAT-13，默认关、独立生命周期）：
+    /// 状态页呈现用；开关回填取 <see cref="WmiSubscriptionState.IsComplete"/>。
+    /// </summary>
+    public required WmiSubscriptionState GameLaunchWmi { get; init; }
+
     /// <summary>当前供电状态（PWR-04，只读）：交流 / 电池 / 未知。</summary>
     public required PowerSupplyStatus PowerSupply { get; init; }
 

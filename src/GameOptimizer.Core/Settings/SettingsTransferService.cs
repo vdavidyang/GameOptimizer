@@ -90,7 +90,7 @@ public sealed record SettingsImportResult(
 /// 导入结果携带本次新增 / 覆盖的条目计数，不是合并后的配置总数。</item>
 /// <item><b>合并语义</b>是按进程名（大小写不敏感）合并，不是整体替换：导入文件里没有的现有条目保持不变；
 /// 同名条目以导入文件的值为准（预览里如实标注为"覆盖"）；同名同值的条目不动；无效条目跳过并逐条回显原因。</item>
-/// <item><b>导入成功后</b>按新配置核对三类订阅（与页面保存同一条收敛路径：订阅开启且漂移才重建，
+/// <item><b>导入成功后</b>按新配置核对各条订阅（与页面保存同一条收敛路径：订阅开启且漂移才重建，
 /// 未开启时只读无操作）。核对失败只记备注，不回滚已写入的配置。</item>
 /// <item>文件读写落在本类（与 <see cref="JsonGameSettingsStore"/>、<see cref="LegacyUserSettingsImporter"/>
 /// 同形：Core 掌握配置格式与文件读写）；**文件选择**（用户选定路径）属呈现层的 WinUI 选择器。</item>
@@ -116,6 +116,7 @@ public sealed class SettingsTransferService
     private readonly AntiCheatSubscriptionRefresher _antiCheatRefresher;
     private readonly GameAffinitySubscriptionRefresher _affinityRefresher;
     private readonly GameExitSubscriptionRefresher _gameExitRefresher;
+    private readonly GameLaunchSubscriptionRefresher _gameLaunchRefresher;
     private readonly WorkerInstallation _worker;
 
     public SettingsTransferService(
@@ -123,12 +124,14 @@ public sealed class SettingsTransferService
         AntiCheatSubscriptionRefresher antiCheatRefresher,
         GameAffinitySubscriptionRefresher affinityRefresher,
         GameExitSubscriptionRefresher gameExitRefresher,
+        GameLaunchSubscriptionRefresher gameLaunchRefresher,
         WorkerInstallation worker)
     {
         _store = store;
         _antiCheatRefresher = antiCheatRefresher;
         _affinityRefresher = affinityRefresher;
         _gameExitRefresher = gameExitRefresher;
+        _gameLaunchRefresher = gameLaunchRefresher;
         _worker = worker;
     }
 
@@ -558,6 +561,26 @@ public sealed class SettingsTransferService
         catch (Exception ex)
         {
             notes.Add($"导入后游戏退出还原订阅核对未执行：{ex.Message}（下次启动会再次核对）");
+        }
+
+        // FEAT-13：启动激活订阅默认关，开启时同样按新游戏列表收敛；未开启时只读无操作。
+        try
+        {
+            var gameLaunch = _gameLaunchRefresher.RefreshIfEnabled(
+                settings.Games,
+                WorkerCallbackCommand.Create(_worker.ExePath, KnownIdentifiers.WorkerCommandActivatePowerPlan));
+            if (!gameLaunch.Succeeded)
+            {
+                notes.Add($"导入后游戏启动激活订阅未完成按新列表的核对：{gameLaunch.Error}（下次启动会再次核对）");
+            }
+            else if (gameLaunch.Outcome == WmiSubscriptionRefreshOutcome.Disabled)
+            {
+                notes.Add($"导入后{gameLaunch.Message}");
+            }
+        }
+        catch (Exception ex)
+        {
+            notes.Add($"导入后游戏启动激活订阅核对未执行：{ex.Message}（下次启动会再次核对）");
         }
     }
 }

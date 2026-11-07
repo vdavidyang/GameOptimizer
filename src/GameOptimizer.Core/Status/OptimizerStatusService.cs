@@ -36,6 +36,8 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
 
         var antiCheatWmi = Inspect(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName);
         var gameAffinityWmi = Inspect(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName);
+        // FEAT-13：启动激活订阅默认关、独立生命周期，与另两条订阅同一套只读检查（查询失败只影响本分节）。
+        var gameLaunchWmi = Inspect(KnownIdentifiers.GameLaunchWmiFilterName, KnownIdentifiers.GameLaunchWmiConsumerName);
         var powerPlan = InspectPowerPlan();
         var powerSupply = InspectPowerSupply();
         var topology = InspectTopology();
@@ -53,6 +55,7 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
         {
             AntiCheatWmi = antiCheatWmi,
             GameAffinityWmi = gameAffinityWmi,
+            GameLaunchWmi = gameLaunchWmi,
             PowerPlan = powerPlan,
             PowerSupply = powerSupply,
             Topology = topology,

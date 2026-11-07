@@ -30,6 +30,9 @@ internal interface IWorkerUseCases
     /// <summary>已配置游戏进程全部退出时还原游戏电源计划（FEAT-08；零写入跳过也走本接缝）。</summary>
     GameExitPowerPlanResult RestorePowerPlanOnGameExit(IReadOnlyList<GameDefinition> games);
 
+    /// <summary>游戏进程启动时自动激活游戏电源计划（FEAT-13；零写入跳过也走本接缝）。</summary>
+    GameLaunchPowerPlanResult ActivatePowerPlanOnGameLaunch();
+
     /// <summary>旧 PowerShell 订阅 → Worker 回调迁移。</summary>
     WmiMigrationResult MigrateWmi(string workerPath);
 
