@@ -9,6 +9,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Interactive UI smoke: dialog paths, dark theme, no-clip probes and a CI
+  channel (engineering review UI-03)**: the FlaUI / UIA3 suite in
+  `tests/GameOptimizer.UiSmoke` now also drives the read-only dialog interaction
+  paths — the game edit / preset / export / import dialogs and the Tools-page
+  snapshot two-phase gating (confirm hidden before preview, invalidated by a
+  selection or option change, two-phase delete of the suite-created snapshot
+  only). The import path goes through the real file picker: after an on-machine
+  probe established that the picker is a `#32770` child of the main window whose
+  filename combo reports an empty UIA `ValuePattern` even when text is present,
+  the suite fills the classic common dialog through its Win32 control IDs
+  (`WM_SETTEXT` on the Edit under combo 1148, verified by `WM_GETTEXT`, then
+  `WM_COMMAND IDOK`), keeping the UIA triple-filter as fallback. A fourth
+  `dark-theme` scenario switches `AppsUseLightTheme` for the whole session and
+  restores it, and the suite asserts nine “key explanation text must not clip /
+  must not be squeezed vertical” probes (four auto-optimize card titles, four
+  Tools card titles, the game-priority settings summary) in both window sizes;
+  the auto-optimize card titles now wrap and carry stable automation IDs pinned
+  by the XAML accessibility contract. Suite robustness fixes found by the runs:
+  app-attach retries the `ERROR_PARTIAL_COPY` race, crashed scenarios no longer
+  leave orphan processes, offscreen text probes scroll before measuring (the
+  200%-scale Tools page footer previously measured 0x0 forever), ESC closes a
+  dialog with bounded retries and a failed close skips subsequent dialog opens
+  (prevents the app-level “Only a single ContentDialog” cascade), and the preset
+  list / Tab-focus checks tolerate render races. `--expect-dpi-percent <N>` turns
+  any real non-100% session into a hard DPI assertion (the suite never changes
+  the system scale itself — the registry override was probed and does not reach a
+  fresh PerMonitorV2 process without signing out). A new
+  `.github/workflows/ui-smoke.yml` runs the suite on an interactive windows
+  runner (manual + weekly schedule, evidence uploaded even on failure) without
+  touching the default deterministic counts or the other workflows. Final
+  four-scenario run on this machine: **382 + 342 + 383 + 344 = 1451 checks,
+  0 failures**; non-100% DPI remains deferred on an appropriate machine
+  (open-risk item 8).
 - **Security static analysis and dependency-update automation (engineering review
   CI-03)**: a new `.github/workflows/codeql.yml` runs CodeQL over the C# sources
   (manual build mode with an explicit `dotnet build GameOptimizer.slnx -c Release`)

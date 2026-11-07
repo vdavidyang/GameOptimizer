@@ -1,0 +1,80 @@
+name: UI smoke
+
+# 交互式 UI 冒烟通道（UI-03）。FlaUI / UIA3 需要真实桌面会话与提权进程（App 清单为
+# requireAdministrator），因此刻意不进 build-release.yml 的确定性门禁，也不计入默认测试计数；
+# 这里在自带交互式桌面的 windows runner 上按需触发：手动（workflow_dispatch）+ 每周定时。
+#
+# 已知环境前提（首次远端运行取证前按实际情况调整，见开放风险登记表条目 8）：
+# - windows-latest 桌面分辨率可能低于冒烟需要的 1040×720 客户区，先以 Set-DisplayResolution 拉到 1920×1080；
+# - runner 以管理员身份运行脚本（-NoElevate）；若镜像行为变化导致未提权，脚本会尝试自提升并失败，据实修红。
+# - App 启动维护（旧迁移 + 订阅核对）会在临时 runner 上创建本工具自己的 WMI 对象；runner 用后即弃，无残留影响。
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 1" # 每周一 03:00 UTC（本地周一上午），只读冒烟不阻塞任何发布流程
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ui-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: 安装 .NET SDK（global.json 固定版本）
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: 缓存 NuGet 包（~/.nuget/packages）
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', 'Directory.Packages.props') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      # 冒烟把主窗口客户区调到 1040×720 / 800×600 并截整窗截图，runner 默认分辨率不够时先拉高。
+      - name: 调整桌面分辨率
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { Write-Host $_.Bounds }
+
+      - name: 构建应用与冒烟套件（Release）
+        shell: pwsh
+        run: |
+          dotnet build src/GameOptimizer.App/GameOptimizer.App.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build tests/GameOptimizer.UiSmoke/GameOptimizer.UiSmoke.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # 脚本内部自检提权状态：runner 会话通常已提权（-NoElevate 直跑）；截图、逐场景报告与
+      # report.json 落在 artifacts/ui-smoke/<时间戳>/，失败也上传作为定位依据。
+      - name: 运行交互式 UI 冒烟
+        shell: pwsh
+        run: |
+          $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+          Write-Host "Elevated session: $elevated"
+          if ($elevated) {
+            ./scripts/ui-smoke.ps1 -NoElevate
+          } else {
+            ./scripts/ui-smoke.ps1
+          }
+
+      - name: 上传冒烟证据（截图 + report.json）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-smoke
+          path: artifacts/ui-smoke/
+          if-no-files-found: warn
+          retention-days: 14

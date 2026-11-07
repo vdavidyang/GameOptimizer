@@ -64,13 +64,14 @@ internal static class Program
 
         var originalTextScale = DisplaySettings.ReadTextScaleValue();
         var originalHighContrast = DisplaySettings.ReadHighContrast();
+        var originalLightTheme = DisplaySettings.ReadAppsUseLightTheme();
         report.OriginalTextScalePercent = originalTextScale ?? 100;
         report.OriginalHighContrast = originalHighContrast;
 
         // 先落盘原始值：进程被强制终止时 finally 不会执行，下一次运行据此还原用户的显示设置。
         File.WriteAllText(
             statePath,
-            JsonSerializer.Serialize(new DisplayState(originalTextScale, originalHighContrast)));
+            JsonSerializer.Serialize(new DisplayState(originalTextScale, originalHighContrast, originalLightTheme)));
 
         try
         {
@@ -79,6 +80,16 @@ internal static class Program
                 options.AppPath,
                 options.OutputDirectory,
                 runInteractionChecks: true);
+            if (options.ExpectDpiPercent is { } expectedDpiPercent)
+            {
+                // UI-03：非 100% DPI 断言守卫。套件不修改系统显示缩放（本机实测注册表覆盖对
+                // PMv2 新进程不生效，需要注销才生效），在显示缩放非 100% 的机器上运行时，
+                // 用该参数断言会话 DPI 确实达到预期，报告与截图即“非 100% DPI 组合”的执行记录。
+                baseline.Check(
+                    $"渲染 DPI = {expectedDpiPercent}%",
+                    baseline.DpiPercent == expectedDpiPercent,
+                    $"实际 {baseline.DpiPercent}%（GetDpiForWindow={baseline.Dpi}）");
+            }
             report.Scenarios.Add(baseline);
             report.Dpi = baseline.Dpi;
 
@@ -102,6 +113,31 @@ internal static class Program
                 finally
                 {
                     DisplaySettings.SetTextScaleValue(originalTextScale);
+                    Thread.Sleep(TimeSpan.FromMilliseconds(500));
+                }
+            }
+
+            if (!options.SkipDarkTheme)
+            {
+                try
+                {
+                    DisplaySettings.SetAppsUseLightTheme(false);
+                    Thread.Sleep(TimeSpan.FromMilliseconds(800));
+                    // 深色主题下跑完整页面检查 + 交互 / 对话框路径：这是“对话框 × 深色主题”组合的执行记录。
+                    var scenario = SmokeRunner.RunScenario(
+                        "dark-theme",
+                        options.AppPath,
+                        options.OutputDirectory,
+                        runInteractionChecks: true);
+                    scenario.Check(
+                        "应用主题注册表 = 深色",
+                        DisplaySettings.ReadAppsUseLightTheme() == false,
+                        (DisplaySettings.ReadAppsUseLightTheme() ?? true) ? "light" : "dark");
+                    report.Scenarios.Add(scenario);
+                }
+                finally
+                {
+                    DisplaySettings.SetAppsUseLightTheme(originalLightTheme);
                     Thread.Sleep(TimeSpan.FromMilliseconds(500));
                 }
             }
@@ -136,6 +172,7 @@ internal static class Program
             {
                 DisplaySettings.SetTextScaleValue(originalTextScale);
                 DisplaySettings.SetHighContrast(originalHighContrast);
+                DisplaySettings.SetAppsUseLightTheme(originalLightTheme);
             }
             finally
             {
@@ -180,7 +217,8 @@ internal static class Program
         {
             DisplaySettings.SetTextScaleValue(state.TextScaleFactor);
             DisplaySettings.SetHighContrast(state.HighContrast);
-            Console.WriteLine("上一次运行未正常结束：已先把文本缩放 / 高对比度还原到运行前的值。");
+            DisplaySettings.SetAppsUseLightTheme(state.AppsUseLightTheme);
+            Console.WriteLine("上一次运行未正常结束：已先把文本缩放 / 高对比度 / 主题还原到运行前的值。");
             TryDelete(statePath);
         }
         catch (Exception exception)
@@ -202,15 +240,17 @@ internal static class Program
         }
     }
 
-    private sealed record DisplayState(int? TextScaleFactor, bool HighContrast);
+    private sealed record DisplayState(int? TextScaleFactor, bool HighContrast, bool? AppsUseLightTheme);
 
     private static void AddUncoveredItems(SmokeReport report)
     {
         if (report.DpiPercent < 125)
         {
             report.Uncovered.Add(
-                $"高 DPI 渲染：本机系统缩放为 {report.DpiPercent}%，套件不修改系统显示缩放（会干扰用户会话）；"
-                + "200% 文本缩放场景只覆盖字体放大，不等价于 125% / 150% 的界面渲染缩放。");
+                $"非 100% 渲染缩放：本会话 DPI 为 {report.DpiPercent}%。套件不修改系统显示缩放"
+                + "（本机实测：注册表 LogPixels 覆盖对 PerMonitorV2 新进程不生效，需注销，故无法在本机伪造）；"
+                + "请在显示缩放非 100% 的机器 / 会话上运行本套件并加 --expect-dpi-percent 断言，"
+                + "报告与截图即“非 100% DPI 组合”的执行记录。");
         }
 
         report.Uncovered.Add(
@@ -222,7 +262,12 @@ internal static class Program
         report.Uncovered.Add(
             "开关回填语义：开关与实际系统状态一致由确定性 ViewModel 测试锁定；套件只验证 ToggleState 可读且开关有名称。");
         report.Uncovered.Add(
-            "深色主题、窄于 800×600 的窗口、编辑 / 预设 / 导入 / 导出对话框的交互路径未纳入本次冒烟。");
+            "窄于 800×600 的窗口：应用自 2026-11 起强制 820×640 物理像素最小尺寸，更小的布局不再支持，未纳入冒烟。");
+        if (report.Scenarios.Any(scenario => scenario.Name == "dark-theme"))
+        {
+            report.Uncovered.Add(
+                "深色主题为整会话注册表切换 + 逐场景还原；应用是否真正渲染深色由各场景截图佐证，未做逐像素断言。");
+        }
     }
 
     private static void PrintSummary(SmokeReport report, string reportPath)
@@ -251,14 +296,19 @@ internal static class Program
         Console.WriteLine(
             """
             用法: GameOptimizer.UiSmoke.exe [--app <GameOptimizer.App.exe>] [--output <目录>]
-                                           [--skip-text-scale] [--skip-high-contrast]
+                                           [--skip-text-scale] [--skip-high-contrast] [--skip-dark-theme]
+                                           [--expect-dpi-percent <50-500>]
 
               --app                  被测应用路径；默认取仓库内 Release 输出。
               --output               证据输出目录；默认 artifacts/ui-smoke/<时间戳>。
               --skip-text-scale      跳过 200% 文本缩放场景。
               --skip-high-contrast   跳过高对比度场景。
+              --skip-dark-theme      跳过深色主题场景。
+              --expect-dpi-percent   断言会话渲染 DPI 达到该百分比（在非 100% 缩放的机器 / 会话上使用；
+                                     套件不修改系统显示缩放）。
 
-            套件只执行只读交互（导航、刷新、诊断报告、无效路径预览），不触发任何系统写入。
+            套件只执行只读交互（导航、刷新、诊断报告、无效路径预览、对话框取消、快照 dry-run 预览），
+            不触发 IFEO / WMI / 电源计划 / Cross 删除等系统写入。
             必须提升运行；建议通过 scripts/ui-smoke.ps1 调用。
             """);
     }
@@ -269,6 +319,8 @@ internal static class Program
         public string OutputDirectory { get; private init; } = string.Empty;
         public bool SkipTextScale { get; private init; }
         public bool SkipHighContrast { get; private init; }
+        public bool SkipDarkTheme { get; private init; }
+        public int? ExpectDpiPercent { get; private init; }
 
         public static SmokeOptions Parse(string[] args)
         {
@@ -290,6 +342,8 @@ internal static class Program
                 DateTime.Now.ToString("yyyyMMdd-HHmmss"));
             var skipTextScale = false;
             var skipHighContrast = false;
+            var skipDarkTheme = false;
+            int? expectDpiPercent = null;
 
             for (var index = 0; index < args.Length; index++)
             {
@@ -307,6 +361,12 @@ internal static class Program
                     case "--skip-high-contrast":
                         skipHighContrast = true;
                         break;
+                    case "--skip-dark-theme":
+                        skipDarkTheme = true;
+                        break;
+                    case "--expect-dpi-percent":
+                        expectDpiPercent = RequireIntValue(args, ref index);
+                        break;
                     default:
                         throw new ArgumentException($"未知参数：{args[index]}");
                 }
@@ -318,7 +378,20 @@ internal static class Program
                 OutputDirectory = Path.GetFullPath(outputDirectory),
                 SkipTextScale = skipTextScale,
                 SkipHighContrast = skipHighContrast,
+                SkipDarkTheme = skipDarkTheme,
+                ExpectDpiPercent = expectDpiPercent,
             };
+        }
+
+        private static int RequireIntValue(string[] args, ref int index)
+        {
+            var value = RequireValue(args, ref index);
+            if (!int.TryParse(value, out var parsed) || parsed is < 50 or > 500)
+            {
+                throw new ArgumentException($"--expect-dpi-percent 需要一个 50–500 之间的整数，实际：{value}");
+            }
+
+            return parsed;
         }
 
         private static string RequireValue(string[] args, ref int index)

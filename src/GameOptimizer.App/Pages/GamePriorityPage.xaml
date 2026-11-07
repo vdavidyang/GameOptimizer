@@ -38,7 +38,8 @@
                        AutomationProperties.Name="游戏优先级操作结果" />
         </Grid>
 
-        <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.SettingsSummary, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+        <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.SettingsSummary, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap"
+                   AutomationProperties.AutomationId="PrioritySettingsSummary" />
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10" Margin="0,2,0,2">
             <Button Content="新增游戏" Style="{ThemeResource AccentButtonStyle}" Click="OnAddGameClick"

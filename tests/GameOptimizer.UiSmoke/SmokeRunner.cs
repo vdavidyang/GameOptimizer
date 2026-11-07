@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using FlaUI.Core;
 using FlaUI.Core.AutomationElements;
@@ -37,7 +38,13 @@ internal static class SmokeRunner
             },
             new[] { "AntiCheatToggle", "GameAffinityToggle", "PowerPlanToggle", "GameExitToggle" },
             new[] { "OneClickRevertButton" },
-            "AutoPageScroll"),
+            "AutoPageScroll",
+            new[]
+            {
+                // UI-03：四张开关卡标题是 200% 窄窗的已知裁切面（第四张曾单行裁切）；
+                // 断言可读、边界在客户区内且不被挤成竖排。
+                "AntiCheatCardTitle", "GameAffinityCardTitle", "PowerPlanCardTitle", "GameExitCardTitle",
+            }),
         new("优化事件", "NavEvents", "EventsPageTitle", "EventsRefreshButton",
             new[] { "EventsRefreshButton", "EventsMaskToggle", "EventsSessionsList" },
             new[] { "EventsRefreshButton", "EventsMaskToggle" },
@@ -56,13 +63,20 @@ internal static class SmokeRunner
                 "PriorityRestoreAllButton", "PriorityExportButton", "PriorityImportButton",
             },
             Array.Empty<string>(),
-            Array.Empty<string>()),
+            Array.Empty<string>(),
+            null,
+            new[] { "PrioritySettingsSummary" }),
         new("其他工具", "NavTools", "ToolsPageTitle", "ToolsCleanPreviewButton",
             new[] { "ToolsCleanPreviewButton", "ToolsGenerateReportButton", "ToolsDiagnoseButton" },
             new[] { "ToolsCleanPreviewButton", "ToolsGenerateReportButton", "ToolsDiagnoseButton" },
             Array.Empty<string>(),
             Array.Empty<string>(),
-            "ToolsPageScroll"),
+            "ToolsPageScroll",
+            new[]
+            {
+                // UI-03：工具页手动路径占位文本曾在 200% 窄窗下裁切；四张卡片标题同为本轮探测点。
+                "ToolsCrossCardTitle", "ToolsDiagnosticsCardTitle", "ToolsRepairCardTitle", "ToolsSnapshotCardTitle",
+            }),
         new("日志", "NavLogs", "LogPageTitle", "LogRefreshButton",
             new[] { "LogRefreshButton", "LogSourceSelector", "LogContentText" },
             new[] { "LogRefreshButton", "LogSourceSelector" },
@@ -104,7 +118,7 @@ internal static class SmokeRunner
                 WorkingDirectory = Path.GetDirectoryName(appPath)!,
             }) ?? throw new InvalidOperationException($"无法启动应用：{appPath}");
 
-            application = Application.Attach(process.Id);
+            application = AttachWhenReady(process);
             window = application.GetMainWindow(automation, UiTimeout)
                 ?? throw new InvalidOperationException("应用在超时内没有产生主窗口。");
             window.SetForeground();
@@ -168,11 +182,83 @@ internal static class SmokeRunner
                 }
             }
 
+            // 场景在窗口建立前崩溃时 window 为 null，应用会被留在原地并污染后续场景
+            // （“已有实例”拒绝）。这里只回收本场景亲手启动的进程：先温和关闭
+            // （走 App 自己的关闭守卫），再逐级降级到普通 Kill 与整树 Kill，绝不触碰其他实例。
+            if (process is not null && !process.HasExited)
+            {
+                TerminateLaunchedProcess(process);
+            }
+
             application?.Dispose();
             automation?.Dispose();
         }
 
         return scenario;
+    }
+
+    /// <summary>回收本场景启动的应用进程（温和关闭 → 普通 Kill → 整树 Kill，逐级降级，尽力而为）。</summary>
+    private static void TerminateLaunchedProcess(Process process)
+    {
+        try
+        {
+            process.CloseMainWindow();
+            if (process.WaitForExit(10000))
+            {
+                return;
+            }
+
+            process.Kill();
+            process.WaitForExit(5000);
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                process.WaitForExit(5000);
+            }
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine($"警告：回收场景启动的应用进程失败（{exception.Message}）；"
+                + "残留实例会让下一次运行按“已有实例”拒绝。");
+        }
+    }
+
+    /// <summary>等应用进程就绪后再 attach。刚创建的进程枚举模块会抛 ERROR_PARTIAL_COPY（299，
+    /// 2026-11-08 两次实测都在启动后亚秒内命中），WaitForInputIdle 加有界重试覆盖该初始化间隙；
+    /// 进程提前退出（如单实例拒绝）时给出明确原因而不是模糊的 Win32 错误。</summary>
+    private static Application AttachWhenReady(Process process)
+    {
+        try
+        {
+            process.WaitForInputIdle((int)UiTimeout.TotalMilliseconds);
+        }
+        catch (InvalidOperationException)
+        {
+            // 进程尚无消息循环或已退出：交由下面的 attach 重试 / 退出检查处理。
+        }
+
+        var deadline = DateTime.UtcNow + UiTimeout;
+        do
+        {
+            if (process.HasExited)
+            {
+                throw new InvalidOperationException(
+                    $"应用进程在 attach 前退出（退出码 {process.ExitCode}）——常见原因是已有实例正在运行。");
+            }
+
+            try
+            {
+                return Application.Attach(process.Id);
+            }
+            catch (Win32Exception)
+            {
+                // 模块表尚未就绪：短退避后重试直到超时。
+                Thread.Sleep(250);
+            }
+        }
+        while (DateTime.UtcNow < deadline);
+
+        throw new InvalidOperationException("应用进程在超时内无法 attach（EnumProcessModules 持续失败）。");
     }
 
     private static void VerifyPage(
@@ -331,6 +417,8 @@ internal static class SmokeRunner
             }
         }
 
+        VerifyTextProbes(window, page, context, scenario, evidence, client);
+
         if (FocusElement(window, page.FocusId))
         {
             var focusedNode = evidence.Nodes.FirstOrDefault(node => node.AutomationId == page.FocusId);
@@ -355,6 +443,87 @@ internal static class SmokeRunner
         Thread.Sleep(TimeSpan.FromMilliseconds(200));
         TakeScreenshot(window, Path.Combine(scenarioDirectory, $"{page.FileName}-{mode}.png"), evidence);
         scenario.Pages.Add(evidence);
+    }
+
+    /// <summary>
+    /// UI-03：“关键说明文本不得裁切”断言。对页面上登记的说明性文本探测点逐个断言
+    /// 节点可读、边界在客户区内，且没有被后续的 Auto 列挤压成“竖排”（高 > 宽 × 2 的形态，
+    /// 即 UI-02 在 200% 窄窗下观察到的优先级页说明列裁切形态）。
+    /// </summary>
+    private static void VerifyTextProbes(
+        Window window,
+        PageDefinition page,
+        string context,
+        ScenarioResult scenario,
+        PageEvidence evidence,
+        System.Drawing.Rectangle client)
+    {
+        foreach (var id in page.TextProbeIds ?? Array.Empty<string>())
+        {
+            var element = WaitForId(window, id, TimeSpan.FromSeconds(3));
+            // UIA 是全树检索：滚动到视口外的节点也会以 0x0 / offscreen 的占位形态被"找到"，
+            // 不能只在 null 时滚动——200% 文本缩放下页尾卡片（快照卡）永远停在视口外
+            // （20261108-013359 / 014203 两轮实测），量不到尺寸前先滚动再测量。
+            if (page.ScrollId is not null
+                && (element is null
+                    || element.IsOffscreen
+                    || element.BoundingRectangle.Width <= 0
+                    || element.BoundingRectangle.Height <= 0))
+            {
+                element = ScrollPageToElement(window, page.ScrollId, id) ?? element;
+            }
+
+            if (element is null)
+            {
+                scenario.Check($"{context}/{id} 说明文本存在", false, "未找到节点。");
+                evidence.Nodes.Add(new NodeEvidence { AutomationId = id, Error = "not found" });
+                continue;
+            }
+
+            var bounds = element.BoundingRectangle;
+            var node = new NodeEvidence
+            {
+                AutomationId = id,
+                Name = element.Name,
+                ControlType = element.ControlType.ToString(),
+                Enabled = element.IsEnabled,
+                Offscreen = element.IsOffscreen,
+                X = bounds.X,
+                Y = bounds.Y,
+                Width = bounds.Width,
+                Height = bounds.Height,
+                HorizontallyInsideClient = bounds.Width > 0
+                    && bounds.Left >= client.Left - 2
+                    && bounds.Right <= client.Right + 2,
+                Optional = false,
+            };
+            evidence.Nodes.Add(node);
+
+            scenario.Check(
+                $"{context}/{id} 说明文本可读",
+                !string.IsNullOrWhiteSpace(node.Name),
+                string.IsNullOrWhiteSpace(node.Name) ? "(空)" : TruncateDetail(node.Name));
+            if (node.Width <= 0 || node.Height <= 0)
+            {
+                scenario.Check(
+                    $"{context}/{id} 说明文本尺寸可测",
+                    false,
+                    $"滚动后仍为 {node.Width}x{node.Height}（offscreen={node.Offscreen}）");
+                continue;
+            }
+
+            scenario.Check(
+                $"{context}/{id} 说明文本未水平裁切",
+                node.HorizontallyInsideClient,
+                $"节点 [{bounds.Left},{bounds.Right}] / 客户区 [{client.Left},{client.Right}]");
+            scenario.Check(
+                $"{context}/{id} 说明文本未被挤成竖排",
+                bounds.Height <= bounds.Width * 2.0,
+                $"{bounds.Width}x{bounds.Height}");
+        }
+
+        static string TruncateDetail(string text) =>
+            text.Length <= 40 ? text : text[..40] + "…";
     }
 
     private static void RunRefreshChecks(Window window, ScenarioResult scenario)
@@ -516,7 +685,529 @@ internal static class SmokeRunner
         scenario.Pages.Add(infoBarEvidence);
 
         scenario.Check("键盘 Tab 焦点移动", TabMovesFocus(window), "焦点从预览按钮移到下一个控件。");
+
+        RunSnapshotTwoPhaseChecks(window, scenario);
+        RunDialogChecks(window, scenario, scenarioDirectory);
     }
+
+    /// <summary>
+    /// UI-03：快照两阶段确认的只读门控检查（FEAT-12）。未预览时确认入口必须隐藏；
+    /// 预览恢复是 DryRun（零系统写入）；切换“包含外部写入”必须让旧预览作废。
+    /// 本机从未创建快照时只创建一份（空目录不会触发保留淘汰），检查完删除它，
+    /// 借此顺带覆盖删除的二次确认；列表非空时绝不创建、绝不删除。
+    /// </summary>
+    private static void RunSnapshotTwoPhaseChecks(Window window, ScenarioResult scenario)
+    {
+        if (!TryInvokeWhenEnabled(window, "ToolsSnapshotRefreshButton", TimeSpan.FromSeconds(10), out var refreshReason))
+        {
+            scenario.Check("快照两阶段：刷新列表可触发", false, refreshReason);
+            return;
+        }
+
+        WaitUntil(
+            () => FindId(window, "ToolsSnapshotRefreshButton")?.IsEnabled == true,
+            TimeSpan.FromSeconds(30));
+
+        var confirmBefore = WaitUntil(
+            () => FindId(window, "ToolsSnapshotConfirmRestoreButton") is not null,
+            TimeSpan.FromMilliseconds(800));
+        scenario.Check(
+            "快照两阶段：未预览时确认入口隐藏",
+            !confirmBefore,
+            confirmBefore ? "未预览就出现了确认恢复入口" : "ok（未预览不可确认）");
+
+        var items = SnapshotListItems(window);
+        var createdHere = false;
+        if (items.Length == 0)
+        {
+            if (!TryInvokeWhenEnabled(window, "ToolsSnapshotCreateButton", TimeSpan.FromSeconds(10), out var createReason))
+            {
+                scenario.Check("快照两阶段：创建快照可触发", false, createReason);
+                return;
+            }
+
+            var created = WaitUntil(
+                () => FindId(window, "ToolsSnapshotCreateButton")?.IsEnabled == true
+                    && SnapshotListItems(window).Length > 0,
+                TimeSpan.FromSeconds(60));
+            scenario.Check(
+                "快照两阶段：空列表创建一份快照（无保留淘汰风险）",
+                created,
+                created ? "已创建用于两阶段检查的快照" : "60 秒内列表仍为空");
+            if (!created)
+            {
+                return;
+            }
+
+            createdHere = true;
+            items = SnapshotListItems(window);
+        }
+        else
+        {
+            scenario.Check(
+                "快照两阶段：已有快照（不创建、不删除）",
+                true,
+                $"列表现有 {items.Length} 份快照，只做预览与作废检查。");
+        }
+
+        var selection = items[0].Patterns.SelectionItem.PatternOrDefault;
+        if (selection is null)
+        {
+            scenario.Check("快照两阶段：选中首个快照", false, "列表项没有 SelectionItemPattern。");
+            return;
+        }
+
+        selection.Select();
+        Thread.Sleep(TimeSpan.FromMilliseconds(300));
+
+        if (!TryInvokeWhenEnabled(window, "ToolsSnapshotPreviewButton", TimeSpan.FromSeconds(10), out var previewReason))
+        {
+            scenario.Check("快照两阶段：预览恢复可触发", false, previewReason);
+            return;
+        }
+
+        var recovered = WaitUntil(
+            () => FindId(window, "ToolsSnapshotPreviewButton")?.IsEnabled == true,
+            TimeSpan.FromSeconds(60));
+        scenario.Check(
+            "快照两阶段：预览恢复结束（dry-run 零写入）",
+            recovered,
+            recovered ? "预览结束且按钮恢复可用" : "60 秒内未恢复");
+
+        var confirmNow = WaitUntil(
+            () => FindId(window, "ToolsSnapshotConfirmRestoreButton") is not null,
+            TimeSpan.FromSeconds(5));
+        scenario.Check(
+            "快照两阶段：预览后确认入口出现",
+            confirmNow,
+            confirmNow ? "ok（确认恢复仅在预览后可用）" : "预览后确认入口未出现（若预览失败见状态文本）");
+        if (!confirmNow)
+        {
+            return;
+        }
+
+        var foreignToggle = FindId(window, "ToolsSnapshotIncludeForeignCheckBox")?.Patterns.Toggle.PatternOrDefault;
+        if (foreignToggle is null)
+        {
+            scenario.Check("快照两阶段：切换选项作废旧预览", false, "复选框没有 TogglePattern。");
+            return;
+        }
+
+        foreignToggle.Toggle();
+        var invalidated = WaitUntil(
+            () => FindId(window, "ToolsSnapshotConfirmRestoreButton") is null,
+            TimeSpan.FromSeconds(5));
+        scenario.Check(
+            "快照两阶段：切换选项后旧预览作废",
+            invalidated,
+            invalidated ? "确认入口回到隐藏并提示重新预览" : "旧预览未被作废");
+        foreignToggle.Toggle();
+
+        // 只有“空列表起步、由本套件亲手创建”的情况才删除：删除目标始终是刚创建的那一份，
+        // 机器上原有的快照永远不动。
+        if (createdHere)
+        {
+            DeleteSuiteCreatedSnapshot(window, scenario, items);
+        }
+    }
+
+    /// <summary>删除本套件刚创建的快照（两阶段：先“删除快照”再“确认删除”），恢复列表空态。</summary>
+    private static void DeleteSuiteCreatedSnapshot(Window window, ScenarioResult scenario, AutomationElement[] items)
+    {
+        items[0].Patterns.SelectionItem.PatternOrDefault?.Select();
+        Thread.Sleep(TimeSpan.FromMilliseconds(300));
+
+        if (!TryInvokeWhenEnabled(window, "ToolsSnapshotDeleteButton", TimeSpan.FromSeconds(10), out var requestReason))
+        {
+            scenario.Check("快照两阶段：删除请求可触发", false, requestReason);
+            return;
+        }
+
+        var confirmDelete = WaitUntil(
+            () => FindId(window, "ToolsSnapshotConfirmDeleteButton") is not null,
+            TimeSpan.FromSeconds(5));
+        scenario.Check(
+            "快照两阶段：删除需要二次确认",
+            confirmDelete,
+            confirmDelete ? "确认删除入口仅在请求删除后出现" : "二次确认入口未出现");
+        if (!confirmDelete)
+        {
+            return;
+        }
+
+        if (!TryInvokeWhenEnabled(window, "ToolsSnapshotConfirmDeleteButton", TimeSpan.FromSeconds(10), out var confirmReason))
+        {
+            scenario.Check("快照两阶段：确认删除可触发", false, confirmReason);
+            return;
+        }
+
+        // 删除后选中项被清空（删除按钮回到禁用是正确形态），以“空态文案出现 + 确认入口消失”为准。
+        var backToEmpty = WaitUntil(
+            () => FindId(window, "ToolsSnapshotEmptyText") is not null
+                && FindId(window, "ToolsSnapshotConfirmDeleteButton") is null,
+            TimeSpan.FromSeconds(60));
+        scenario.Check(
+            "快照两阶段：确认删除后回到空态",
+            backToEmpty,
+            backToEmpty ? "快照已删除且空态文案可见" : "60 秒内未回到空态");
+    }
+
+    private static AutomationElement[] SnapshotListItems(Window window)
+    {
+        var list = FindId(window, "ToolsSnapshotList");
+        if (list is null)
+        {
+            return [];
+        }
+
+        return list.FindAllDescendants(condition => condition.ByControlType(FlaUI.Core.Definitions.ControlType.ListItem));
+    }
+
+    /// <summary>
+    /// UI-03：对话框交互路径（只读断言）。四个对话框一律用 ESC 取消关闭，不点主按钮：
+    /// 编辑 / 预设取消零写入；导出对话框只在主按钮确认后才写盘；导入需先经文件选择器，
+    /// 用临时夹具（一个不与本机配置冲突的条目）走完“选择器 → 差异预览 → ESC 取消”，全程零写入。
+    /// </summary>
+    private static void RunDialogChecks(Window window, ScenarioResult scenario, string scenarioDirectory)
+    {
+        var priority = Pages.Single(page => page.Name == "游戏优先级");
+        if (!Navigate(window, priority))
+        {
+            scenario.Check("对话框路径可进入游戏优先级页", false, "导航失败。");
+            return;
+        }
+
+        ScrollPageToTop(window, priority.ScrollId);
+        Thread.Sleep(TimeSpan.FromMilliseconds(200));
+
+        // 前一个对话框未关闭时跳过后续打开尝试：应用同一时刻只允许一个 ContentDialog，
+        // 强行打开会触发应用级异常与恢复对话框（阻塞一切输入）。
+        var healthy = OpenEditDialogAndCancel(window, scenario);
+        healthy = GateDialogOpen(scenario, "预设对话框", healthy) && OpenPresetDialogAndCancel(window, scenario);
+        healthy = GateDialogOpen(scenario, "导出对话框", healthy) && OpenExportDialogAndCancel(window, scenario);
+        if (GateDialogOpen(scenario, "导入对话框", healthy))
+        {
+            OpenImportDialogAndCancel(window, scenario, scenarioDirectory);
+        }
+    }
+
+    private static bool OpenEditDialogAndCancel(Window window, ScenarioResult scenario)
+    {
+        if (!TryInvokeWhenEnabled(window, "PriorityAddButton", TimeSpan.FromSeconds(10), out var reason))
+        {
+            scenario.Check("编辑对话框可打开", false, reason);
+            return false;
+        }
+
+        var nameBox = WaitForId(window, "GameEditNameBox", TimeSpan.FromSeconds(10));
+        scenario.Check("编辑对话框可打开", nameBox is not null, nameBox is null ? "10 秒内未出现名称输入框" : "ok");
+        if (nameBox is not null)
+        {
+            scenario.Check(
+                "编辑对话框名称输入框可读",
+                !string.IsNullOrWhiteSpace(nameBox.Name),
+                nameBox.Name ?? "(空)");
+            foreach (var id in new[] { "GameEditProcessBox", "GameEditCpuBox", "GameEditIoBox" })
+            {
+                var element = WaitForId(window, id, TimeSpan.FromSeconds(5));
+                scenario.Check($"编辑对话框 {id} 存在", element is not null, element is null ? "未找到" : "ok");
+            }
+        }
+
+        return CloseDialogWithEscape(window, () => FindId(window, "GameEditNameBox"), scenario, "编辑对话框");
+    }
+
+    private static bool OpenPresetDialogAndCancel(Window window, ScenarioResult scenario)
+    {
+        if (!TryInvokeWhenEnabled(window, "PriorityPresetButton", TimeSpan.FromSeconds(10), out var reason))
+        {
+            scenario.Check("预设对话框可打开", false, reason);
+            return false;
+        }
+
+        var dialog = WaitForName(window, "添加预设条目", TimeSpan.FromSeconds(10));
+        scenario.Check("预设对话框可打开", dialog is not null, dialog is null ? "10 秒内未出现对话框" : "ok");
+        if (dialog is not null)
+        {
+            // 按名称抓到的可能是对话框标题文本而非容器，勾选计数从窗口级找
+            // （优先级页本身没有复选框，此窗口下的 CheckBox 都是预设条目）。
+            // ListView 是惰性 realize 的，对话框刚出现时可能还没有任何项——有界等待渲染完成。
+            var checkboxCount = 0;
+            var renderDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (DateTime.UtcNow < renderDeadline)
+            {
+                checkboxCount = window
+                    .FindAllDescendants(condition => condition.ByControlType(FlaUI.Core.Definitions.ControlType.CheckBox))
+                    .Length;
+                if (checkboxCount > 0)
+                {
+                    break;
+                }
+
+                Thread.Sleep(250);
+            }
+            scenario.Check(
+                "预设对话框候选列表已渲染",
+                checkboxCount > 0,
+                $"发现 {checkboxCount} 个预设勾选项（等待渲染 10 秒）");
+        }
+
+        return CloseDialogWithEscape(window, () => FindByName(window, "添加预设条目"), scenario, "预设对话框");
+    }
+
+    private static bool OpenExportDialogAndCancel(Window window, ScenarioResult scenario)
+    {
+        if (!TryInvokeWhenEnabled(window, "PriorityExportButton", TimeSpan.FromSeconds(10), out var reason))
+        {
+            scenario.Check("导出对话框可打开", false, reason);
+            return false;
+        }
+
+        var summary = WaitForId(window, "ExportSummaryText", TimeSpan.FromSeconds(30));
+        scenario.Check("导出对话框可打开（预览零写盘）", summary is not null, summary is null ? "30 秒内未出现导出摘要" : "ok");
+        if (summary is not null)
+        {
+            scenario.Check(
+                "导出对话框摘要可读",
+                !string.IsNullOrWhiteSpace(summary.Name),
+                summary.Name ?? "(空)");
+            scenario.Check(
+                "导出对话框内容框存在",
+                FindId(window, "ExportContentBox") is not null,
+                "ok");
+        }
+
+        return CloseDialogWithEscape(window, () => FindId(window, "ExportSummaryText"), scenario, "导出对话框");
+    }
+
+    private static void OpenImportDialogAndCancel(Window window, ScenarioResult scenario, string scenarioDirectory)
+    {
+        var fixturePath = Path.Combine(scenarioDirectory, "import-fixture.json");
+        File.WriteAllText(fixturePath, ImportFixtureJson);
+
+        if (!TryInvokeWhenEnabled(window, "PriorityImportButton", TimeSpan.FromSeconds(10), out var reason))
+        {
+            scenario.Check("导入对话框：文件选择器可打开", false, reason);
+            return;
+        }
+
+        var picker = WaitFor(
+            () => FindPickerWindow(window),
+            TimeSpan.FromSeconds(20));
+        scenario.Check(
+            "导入对话框：文件选择器可打开",
+            picker is not null,
+            picker is null ? "20 秒内未出现文件选择器窗口（Win32 EnumWindows 全量枚举）" : "ok");
+        if (picker is null)
+        {
+            return;
+        }
+
+        var opened = TryOpenFileInPicker(picker, fixturePath, out var openReason);
+        if (!opened)
+        {
+            scenario.Check("导入对话框：选择器写入夹具并确认", false, openReason);
+            // 无论如何都要关掉模态选择器（WM_CLOSE 等价取消），否则主窗口关不掉、进程成为孤儿。
+            NativeMethods.PostCloseMessage(picker.Properties.NativeWindowHandle.ValueOrDefault);
+            WaitUntil(() => FindPickerWindow(window) is null, TimeSpan.FromSeconds(5));
+            return;
+        }
+
+        scenario.Check("导入对话框：选择器写入夹具并确认", true, "ok");
+
+        var diffList = WaitForId(window, "ImportDiffList", TimeSpan.FromSeconds(15));
+        scenario.Check("导入对话框：差异预览可打开（零写入）", diffList is not null, diffList is null ? "15 秒内未出现差异列表" : "ok");
+        if (diffList is not null)
+        {
+            var rows = diffList.FindAllDescendants(condition => condition.ByControlType(FlaUI.Core.Definitions.ControlType.ListItem));
+            scenario.Check(
+                "导入对话框：差异列表呈现夹具条目",
+                rows.Length >= 1,
+                $"差异行数 {rows.Length}");
+        }
+
+        CloseDialogWithEscape(window, () => FindId(window, "ImportDiffList"), scenario, "导入对话框");
+    }
+
+    /// <summary>导入夹具：与 games.json 同 schema 的最小文档；进程名不与本机配置冲突，取消后零写入。</summary>
+    private const string ImportFixtureJson =
+        """
+        {
+          "schemaVersion": 1,
+          "games": [
+            { "Name": "UI 冒烟导入条目", "Process": "UiSmokeImportGame.exe", "Cpu": 3, "Io": 3 }
+          ],
+          "antiCheat": []
+        }
+        """;
+
+    /// <summary>在文件选择器里写入路径并点“打开”。主路径走经典 Win32 公共对话框控件
+    /// （WM_SETTEXT 写文件名 Edit + WM_COMMAND IDOK）——UIA ValuePattern 在文件名 ComboBox
+    /// 包装上读回恒为空、“打开”按钮在 UIA 树里又存在同名展开按钮与占用 '1' 的干扰项
+    /// （2026-11-08 探针实测）；Win32 控件 ID 不受两者影响。UIA 路径整体保留为回退
+    /// （按钮按“名称（打开 / Open）→ 控件 ID”顺序定位），失败时把按钮清单写进原因，
+    /// 让下一次运行自带诊断信息。</summary>
+    private static bool TryOpenFileInPicker(AutomationElement picker, string fixturePath, out string reason)
+    {
+        var pickerHandle = picker.Properties.NativeWindowHandle.ValueOrDefault;
+        if (pickerHandle is IntPtr dialogHandle
+            && NativeMethods.TryConfirmOpenDialog(dialogHandle, fixturePath))
+        {
+            reason = "ok（Win32 WM_SETTEXT + WM_COMMAND IDOK）";
+            return true;
+        }
+
+        var edit = WaitFor(
+            () => FindFileNameEdit(picker),
+            TimeSpan.FromSeconds(5));
+        if (edit?.Patterns.Value.PatternOrDefault is not { } value)
+        {
+            reason = "选择器内没有可写入的文件名输入框（Win32 主路径与 UIA 回退均未命中）。";
+            return false;
+        }
+
+        try
+        {
+            value.SetValue(fixturePath);
+        }
+        catch (Exception exception)
+        {
+            reason = $"写入文件名失败：{exception.Message}";
+            return false;
+        }
+
+        var buttons = picker.FindAllDescendants(condition => condition.ByControlType(FlaUI.Core.Definitions.ControlType.Button));
+        var inventory = string.Join(" | ", buttons
+            .Select(element => $"id={SafeAutomationId(element)},name={SafeName(element)}"));
+
+        // “打开”按钮必须三重过滤（控件 ID '1' = IDOK + Button 类型 + 名称含 打开/Open）：
+        // 文件夹树里存在同名“打开”的展开按钮（id='DropDown'），且不同树状态下会出现
+        // 其他占用 '1' 的元素（2026-11-08 实测命中过 name='am-ET' 的干扰项），
+        // 单一条件匹配会点错。本地化的“打开(O)”名称含加速键，用包含而非全等匹配。
+        var openButton = buttons.FirstOrDefault(element =>
+            SafeAutomationId(element) == "1"
+            && (SafeName(element).Contains("打开", StringComparison.Ordinal)
+                || SafeName(element).Contains("Open", StringComparison.OrdinalIgnoreCase)))
+            ?? buttons.FirstOrDefault(element =>
+            {
+                var name = SafeName(element);
+                return name.Contains("打开", StringComparison.Ordinal)
+                    && name.Contains("(", StringComparison.Ordinal)
+                    && SafeAutomationId(element) != "DropDown";
+            });
+        if (openButton?.Patterns.Invoke.PatternOrDefault is not { } invoke)
+        {
+            reason = $"找不到“打开”按钮（按钮清单：{inventory}）。";
+            return false;
+        }
+
+        try
+        {
+            invoke.Invoke();
+        }
+        catch (Exception exception)
+        {
+            reason = $"点击“打开”失败：{exception.Message}（按钮清单：{inventory}）";
+            return false;
+        }
+
+        reason = $"已点击 id={SafeAutomationId(openButton)},name={SafeName(openButton)}";
+        return true;
+    }
+
+    private static string SafeAutomationId(AutomationElement element)
+    {
+        try
+        {
+            return element.Properties.AutomationId.ValueOrDefault ?? "?";
+        }
+        catch (Exception)
+        {
+            return "?";
+        }
+    }
+
+    private static string SafeName(AutomationElement element)
+    {
+        try
+        {
+            return element.Name ?? string.Empty;
+        }
+        catch (Exception)
+        {
+            return "?";
+        }
+    }
+
+    /// <summary>文件名输入框：优先按经典对话框控件 ID，再回退到启用的编辑框。</summary>
+    private static AutomationElement? FindFileNameEdit(AutomationElement picker)
+    {
+        var byClassicId = picker.FindFirstDescendant(condition => condition.ByAutomationId("1148"))
+            ?? picker.FindFirstDescendant(condition => condition.ByAutomationId("1152"));
+        if (byClassicId is not null)
+        {
+            return byClassicId;
+        }
+
+        var edits = picker.FindAllDescendants(condition => condition.ByControlType(FlaUI.Core.Definitions.ControlType.Edit));
+        return edits.FirstOrDefault(element => element.IsEnabled && element.Patterns.Value.IsSupported);
+    }
+
+    /// <summary>查找应用进程（或其属主弹窗）的文件选择器窗口（Win32 公共对话框，类名 #32770），
+    /// 返回其 UIA 元素以便继续定位文件名输入框与“打开”按钮。</summary>
+    private static AutomationElement? FindPickerWindow(Window window)
+    {
+        var appProcessId = window.Properties.ProcessId.ValueOrDefault;
+        var mainWindowHandle = window.Properties.NativeWindowHandle.ValueOrDefault;
+        var handle = NativeMethods.FindVisibleWindowByClass(appProcessId, "#32770", mainWindowHandle);
+        return handle is IntPtr value ? window.Automation.FromHandle(value) : null;
+    }
+
+    /// <summary>ESC 关闭 ContentDialog（四个对话框都带“取消”按钮），并断言对话框内的探测元素消失。
+    /// 焦点竞态可能让单次 ESC 落空（20261108-015024 实测：ESC 未关闭 → 下一个对话框触发
+    /// 应用级 "Only a single ContentDialog" 异常 → 恢复对话框阻塞一切），故最多按 3 次 ESC
+    /// 并返回是否关闭；调用方在未关闭时跳过后续对话框，防止异常级联。</summary>
+    private static bool CloseDialogWithEscape(Window window, Func<AutomationElement?> probe, ScenarioResult scenario, string label)
+    {
+        var closed = false;
+        for (var attempt = 0; attempt < 3 && !closed; attempt++)
+        {
+            try
+            {
+                probe()?.Focus();
+            }
+            catch (Exception)
+            {
+                // 探测元素可能是不可聚焦的标题文本；焦点保持原位，ESC 仍发给当前前台对话框。
+            }
+
+            Thread.Sleep(TimeSpan.FromMilliseconds(150));
+            Keyboard.Press(VirtualKeyShort.ESC);
+            closed = WaitUntil(() => probe() is null, TimeSpan.FromSeconds(3));
+            Thread.Sleep(TimeSpan.FromMilliseconds(200));
+        }
+
+        scenario.Check($"{label}可经 ESC 取消（零写入）", closed, closed ? "对话框已关闭" : "对话框仍未关闭（已重试 3 次）");
+        Thread.Sleep(TimeSpan.FromMilliseconds(300));
+        return closed;
+    }
+
+    /// <summary>上一个对话框未关闭时跳过本对话框的打开尝试（返回 false 保持链路不健康状态）。</summary>
+    private static bool GateDialogOpen(ScenarioResult scenario, string label, bool gateOpen)
+    {
+        if (!gateOpen)
+        {
+            scenario.Check($"{label}可打开", false, "上一个对话框未能关闭，跳过以避免 ContentDialog 冲突。");
+        }
+
+        return gateOpen;
+    }
+
+    private static AutomationElement? FindByName(Window window, string name) =>
+        window.FindFirstDescendant(condition => condition.ByName(name));
+
+    private static AutomationElement? WaitForName(Window window, string name, TimeSpan timeout) =>
+        WaitFor(() => FindByName(window, name), timeout);
 
     private static bool TabMovesFocus(Window window)
     {
@@ -526,22 +1217,34 @@ internal static class SmokeRunner
             return false;
         }
 
-        try
+        // 单次 Tab 可能落在焦点竞态里（Focus 未生效 / 下一控件名称未就绪，
+        // 20261108-015024 / 020039 各命中一次）；重试 3 次，任一次移动即通过。
+        for (var attempt = 0; attempt < 3; attempt++)
         {
-            target.Focus();
-            Thread.Sleep(TimeSpan.FromMilliseconds(250));
-            var before = window.Automation.FocusedElement();
-            Keyboard.Press(VirtualKeyShort.TAB);
-            Thread.Sleep(TimeSpan.FromMilliseconds(350));
-            var after = window.Automation.FocusedElement();
-            return after is not null
-                && !HasSameRuntimeId(before, after)
-                && !string.IsNullOrWhiteSpace(after.Name);
+            try
+            {
+                target.Focus();
+                Thread.Sleep(TimeSpan.FromMilliseconds(250));
+                var before = window.Automation.FocusedElement();
+                Keyboard.Press(VirtualKeyShort.TAB);
+                Thread.Sleep(TimeSpan.FromMilliseconds(350));
+                var after = window.Automation.FocusedElement();
+                if (after is not null
+                    && !HasSameRuntimeId(before, after)
+                    && !string.IsNullOrWhiteSpace(after.Name))
+                {
+                    return true;
+                }
+            }
+            catch (Exception)
+            {
+                // 本轮失败（Focus / FocusedElement 竞态），下一轮重试。
+            }
+
+            Thread.Sleep(TimeSpan.FromMilliseconds(300));
         }
-        catch (Exception)
-        {
-            return false;
-        }
+
+        return false;
     }
 
     private static bool HasSameRuntimeId(AutomationElement? left, AutomationElement? right)
@@ -748,13 +1451,18 @@ internal static class SmokeRunner
             }
             catch (Exception)
             {
-                // 页面在导航 / 重排瞬间可能短暂不可滚动；下一轮重新读取模式。
-                break;
+                // 页面在导航 / 重排瞬间可能短暂不可滚动；等一拍继续（200% 文本缩放下
+                // 大页面重排更久，直接放弃会让页尾的卡片永远量不到尺寸——20261108-013359 实测）。
+                Thread.Sleep(TimeSpan.FromMilliseconds(200));
+                continue;
             }
 
             Thread.Sleep(TimeSpan.FromMilliseconds(80));
         }
 
+        // 兜底：直接滚到页底再找一次（页尾探测点在 200% 文本缩放下的最后一根稻草）。
+        TrySetScrollPercent(window, scrollId, 100);
+        Thread.Sleep(TimeSpan.FromMilliseconds(300));
         return FindId(window, elementId);
     }
 
@@ -897,7 +1605,8 @@ internal static class SmokeRunner
         string[] FocusableIds,
         string[] ToggleIds,
         string[] OptionalNodeIds,
-        string? ScrollId = null)
+        string? ScrollId = null,
+        string[]? TextProbeIds = null)
     {
         public string FileName { get; } = TitleId.Replace("PageTitle", string.Empty, StringComparison.Ordinal).ToLowerInvariant();
     }
