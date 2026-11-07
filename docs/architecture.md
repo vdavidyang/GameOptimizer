@@ -164,6 +164,9 @@ sequenceDiagram
 | `scripts/build-winui.ps1` | Release 构建、测试、发布、可选 NSIS 打包与 SHA-256 校验清单 |
 | `scripts/build-release-checksums.ps1` | 发布产物 SHA-256 校验清单（`SHA256SUMS.txt`）生成，tag Release workflow 与 build-winui.ps1 共用 |
 | `.github/workflows/build-release.yml` | CI 构建与 tag Release 打包（`SHA256SUMS.txt` 随 Release 附件发布） |
+| `.github/workflows/coverage.yml` | 覆盖率采集与 ratchet 门禁（强制层 Core / Worker，TEST-05；见 [dev-spec](dev-spec.md#覆盖率基线)） |
+| `.github/workflows/codeql.yml` | CodeQL（csharp）安全静态分析（CI-03）：定时 + PR + push main 触发，手动构建模式显式 `dotnet build`，告警进 Security 标签页分诊、不作 PR 门禁 |
+| `.github/dependabot.yml` | Dependabot 依赖更新自动化（CI-03）：nuget（周更，minor / patch 分组）与 github-actions 两生态只提 PR，版本变更仍须显式评审（MAINT-01） |
 | `global.json` | .NET SDK 基线（10.0.400 及配置的 roll-forward） |
 | `Directory.Build.props` | 统一语言版本、Nullable、确定性构建和 x64 设置 |
 
