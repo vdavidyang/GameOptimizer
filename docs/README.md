@@ -17,7 +17,7 @@
 | [README](../README.md) | 产品介绍、安装、界面说明、数据路径、构建与测试、FAQ | 现行 |
 | [使用指南](使用指南.md) | 中文逐步操作手册（FAQ 与 README 单源，见文内指针） | 现行 |
 | [CONTRIBUTING](../CONTRIBUTING.md) | 开发环境、修改流程、分支与评审约定 | 现行 |
-| [AGENTS](../AGENTS.md) | 仓库规则、冻结的架构约束、领域常量、Agent 工作流 | 现行 |
+| [AGENTS](../AGENTS.md) | 冻结的架构约束、现行工程红线、Agent 工作流与专文索引（领域常量表在 [system-integration](system-integration.md)） | 现行 |
 | [DESIGN](../DESIGN.md) | WinUI 视觉与交互规范（英文） | 现行 |
 | [架构总览](architecture.md) | 项目职责、依赖方向、App 与 Worker 流程、关键入口 | 现行 |
 | [Windows 系统集成](system-integration.md) | 权限、IFEO 所有权、WMI 订阅、亲和性、电源计划、安装与卸载 | 现行 |
@@ -34,7 +34,7 @@
 | [任务档案 2026-10-07](development/review-tasks/2026-10-07/INDEX.md) | 该轮任务与状态（P1 / P2 全部完成，COPY-01 维持挂起） | 历史记录 |
 | [任务档案 2026-10-06](development/review-tasks/2026-10-06/INDEX.md) | 该轮任务与状态（10 项；VM-01 验收见验收记录） | 历史记录 |
 | [开放风险登记表](development/open-risks.md) | 条件触发与已接受风险的统一检索面 | 现行 |
-| [工程评审执行计划 2026-11-07](engineering-review-execution-plan-2026-11-07.md) | **当前轮**：本轮评审结论、7 项问题任务（P0 2 + P1 3 + P2 2）与 5 项功能候选（FEAT-13 ~ FEAT-17）的轮次骨架；已开工，VM-02 / TEST-05 / CI-03 / ERR-04 / UI-03 / MAINT-06 已收口，执行明细见任务档案 2026-11-07 | 当前计划 |
+| [工程评审执行计划 2026-11-07](engineering-review-execution-plan-2026-11-07.md) | **当前轮**：本轮评审结论、7 项问题任务（P0 2 + P1 3 + P2 2）与 5 项功能候选（FEAT-13 ~ FEAT-17）的轮次骨架；已开工，VM-02 / TEST-05 / CI-03 / ERR-04 / UI-03 / MAINT-06 / DOC-04 已收口，执行明细见任务档案 2026-11-07 | 当前计划 |
 | [工程评审执行计划 2026-10-31](archive/engineering-review-execution-plan-2026-10-31.md) | 本轮评审结论、7 项问题任务与 1 项功能候选（P1 3 + P2 4）的轮次骨架；执行明细见任务档案 2026-10-31 | 已归档 |
 | [工程评审执行计划 2026-10-25](archive/engineering-review-execution-plan-2026-10-25.md) | 本轮评审结论、验收矩阵与剩余风险（轮次骨架；执行明细见任务档案 2026-10-25） | 已归档 |
 | [工程评审执行计划 2026-10-24](archive/engineering-review-execution-plan-2026-10-24.md) | 评审结论、优先级矩阵、执行顺序与剩余风险（轮次骨架） | 已归档 |

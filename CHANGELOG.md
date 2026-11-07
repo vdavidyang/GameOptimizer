@@ -283,6 +283,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **AGENTS.md restructured into "frozen constraints + current red lines + a specialized-doc
+  index" (engineering review DOC-04)**: the file shrinks from 90,076 to 41,140 bytes
+  (−54.3 %) while the 14 frozen architecture constraints, the Wide Exception Catch norm and the
+  change-completeness rules are kept verbatim. The sections the specialized documents already
+  own are dropped instead of duplicated — module architecture, the project-structure detail
+  tree, the Worker quick reference, the domain-constants table, the git workflow and the
+  historical pitfall narratives — and every removed fact now has exactly one authoritative
+  home: the stable-identifier (`KnownIdentifiers`) table moved to system-integration.md, which
+  also gains the CONC-01 / RES-01 / TEST-03 adapter-seam facts and the "snapshot commands are
+  maintenance commands and never write the event log" rule; architecture.md gains the App
+  packaging facts, the multi-file publish layout rationale, the toggle-backfill rule, the
+  DI-container disposal note and the missing key-file rows; data-and-migrations.md gains the
+  elevated-app file-picker note; testing-and-vm-acceptance.md gains the
+  `CopyLocalLockFileAssemblies` note. The XAML / UI-thread pitfalls stay in AGENTS.md as
+  one-line current red lines linking the archived P2 / P5 reports. Docs-only change; the
+  per-item zero-loss mapping lives in the [DOC-04 task record](docs/development/review-tasks/2026-11-07/DOC-04.md).
 - **Local scratch / temp residue removed and the VM-acceptance tooling is now
   a single copy (engineering review MAINT-06)**: the superseded pre-migration
   copy of the VM-acceptance tooling (`scratch/vm-acceptance` — the authoritative

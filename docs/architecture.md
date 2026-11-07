@@ -33,7 +33,7 @@ App 和 Worker 在组合根中将 Core 服务与 Windows 适配器接线；Core 
 | --- | --- | --- |
 | `GameOptimizer.Core` | `net10.0` | 领域模型、校验、JSON 配置、用例、状态 DTO、操作结果与接口 |
 | `GameOptimizer.Windows` | `net10.0-windows10.0.19041.0` | WMI、IFEO 注册表、进程、处理器信息、电源计划、ProgramData ACL 和路径探测适配器 |
-| `GameOptimizer.App` | `net10.0-windows10.0.19041.0`，`win-x64` | 非 MSIX、自包含 WinUI 3 应用；组合根、NavigationView 外壳、页面和 ViewModel |
+| `GameOptimizer.App` | `net10.0-windows10.0.19041.0`，`win-x64` | 非 MSIX（`WindowsPackageType=None`）、`WindowsAppSDKSelfContained` 自包含、清单 `requireAdministrator` 的 WinUI 3 应用；直接引用 WinUI 拆分包 `Microsoft.WindowsAppSDK.WinUI`（跳过元包连带 AI/ML 载荷，P2）；组合根、NavigationView 外壳、页面和 ViewModel |
 | `GameOptimizer.Worker` | `net10.0-windows10.0.19041.0`，`win-x64` | WMI 回调、旧版迁移、卸载清理、自检、状态快照导出 / 恢复 / 核对（FEAT-06）和版本输出的无界面 WinExe |
 | `GameOptimizer.Core.Tests` | `net10.0` | 不依赖系统状态的 Core 单元测试 |
 | `GameOptimizer.App.Tests` | `net10.0-windows10.0.19041.0` | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统 |
@@ -59,14 +59,14 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 
 页面和 ViewModel 不包含注册表、WMI、`powercfg` 或进程控制代码。XAML 事件处理器只把控件事件交给 ViewModel；系统行为由用例和适配器接口负责。优化事件页是**只读页**：它的唯一动作是读取 `IOptimizationEventLog`（格式与文件读写在 `GameOptimizer.Core.Events`，与 `JsonGameSettingsStore` 同一形态），页面上没有任何写系统状态的入口。
 
-各页面对异步系统操作使用忙碌门控，并在 UI 线程外运行。门控样板（忙碌拒绝、在途登记、异常折算成用户提示、命令可用性刷新）只有一份实现 `ExclusiveOperationRunner`，`IsBusy` 与提示文本仍是各 ViewModel 的观察属性，因此 XAML 绑定不变；自动优化页的档位区块（`ScenarioProfileViewModel`）复用页面的同一个执行器，档位切换与开关 / 一键全开因此互斥（MAINT-01 的"按档案方向拆分辅助类型"在 FEAT-11 落地：区块状态与命令独立成类，`AutoOptimizeViewModel` 只多一个注入与属性）；两页共用的呈现文本（WMI 三要素详情、设置来源汇总、批量失败摘要）集中在 `ViewModels/ViewModelText.cs`。操作期间 `UiBusyTracker` 阻止关闭窗口中断系统写入，操作结束后允许关闭；状态页的只读刷新不登记在途。
+各页面对异步系统操作使用忙碌门控，并在 UI 线程外运行。门控样板（忙碌拒绝、在途登记、异常折算成用户提示、命令可用性刷新）只有一份实现 `ExclusiveOperationRunner`，`IsBusy` 与提示文本仍是各 ViewModel 的观察属性，因此 XAML 绑定不变；自动优化页的档位区块（`ScenarioProfileViewModel`）复用页面的同一个执行器，档位切换与开关 / 一键全开因此互斥（MAINT-01 的"按档案方向拆分辅助类型"在 FEAT-11 落地：区块状态与命令独立成类，`AutoOptimizeViewModel` 只多一个注入与属性）；两页共用的呈现文本（WMI 三要素详情、设置来源汇总、批量失败摘要）集中在 `ViewModels/ViewModelText.cs`。开关从真实系统状态回填：查询结果与控件不一致时抑制变更并以强制 INPC 通知复位控件，程序化回填绝不计为用户编辑。操作期间 `UiBusyTracker` 阻止关闭窗口中断系统写入，操作结束后允许关闭；状态页的只读刷新不登记在途。
 
 ## 主要运行流程
 
 ### 交互式启动
 
 1. `App.OnLaunched` 先取得单实例互斥量 `Global\GameOptimizer.App`：已有实例则提示并退出，互斥量不可用则记录警告后继续（LIFECYCLE-01）。
-2. 创建 DI 容器并供应 ProgramData 路径。
+2. 创建 DI 容器并供应 ProgramData 路径；DI 容器（含其日志工厂）在主窗口关闭时释放（RES-01）。
 3. 在显示窗口前尝试一次性导入旧用户配置。
 4. 解析并激活 `MainWindow`。
 5. 后台执行旧 WMI 迁移，并按最终配置核对已启用的订阅：每次启动都执行，一致时只读跳过，WQL 或回调命令行漂移时才幂等重建。这一步在后台任务开跑前就登记为**在途工作**（`UiBusyTracker`），因此启动后立刻关窗会被延迟到维护结束，不会把 WMI 替换截断在中间。
@@ -161,14 +161,22 @@ sequenceDiagram
 | `src/GameOptimizer.App/Pages/SettingsExportDialog.xaml(.cs)` / `SettingsImportDialog.xaml(.cs)` | 导出内容预览 / 导入差异预览对话框（确认前不写盘；文件位置选择由 `GamePriorityPage` 的 WinUI 选择器完成） |
 | `src/GameOptimizer.Core/Domain/KnownIdentifiers.cs` | 稳定 WMI / 电源计划标识；升级兼容名称不得随意改动 |
 | `src/Installer/GameOptimizer.nsi` | 安装、升级、运行中程序门禁、ACL、快捷方式、注册表双视图和卸载流程 |
-| `scripts/build-winui.ps1` | Release 构建、测试、发布、可选 NSIS 打包与 SHA-256 校验清单 |
+| `scripts/build-winui.ps1` | Release 构建、测试、发布、可选 NSIS 打包与 SHA-256 校验清单；发布布局为自包含多文件目录（不用 `PublishSingleFile`——单文件布局破坏 WinUI 窗口子类化，报 `DllNotFoundException`），安装器按原样打包发布目录 |
 | `scripts/build-release-checksums.ps1` | 发布产物 SHA-256 校验清单（`SHA256SUMS.txt`）生成，tag Release workflow 与 build-winui.ps1 共用 |
 | `.github/workflows/build-release.yml` | CI 构建与 tag Release 打包（`SHA256SUMS.txt` 随 Release 附件发布） |
 | `.github/workflows/coverage.yml` | 覆盖率采集与 ratchet 门禁（强制层 Core / Worker，TEST-05；见 [dev-spec](dev-spec.md#覆盖率基线)） |
 | `.github/workflows/codeql.yml` | CodeQL（csharp）安全静态分析（CI-03）：定时 + PR + push main 触发，手动构建模式显式 `dotnet build`，告警进 Security 标签页分诊、不作 PR 门禁 |
+| `.github/workflows/ui-smoke.yml` | 交互式 UI 冒烟的 CI / VM 触发通道（UI-03）：手动 + 每周定时，交互式 windows runner，不混入默认确定性门禁 |
 | `.github/dependabot.yml` | Dependabot 依赖更新自动化（CI-03）：nuget（周更，minor / patch 分组）与 github-actions 两生态只提 PR，版本变更仍须显式评审（MAINT-01） |
 | `global.json` | .NET SDK 基线（10.0.400 及配置的 roll-forward） |
 | `Directory.Build.props` | 统一语言版本、Nullable、确定性构建和 x64 设置 |
+| `Directory.Packages.props` | 中央 NuGet 包版本（MAINT-01）：新增包只在此登记 `PackageVersion`，csproj 的 `PackageReference` 只带 id；版本变更须经显式评审（Dependabot 只提 PR，CI-03） |
+| `GameOptimizer.slnx` | 解决方案：4 个 src 工程 + 4 个测试工程（UiSmoke 不在内） |
+| `scripts/coverage.ps1` | 覆盖率采集 + 分层并集 + ratchet 门禁的一条本地命令（TEST-05；基线与采集口径见 [dev-spec](dev-spec.md#覆盖率基线)） |
+| `scripts/check-repo-hygiene.ps1` | 仓库卫生门禁：扫描 `git ls-files` 中被跟踪的构建产物 / 日志 / 发布目录（镜像 `.gitignore`） |
+| `scripts/check-doc-links.ps1` | 文档门禁：相对链接与 `#锚点` 可解析、代码围栏配平、每文档一个 H1、标题层级不跳级（扫描已跟踪 + 尚未新增的文档） |
+| `scripts/ui-smoke.ps1` | 交互式 UI 冒烟启动器（UI-02 / UI-03，自提升）：缺 App / harness 时先构建，运行后还原用户的文本缩放 / 主题 / 高对比度，证据写入被忽略的 `artifacts/ui-smoke/`；`-ExpectDpiPercent` 断言非 100% 缩放会话 |
+| `src/GameOptimizer.App/Assets/AppIcon.ico` | exe 文件图标 + 窗口图标（`AppWindow.SetIcon` 按绝对路径加载；经 `Link` `Content` 项发布到应用根目录） |
 
 ## 修改指引
 

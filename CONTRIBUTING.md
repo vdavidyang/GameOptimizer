@@ -1,6 +1,6 @@
 # Contributing to GameOptimizer
 
-感谢参与 GameOptimizer。本文档描述本仓库的开发、测试、提交与评审约定。架构地图与踩坑约束见 [AGENTS.md](AGENTS.md)。
+感谢参与 GameOptimizer。本文档描述本仓库的开发、测试、提交与评审约定。冻结约束与现行工程红线见 [AGENTS.md](AGENTS.md)，文档总索引见 [docs/README.md](docs/README.md)。
 
 ## 项目边界
 
