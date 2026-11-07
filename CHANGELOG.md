@@ -283,6 +283,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Local scratch / temp residue removed and the VM-acceptance tooling is now
+  a single copy (engineering review MAINT-06)**: the superseded pre-migration
+  copy of the VM-acceptance tooling (`scratch/vm-acceptance` — the authoritative
+  copy lives in `scripts/vm-acceptance`, whose README documents the deliberately
+  un-adopted early batch6 / 6c–6f uninstall iterations) and all stale local
+  `temp/` residue (the 322 MB pre-reinit WPF layout backup, the PERF-01 and
+  SET-03 probe projects, the RyTuneX third-party clone, the legacy PowerShell /
+  WPF-era scripts, registry and powercfg dumps, and the superseded user-guide
+  PDF / PNG) were deleted from the local workspace — none of it was ever
+  tracked by git, so the repository content is unchanged and no hygiene-gate or
+  `.gitignore` rule needed to be added (verified: full scan + self-test pass).
+  The only-evidence directories `scratch/vmevidence/` (VM-01 batch transcripts)
+  and `temp/vmevidence/` (VM-02 raw evidence, still the live output directory
+  of the batch scripts) are kept untouched, and the VM-01 acceptance record's
+  evidence pointer now names the actual location. The acceptance harness was
+  rebuilt with 0 warnings / 0 errors at the cleaned single-copy path and its
+  read-only `inspect` subcommand ran successfully (exit 0, no system writes).
+
 - **The main window has a minimum size**: the default overlapped presenter now
   enforces `PreferredMinimumWidth` / `PreferredMinimumHeight` of
   820 × 640 physical pixels — about an 800 × 600 client area at 100% scale, the
