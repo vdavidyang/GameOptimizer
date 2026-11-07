@@ -31,7 +31,8 @@
             <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <StackPanel Spacing="10">
                     <StackPanel Orientation="Horizontal" Spacing="10">
-                        <TextBlock Text="清理英雄联盟 Cross 文件夹" Style="{StaticResource AppCardTitleStyle}" VerticalAlignment="Center" />
+                        <TextBlock Text="清理英雄联盟 Cross 文件夹" Style="{StaticResource AppCardTitleStyle}" VerticalAlignment="Center"
+                                   AutomationProperties.AutomationId="ToolsCrossCardTitle" />
                     </StackPanel>
                     <TextBlock Text="自动探测安装目录；先预览条目数与大小，确认后才删除。"
                                Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
@@ -55,7 +56,8 @@
 
             <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <StackPanel Spacing="10">
-                    <TextBlock Text="一键自检诊断报告" Style="{StaticResource AppCardTitleStyle}" />
+                    <TextBlock Text="一键自检诊断报告" Style="{StaticResource AppCardTitleStyle}"
+                               AutomationProperties.AutomationId="ToolsDiagnosticsCardTitle" />
                     <TextBlock Text="检查订阅、IFEO 备份、电源计划、Worker 状态与数据目录权限，生成可复制的报告。"
                                Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="10">
@@ -82,7 +84,8 @@
 
             <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <StackPanel Spacing="10">
-                    <TextBlock Text="健康中心 / 一键修复" Style="{StaticResource AppCardTitleStyle}" />
+                    <TextBlock Text="健康中心 / 一键修复" Style="{StaticResource AppCardTitleStyle}"
+                               AutomationProperties.AutomationId="ToolsRepairCardTitle" />
                     <TextBlock Text="根据诊断结果生成修复计划；逐项勾选并确认后才执行，执行后自动复检。"
                                Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="10">
@@ -126,7 +129,8 @@
 
             <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <StackPanel Spacing="10">
-                    <TextBlock Text="状态快照与回滚" Style="{StaticResource AppCardTitleStyle}" />
+                    <TextBlock Text="状态快照与回滚" Style="{StaticResource AppCardTitleStyle}"
+                               AutomationProperties.AutomationId="ToolsSnapshotCardTitle" />
                     <TextBlock Text="捕获当前配置与系统状态；预览不写入，确认后才恢复；外部写入的 IFEO 值默认跳过。快照保存在数据目录 snapshots 文件夹内。"
                                Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="10">

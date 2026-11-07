@@ -97,6 +97,16 @@ public sealed class XamlAccessibilityContractTests
         "GameEditProcessBox",
         "GameEditCpuBox",
         "GameEditIoBox",
+        // UI-03：关键说明文本探测点（冒烟断言“说明文本不得裁切 / 不得被挤成竖排”依赖这些稳定 ID）。
+        "AntiCheatCardTitle",
+        "GameAffinityCardTitle",
+        "PowerPlanCardTitle",
+        "GameExitCardTitle",
+        "ToolsCrossCardTitle",
+        "ToolsDiagnosticsCardTitle",
+        "ToolsRepairCardTitle",
+        "ToolsSnapshotCardTitle",
+        "PrioritySettingsSummary",
     };
 
     private static readonly Lazy<IReadOnlyList<XamlFile>> XamlFiles = new(LoadXamlFiles);

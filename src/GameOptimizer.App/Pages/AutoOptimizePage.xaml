@@ -41,7 +41,10 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="反作弊进程自动优化" Style="{StaticResource AppCardTitleStyle}" />
+                        <!-- UI-03：卡标题随星号列换行而不是单行裁切（200% 文本缩放 + 窄窗的已知裁切面），
+                             并带稳定 ID 供冒烟断言“关键说明文本不得裁切”。 -->
+                        <TextBlock Text="反作弊进程自动优化" Style="{StaticResource AppCardTitleStyle}" TextWrapping="Wrap"
+                                   AutomationProperties.AutomationId="AntiCheatCardTitle" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.AntiCheatOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
@@ -60,7 +63,8 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="游戏进程 CPU 相关性自动优化" Style="{StaticResource AppCardTitleStyle}" />
+                        <TextBlock Text="游戏进程 CPU 相关性自动优化" Style="{StaticResource AppCardTitleStyle}" TextWrapping="Wrap"
+                                   AutomationProperties.AutomationId="GameAffinityCardTitle" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.GameAffinityOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
@@ -79,7 +83,8 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="游戏专用电源计划" Style="{StaticResource AppCardTitleStyle}" />
+                        <TextBlock Text="游戏专用电源计划" Style="{StaticResource AppCardTitleStyle}" TextWrapping="Wrap"
+                                   AutomationProperties.AutomationId="PowerPlanCardTitle" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.PowerPlanOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
@@ -98,7 +103,8 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="游戏退出自动还原电源计划" Style="{StaticResource AppCardTitleStyle}" />
+                        <TextBlock Text="游戏退出自动还原电源计划" Style="{StaticResource AppCardTitleStyle}" TextWrapping="Wrap"
+                                   AutomationProperties.AutomationId="GameExitCardTitle" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.GameExitOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"

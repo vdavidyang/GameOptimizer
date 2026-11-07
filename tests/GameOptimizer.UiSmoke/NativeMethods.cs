@@ -51,7 +51,7 @@ internal static class NativeMethods
         IntPtr window,
         uint message,
         IntPtr wParam,
-        string lParam,
+        string? lParam,
         uint flags,
         uint timeoutMilliseconds,
         out IntPtr result);
@@ -80,6 +80,206 @@ internal static class NativeMethods
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
     private static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
+
+    private delegate bool EnumWindowsProc(IntPtr window, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr window, System.Text.StringBuilder className, int maxCount);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr window, uint relationship);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    private const uint GwOwner = 4;
+    private const uint WmClose = 0x0010;
+    private const uint WmSetText = 0x000C;
+    private const uint WmGetText = 0x000D;
+    private const uint WmGetTextLength = 0x000E;
+    private const uint WmCommand = 0x0111;
+    private const int IdOk = 1;
+
+    private delegate bool EnumChildProc(IntPtr child, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumChildWindows(IntPtr parent, EnumChildProc callback, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern int GetDlgCtrlID(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetParent(IntPtr window);
+
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
+    private static extern IntPtr SendMessageWithText(IntPtr window, uint message, IntPtr wParam, string text);
+
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
+    private static extern IntPtr SendMessageWithTextOut(IntPtr window, uint message, IntPtr wParam, System.Text.StringBuilder text);
+
+    [DllImport("user32.dll", SetLastError = true, EntryPoint = "SendMessageW")]
+    private static extern IntPtr SendMessageRaw(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    /// <summary>
+    /// 在经典 Win32 公共对话框（文件选择器 #32770）里找文件名编辑框：Edit 类、
+    /// 其父 ComboBox 的控件 ID 为 1148（“文件名”组合框；1152 为旧模板的回退 ID）。
+    /// UIA 侧同 AutomationId 命中的是 ComboBox 包装，其 ValuePattern 读回恒为空
+    /// （2026-11-08 探针实测），真正接收文本的是这个子 Edit 的 HWND。
+    /// </summary>
+    public static IntPtr? FindFileNameEditHandle(IntPtr dialogHandle)
+    {
+        IntPtr? found = null;
+        EnumChildWindows(
+            dialogHandle,
+            (child, _) =>
+            {
+                if (GetWindowClassName(child) != "Edit")
+                {
+                    return true;
+                }
+
+                var parentId = GetDlgCtrlID(GetParent(child));
+                if (parentId is 1148 or 1152)
+                {
+                    found = child;
+                    return false;
+                }
+
+                return true;
+            },
+            IntPtr.Zero);
+        return found;
+    }
+
+    /// <summary>在经典 Win32 公共对话框里按控件 ID 找 Button（1 = IDOK“打开”，2 = IDCANCEL“取消”）。</summary>
+    public static IntPtr? FindDialogButtonHandle(IntPtr dialogHandle, int controlId)
+    {
+        IntPtr? found = null;
+        EnumChildWindows(
+            dialogHandle,
+            (child, _) =>
+            {
+                if (GetWindowClassName(child) == "Button" && GetDlgCtrlID(child) == controlId)
+                {
+                    found = child;
+                    return false;
+                }
+
+                return true;
+            },
+            IntPtr.Zero);
+        return found;
+    }
+
+    /// <summary>WM_SETTEXT 直写窗口文本（文件名编辑框的确定性写入通道）。</summary>
+    public static bool SetText(IntPtr window, string text)
+    {
+        return SendMessageWithText(window, WmSetText, IntPtr.Zero, text) != IntPtr.Zero;
+    }
+
+    /// <summary>WM_GETTEXT 读取窗口文本（编辑框内容的 Win32 事实来源，绕开 UIA 值提供程序）。</summary>
+    public static string GetText(IntPtr window)
+    {
+        var length = SendMessageRaw(window, WmGetTextLength, IntPtr.Zero, IntPtr.Zero).ToInt64();
+        if (length <= 0)
+        {
+            return string.Empty;
+        }
+
+        var buffer = new System.Text.StringBuilder((int)length + 1);
+        SendMessageWithTextOut(window, WmGetText, (IntPtr)(length + 1), buffer);
+        return buffer.ToString();
+
+    }
+
+    /// <summary>向对话框发送 WM_COMMAND（等价用户点击按钮：IDOK = 确认“打开”）。</summary>
+    public static void SendDialogButtonCommand(IntPtr dialogHandle, IntPtr buttonHandle, int controlId)
+    {
+        SendMessageRaw(dialogHandle, WmCommand, (IntPtr)controlId, buttonHandle);
+    }
+
+    /// <summary>经典对话框的“打开”确认（控件 ID 1）：写入文件名后发送 WM_COMMAND IDOK。</summary>
+    public static bool TryConfirmOpenDialog(IntPtr dialogHandle, string fileName)
+    {
+        if (FindFileNameEditHandle(dialogHandle) is not IntPtr editHandle)
+        {
+            return false;
+        }
+
+        if (!SetText(editHandle, fileName)
+            || !string.Equals(GetText(editHandle), fileName, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (FindDialogButtonHandle(dialogHandle, IdOk) is not IntPtr openHandle)
+        {
+            return false;
+        }
+
+        SendDialogButtonCommand(dialogHandle, openHandle, IdOk);
+        return true;
+    }
+
+    private static string GetWindowClassName(IntPtr window)
+    {
+        var buffer = new System.Text.StringBuilder(256);
+        GetClassName(window, buffer, buffer.Capacity);
+        return buffer.ToString();
+    }
+
+    /// <summary>
+    /// 在指定进程（或其属主窗口为 <paramref name="ownerHandle"/> 的弹窗）的可见顶层窗口里，
+    /// 按 Win32 窗口类名精确找一个 HWND。文件选择器等模态对话框在 UIA 控制视图里的挂载位置
+    /// 不稳定（属主子节点 / 桌面子节点都可能出现），用 EnumWindows 枚举不依赖 UIA 树形。
+    /// </summary>
+    public static IntPtr? FindVisibleWindowByClass(int processId, string className, IntPtr ownerHandle)
+    {
+        IntPtr? found = null;
+        EnumWindows(
+            (window, _) =>
+            {
+                if (!IsWindowVisible(window))
+                {
+                    return true;
+                }
+
+                var buffer = new System.Text.StringBuilder(256);
+                GetClassName(window, buffer, buffer.Capacity);
+                if (!string.Equals(buffer.ToString(), className, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                GetWindowThreadProcessId(window, out var windowProcessId);
+                var ownedByApp = (processId > 0 && windowProcessId == (uint)processId)
+                    || (ownerHandle != IntPtr.Zero && GetWindow(window, GwOwner) == ownerHandle);
+                if (ownedByApp)
+                {
+                    found = window;
+                    return false;
+                }
+
+                return true;
+            },
+            IntPtr.Zero);
+        return found;
+    }
+
+    /// <summary>向窗口投递 WM_CLOSE（用于取消卡住的模态文件选择器；等价于用户点取消）。</summary>
+    public static void PostCloseMessage(IntPtr window)
+    {
+        PostMessage(window, WmClose, IntPtr.Zero, IntPtr.Zero);
+    }
 
     public static bool GetHighContrast()
     {
@@ -112,11 +312,17 @@ internal static class NativeMethods
 
     public static void BroadcastAccessibilitySettingChange()
     {
+        BroadcastSettingChange("Accessibility");
+    }
+
+    /// <summary>广播一条 WM_SETTINGCHANGE（lParam 为设置类别；null 表示空参数）。</summary>
+    public static void BroadcastSettingChange(string? parameter)
+    {
         SendMessageTimeout(
             new IntPtr(0xFFFF),
             WmSettingChange,
             IntPtr.Zero,
-            "Accessibility",
+            parameter,
             SmtoAbortIfHung,
             5000,
             out _);

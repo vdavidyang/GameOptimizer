@@ -108,6 +108,7 @@ Do not hard-code red, green, or orange values for the light theme. Never communi
 
 - Use the adaptive behavior of WinUI navigation. Keep page actions available when the window narrows; avoid fixed columns and overly wide inputs that force one window size.
 - Treat the current 1040 × 720 window as the normal desktop baseline and check narrow windows, resizing, and high DPI. When content becomes tight, collapse secondary columns, wrap the action row, then switch table rows to a vertical layout.
+- Key explanation text (card titles, page summaries) must never clip or be squeezed into a near-vertical column: card titles beside switches wrap (`TextWrapping="Wrap"`) instead of trimming, and the interactive smoke suite asserts registered probe texts stay readable, horizontally inside the client, and never taller than twice their width (UI-03).
 - Support light, dark, high-contrast, and at least 200% text scaling. Prefer theme brushes and do not embed text in images.
 - Make every action keyboard-accessible with a logical focus order. Give switches, icon-only buttons, and status controls names a screen reader can understand.
 - Do not use color as the only cue. Keep disabled states readable.
@@ -135,7 +136,7 @@ Do not hard-code red, green, or orange values for the light theme. Never communi
 
 1. The page uses actual system state and operation results; no UI default is presented as system state.
 2. Loading, empty, success, skipped, failure, and disabled states are all represented; important failures include a next step.
-3. Check the default and narrow windows, light and dark themes, high contrast, and enlarged text.
+3. Check the default and narrow windows, light and dark themes, high contrast, and enlarged text; explanation texts must survive all of them without clipping (the smoke suite's no-clip probes guard the registered ones).
 4. Check keyboard focus, screen-reader names, text contrast, and scaling.
 5. New styles use theme resources and preserve architecture boundaries; no unimplemented data or performance claim was introduced.
 
