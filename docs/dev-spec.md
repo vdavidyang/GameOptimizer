@@ -65,7 +65,7 @@ Windows 行随 ERR-04 门禁刷新（2026-11-07：+5 例失败注入测试、移
 
 | 事实 | 维护位置 |
 | --- | --- |
-| 架构约束、冻结规则与踩坑清单 | [AGENTS.md](../AGENTS.md) |
+| 架构约束、冻结规则与现行工程红线 | [AGENTS.md](../AGENTS.md) |
 | 项目分层、入口与运行时流程 | [architecture.md](architecture.md) |
 | WMI 订阅、IFEO 所有权、电源计划、安装与卸载行为 | [system-integration.md](system-integration.md) |
 | 配置格式、迁移顺序与备份语义 | [data-and-migrations.md](data-and-migrations.md) |

@@ -140,6 +140,9 @@ GUI"游戏优先级"页提供两条路径，把机器级游戏列表带出 / 带
 2. 用户在预览对话框上确认后，才弹出保存位置选择器并写入（UTF-8 无 BOM、非 ASCII 不转义）。
    导出文件与 `games.json` 的 schema 逐字节同形（`schemaVersion` / `games` / `antiCheat`，
    根小写、条目 PascalCase），因此既可直接分享，也可直接手编后走导入。
+   位置选择器用 WinAppSDK 的 `Microsoft.Windows.Storage.Pickers`（由页面代码隐藏持有，
+   `WindowId` 取自 `XamlRoot.ContentIslandEnvironment.AppWindowId`）：旧的 `Windows.Storage.Pickers`
+   在提权进程里不可用，而本应用清单为 `requireAdministrator`。
 3. 文件里只有条目名 / 进程名 / 优先级值（游戏条目为 `Name` / `Process` / `Cpu` / `Io` 四字段，反作弊为 `Name` / `Process` / `Priority` 三字段）——不含 PID、用户名、路径或任何本机标识。
 
 **导入**（"导入配置"按钮）：

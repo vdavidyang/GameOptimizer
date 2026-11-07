@@ -22,7 +22,7 @@
 | 游戏进程亲和性 | `GameProcessCreated` | `GameAffinityOptimizerConsumer` | `optimize-game-affinity` |
 | 游戏退出还原电源计划（FEAT-08，默认关） | `GameProcessExited` | `GameExitPowerPlanRestoreConsumer` | `restore-power-plan` |
 
-Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造监听 `Win32_Process` 事件的 WQL：两条创建事件订阅轮询间隔为 5 秒，退出事件订阅为 10 秒（`__InstanceDeletionEvent`，与创建事件同一套名称条件、引号转义与空集合拒绝；退出事件频率低于启动、10 秒在还原时延与 WMI 轮询开销之间取保守值，FEAT-08 定案）。Consumer 命令包含带引号的 Worker 绝对路径和明确的工作目录，不依赖 PATH 或用户环境变量。
+Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造监听 `Win32_Process` 事件的 WQL：两条创建事件订阅轮询间隔为 5 秒，退出事件订阅为 10 秒（`__InstanceDeletionEvent`，与创建事件同一套名称条件、引号转义与空集合拒绝；退出事件频率低于启动、10 秒在还原时延与 WMI 轮询开销之间取保守值，FEAT-08 定案）。Consumer 命令包含带引号的 Worker 绝对路径和明确的工作目录，不依赖 PATH 或用户环境变量。所有 `ManagementScope` 经 `WmiNamespaces` 工厂（`OpenSubscription()` / `OpenCimV2()`）打开，共用同一 30 秒操作超时。
 
 ### 所有权与失败规则
 
@@ -42,7 +42,7 @@ Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造�
   由调用方改走禁用：核对路径在列表为空且现网仍有对象时精确移除订阅并报告"已禁用"，本来就没有订阅时零写入；
   删除最后一个游戏后的保存、导入与下次启动核对都走这条路径，界面同时给出提示。
 - **订阅目标先过准入策略（SEC-05）**：三条订阅只按可写入目标生成 WQL——受保护系统进程（`lsass` / `csrss` 等 12 个）与路径形态的进程名被过滤；列表非空但全部被拒时按空列表同一规则返回 `DisableRequired`、零写入，失败文本列出被拒取值。启动核对、配置导入后的核对、配置档切换与健康中心的目标计数 / 期望查询共用同一份过滤结果，因此被过滤条目不会被当成订阅漂移。
-- **写入是两层锁、单方向的（LIFECYCLE-01 定案）**：进程内 `SemaphoreSlim` 保护 `System.Management` 对象与替换事务，跨进程命名互斥量 `Global\GameOptimizer.SystemState` 只包住 `Create` / `Remove`。App、Worker（Session 0 回调与安装器调用的 `migrate-wmi` / `uninstall`）共用同一锁名，因此两个进程不会把对方"已删旧、未建新"的中间状态当成现网快照。拿不到锁（30 秒超时 / 打不开）即返回带原因的失败且**一次也不写系统**；只读的 `Inspect` 不取全局锁——写者持锁期间状态页仍可读取现网。旧订阅散落清理（`LegacyWmiSubscriptionFinder.Remove`）绕过管理器，也取同一把锁。锁顺序只有一个方向（进程内门闩 → 全局锁），没有反向持有的路径。详见 [LIFECYCLE-01 任务档案](development/review-tasks/2026-10-24/LIFECYCLE-01.md)。
+- **写入是两层锁、单方向的（LIFECYCLE-01 定案）**：进程内 `SemaphoreSlim` 保护 `System.Management` 对象与替换事务——管理器全部公开方法经这一进程内门闩串行（CONC-01：原始 WMI 操作收敛在内部 `WmiSubscriptionOperations` 接缝），门闩等待自身有上限（60 秒 = 跨进程锁等待 + 一次 WMI 操作超时，RES-01），超时的调用方得到结构化失败、操作体不会执行；跨进程命名互斥量 `Global\GameOptimizer.SystemState` 只包住 `Create` / `Remove`。App、Worker（Session 0 回调与安装器调用的 `migrate-wmi` / `uninstall`）共用同一锁名，因此两个进程不会把对方"已删旧、未建新"的中间状态当成现网快照。拿不到锁（30 秒超时 / 打不开）即返回带原因的失败且**一次也不写系统**；只读的 `Inspect` 不取全局锁——写者持锁期间状态页仍可读取现网。旧订阅散落清理（`LegacyWmiSubscriptionFinder.Remove`）绕过管理器，也取同一把锁。锁顺序只有一个方向（进程内门闩 → 全局锁），没有反向持有的路径。详见 [LIFECYCLE-01 任务档案](development/review-tasks/2026-10-24/LIFECYCLE-01.md)。
 - App 侧另有单实例互斥量 `Global\GameOptimizer.App`（第二个实例提示后退出）与"启动维护在途时延迟关窗"；两者都不覆盖被强行结束的进程，那种情况下由上面的快照恢复与下次启动的核对收敛。
 - 旧版迁移按 Consumer 命令中引用的 `SetAntiCheatOptimizer.ps1` 识别旧订阅。该文件名和当前稳定标识属于升级兼容契约，未经迁移不得改名。
 - **游戏退出还原订阅与两条创建事件订阅相互独立（FEAT-08）**：开关默认关、不存在即关闭，开启与关闭只核对 / 创建 / 移除本订阅自己的三要素，不改变另外两条；空目标列表同样按 `DisableRequired` 处理（零写入）；启动核对与配置导入后的核对按同一规则收敛。
@@ -68,7 +68,7 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<
   IoPriority
 ```
 
-首次写入前，适配器把两个值的原有存在状态、内容、注册表类型，以及相关键的存在状态，保存到 `HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup`。已有快照不会被之后再次写入的值覆盖。
+首次写入前，适配器把两个值的原有存在状态、内容、注册表类型，以及相关键的存在状态，保存到 `HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup`。已有快照不会被之后再次写入的值覆盖。注册表访问收敛在内部 `IIfeoRegistryRoot` 接缝之后，归属 / 恢复判定逻辑提取为 internal 静态纯函数（TEST-03），确定性测试直接驱动判定函数而不触真实注册表。
 
 还原时只触及本工具拥有的两个值，并精确恢复原类型。不得递归删除进程键；其他工具写入的 `Debugger`、`GlobalFlag` 等内容必须保留。本工具创建的键只有在为空时才删除。没有本工具备份时返回 `NotOwned`，不执行写入。空壳键的"检查"与"删除"之间若被他人写入子键，删除会被注册表拒绝：适配器按"已被他人重建"跳过并保留对方内容，恢复结局仍为成功，不会误报"恢复失败"（IFEO-02）。写入前还要通过准入策略：受保护系统进程与路径形态的进程名被拒绝并返回具体原因，不写注册表；恢复本工具既有值不受该策略阻断（SEC-05）。
 
@@ -119,6 +119,28 @@ NSIS 使用 SID 设置 ACL：SYSTEM 和 Administrators 完全控制，Users 只�
 
 两个日志文件与优化事件记录的追加共用 `ReliableFileAppender`（LOG-01）：写句柄以 `FileShare.Read` 打开，并发写者只在共享 / 锁定冲突时有界重试（20 × 25 ms），轮转与追加同临界区，确定性失败（权限拒绝、磁盘满、路径不可写）立即返回且**从不抛出**——日志不可写不会改变任何命令的退出码。写失败不再完全静默：进程内计数，下一次成功写入先落一行 `[WARN] [GameOptimizer.Log] 日志写入失败 N 次（…）`，Worker `selfcheck` 以 `selfcheck[日志写入]` 分节报告；跨进程轮转竞争与"永久不可写"的外部通道仍未取证，见[开放风险登记表条目 40](development/open-risks.md)。
 
+## 稳定标识与兼容名称
+
+本工具创建 / 识别的系统对象名称集中在 `src/GameOptimizer.Core/Domain/KnownIdentifiers.cs`。
+这些名称与旧版 PowerShell 实现逐字节一致——升级迁移靠它们定位既有对象，**不得改名**：
+
+| 常量 | 值 | 说明 |
+| --- | --- | --- |
+| `AntiCheatWmiFilterName` | `SGuardProcessCreated` | 反作弊事件筛选器名称 |
+| `AntiCheatWmiConsumerName` | `SGuardOptimizerConsumer` | 反作弊消费者名称 |
+| `GameAffinityWmiFilterName` | `GameProcessCreated` | 游戏亲和性事件筛选器名称 |
+| `GameAffinityWmiConsumerName` | `GameAffinityOptimizerConsumer` | 游戏亲和性消费者名称 |
+| `GameExitWmiFilterName` | `GameProcessExited` | 退出还原事件筛选器名称（FEAT-08，默认关） |
+| `GameExitWmiConsumerName` | `GameExitPowerPlanRestoreConsumer` | 退出还原消费者名称 |
+| `PowerPlanName` | `鱼腥味的游戏专用电源计划` | 游戏电源计划显示名称（识别按固定 GUID，名称只用于创建 / 改回 / 同名冲突提示） |
+| `HighPerformancePlanTemplateGuid` | `8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c` | Windows 内置"高性能"模板 GUID（与区域无关） |
+| `GamePowerPlanGuid` | `af527407-532b-4391-90c8-5e943dd66c90` | 本工具电源计划固定 GUID |
+| `BalancedPowerPlanGuid` | `381b4222-f694-41f0-9685-ff5bb260df2e` | Windows 内置"平衡"方案 GUID（回退目标） |
+| `LegacyPowerShellScriptName` | `SetAntiCheatOptimizer.ps1` | 旧订阅识别名（为升级兼容保留） |
+| `WorkerCommandOptimizeAntiCheat` | `optimize-anticheat` | 反作弊回调命令名 |
+| `WorkerCommandOptimizeGameAffinity` | `optimize-game-affinity` | 游戏亲和性回调命令名 |
+| `WorkerCommandRestorePowerPlan` | `restore-power-plan` | 退出还原回调命令名 |
+
 ## Worker 命令契约
 
 Worker 每次只接收一个固定命令：
@@ -137,6 +159,8 @@ Worker 每次只接收一个固定命令：
 | `--version` | 输出 Worker 版本 |
 
 GUI 的“其他工具”页快照卡片**不调用 Worker 进程**：App 组合根直接注册并使用 Core 的 `StateSnapshotLibraryService`，与上表三命令共用同一份捕获 / 核对 / 恢复语义和同一个托管快照目录（FEAT-12）。界面恢复同样是两阶段——“预览恢复”是 `DryRun`，只有“确认恢复”才进入 `StateSnapshotRestorer` 的既有写回路径；切换选中快照或修改“包含外部写入”会使待确认预览作废。界面的创建 / 删除同样受托管目录约束（只列 / 只删该目录的直接子文件），保留策略与 `export-state` 一致，删除最旧快照与删除失败写入 `gui.log`。
+
+三个快照命令是**维护命令而非回调**：只写 `worker.log`，不写优化事件记录（`optimize-events.jsonl` 只承载三条回调命令的结局）。
 
 退出码：`0` 成功、`1` 执行失败、`2` 用法错误（未知命令 / 参数个数或形态错误——七个固定命令不收参数，三个快照命令只接受上表的形态）。回调命令与工作目录显式设置；不得改为通过 PATH 查找 Worker。`migrate-wmi` / `uninstall` 的 WMI 写入要取跨进程锁，拿不到锁（30 秒超时）按执行失败退出 `1`：安装器的删除门因此保留旧脚本与旧订阅，而不是在"不知道另一进程在写什么"的情况下继续。快照命令的退出 `1` 另含两类：`restore-state` 存在失败项（含快照读取失败），`verify-state` 有差异或无法核对；用法形态错误一律 `2`。
 
