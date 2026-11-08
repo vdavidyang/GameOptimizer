@@ -523,20 +523,22 @@ public partial class AutoOptimizeViewModel : ObservableObject
             return $"{kind}：当前环境不支持 —— {result.UnsupportedReason}";
         }
 
+        // FEAT-15：混合架构感知策略回退现行规则时随消息如实说明（非空即有需要呈现的说明）。
+        var policyNote = result.PolicyNote is { } note ? $"{note} " : string.Empty;
         var failed = result.Items.Count(i => i.Status.IsFailure());
         var skipped = result.Items.Count(i => i.Status == OperationStatus.Skipped);
         if (result.AppliedCount > 0)
         {
             var suffix = failed > 0 ? $"（另有 {failed} 项失败）" : string.Empty;
-            return $"{kind}：已优化 {result.AppliedCount} 项{suffix}";
+            return $"{policyNote}{kind}：已优化 {result.AppliedCount} 项{suffix}";
         }
 
         if (failed > 0)
         {
             // 含进程枚举失败：无法判定时不能说"当前无运行中的目标进程"（ERR-01）。
-            return $"{kind}：优化失败 {failed} 项（{string.Join("；", result.Items.Where(i => i.Status.IsFailure()).Select(i => i.Message))}）";
+            return $"{policyNote}{kind}：优化失败 {failed} 项（{string.Join("；", result.Items.Where(i => i.Status.IsFailure()).Select(i => i.Message))}）";
         }
 
-        return $"{kind}：当前无运行中的目标进程（跳过 {skipped} 项）";
+        return $"{policyNote}{kind}：当前无运行中的目标进程（跳过 {skipped} 项）";
     }
 }

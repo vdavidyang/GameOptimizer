@@ -48,6 +48,32 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
+            <!-- FEAT-15：亲和性策略（拓扑卡片旁的可选偏好）。默认现行冻结规则；
+                 仅混合架构（EfficiencyClass 多于一档）且拓扑可读时可选用，其余情况显示"不适用"。 -->
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="14,10" Margin="0,0,0,8"
+                    AutomationProperties.AutomationId="StatusAffinityPolicyCard"
+                    AutomationProperties.Name="亲和性策略">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="2">
+                        <TextBlock Text="亲和性策略" Style="{StaticResource AppCardTitleStyle}" />
+                        <TextBlock Text="{x:Bind ViewModel.AffinityPolicyStateText, Mode=OneWay}" FontSize="13" FontWeight="SemiBold"
+                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextWrapping="Wrap" />
+                        <TextBlock Text="{x:Bind ViewModel.AffinityPolicyNoteText, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ComboBox Grid.Column="1" x:Name="AffinityPolicySelector" MinWidth="170" VerticalAlignment="Top"
+                              ItemsSource="{x:Bind ViewModel.AffinityPolicyOptions}" DisplayMemberPath="Label"
+                              SelectedIndex="{x:Bind ViewModel.SelectedAffinityPolicyIndex, Mode=OneWay}"
+                              IsEnabled="{x:Bind ViewModel.AffinityPolicyEnabled, Mode=OneWay}"
+                              SelectionChanged="OnAffinityPolicySelectionChanged"
+                              AutomationProperties.AutomationId="StatusAffinityPolicySelector"
+                              AutomationProperties.Name="亲和性策略选择" />
+                </Grid>
+            </Border>
+
             <TextBlock Text="游戏优先级" Style="{StaticResource AppCardTitleStyle}" Margin="0,8,0,0" />
             <ListView ItemsSource="{x:Bind ViewModel.Games}" SelectionMode="None"
                       AutomationProperties.AutomationId="StatusGamesList"

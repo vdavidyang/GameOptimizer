@@ -81,7 +81,8 @@ Do not hard-code red, green, or orange values for the light theme. Never communi
 
 - Read-only hardware facts — current power supply (AC / battery / unknown, battery charge) and processor topology (physical / logical cores, EfficiencyClass, processor groups, current affinity) — use the same card surface and status severity as toggles. A failed query or an undefined native value is explicitly labelled unknown (Caution) or failed (Error); never render it as AC or non-hybrid by default.
 - The power plan card states which AC / DC column is currently in effect and, on battery, how many settings fall back to the Windows energy-saving defaults. Battery-mode degradation is expected behavior, not a failure.
-- Topology is presentation-only: the UI must not imply that it changes the frozen anti-cheat last-core binding or the game clear-bit-0 rule. CCD count has no public Windows API and must be shown as unknown rather than inferred.
+- Topology is presentation-only by default: the UI must not imply that it changes the frozen anti-cheat last-core binding or the game clear-bit-0 rule. CCD count has no public Windows API and must be shown as unknown rather than inferred.
+- The one exception is the affinity-policy card (FEAT-15) placed directly below the topology card: a compact ComboBox ("current rules (default)" / "hybrid-aware") plus an applicability line. Selection is enabled only when the topology proves a hybrid P/E machine; non-hybrid / unknown / failed topologies render "not applicable (reason)" with the control disabled, and the stored preference is displayed but never activated. Saving happens on selection change behind the page's busy gate; a failed save reverts the selection to the previously stored value and explains the failure in place. Programmatic backfill after refresh must never register as a user edit (same rule as toggles).
 
 ### Actions, Progress, and Undo
 

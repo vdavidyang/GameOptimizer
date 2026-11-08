@@ -1015,6 +1015,32 @@ internal sealed class FakeUpdateCheckPreferences : IUpdateCheckPreferences
     }
 }
 
+/// <summary>亲和性策略偏好替身（FEAT-15）：默认现行规则；可注入保存失败以验证下拉回退与说明文案。</summary>
+internal sealed class FakeAffinityPolicyPreferences : IAffinityPolicyPreferences
+{
+    public AffinityPolicy Policy { get; set; }
+
+    public bool ThrowOnSave { get; set; }
+
+    public int SaveCalls { get; private set; }
+
+    public List<AffinityPolicy> Saved { get; } = [];
+
+    public AffinityPolicy GetPolicy() => Policy;
+
+    public void SavePolicy(AffinityPolicy policy)
+    {
+        SaveCalls++;
+        if (ThrowOnSave)
+        {
+            throw new UnauthorizedAccessException("对注册表项 GameOptimizer 的访问被拒绝");
+        }
+
+        Policy = policy;
+        Saved.Add(policy);
+    }
+}
+
 /// <summary>
 /// 内存版场景配置档存储（FEAT-11）：目录整体读写、结局可控（模拟损坏 / 读取失败）、保存可注入失败。
 /// 不落盘：切换用例的"写前备份 games.json"由 <see cref="FakeSettingsStore.FilePath"/> 指向的临时文件决定。

@@ -2,10 +2,14 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Status;
 using Microsoft.Extensions.Logging;
 
 namespace GameOptimizer.App.ViewModels;
+
+/// <summary>亲和性策略下拉选项（FEAT-15，UI 模型；Label 供 ComboBox 显示）。</summary>
+public sealed record AffinityPolicyOption(AffinityPolicy Value, string Label);
 
 /// <summary>状态卡片条目（UI 模型，不持有系统访问能力；可观察以便刷新后更新显示）。</summary>
 public sealed partial class StatusItem : ObservableObject
@@ -48,11 +52,14 @@ public sealed partial class GameListItem : ObservableObject
 public partial class StatusViewModel : ObservableObject
 {
     private readonly IOptimizerStatusService _statusService;
+    private readonly IAffinityPolicyPreferences _affinityPolicyPreferences;
     private readonly ILogger<StatusViewModel> _logger;
+    private bool _suppressPolicySelectionWrite;
 
-    public StatusViewModel(IOptimizerStatusService statusService, ILogger<StatusViewModel> logger)
+    public StatusViewModel(IOptimizerStatusService statusService, IAffinityPolicyPreferences affinityPolicyPreferences, ILogger<StatusViewModel> logger)
     {
         _statusService = statusService;
+        _affinityPolicyPreferences = affinityPolicyPreferences;
         _logger = logger;
     }
 
@@ -73,7 +80,36 @@ public partial class StatusViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RefreshCommand))]
+    [NotifyPropertyChangedFor(nameof(AffinityPolicyEnabled))]
     public partial bool IsBusy { get; set; }
+
+    // ---- 亲和性策略（FEAT-15，拓扑卡片旁的可选偏好）----
+
+    public ObservableCollection<AffinityPolicyOption> AffinityPolicyOptions { get; } =
+    [
+        new(AffinityPolicy.Standard, "现行规则（默认）"),
+        new(AffinityPolicy.HybridAware, "混合架构感知"),
+    ];
+
+    /// <summary>下拉当前选中项（程序化回填经 <see cref="ForcePolicySelection"/>，不注册为用户编辑）。</summary>
+    [ObservableProperty]
+    public partial int SelectedAffinityPolicyIndex { get; set; } = -1;
+
+    /// <summary>混合架构感知策略是否可选用（仅混合架构且拓扑可读时可选）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AffinityPolicyEnabled))]
+    public partial bool AffinityPolicyApplicable { get; set; }
+
+    /// <summary>策略卡片的适用性说明（不适用时带原因）。</summary>
+    [ObservableProperty]
+    public partial string AffinityPolicyStateText { get; set; } = "检测中…";
+
+    /// <summary>策略说明与保存结果（保存失败在此如实提示并回退选择）。</summary>
+    [ObservableProperty]
+    public partial string AffinityPolicyNoteText { get; set; } = string.Empty;
+
+    /// <summary>下拉仅在"可选用且无在途操作"时可交互。</summary>
+    public bool AffinityPolicyEnabled => AffinityPolicyApplicable && !IsBusy;
 
     [RelayCommand(CanExecute = nameof(CanRefresh))]
     private async Task RefreshAsync()
@@ -83,7 +119,9 @@ public partial class StatusViewModel : ObservableObject
         {
             // 系统查询是同步调用，放到线程池避免阻塞 UI 线程。
             var status = await Task.Run(() => _statusService.GetStatus(new StatusRequest { IncludeGamePriorities = true }));
-            ApplyStatus(status);
+            // FEAT-15：策略偏好与拓扑同批读取，刷新后回填下拉（回填不注册为用户编辑，不触发写回）。
+            var storedPolicy = await Task.Run(_affinityPolicyPreferences.GetPolicy);
+            ApplyStatus(status, storedPolicy);
             _logger.LogInformation("状态刷新完成：反作弊订阅 {AntiCheat}，相关性订阅 {Affinity}，启动激活订阅 {GameLaunch}，电源计划 {PowerPlan}，游戏 {Games} 项",
                 status.AntiCheatWmi.IsComplete, status.GameAffinityWmi.IsComplete, status.GameLaunchWmi.IsComplete, status.PowerPlan.Exists, status.GameListCount);
         }
@@ -100,7 +138,7 @@ public partial class StatusViewModel : ObservableObject
 
     private bool CanRefresh() => !IsBusy;
 
-    private void ApplyStatus(OptimizerStatus status)
+    private void ApplyStatus(OptimizerStatus status, AffinityPolicy storedPolicy)
     {
         var antiCheat = Items[0];
         antiCheat.StateLevel = MapLevel(status.AntiCheatWmi);
@@ -182,6 +220,8 @@ public partial class StatusViewModel : ObservableObject
 
         topology.DetailText = ViewModelText.ProcessorTopologyDetail(status.Topology);
 
+        ApplyAffinityPolicy(status.Topology, storedPolicy);
+
         Games.Clear();
         foreach (var game in status.Games)
         {
@@ -189,6 +229,90 @@ public partial class StatusViewModel : ObservableObject
         }
 
         SettingsSummary = ViewModelText.SettingsSummary(status, "来源");
+    }
+
+    /// <summary>
+    /// 拓扑卡片旁的亲和性策略卡（FEAT-15）：按拓扑事实折算可选用性并回填已存偏好。
+    /// 仅混合架构（EfficiencyClass 多于一档）且拓扑可读时可选用；非混合 / 未知 / 超 64 逻辑处理器如实显示"不适用"。
+    /// </summary>
+    private void ApplyAffinityPolicy(ProcessorTopology topology, AffinityPolicy storedPolicy)
+    {
+        var (applicable, stateText) = DescribePolicyAvailability(topology);
+        AffinityPolicyApplicable = applicable;
+        AffinityPolicyStateText = stateText;
+        AffinityPolicyNoteText = "策略只影响“立即优化”与自动回调的核心选择：混合架构感知 = 游戏限至性能核、反作弊限至能效核；"
+            + "拓扑未知或不适用时自动回退现行规则。";
+        ForcePolicySelection(storedPolicy == AffinityPolicy.HybridAware ? 1 : 0);
+    }
+
+    private static (bool Applicable, string StateText) DescribePolicyAvailability(ProcessorTopology topology) =>
+        !topology.QuerySucceeded ? (false, "不适用（拓扑查询失败）")
+        : topology.PhysicalCoreCount <= 0 ? (false, "不适用（拓扑未知）")
+        : topology.LogicalProcessorCount > 64 ? (false, "不适用（超过 64 逻辑处理器）")
+        : !topology.IsHybrid ? (false, "不适用（非混合架构）")
+        : (true, "可选用（混合架构）");
+
+    /// <summary>页面 SelectionChanged 转发：程序化回填 / 越界 / 不可选用 / 忙碌期间一律不触发写回。</summary>
+    public void ApplyAffinityPolicySelection(int index)
+    {
+        if (_suppressPolicySelectionWrite || index < 0 || index >= AffinityPolicyOptions.Count)
+        {
+            return;
+        }
+
+        if (index == SelectedAffinityPolicyIndex)
+        {
+            return;
+        }
+
+        if (!AffinityPolicyApplicable || IsBusy)
+        {
+            ForcePolicySelection(SelectedAffinityPolicyIndex);
+            return;
+        }
+
+        _ = SavePolicyAsync(AffinityPolicyOptions[index].Value, index);
+    }
+
+    /// <summary>偏好即选即存（机器级设置，需管理员权限）；失败回退选择并如实提示，成功后记录确认文案。</summary>
+    private async Task SavePolicyAsync(AffinityPolicy policy, int index)
+    {
+        IsBusy = true;
+        try
+        {
+            await Task.Run(() => _affinityPolicyPreferences.SavePolicy(policy));
+            ForcePolicySelection(index);
+            AffinityPolicyNoteText = policy == AffinityPolicy.HybridAware
+                ? "已选择混合架构感知策略：游戏限至性能核、反作弊限至能效核（对之后的所有“立即优化”与自动回调生效）。"
+                : "已选择现行冻结规则：游戏只取消首核绑定，反作弊绑定末核（超过 64 逻辑处理器保守拒绝）。";
+            _logger.LogInformation("亲和性策略偏好已保存：{Policy}", policy);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "保存亲和性策略偏好失败");
+            ForcePolicySelection(SelectedAffinityPolicyIndex);
+            AffinityPolicyNoteText = $"亲和性策略保存失败（需要管理员权限），已恢复为原选择：{ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>程序化回填下拉选中项：同值也强制通知，保证控件从用户误选回退且不注册为用户编辑。</summary>
+    private void ForcePolicySelection(int index)
+    {
+        _suppressPolicySelectionWrite = true;
+        if (SelectedAffinityPolicyIndex == index)
+        {
+            OnPropertyChanged(nameof(SelectedAffinityPolicyIndex));
+        }
+        else
+        {
+            SelectedAffinityPolicyIndex = index;
+        }
+
+        _suppressPolicySelectionWrite = false;
     }
 
     private static GameListItem BuildGameListItem(GameDefinition game, IReadOnlyList<GamePriorityStatus> priorities)

@@ -10,8 +10,10 @@ namespace GameOptimizer.Windows.SystemInterop;
 /// <c>GetActiveProcessorGroupCount</c> / <c>GetActiveProcessorCount</c> 读处理器组，
 /// <c>GetProcessAffinityMask</c> 读当前进程（主处理器组）的相关性掩码。
 /// 只报告现网事实：查询失败一律返回结构化失败（状态保持 Unknown），绝不猜成交流电或混合架构；
-/// CCD 数量没有公开接口，不做推断。拓扑不参与任何核心选择 —— 反作弊末核绑定与游戏清 bit 0
-/// 的冻结行为（SYS-01）保持不变。声明的 API 都只从 System32 解析（SEC-04）。
+/// CCD 数量没有公开接口，不做推断。拓扑默认不参与核心选择 —— 反作弊末核绑定与游戏清 bit 0
+/// 的冻结行为（SYS-01）保持不变；FEAT-15 唯一的例外是用户显式选用混合架构感知亲和性策略时，
+/// 按核心报告的组掩码（单组内）成为选核依据，多组 / 未知 / 非混合一律回退现行规则。
+/// 声明的 API 都只从 System32 解析（SEC-04）。
 /// </summary>
 public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInspector
 {
@@ -46,7 +48,7 @@ public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInsp
         try
         {
             var buffer = QueryProcessorCoreInformation();
-            var (physicalCoreCount, efficiencyClasses) = ParseProcessorCores(buffer);
+            var (physicalCoreCount, efficiencyClasses, cores) = ParseProcessorCores(buffer);
             var logicalProcessorCount = (int)GetActiveProcessorCount(AllProcessorGroups);
             if (logicalProcessorCount <= 0)
             {
@@ -57,6 +59,7 @@ public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInsp
             var performanceCores = efficiencyClasses.Count == 0
                 ? 0
                 : CountCoresByEfficiencyClass(buffer, efficiencyClasses[0]);
+            var (performanceCoreMask, efficiencyCoreMask) = SumCoreGroupMasks(efficiencyClasses, cores);
 
             return new ProcessorTopology
             {
@@ -69,6 +72,8 @@ public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInsp
                 MaxProcessorsPerGroup = 64,
                 CurrentProcessAffinityMask = affinityKnown ? (long)processMask : 0,
                 CurrentAffinityKnown = affinityKnown,
+                PerformanceCoreGroupMask = performanceCoreMask,
+                EfficiencyCoreGroupMask = efficiencyCoreMask,
             };
         }
         catch (Exception ex)
@@ -102,14 +107,16 @@ public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInsp
 
     /// <summary>
     /// 解析 <c>SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX</c> 序列：只统计 RelationProcessorCore 记录，
-    /// 返回物理核心数与升序去重的 EfficiencyClass（0 = 最高性能，混合架构下 P 核为 0、E 核大于 0）。
+    /// 返回物理核心数、升序去重的 EfficiencyClass（0 = 最高性能，混合架构下 P 核为 0、E 核大于 0）
+    /// 以及每个核心的 (EfficiencyClass, 处理器组, 组内掩码)（FEAT-15，混合亲和性策略的选核依据）。
     /// 结构非法（记录长度越界 / 核心记录过短）时抛异常，由调用方折算为拓扑查询失败。
     /// </summary>
-    internal static (int PhysicalCoreCount, IReadOnlyList<int> EfficiencyClasses) ParseProcessorCores(
-        ReadOnlySpan<byte> buffer)
+    internal static (int PhysicalCoreCount, IReadOnlyList<int> EfficiencyClasses, IReadOnlyList<ProcessorCoreInfo> Cores)
+        ParseProcessorCores(ReadOnlySpan<byte> buffer)
     {
         var coreCount = 0;
         var classes = new SortedSet<int>();
+        var cores = new List<ProcessorCoreInfo>();
         var offset = 0;
 
         while (offset + 8 <= buffer.Length)
@@ -123,20 +130,68 @@ public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInsp
 
             if (relationship == RelationProcessorCore)
             {
-                // PROCESSOR_RELATIONSHIP：Relationship/Size 之后是 Flags、EfficiencyClass、保留 20 字节、GroupCount。
-                if (size < 32)
+                // PROCESSOR_RELATIONSHIP：Relationship/Size 之后是 Flags、EfficiencyClass、保留 20 字节、
+                // GroupCount（WORD），随后是 GROUP_AFFINITY[0]（Mask 8 字节 + Group 2 字节 + 保留 6 字节）。
+                if (size < 48)
                 {
                     throw new InvalidOperationException($"处理器核心记录过短（偏移 {offset}，长度 {size}）");
                 }
 
                 coreCount++;
-                classes.Add(buffer[offset + 9]);
+                var efficiencyClass = buffer[offset + 9];
+                classes.Add(efficiencyClass);
+                var groupCount = BitConverter.ToUInt16(buffer[(offset + 30)..]);
+                if (groupCount < 1)
+                {
+                    throw new InvalidOperationException($"处理器核心记录缺少组掩码（偏移 {offset}）");
+                }
+
+                // 核心记录的组掩码恒为单组（Windows 文档口径）；即便出现异常的多组记录也只取第一组，
+                // 决不把多个组的位并入同一个掩码（SYS-01：不构造跨组掩码）。
+                var groupMask = BitConverter.ToUInt64(buffer[(offset + 32)..]);
+                var group = BitConverter.ToUInt16(buffer[(offset + 40)..]);
+                cores.Add(new ProcessorCoreInfo(efficiencyClass, group, unchecked((long)groupMask)));
             }
 
             offset += size;
         }
 
-        return (coreCount, classes.ToList());
+        return (coreCount, classes.ToList(), cores);
+    }
+
+    /// <summary>
+    /// 汇总第一个处理器组（组 0）内的 P / E 核掩码（FEAT-15）：性能核 = 最低 EfficiencyClass，
+    /// 能效核 = 其余类。只累计组 0 —— 混合亲和性策略只在单组内选核，多组机器整体回退现行规则。
+    /// </summary>
+    internal static (long PerformanceCoreMask, long EfficiencyCoreMask) SumCoreGroupMasks(
+        IReadOnlyList<int> efficiencyClasses, IReadOnlyList<ProcessorCoreInfo> cores)
+    {
+        if (efficiencyClasses.Count == 0)
+        {
+            return (0, 0);
+        }
+
+        var performanceClass = efficiencyClasses[0];
+        long performanceMask = 0;
+        long efficiencyMask = 0;
+        foreach (var core in cores)
+        {
+            if (core.Group != 0)
+            {
+                continue;
+            }
+
+            if (core.EfficiencyClass == performanceClass)
+            {
+                performanceMask |= core.GroupMask;
+            }
+            else
+            {
+                efficiencyMask |= core.GroupMask;
+            }
+        }
+
+        return (performanceMask, efficiencyMask);
     }
 
     private static int CountCoresByEfficiencyClass(ReadOnlySpan<byte> buffer, int efficiencyClass)
@@ -199,6 +254,9 @@ public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInsp
         public static PowerStatusSnapshot FromNative(in SystemPowerStatus native) =>
             new(native.AcLineStatus, native.BatteryFlag, native.BatteryLifePercent);
     }
+
+    /// <summary>单个物理核心的拓扑事实（FEAT-15）：能效等级、所属处理器组与组内逻辑处理器掩码。</summary>
+    internal readonly record struct ProcessorCoreInfo(int EfficiencyClass, ushort Group, long GroupMask);
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct SystemPowerStatus

@@ -18,8 +18,22 @@ namespace GameOptimizer.Worker;
 internal sealed class WorkerUseCases : IWorkerUseCases
 {
     private readonly ProgramDataLocations _locations;
+    private readonly IAffinityPolicyPreferences? _affinityPolicy;
+    private readonly ISystemHardwareInspector? _hardware;
 
-    public WorkerUseCases(ProgramDataLocations locations) => _locations = locations;
+    /// <summary>
+    /// FEAT-15：亲和性策略端口与拓扑探针可注入（Worker.Tests 的装配冒烟用）；
+    /// 缺省时逐命令现场新建真实实现，与提取前的 <c>Program.Main</c> 一致。
+    /// </summary>
+    public WorkerUseCases(
+        ProgramDataLocations locations,
+        IAffinityPolicyPreferences? affinityPolicy = null,
+        ISystemHardwareInspector? hardware = null)
+    {
+        _locations = locations;
+        _affinityPolicy = affinityPolicy;
+        _hardware = hardware;
+    }
 
     public string? WorkerPath => Environment.ProcessPath;
 
@@ -27,11 +41,19 @@ internal sealed class WorkerUseCases : IWorkerUseCases
         new JsonGameSettingsStore(_locations.GamesJsonPath).Load();
 
     public RuntimeOptimizationResult OptimizeAntiCheat(IReadOnlyList<AntiCheatDefinition> targets) =>
-        new RuntimeOptimizationService(new WindowsProcessController(), new WindowsSystemInformation())
+        new RuntimeOptimizationService(
+                new WindowsProcessController(),
+                new WindowsSystemInformation(),
+                _affinityPolicy ?? new RegistryAffinityPolicyPreferences(),
+                _hardware ?? new WindowsSystemHardwareInspector())
             .OptimizeAntiCheat(targets);
 
     public RuntimeOptimizationResult OptimizeGameAffinity(IReadOnlyList<GameDefinition> games) =>
-        new GameAffinityService(new WindowsProcessController()).OptimizeRunningGames(games);
+        new GameAffinityService(
+                new WindowsProcessController(),
+                _affinityPolicy ?? new RegistryAffinityPolicyPreferences(),
+                _hardware ?? new WindowsSystemHardwareInspector())
+            .OptimizeRunningGames(games);
 
     public GameExitPowerPlanResult RestorePowerPlanOnGameExit(IReadOnlyList<GameDefinition> games) =>
         new GameExitPowerPlanService(new WindowsProcessController(), new PowerPlanAdapter(), new PowerPlanStateStore())

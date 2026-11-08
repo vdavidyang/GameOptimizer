@@ -711,6 +711,29 @@ public sealed class CommandRouterTests
         Assert.Equal(OperationStatus.Failed, entry.Status);
     }
 
+    /// <summary>
+    /// FEAT-15：请求的混合架构感知策略回退现行规则时，回退说明必须在 worker.log 留一条警告
+    /// （生效策略本身在逐条目消息里）；事件记录字段口径不变（不含中文文案）。
+    /// </summary>
+    [Fact]
+    public void CallbackCommand_HybridPolicyFallback_LogsPolicyNote()
+    {
+        var policyNote = "已请求混合架构感知策略，但当前处理器为非混合架构，已回退现行冻结规则。";
+        var useCases = new FakeWorkerUseCases
+        {
+            AntiCheatResult = new RuntimeOptimizationResult(
+                EnvironmentSupported: true,
+                UnsupportedReason: null,
+                Items: [FakeWorkerUseCases.Item("反作弊A", OperationStatus.Succeeded)],
+                AppliedPolicy: AffinityPolicy.Standard,
+                PolicyNote: policyNote),
+        };
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, AntiCheatCommand));
+        Assert.True(logger.Has(LogLevel.Warning, $"反作弊优化亲和性策略：{policyNote}"), string.Join(" | ", logger.Entries));
+    }
+
     [Fact]
     public void Run_Migrate_PassesWorkerPathAndSucceeds()
     {

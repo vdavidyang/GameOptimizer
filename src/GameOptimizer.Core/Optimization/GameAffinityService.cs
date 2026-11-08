@@ -1,28 +1,50 @@
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Status;
 
 namespace GameOptimizer.Core.Optimization;
 
 /// <summary>
 /// 游戏进程 CPU 相关性即时优化用例（P3-3，系统行为与旧版实现一致）：
-/// 对游戏列表中正在运行的进程，读取当前亲和性掩码并仅清除 bit 0（首核位），
-/// 其余核心保持系统默认分配不变（取消首核绑定，而非强制重绑其他核心）。
-/// 处理器组策略（工程评审 SYS-01 定案）：本用例不按逻辑处理器总数拒绝——
-/// 掩码由系统报告、按主处理器组解释，清除 bit 0 写回的是原掩码的严格子集，不跨组构造掩码；
+/// 按亲和性策略处理游戏列表中正在运行的进程 ——
+/// 现行冻结规则（默认）读取当前亲和性掩码并仅清除 bit 0（首核位），
+/// 其余核心保持系统默认分配不变（取消首核绑定，而非强制重绑其他核心）；
+/// FEAT-15 的混合架构感知策略（可选）把掩码限制到"当前掩码 ∩ 性能核掩码"的交集 ——
+/// 写回值始终是系统已授予掩码的严格子集，绝不授予进程原本没有的核心。
+/// 处理器组策略（工程评审 SYS-01 定案 + FEAT-15 再评审）：本用例不按逻辑处理器总数拒绝——
+/// 掩码由系统报告、按主处理器组解释；混合策略的 P / E 掩码来自拓扑探针、只在单处理器组内选核，
+/// 拓扑未知 / 非混合 / 多组时由 <see cref="AffinityPolicyResolver"/> 回退现行规则并携带原因，不跨组构造掩码；
 /// 读取失败（Win10 线程跨组 / Win11 显式钉核出主组时 Win32 API 失败）与写入失败逐进程如实报告。
 /// 按核心数构造掩码的反作弊末核绑定不在本例外内，超 64 逻辑处理器仍保守拒绝，
 /// 见 <see cref="RuntimeOptimizationService"/>。
-/// 当前仅绑定首核的进程跳过（移除后将无可用核心）；进程退出 / 权限拒绝逐进程报告；
+/// 当前仅绑定首核的进程跳过（移除后将无可用核心；混合策略下与性能核无交集同理跳过）；
+/// 进程退出 / 权限拒绝逐进程报告；
 /// 进程枚举失败记为 <see cref="Operations.OperationStatus.EnumerationFailed"/>（不是"未找到"，ERR-01）。
 /// </summary>
 public sealed class GameAffinityService
 {
     private readonly IProcessController _processes;
+    private readonly IAffinityPolicyPreferences? _affinityPolicy;
+    private readonly ISystemHardwareInspector? _hardware;
 
-    public GameAffinityService(IProcessController processes) => _processes = processes;
+    public GameAffinityService(
+        IProcessController processes,
+        IAffinityPolicyPreferences? affinityPolicy = null,
+        ISystemHardwareInspector? hardware = null)
+    {
+        _processes = processes;
+        _affinityPolicy = affinityPolicy;
+        _hardware = hardware;
+    }
 
     public RuntimeOptimizationResult OptimizeRunningGames(IReadOnlyList<GameDefinition> games)
     {
+        // FEAT-15：策略解析每次调用一次（拓扑探针只读一次），全部进程共用同一解析结局。
+        var resolution = _affinityPolicy?.GetPolicy() == AffinityPolicy.HybridAware
+            ? AffinityPolicyResolver.Resolve(AffinityPolicy.HybridAware, _hardware?.GetProcessorTopology())
+            : AffinityPolicyResolution.Standard;
+        var policyNote = RuntimeOptimizationService.DescribeFallback(resolution);
+        var hybridMasks = resolution.Applied == AffinityPolicy.HybridAware;
         var items = new List<ProcessOptimizationResult>();
 
         foreach (var game in games)
@@ -59,18 +81,33 @@ public sealed class GameAffinityService
                 try
                 {
                     var currentMask = _processes.GetAffinityMask(process.Id);
-                    var newMask = currentMask & ~1L;
+                    long newMask;
+                    string successMessage;
+                    string emptyMessage;
+                    if (hybridMasks)
+                    {
+                        // 混合架构感知（FEAT-15）：只保留系统已授予掩码与性能核的交集（严格子集，绝不授予新核心）。
+                        newMask = currentMask & resolution.PerformanceCoreMask;
+                        emptyMessage = "当前掩码与性能核无交集，保持不变（进程可能已被限定在能效核上）";
+                        successMessage = "已限制到性能核（混合架构感知策略，保留系统已授予掩码的子集）";
+                    }
+                    else
+                    {
+                        newMask = currentMask & ~1L;
+                        emptyMessage = "当前仅绑定核心0，移除后将无可用核心";
+                        successMessage = "已取消核心0绑定（保留其余核心）";
+                    }
+
                     if (newMask == 0)
                     {
                         items.Add(new ProcessOptimizationResult(
-                            game.Name, process.Id, Operations.OperationStatus.Skipped,
-                            "当前仅绑定核心0，移除后将无可用核心"));
+                            game.Name, process.Id, Operations.OperationStatus.Skipped, emptyMessage));
                         continue;
                     }
 
                     _processes.SetAffinityMask(process.Id, newMask);
                     items.Add(new ProcessOptimizationResult(
-                        game.Name, process.Id, Operations.OperationStatus.Succeeded, "已取消核心0绑定（保留其余核心）"));
+                        game.Name, process.Id, Operations.OperationStatus.Succeeded, successMessage));
                 }
                 catch (Exception ex)
                 {
@@ -79,6 +116,6 @@ public sealed class GameAffinityService
             }
         }
 
-        return new RuntimeOptimizationResult(EnvironmentSupported: true, UnsupportedReason: null, items);
+        return new RuntimeOptimizationResult(EnvironmentSupported: true, UnsupportedReason: null, items, resolution.Applied, policyNote);
     }
 }

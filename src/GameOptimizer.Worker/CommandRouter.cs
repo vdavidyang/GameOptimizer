@@ -303,6 +303,12 @@ internal sealed class CommandRouter
     {
         var operation = kind.LogOperation;
         LogOptimizationItems(_logger, operation, result.Items);
+        // FEAT-15：请求的混合架构感知策略回退现行规则时如实留痕（生效策略本身在逐条目消息里）。
+        if (result.PolicyNote is { } policyNote)
+        {
+            _logger.LogWarning("{Operation}亲和性策略：{PolicyNote}", operation, policyNote);
+        }
+
         _logger.LogInformation(
             "{Operation}完成：环境支持={EnvironmentSupported}，成功 {Succeeded}，跳过 {Skipped}，失败 {Failed}",
             operation,
