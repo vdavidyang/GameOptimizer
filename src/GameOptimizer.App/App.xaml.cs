@@ -334,6 +334,11 @@ public partial class App : Application
         var detail = result.Succeeded ? result.Message : result.Error;
         logger?.LogInformation("{Subject}与当前配置核对：{Outcome}{Detail}",
             subject, outcome, string.IsNullOrEmpty(detail) ? string.Empty : $" —— {detail}");
+        // FEAT-14：补齐 / 重建属于系统写入，可能顺带触发首次基线快照（或其失败），随核对结局留痕。
+        if (result.Baseline is { } baseline && (baseline.Created || baseline.Failed))
+        {
+            logger?.LogInformation("{Subject}核对触发自动基线快照：{Note}", subject, ViewModelText.BaselineNote(baseline));
+        }
     }
 
     private IServiceProvider BuildServices()
@@ -404,6 +409,14 @@ public partial class App : Application
         services.AddSingleton(new StateSnapshotFileStore(
             Path.Combine(locations.DataDirectory, StateSnapshotFileStore.DefaultDirectoryName)));
         services.AddSingleton<StateSnapshotLibraryService>();
+        // FEAT-14：首次系统写入前的基线快照闸 —— 复用 FEAT-06 的捕获管线与快照文件存储，不新增写语义。
+        // 各写入用例（订阅 Enable / IFEO 写入 / 电源计划创建）经可选参数注入，此处注册后全部自动生效。
+        services.AddSingleton(sp => new StateSnapshotCapture(
+            settingsStore,
+            sp.GetRequiredService<IProcessPriorityStore>(),
+            sp.GetRequiredService<IWmiSubscriptionManager>(),
+            sp.GetRequiredService<IPowerPlanAdapter>()));
+        services.AddSingleton<BaselineSnapshotGuard>();
         // FEAT-11：场景配置档（profiles.json 是 games.json 之上的薄层；切换经上面这些既有开关路径应用）。
         services.AddSingleton<IScenarioProfileStore>(new JsonScenarioProfileStore(locations.ProfilesJsonPath));
         services.AddSingleton(sp => new ScenarioProfileService(

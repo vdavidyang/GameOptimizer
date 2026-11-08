@@ -1,5 +1,6 @@
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
 
 namespace GameOptimizer.Core.Optimization;
@@ -15,8 +16,10 @@ public sealed class GameAffinitySubscriptionService
     internal const string EmptyTargetListMessage = "游戏列表为空：没有需要监控的进程，订阅应保持禁用";
 
     private readonly IWmiSubscriptionManager _manager;
+    private readonly BaselineSnapshotGuard? _baselineGuard;
 
-    public GameAffinitySubscriptionService(IWmiSubscriptionManager manager) => _manager = manager;
+    public GameAffinitySubscriptionService(IWmiSubscriptionManager manager, BaselineSnapshotGuard? baselineGuard = null) =>
+        (_manager, _baselineGuard) = (manager, baselineGuard);
 
     /// <summary>
     /// 由游戏列表构造监控查询（纯函数）：<see cref="Enable"/> 与刷新核对共用同一构造，
@@ -64,6 +67,8 @@ public sealed class GameAffinitySubscriptionService
         }
 
         var query = BuildQuery(eligible);
+        // FEAT-14：订阅写入前确保基线快照（已存在则零写入；失败不阻断本次启用）。
+        var baseline = _baselineGuard?.Ensure();
         var created = _manager.Create(new WmiSubscriptionRequest
         {
             FilterName = KnownIdentifiers.GameAffinityWmiFilterName,
@@ -73,9 +78,10 @@ public sealed class GameAffinitySubscriptionService
             WorkingDirectory = callback.WorkingDirectory,
         });
 
-        return created.Succeeded
+        var result = created.Succeeded
             ? WmiSubscriptionEnableResult.Success()
             : WmiSubscriptionEnableResult.Fail(created.Error ?? "创建订阅失败", created.RestoreOutcome);
+        return baseline is null ? result : result with { Baseline = baseline };
     }
 
     /// <summary>精确移除游戏进程 CPU 相关性订阅（幂等）。</summary>

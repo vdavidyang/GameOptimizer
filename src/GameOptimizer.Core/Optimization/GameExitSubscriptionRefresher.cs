@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Snapshot;
 
 namespace GameOptimizer.Core.Optimization;
 
@@ -14,8 +15,10 @@ public sealed class GameExitSubscriptionRefresher
     private const string Subject = "游戏退出还原";
 
     private readonly IWmiSubscriptionManager _manager;
+    private readonly BaselineSnapshotGuard? _baselineGuard;
 
-    public GameExitSubscriptionRefresher(IWmiSubscriptionManager manager) => _manager = manager;
+    public GameExitSubscriptionRefresher(IWmiSubscriptionManager manager, BaselineSnapshotGuard? baselineGuard = null) =>
+        (_manager, _baselineGuard) = (manager, baselineGuard);
 
     /// <summary>
     /// 以加载结果驱动核对（CFG-01）：只有 <see cref="SettingsLoadResult.CanApplyToSystem"/> 为真时才按列表比对；
@@ -48,7 +51,7 @@ public sealed class GameExitSubscriptionRefresher
             return WmiSubscriptionRefreshResult.Fail($"无法确认游戏退出还原订阅状态，未刷新：{state.Error}");
         }
 
-        var service = new GameExitSubscriptionService(_manager);
+        var service = new GameExitSubscriptionService(_manager, _baselineGuard);
         // SEC-05：核对口径与 Enable 一致 —— 受保护进程 / 不合法进程名不进入期望查询，全部被过滤时按空列表禁用。
         return WmiSubscriptionReconciler.Reconcile(
             state,

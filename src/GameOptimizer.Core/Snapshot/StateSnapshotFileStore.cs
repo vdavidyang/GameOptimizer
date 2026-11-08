@@ -21,7 +21,12 @@ public sealed class StateSnapshotFileStore
     /// <summary>托管目录内保留的最近快照份数（FEAT-12；更旧的快照在写入成功后删除并留痕）。</summary>
     public const int RetentionCount = 10;
 
+    /// <summary>基线快照文件名前缀（FEAT-14）：<c>state-baseline-&lt;时间戳&gt;.json</c>，不参与保留淘汰。</summary>
+    public const string BaselineFilePrefix = "state-baseline-";
+
     private const string SnapshotFilePattern = "state-*.json";
+
+    private const string BaselineFilePattern = "state-baseline-*.json";
 
     private static readonly JsonWriterOptions WriterOptions = new()
     {
@@ -50,6 +55,44 @@ public sealed class StateSnapshotFileStore
         }
 
         return path;
+    }
+
+    /// <summary>基线快照路径（FEAT-14，state-baseline-时间戳.json）；同秒冲突时与 <see cref="DefaultPath"/> 同一序号规则。</summary>
+    public string BaselinePath()
+    {
+        var baseName = $"state-baseline-{DateTime.Now:yyyyMMdd-HHmmss}";
+        var path = Path.Combine(_defaultDirectory, baseName + ".json");
+        for (var suffix = 2; File.Exists(path); suffix++)
+        {
+            path = Path.Combine(_defaultDirectory, $"{baseName}-{suffix}.json");
+        }
+
+        return path;
+    }
+
+    /// <summary>
+    /// 现存基线快照的路径（取最新一份；FEAT-14 的"已存在不重复"判定依据），没有时为 null。
+    /// 目录不存在视为没有基线；枚举失败同样返回 null（随后一次写入尝试自会如实给出失败结局）。
+    /// </summary>
+    public string? FindBaselinePath()
+    {
+        try
+        {
+            if (!Directory.Exists(_defaultDirectory))
+            {
+                return null;
+            }
+
+            return new DirectoryInfo(_defaultDirectory)
+                .EnumerateFiles(BaselineFilePattern, SearchOption.TopDirectoryOnly)
+                .OrderByDescending(file => file.LastWriteTime)
+                .ThenByDescending(file => file.Name, StringComparer.Ordinal)
+                .FirstOrDefault()?.FullName;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     public StateSnapshotWriteResult Write(StateSnapshot snapshot, string path)
@@ -182,6 +225,12 @@ public sealed class StateSnapshotFileStore
 
         foreach (var file in listed.Files.Skip(RetentionCount))
         {
+            // FEAT-14：基线快照不参与"保留最近 N 份"淘汰，始终保留（非基线快照仍收敛到 RetentionCount 份）。
+            if (file.FileName.StartsWith(BaselineFilePrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             // 时间戳相同（粗粒度文件系统 / 时钟回拨）时排序可能把刚写入的文件排到末尾：
             // 保留策略永远不删除本次刚写成的快照。
             if (string.Equals(file.Path, writtenPath, StringComparison.OrdinalIgnoreCase))

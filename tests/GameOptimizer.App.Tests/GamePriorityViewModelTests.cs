@@ -15,6 +15,9 @@ namespace GameOptimizer.App.Tests;
 /// </summary>
 public sealed class GamePriorityViewModelTests
 {
+    /// <summary>FEAT-14：基线快照说明前缀（文件名带时间戳，精确断言只到前缀）。</summary>
+    private const string BaselineNotePrefix = "；已自动创建基线快照 state-baseline-";
+
     private static WorkerCallbackCommand AffinityCallback() =>
         WorkerCallbackCommand.Create(AppTestHarness.WorkerExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity);
 
@@ -85,7 +88,7 @@ public sealed class GamePriorityViewModelTests
         await TestWait.UntilAsync(() => !vm.IsBusy, "接管开关操作收敛");
 
         Assert.Equal([("game1.exe", CpuPriority.High, IoPriority.High)], harness.PriorityStore.SetCalls);
-        Assert.Equal("已接管 游戏一 的 IFEO 优先级（外部原值已备份，可随时恢复）", vm.LastMessage);
+        Assert.StartsWith("已接管 游戏一 的 IFEO 优先级（外部原值已备份，可随时恢复）" + BaselineNotePrefix, vm.LastMessage);
         // 操作完成后按系统实况重建：本工具写入且与配置一致 → 已写入。
         Assert.True(vm.Games[0].PriorityOn);
         Assert.Equal("已写入", vm.Games[0].StateText);
@@ -137,7 +140,7 @@ public sealed class GamePriorityViewModelTests
         await TestWait.UntilAsync(() => !vm.IsBusy, "写入开关操作收敛");
 
         Assert.Equal([("game1.exe", CpuPriority.High, IoPriority.High)], harness.PriorityStore.SetCalls);
-        Assert.Equal("已写入 游戏一 的 CPU/I/O 优先级", vm.LastMessage);
+        Assert.StartsWith("已写入 游戏一 的 CPU/I/O 优先级" + BaselineNotePrefix, vm.LastMessage);
         // 操作完成后按系统实况重建列表条目（旧实例被替换，以重建后的开关状态为准）。
         Assert.True(vm.Games[0].PriorityOn);
         Assert.Equal("已写入", vm.Games[0].StateText);
@@ -224,6 +227,31 @@ public sealed class GamePriorityViewModelTests
         Assert.Contains("game3.exe", create.Query);
         Assert.Equal(3, vm.Games.Count);
         Assert.Equal("游戏三", vm.Games[2].DisplayName);
+    }
+
+    /// <summary>
+    /// FEAT-14：保存后的订阅核对重建属于系统写入 —— 首次触发基线快照并随提示条说明；
+    /// 第二次保存时基线已存在，静默不重复提示。
+    /// </summary>
+    [Fact]
+    public async Task AddGame_ReconcileRebuild_CarriesBaselineNoteOnlyOnce()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        // 用未接线基线闸的服务实例预置订阅：让"保存后的核对重建"成为本测试的首次系统写入。
+        new GameAffinitySubscriptionService(harness.WmiManager).Enable(
+            harness.SettingsService.Load().Settings.Games, AffinityCallback());
+        harness.WmiManager.CreateCalls.Clear();
+
+        Assert.Null(await vm.AddGameAsync(ThirdGame()));
+        Assert.Contains("游戏列表已保存", vm.LastMessage);
+        Assert.Contains("已自动创建基线快照 state-baseline-", vm.LastMessage);
+        Assert.Single(harness.SnapshotLibrary.List().Files);
+
+        Assert.Null(await vm.AddGameAsync(new GameDefinition { Name = "游戏四", Process = "game4.exe", Cpu = CpuPriority.Normal, Io = IoPriority.Normal }));
+        Assert.DoesNotContain("已自动创建基线快照", vm.LastMessage);
+        Assert.Single(harness.SnapshotLibrary.List().Files);
     }
 
     [Fact]
@@ -409,12 +437,13 @@ public sealed class GamePriorityViewModelTests
 
         await vm.SetAllPrioritiesCommand.ExecuteAsync(null);
 
-        Assert.Equal("写入完成：成功 2 项", vm.LastMessage);
+        Assert.StartsWith("写入完成：成功 2 项" + BaselineNotePrefix, vm.LastMessage);
         Assert.True(vm.Games.All(g => g.PriorityOn));
 
         // 部分失败：逐项如实统计（游戏一写入失败，游戏二成功）。
         harness.PriorityStore.FailingSetProcesses.Add("game1.exe");
         await vm.SetAllPrioritiesCommand.ExecuteAsync(null);
+        // FEAT-14：基线已存在时静默不重复提示，第二次批量写入的文案与改动前一致。
         Assert.Equal("写入完成：成功 1 项，失败 1 项（游戏一：注入的写入失败：game1.exe）", vm.LastMessage);
         // game1 此前已写入成功，本次重写失败不改变"已写入"的注册表事实。
         Assert.True(vm.Games[0].PriorityOn);

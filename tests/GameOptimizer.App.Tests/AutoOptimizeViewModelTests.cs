@@ -3,6 +3,7 @@ using GameOptimizer.App.ViewModels;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
+using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
 using Xunit;
 
@@ -15,6 +16,9 @@ namespace GameOptimizer.App.Tests;
 /// </summary>
 public sealed class AutoOptimizeViewModelTests
 {
+    /// <summary>FEAT-14：基线快照说明前缀（文件名带时间戳，精确断言只到前缀；完整文案在基线专项用例核对）。</summary>
+    private const string BaselineNotePrefix = "；已自动创建基线快照 state-baseline-";
+
     private static WorkerCallbackCommand Callback(string command) =>
         WorkerCallbackCommand.Create(AppTestHarness.WorkerExePath, command);
 
@@ -153,7 +157,7 @@ public sealed class AutoOptimizeViewModelTests
         Assert.Contains("sguard.exe", create.Query);
         Assert.Equal($"\"{AppTestHarness.WorkerExePath}\" {KnownIdentifiers.WorkerCommandOptimizeAntiCheat}", create.ConsumerCommandLineTemplate);
         Assert.Equal(@"C:\Program Files\GameOptimizer\Worker", create.WorkingDirectory);
-        Assert.Equal("开启反作弊自动优化订阅成功", vm.LastMessage);
+        Assert.StartsWith("开启反作弊自动优化订阅成功" + BaselineNotePrefix, vm.LastMessage);
         Assert.True(vm.AntiCheatOn);
     }
 
@@ -191,7 +195,7 @@ public sealed class AutoOptimizeViewModelTests
         vm.ApplyAntiCheatToggle(true);
         await TestWait.UntilAsync(() => !vm.IsBusy, "失败的开关操作收敛");
 
-        Assert.Equal("开启反作弊自动优化订阅失败：注入的创建失败", vm.LastMessage);
+        Assert.StartsWith("开启反作弊自动优化订阅失败：注入的创建失败" + BaselineNotePrefix, vm.LastMessage);
         Assert.False(vm.AntiCheatOn);
     }
 
@@ -227,7 +231,7 @@ public sealed class AutoOptimizeViewModelTests
         Assert.Equal(
             $"\"{AppTestHarness.WorkerExePath}\" {KnownIdentifiers.WorkerCommandRestorePowerPlan}",
             create.ConsumerCommandLineTemplate);
-        Assert.Equal("开启游戏退出还原电源计划成功", vm.LastMessage);
+        Assert.StartsWith("开启游戏退出还原电源计划成功" + BaselineNotePrefix, vm.LastMessage);
         Assert.True(vm.GameExitOn);
     }
 
@@ -301,7 +305,7 @@ public sealed class AutoOptimizeViewModelTests
         Assert.Equal(
             $"\"{AppTestHarness.WorkerExePath}\" {KnownIdentifiers.WorkerCommandActivatePowerPlan}",
             create.ConsumerCommandLineTemplate);
-        Assert.Equal("开启游戏启动自动激活电源计划成功", vm.LastMessage);
+        Assert.StartsWith("开启游戏启动自动激活电源计划成功" + BaselineNotePrefix, vm.LastMessage);
         Assert.True(vm.GameLaunchOn);
     }
 
@@ -412,7 +416,7 @@ public sealed class AutoOptimizeViewModelTests
         vm.ApplyPowerPlanToggle(true);
         await TestWait.UntilAsync(() => !vm.IsBusy, "创建电源计划操作收敛");
 
-        Assert.Equal("创建游戏专用电源计划成功", vm.LastMessage);
+        Assert.StartsWith("创建游戏专用电源计划成功" + BaselineNotePrefix, vm.LastMessage);
         Assert.True(vm.PowerPlanOn);
         Assert.NotNull(harness.PowerPlanAdapter.ListSchemes().FindByName(KnownIdentifiers.PowerPlanName));
         Assert.Equal(KnownIdentifiers.GamePowerPlanGuid, harness.PowerPlanAdapter.ActiveGuid);
@@ -512,7 +516,7 @@ public sealed class AutoOptimizeViewModelTests
         Assert.Equal("Normal", vm.OneClickSteps[2].StateLevel);
         Assert.Equal("Normal", vm.OneClickSteps[3].StateLevel);
         Assert.Equal("Normal", vm.OneClickSteps[4].StateLevel);
-        Assert.Equal("一键全开完成：全部步骤成功", vm.LastMessage);
+        Assert.StartsWith("一键全开完成：全部步骤成功" + BaselineNotePrefix, vm.LastMessage);
         Assert.True(vm.HasRevertableSteps);
         Assert.False(vm.OneClickRunning);
         Assert.True(vm.RunOneClickCommand.CanExecute(null));
@@ -524,6 +528,61 @@ public sealed class AutoOptimizeViewModelTests
         Assert.Equal(2, harness.PriorityStore.SetCalls.Count);
         Assert.NotNull(harness.PowerPlanAdapter.ListSchemes().FindByName(KnownIdentifiers.PowerPlanName));
         Assert.Equal(KnownIdentifiers.GamePowerPlanGuid, harness.PowerPlanAdapter.ActiveGuid);
+    }
+
+    /// <summary>
+    /// FEAT-14：首次一键即触发基线快照 —— 文件落在托管快照目录（带 state-baseline- 前缀）、
+    /// 出现在工具页快照列表（可核对 / 可恢复），提示条给出文件名与去处。
+    /// </summary>
+    [Fact]
+    public async Task OneClick_FirstRun_CreatesBaselineSnapshotAndMentionsIt()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+
+        await vm.RunOneClickCommand.ExecuteAsync(null);
+
+        Assert.StartsWith("一键全开完成：全部步骤成功" + BaselineNotePrefix, vm.LastMessage);
+        Assert.EndsWith("（工具页“状态快照”卡可核对或恢复）", vm.LastMessage);
+        var baseline = Assert.Single(harness.SnapshotLibrary.List().Files,
+            f => f.FileName.StartsWith("state-baseline-", StringComparison.Ordinal));
+        Assert.Equal(StateSnapshotReadOutcome.Ok, harness.SnapshotLibrary.Read(baseline.Path).Outcome);
+    }
+
+    /// <summary>FEAT-14：基线只在首次系统写入时创建一次 —— 再次一键不重复创建，也不重复提示。</summary>
+    [Fact]
+    public async Task OneClick_SecondRun_BaselineAlreadyPresentSilently()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        await vm.RunOneClickCommand.ExecuteAsync(null);
+        var firstMessage = vm.LastMessage;
+
+        await vm.RunOneClickCommand.ExecuteAsync(null);
+
+        Assert.Equal("一键全开完成：全部步骤成功", vm.LastMessage);
+        Assert.NotEqual(firstMessage, vm.LastMessage);
+        Assert.Single(harness.SnapshotLibrary.List().Files);
+    }
+
+    /// <summary>FEAT-14：基线创建失败只提示、不阻断 —— 开关的原操作照常完成并如实说明失败。</summary>
+    [Fact]
+    public async Task Toggle_WhenBaselineCaptureFails_ReportsFailureAndProceeds()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+        // "snapshots" 位置被同名文件占用：基线写入必然失败。
+        Directory.CreateDirectory(Path.GetDirectoryName(harness.SnapshotFiles.DirectoryPath)!);
+        File.WriteAllText(harness.SnapshotFiles.DirectoryPath, "not a directory");
+
+        vm.ApplyAntiCheatToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "反作弊开关操作收敛");
+
+        Assert.StartsWith("开启反作弊自动优化订阅成功；自动创建基线快照失败（不影响本次操作）", vm.LastMessage);
+        // 原操作未被阻断：订阅照常创建。
+        Assert.Single(harness.WmiManager.CreateCalls);
+        Assert.True(vm.AntiCheatOn);
     }
 
     /// <summary>
@@ -566,7 +625,7 @@ public sealed class AutoOptimizeViewModelTests
         Assert.Equal("Error", vm.OneClickSteps[0].StateLevel);
         Assert.Equal("失败", vm.OneClickSteps[0].StateText);
         Assert.Equal("Error", vm.OneClickSteps[3].StateLevel);
-        Assert.Equal("一键全开完成：2 个步骤失败；已成功应用的步骤可点击“撤销已应用步骤”恢复", vm.LastMessage);
+        Assert.StartsWith("一键全开完成：2 个步骤失败；已成功应用的步骤可点击“撤销已应用步骤”恢复" + BaselineNotePrefix, vm.LastMessage);
         // 失败不阻断后续步骤：IFEO 与电源计划仍写入成功，构成可撤销集合。
         Assert.True(vm.HasRevertableSteps);
         Assert.Equal(2, harness.PriorityStore.SetCalls.Count);
@@ -602,7 +661,7 @@ public sealed class AutoOptimizeViewModelTests
             Assert.Equal("已取消", step.StateText);
         });
         // 跳过不是失败，仍提供撤销入口。
-        Assert.Equal("一键全开完成：全部步骤成功", vm.LastMessage);
+        Assert.StartsWith("一键全开完成：全部步骤成功" + BaselineNotePrefix, vm.LastMessage);
         Assert.True(vm.HasRevertableSteps);
         Assert.False(vm.OneClickRunning);
         Assert.False(vm.CancelOneClickCommand.CanExecute(null));

@@ -2,6 +2,7 @@ using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
 
 namespace GameOptimizer.App.ViewModels;
@@ -181,5 +182,26 @@ internal static class ViewModelText
         }
 
         return text + "。";
+    }
+
+    /// <summary>
+    /// 自动基线快照的用户可读说明（FEAT-14）：只有"首次创建"与"创建失败"需要提示，
+    /// 已存在（正常情况）静默不重复打扰；未接线基线闸时为空串。
+    /// </summary>
+    public static string BaselineNote(BaselineSnapshotEnsureResult? baseline) => baseline switch
+    {
+        null => string.Empty,
+        _ when baseline.Created =>
+            $"已自动创建基线快照 {Path.GetFileName(baseline.Path)}（工具页“状态快照”卡可核对或恢复）",
+        _ when baseline.Failed =>
+            $"自动创建基线快照失败（不影响本次操作）：{baseline.Error}",
+        _ => string.Empty,
+    };
+
+    /// <summary>把非空的基线说明以"；"接到现有提示之后（空说明时原文返回，不产生悬空分隔符）。</summary>
+    public static string WithBaselineNote(string text, BaselineSnapshotEnsureResult? baseline)
+    {
+        var note = BaselineNote(baseline);
+        return note.Length == 0 ? text : $"{text}；{note}";
     }
 }

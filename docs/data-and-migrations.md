@@ -12,7 +12,7 @@
 | GUI 日志 | `%ProgramData%\GameOptimizer\logs\gui.log` | GUI 进程 |
 | Worker 日志 | `%ProgramData%\GameOptimizer\logs\worker.log` | WMI Worker 与维护命令 |
 | 优化事件记录 | `%ProgramData%\GameOptimizer\logs\optimize-events.jsonl` | Worker 回调追加；GUI 只读（FEAT-01） |
-| 状态快照 | `%ProgramData%\GameOptimizer\snapshots\state-<时间戳>.json` | GUI 快照卡片与 Worker `export-state` 写入，GUI / `restore-state` / `verify-state` 读取（FEAT-06 / FEAT-12）；托管目录默认保留最近 10 份；继承数据目录 ACL，普通 Users 只读 |
+| 状态快照 | `%ProgramData%\GameOptimizer\snapshots\state-<时间戳>.json`（基线为 `state-baseline-<时间戳>.json`） | GUI 快照卡片与 Worker `export-state` 写入，GUI / `restore-state` / `verify-state` 读取（FEAT-06 / FEAT-12）；托管目录默认保留最近 10 份，基线快照不参与淘汰（FEAT-14）；继承数据目录 ACL，普通 Users 只读 |
 | IFEO 快照 | `HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup`（64 位视图） | Windows 适配器用于恢复本工具写入的值；安装器的 `InstallDir` / 卸载项同在此视图（INS-01），旧版 32 位 `WOW6432Node` 键在安装 / 卸载时按精确名清理 |
 | 原活动电源方案 | 由 `PowerPlanStateStore` 保存 | 删除本工具方案时用于还原 |
 
@@ -260,6 +260,8 @@ sequenceDiagram
 
 **托管目录的列表 / 删除 / 保留（FEAT-12）**：GUI 列表只枚举该目录内的 `state-*.json`（按写入时间倒序），删除只允许该目录的直接子文件——目录外路径（例如显式导出到桌面或网络位置的快照）没有删除入口。写入托管目录成功后按“保留最近 10 份”删除最旧快照；本次刚写成的文件永不被删除（粗粒度时间戳 / 时钟回拨也不误删），被删路径与删除失败原因随写入结果返回并写入日志（GUI 写 `gui.log`，Worker 写 `worker.log`），删除失败不推翻本次写入。显式导出到托管目录之外时不触发保留策略。删除是真实的文件删除、没有回收站，界面上必须二次确认；保留策略也不归档，第 11 份快照创建后最旧的一份即消失。
 
+**首次系统写入前的自动基线快照（FEAT-14）**：系统写入用例（订阅 `Enable`、IFEO 写入、电源计划创建、一键全开）在写入前经 `BaselineSnapshotGuard.Ensure` 做一次薄检查——快照目录内还没有 `state-baseline-*.json` 时先捕获一份当前系统状态写入 `state-baseline-<yyyyMMdd-HHmmss>.json`（复用 FEAT-06 的捕获管线与文件写入，不新增写语义），让“什么都没改过”的原始状态始终有据可回。已存在时零写入不重复；创建失败返回结构化失败结局并继续原操作（快照是保险，不是写入前提），一键与开关路径会把结局并入提示条，启动核对则写入日志。基线快照**不参与“保留最近 10 份”淘汰**，始终保留；它同样出现在 GUI 快照列表中，可正常核对、dry-run 预览与确认恢复。空目标列表（订阅应禁用）、同名电源方案冲突、恢复类路径（IFEO 恢复 / 订阅禁用 / 电源计划删除）都是零写入或还原方向，不触发基线。Worker 回调不接线该闸：回调只在订阅已存在时发生，而全新安装的订阅只能经 GUI 创建（基线在此之前已就位）。
+
 根对象（小驼峰）：
 
 ```json
@@ -285,7 +287,7 @@ sequenceDiagram
 - **订阅**：按 filter / consumer 对记录三要素存在性（filter / consumer / binding）、WQL 与回调命令行；完整度由存在性在读取时推算，不落盘。恢复时 **WQL 取快照、回调命令行永远按当前 Worker 安装生成**——照抄快照回调会把订阅指向已删除的旧程序（卸载清理正是要避免的断链）；Worker 路径解析不到时订阅项如实失败，绝不写出指向未知程序的回调。已与快照一致（WQL + 当前回调 + 绑定）的项零写入跳过；快照侧查询失败与现网查询失败都保守跳过。
 - **电源计划**：记录存在性 / 名称 / 是否激活 / 当时活动方案 GUID。存在则经 PWR-01 创建或更新并按记录的活动方案恢复激活（记录缺失或该方案已不存在时**保持现网激活状态**——回退“平衡”只属于删除路径），当时不存在则移除（同名外部方案照旧永不触碰）；列举失败保守跳过。
 
-三命令与 GUI 的边界：`export-state` / 列表 / 详情 / 核对全程只读；`restore-state --dry-run` 与界面“预览恢复”都完整逐项判定并输出待执行预览但**不调用任何写接口**，界面只有“确认恢复”才真实写入，切换选中快照或修改“包含外部写入”会使待确认预览作废；任一项失败不阻断其余项，逐项结局与汇总写入 `worker.log` / `gui.log`。快照命令不是回调，不写优化事件记录；GUI 不在启动时自动恢复，也不在一键全开 / 导入 / 配置档切换前自动捕获。真实卸载 / 重装后的恢复序列（含真实 WMI 重建与回调触发）与快照 ACL 继承待隔离 VM（[开放风险登记表条目 29](development/open-risks.md)）；交互式界面的完整创建 → 修改 → 预览 → 恢复 → 再核对路径待补（[开放风险登记表条目 43](development/open-risks.md)）。
+三命令与 GUI 的边界：`export-state` / 列表 / 详情 / 核对全程只读；`restore-state --dry-run` 与界面“预览恢复”都完整逐项判定并输出待执行预览但**不调用任何写接口**，界面只有“确认恢复”才真实写入，切换选中快照或修改“包含外部写入”会使待确认预览作废；任一项失败不阻断其余项，逐项结局与汇总写入 `worker.log` / `gui.log`。快照命令不是回调，不写优化事件记录；GUI 不在启动时自动恢复，自动捕获只有 FEAT-14 的一条路——首次系统写入前经 `BaselineSnapshotGuard` 创建一份基线快照（见上节），导入 / 配置档切换不再有额外的自动捕获。真实卸载 / 重装后的恢复序列（含真实 WMI 重建与回调触发）与快照 ACL 继承待隔离 VM（[开放风险登记表条目 29](development/open-risks.md)）；交互式界面的完整创建 → 修改 → 预览 → 恢复 → 再核对路径待补（[开放风险登记表条目 43](development/open-risks.md)）。
 
 ## 还原与卸载
 

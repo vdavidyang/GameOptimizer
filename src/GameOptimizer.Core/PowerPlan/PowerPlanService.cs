@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Snapshot;
 
 namespace GameOptimizer.Core.PowerPlan;
 
@@ -20,6 +21,9 @@ public sealed record PowerPlanOperationResult
 
     /// <summary>删除游戏方案时恢复到的原活动方案 GUID（未发生恢复时为 null）。</summary>
     public string? RestoredSchemeGuid { get; init; }
+
+    /// <summary>FEAT-14：本次写入前自动基线快照的结局（枚举失败 / 同名冲突等零写入路径为 null；未接线基线闸时同样为 null）。</summary>
+    public BaselineSnapshotEnsureResult? Baseline { get; init; }
 
     /// <summary>未阻断成功的逐项警告（顺序即发生顺序，供 UI 呈现与测试逐条核对）。</summary>
     public IReadOnlyList<string> Warnings { get; init; } = [];
@@ -65,11 +69,13 @@ public sealed class PowerPlanService
 {
     private readonly IPowerPlanAdapter _adapter;
     private readonly IPowerPlanStateStore _stateStore;
+    private readonly BaselineSnapshotGuard? _baselineGuard;
 
-    public PowerPlanService(IPowerPlanAdapter adapter, IPowerPlanStateStore stateStore)
+    public PowerPlanService(IPowerPlanAdapter adapter, IPowerPlanStateStore stateStore, BaselineSnapshotGuard? baselineGuard = null)
     {
         _adapter = adapter;
         _stateStore = stateStore;
+        _baselineGuard = baselineGuard;
     }
 
     /// <summary>创建游戏电源计划；已存在（按固定 GUID）则幂等更新设置并重新激活。</summary>
@@ -83,21 +89,22 @@ public sealed class PowerPlanService
 
         // 1) 先按固定 GUID 认领：改名 / 本地化显示名称都不影响复用。
         var existing = list.FindByGuid(KnownIdentifiers.GamePowerPlanGuid);
-        if (existing is not null)
+        if (existing is null)
         {
-            return ActivateExisting(existing);
+            // 2) 本工具方案不存在，但同名方案存在 → 冲突：不重命名、不覆盖、更不删除别人的方案。
+            var conflict = list.FindByName(KnownIdentifiers.PowerPlanName);
+            if (conflict is not null)
+            {
+                return PowerPlanOperationResult.Fail(
+                    $"存在同名但 GUID 不同的电源方案“{KnownIdentifiers.PowerPlanName}”（GUID：{conflict.Guid}），未做任何修改；"
+                    + "请先重命名或删除该方案，或确认它是否由其他工具创建");
+            }
         }
 
-        // 2) 本工具方案不存在，但同名方案存在 → 冲突：不重命名、不覆盖、更不删除别人的方案。
-        var conflict = list.FindByName(KnownIdentifiers.PowerPlanName);
-        if (conflict is not null)
-        {
-            return PowerPlanOperationResult.Fail(
-                $"存在同名但 GUID 不同的电源方案“{KnownIdentifiers.PowerPlanName}”（GUID：{conflict.Guid}），未做任何修改；"
-                + "请先重命名或删除该方案，或确认它是否由其他工具创建");
-        }
-
-        return CreateNew();
+        // FEAT-14：确认要写入（按 GUID 认领的更新或新建）才确保基线快照；枚举失败 / 同名冲突是零写入路径，不触发。
+        var baseline = _baselineGuard?.Ensure();
+        var result = existing is not null ? ActivateExisting(existing) : CreateNew();
+        return result with { Baseline = baseline };
     }
 
     /// <summary>

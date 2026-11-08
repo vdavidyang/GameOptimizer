@@ -7,6 +7,7 @@ using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Profiles;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
 using Microsoft.Extensions.Logging;
 
@@ -225,7 +226,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
             return;
         }
 
-        SetOutcome("开启反作弊自动优化订阅", result.Succeeded, result.Error ?? "订阅三要素已确认完整");
+        SetOutcome("开启反作弊自动优化订阅", result.Succeeded, result.Error ?? "订阅三要素已确认完整", result.Baseline);
     }
 
     private async Task ToggleGameAffinityCoreAsync(bool enable)
@@ -245,7 +246,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
             return;
         }
 
-        SetOutcome("开启游戏相关性自动优化订阅", result.Succeeded, result.Error ?? "订阅三要素已确认完整");
+        SetOutcome("开启游戏相关性自动优化订阅", result.Succeeded, result.Error ?? "订阅三要素已确认完整", result.Baseline);
     }
 
     /// <summary>
@@ -269,7 +270,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
             return;
         }
 
-        SetOutcome("开启游戏退出还原电源计划", result.Succeeded, result.Error ?? "订阅三要素已确认完整");
+        SetOutcome("开启游戏退出还原电源计划", result.Succeeded, result.Error ?? "订阅三要素已确认完整", result.Baseline);
     }
 
     /// <summary>
@@ -293,7 +294,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
             return;
         }
 
-        SetOutcome("开启游戏启动自动激活电源计划", result.Succeeded, result.Error ?? "订阅三要素已确认完整");
+        SetOutcome("开启游戏启动自动激活电源计划", result.Succeeded, result.Error ?? "订阅三要素已确认完整", result.Baseline);
     }
 
     /// <summary>
@@ -317,7 +318,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
             ? await Task.Run(() => _powerPlans.CreateOrUpdate())
             : await Task.Run(() => _powerPlans.Remove());
         SetOutcome(enable ? "创建游戏专用电源计划" : "删除游戏专用电源计划",
-            result.Succeeded, result.Error ?? result.Message ?? "已完成");
+            result.Succeeded, result.Error ?? result.Message ?? "已完成", result.Baseline);
     }
 
     // ---- 立即优化 ----
@@ -417,9 +418,10 @@ public partial class AutoOptimizeViewModel : ObservableObject
         }
 
         HasRevertableSteps = result.RevertPlan is not null;
-        LastMessage = result.HasFailures
+        // FEAT-14：一键若触发了首次基线快照（或其失败），随汇总一并提示（已存在时静默不重复打扰）。
+        LastMessage = ViewModelText.WithBaselineNote(result.HasFailures
             ? $"一键全开完成：{result.Steps.Count(s => s.Status == OperationStatus.Failed)} 个步骤失败；已成功应用的步骤可点击“撤销已应用步骤”恢复"
-            : "一键全开完成：全部步骤成功";
+            : "一键全开完成：全部步骤成功", result.Baseline);
         _logger.LogInformation("一键全开完成：{Summary}", string.Join("；", result.Steps.Select(s => $"{s.Name}={s.Status}")));
     }
 
@@ -506,9 +508,11 @@ public partial class AutoOptimizeViewModel : ObservableObject
     private WorkerCallbackCommand BuildCallback(string command) =>
         WorkerCallbackCommand.Create(_worker.ExePath, command);
 
-    private void SetOutcome(string operation, bool succeeded, string detail)
+    private void SetOutcome(string operation, bool succeeded, string detail, BaselineSnapshotEnsureResult? baseline = null)
     {
-        LastMessage = succeeded ? $"{operation}成功" : $"{operation}失败：{detail}";
+        // FEAT-14：启用 / 创建可能顺带触发首次基线快照（或其失败），随操作结局一并提示。
+        LastMessage = ViewModelText.WithBaselineNote(
+            succeeded ? $"{operation}成功" : $"{operation}失败：{detail}", baseline);
         _logger.LogInformation("{Operation}：{Outcome}", operation, LastMessage);
     }
 

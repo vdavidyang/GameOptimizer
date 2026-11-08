@@ -68,6 +68,7 @@ internal sealed class AppTestHarness
     public HealthRepairService HealthRepair { get; }
     public StateSnapshotService Snapshots { get; }
     public StateSnapshotFileStore SnapshotFiles { get; }
+    public BaselineSnapshotGuard Baseline { get; }
     public StateSnapshotLibraryService SnapshotLibrary { get; }
     public FakeReleaseFeed ReleaseFeed { get; } = new();
     public FakeUpdateCheckPreferences UpdateCheckPreferences { get; } = new();
@@ -91,19 +92,25 @@ internal sealed class AppTestHarness
 
         PowerPlanInspector = new FakePowerPlanInspector(PowerPlanAdapter);
         SettingsService = new GameSettingsService(SettingsStore);
-        Priorities = new GamePriorityService(PriorityStore);
-        AntiCheatSubscriptions = new AntiCheatSubscriptionService(WmiManager);
-        GameAffinitySubscriptions = new GameAffinitySubscriptionService(WmiManager);
-        GameExitSubscriptions = new GameExitSubscriptionService(WmiManager);
-        GameLaunchSubscriptions = new GameLaunchSubscriptionService(WmiManager);
-        PowerPlans = new PowerPlanService(PowerPlanAdapter, PowerPlanStateStore);
+        // FEAT-14：基线快照闸（与快照库共用同一批内存假件和临时快照目录），对齐组合根把闸注入全部写入用例。
+        SnapshotFiles = new StateSnapshotFileStore(
+            Path.Combine(Locations.DataDirectory, StateSnapshotFileStore.DefaultDirectoryName));
+        Baseline = new BaselineSnapshotGuard(
+            new StateSnapshotCapture(SettingsStore, PriorityStore, WmiManager, PowerPlanAdapter),
+            SnapshotFiles);
+        Priorities = new GamePriorityService(PriorityStore, Baseline);
+        AntiCheatSubscriptions = new AntiCheatSubscriptionService(WmiManager, Baseline);
+        GameAffinitySubscriptions = new GameAffinitySubscriptionService(WmiManager, Baseline);
+        GameExitSubscriptions = new GameExitSubscriptionService(WmiManager, Baseline);
+        GameLaunchSubscriptions = new GameLaunchSubscriptionService(WmiManager, Baseline);
+        PowerPlans = new PowerPlanService(PowerPlanAdapter, PowerPlanStateStore, Baseline);
         RuntimeOptimization = new RuntimeOptimizationService(Processes, SystemInformation);
         GameAffinity = new GameAffinityService(Processes);
-        OneClick = new OneClickOptimizationService(AntiCheatSubscriptions, GameAffinitySubscriptions, Priorities, PowerPlans, RuntimeOptimization);
-        AffinityRefresher = new GameAffinitySubscriptionRefresher(WmiManager);
-        AntiCheatRefresher = new AntiCheatSubscriptionRefresher(WmiManager);
-        GameExitRefresher = new GameExitSubscriptionRefresher(WmiManager);
-        GameLaunchRefresher = new GameLaunchSubscriptionRefresher(WmiManager);
+        OneClick = new OneClickOptimizationService(AntiCheatSubscriptions, GameAffinitySubscriptions, Priorities, PowerPlans, RuntimeOptimization, Baseline);
+        AffinityRefresher = new GameAffinitySubscriptionRefresher(WmiManager, Baseline);
+        AntiCheatRefresher = new AntiCheatSubscriptionRefresher(WmiManager, Baseline);
+        GameExitRefresher = new GameExitSubscriptionRefresher(WmiManager, Baseline);
+        GameLaunchRefresher = new GameLaunchSubscriptionRefresher(WmiManager, Baseline);
         Transfer = new SettingsTransferService(
             SettingsStore,
             AntiCheatRefresher,
@@ -140,8 +147,6 @@ internal sealed class AppTestHarness
         // FEAT-12：GUI 快照库（快照目录为一次性临时目录；快照内容来自同一批内存假件）。
         Snapshots = new StateSnapshotService(
             SettingsStore, PriorityStore, WmiManager, PowerPlans, PowerPlanAdapter, Locations, Worker);
-        SnapshotFiles = new StateSnapshotFileStore(
-            Path.Combine(Locations.DataDirectory, StateSnapshotFileStore.DefaultDirectoryName));
         SnapshotLibrary = new StateSnapshotLibraryService(Snapshots, SnapshotFiles);
     }
 
