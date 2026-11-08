@@ -27,8 +27,8 @@
 git clone https://github.com/vdavidyang/GameOptimizer.git
 cd GameOptimizer
 
-dotnet build GameOptimizer.slnx -c Release        # 提交门禁：必须零警告零错误（CI 用 -warnaserror 机控，见下文）
-dotnet test  GameOptimizer.slnx -c Release        # 提交门禁：Core / Windows / App / Worker 测试
+dotnet build GameOptimizer.slnx -c Release --nologo   # 提交门禁：必须零警告零错误（CI 用 -warnaserror 机控，见下文）
+dotnet test  GameOptimizer.slnx -c Release --nologo   # 提交门禁：Core / Windows / App / Worker 测试
 pwsh scripts/coverage.ps1                        # 覆盖率采集 + ratchet（强制层 Core / Worker）
 pwsh scripts/check-repo-hygiene.ps1              # 仓库卫生门禁
 pwsh scripts/check-doc-links.ps1                 # 文档链接 / 锚点 / 代码围栏门禁

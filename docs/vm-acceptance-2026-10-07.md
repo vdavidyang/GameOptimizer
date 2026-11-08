@@ -47,6 +47,10 @@
 跟进建议：Worker `uninstall` 命令（64 位进程）末尾删除自身键壳，或安装器对该键改用
 `SetRegView 64`。本轮未改动，避免扩大卸载行为变更面。
 
+> 2026-11-08 批注：发现 ③ 已由 INS-01（2026-10-24）闭环——安装 / 卸载注册表统一写 64 位视图
+> （`SetRegView 64`），旧 32 位 `InstallDir` / 卸载键在安装成功与卸载时按精确名清理，两个视图都不再留空壳；
+> 见 [INS-01 任务档案](development/review-tasks/2026-10-24/INS-01.md) 与[开放风险登记表](development/open-risks.md)（条目 5，已闭环）。
+
 ### 观察 ④：静默卸载不显示"删除数据"弹窗（行为澄清，需产品决策）
 
 `GameOptimizer.nsi` 卸载段的 `MessageBox MB_YESNO|MB_DEFBUTTON2 ...` 未带 `/SD`。实测

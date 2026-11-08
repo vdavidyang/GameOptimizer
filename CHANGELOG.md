@@ -36,39 +36,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   real-hybrid verification rides open-risk item 42. (1385 deterministic tests:
   Core +16 / Windows +3 / Worker +3 / App +7.)
 
-- **Automatic power-plan activation when configured games launch (engineering
-  review FEAT-13)**: a fourth, independent WMI permanent subscription
-  (`GameProcessLaunched` / `GameLaunchPowerPlanConsumer`, callback
-  `activate-power-plan`) watches process **creation** for the configured games
-  (`__InstanceCreationEvent WITHIN 5`, same `ProcessTargetPolicy` admission,
-  `.exe` normalization, quote escaping and empty-list rejection as the other
-  creation queries). It is **off by default**, has its own toggle on the
-  Auto-Optimize page next to the exit-restore switch, and its lifecycle reuses
-  the WMI-01 transactional replacement and WMI-02 completeness dispatch without
-  touching the other three subscriptions; startup and post-import
-  reconciliation plus scenario-profile switches cover it through the same
-  paths, uninstall now precisely removes and re-verifies all four, and
-  snapshots capture / restore it on the existing ownership rules. The callback
-  is the minimal write per game launch: the game plan is activated only when it
-  exists (fixed GUID) and is not already active — a missing plan is a
-  `Skipped` (plan creation stays the power-plan switch's job), an
-  already-active scheme writes nothing (the exit-restore's just-recorded
-  previous scheme is never overwritten, so the two callbacks converge as
-  "restore only when all exited, activate on any launch"), and the previous
-  scheme is recorded with best-effort persistence before activation (a record
-  failure degrades to a warning and still activates — exit-restore then falls
-  back to the built-in "Balanced" plan). Enumeration / active-scheme query
-  failures write nothing; an activation failure is logged and recorded and the
-  next launch event retries — a failed activation never blocks the game. The
-  Worker command shares the CFG-01 gate, maps "skipped = nothing to do" to exit
-  code `0` and failed checks / writes to `1`, and appends one callback-wide
-  (`target` empty, PID 0) row to `optimize-events.jsonl` rendered as
-  "游戏启动激活 / 已激活" on the events page; the status page gains a row for
-  the new subscription and the diagnostics report covers it (the exit-restore
-  subscription stays outside the status page and the diagnostics /
-  health-repair scope as previously recorded). Covered by 44 net new cases
-  (Core 29 / App 6 / Worker 9); deterministic suite 1196 passed + 10 skipped →
-  1240 passed + 10 skipped.
 - **Automatic baseline snapshot before the first system write (engineering
   review FEAT-14)**: the first time any system write happens — subscription
   creation, an IFEO write, game power-plan creation, or one-click optimize —
@@ -96,6 +63,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "fresh install → one-click → baseline exists and dry-run verifies" is
   deferred to the next VM batch (open-risk item 47). Full deterministic gate:
   1356 passed + 11 skipped.
+
+- **Diagnostics report export and prefilled feedback issue (engineering review
+  FEAT-17)**: the Tools page diagnostics card gains two buttons next to
+  “Copy report” — “Save to file” and “Open feedback page” — enabled only after
+  a report has been generated. “Save to file” opens the same
+  elevated-permission file save picker as the config export (suggested name
+  `diagnostics-<timestamp>.txt`) and writes through a new Core use case
+  (`DiagnosticsReportExporter`) in UTF-8 without BOM — the same encoding as the
+  logs and the config export — so the file is exactly the text shown on the
+  page, masking state included; canceling the picker or a failed write
+  produces no file and an honest message (the exclusive operation template
+  folds the failure into the page info bar, and an unwritable target path
+  means no partial file). “Open feedback page” builds a GitHub new-issue URL
+  with a version-stamped title and the current report as the body
+  (`DiagnosticsFeedbackLink`, a pure function) and opens it in the default
+  browser — the tool itself sends nothing; the user reviews and submits in the
+  browser, and the prefill follows the page's masking toggle. Because
+  percent-encoded CJK reports quickly exceed browser URL limits, the body is
+  proportionally shrunk until the link stays under a 6,000-character cap, with
+  a marker pointing to “Save to file” for the full text. Nine new App tests:
+  exported content equals the page text byte-for-byte with a no-BOM
+  assertion, masking follows the toggle without re-querying, cancel/blank
+  paths and a no-report state write nothing, a missing target directory folds
+  into a message with zero writes, a busy rejection writes nothing, and the
+  link builder round-trips title/body, truncates oversized bodies inside the
+  cap, and still yields an openable link for an empty report; the XAML
+  accessibility contract pins the two new automation IDs. Alongside the
+  coverage gate run, `scripts/coverage.ps1` no longer runs its tests with
+  `--no-build`: the solution-level build lands in the non-x64 output path
+  (the `Directory.Build.props` x64 remap only takes effect at project level),
+  so on a clean workspace — and therefore on a fresh CI runner — the test step
+  could not find the test assemblies; each suite now builds itself and
+  collection uses that same output. The interactive browser-jump check rides
+  the open-risk item 8 / 36 batch.
+
 - **Local game discovery with one-click add (engineering review FEAT-16)**: the
   game-priority page gains a “扫描本机游戏” (scan local games) action that
   read-only probes installed games and offers a checkbox dialog — scan and
@@ -135,39 +137,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   VALORANT) put the actual main executables at the top of the candidate list.
   End-to-end on an isolated VM with seeded fake install info and manual dialog
   verification remain deferred (open-risk item 46 / item 8).
-- **Diagnostics report export and prefilled feedback issue (engineering review
-  FEAT-17)**: the Tools page diagnostics card gains two buttons next to
-  “Copy report” — “Save to file” and “Open feedback page” — enabled only after
-  a report has been generated. “Save to file” opens the same
-  elevated-permission file save picker as the config export (suggested name
-  `diagnostics-<timestamp>.txt`) and writes through a new Core use case
-  (`DiagnosticsReportExporter`) in UTF-8 without BOM — the same encoding as the
-  logs and the config export — so the file is exactly the text shown on the
-  page, masking state included; canceling the picker or a failed write
-  produces no file and an honest message (the exclusive operation template
-  folds the failure into the page info bar, and an unwritable target path
-  means no partial file). “Open feedback page” builds a GitHub new-issue URL
-  with a version-stamped title and the current report as the body
-  (`DiagnosticsFeedbackLink`, a pure function) and opens it in the default
-  browser — the tool itself sends nothing; the user reviews and submits in the
-  browser, and the prefill follows the page's masking toggle. Because
-  percent-encoded CJK reports quickly exceed browser URL limits, the body is
-  proportionally shrunk until the link stays under a 6,000-character cap, with
-  a marker pointing to “Save to file” for the full text. Nine new App tests:
-  exported content equals the page text byte-for-byte with a no-BOM
-  assertion, masking follows the toggle without re-querying, cancel/blank
-  paths and a no-report state write nothing, a missing target directory folds
-  into a message with zero writes, a busy rejection writes nothing, and the
-  link builder round-trips title/body, truncates oversized bodies inside the
-  cap, and still yields an openable link for an empty report; the XAML
-  accessibility contract pins the two new automation IDs. Alongside the
-  coverage gate run, `scripts/coverage.ps1` no longer runs its tests with
-  `--no-build`: the solution-level build lands in the non-x64 output path
-  (the `Directory.Build.props` x64 remap only takes effect at project level),
-  so on a clean workspace — and therefore on a fresh CI runner — the test step
-  could not find the test assemblies; each suite now builds itself and
-  collection uses that same output. The interactive browser-jump check rides
-  the open-risk item 8 / 36 batch.
+
+- **Automatic power-plan activation when configured games launch (engineering
+  review FEAT-13)**: a fourth, independent WMI permanent subscription
+  (`GameProcessLaunched` / `GameLaunchPowerPlanConsumer`, callback
+  `activate-power-plan`) watches process **creation** for the configured games
+  (`__InstanceCreationEvent WITHIN 5`, same `ProcessTargetPolicy` admission,
+  `.exe` normalization, quote escaping and empty-list rejection as the other
+  creation queries). It is **off by default**, has its own toggle on the
+  Auto-Optimize page next to the exit-restore switch, and its lifecycle reuses
+  the WMI-01 transactional replacement and WMI-02 completeness dispatch without
+  touching the other three subscriptions; startup and post-import
+  reconciliation plus scenario-profile switches cover it through the same
+  paths, uninstall now precisely removes and re-verifies all four, and
+  snapshots capture / restore it on the existing ownership rules. The callback
+  is the minimal write per game launch: the game plan is activated only when it
+  exists (fixed GUID) and is not already active — a missing plan is a
+  `Skipped` (plan creation stays the power-plan switch's job), an
+  already-active scheme writes nothing (the exit-restore's just-recorded
+  previous scheme is never overwritten, so the two callbacks converge as
+  "restore only when all exited, activate on any launch"), and the previous
+  scheme is recorded with best-effort persistence before activation (a record
+  failure degrades to a warning and still activates — exit-restore then falls
+  back to the built-in "Balanced" plan). Enumeration / active-scheme query
+  failures write nothing; an activation failure is logged and recorded and the
+  next launch event retries — a failed activation never blocks the game. The
+  Worker command shares the CFG-01 gate, maps "skipped = nothing to do" to exit
+  code `0` and failed checks / writes to `1`, and appends one callback-wide
+  (`target` empty, PID 0) row to `optimize-events.jsonl` rendered as
+  "游戏启动激活 / 已激活" on the events page; the status page gains a row for
+  the new subscription and the diagnostics report covers it (the exit-restore
+  subscription stays outside the status page and the diagnostics /
+  health-repair scope as previously recorded). Covered by 44 net new cases
+  (Core 29 / App 6 / Worker 9); deterministic suite 1196 passed + 10 skipped →
+  1240 passed + 10 skipped.
+
 - **Interactive UI smoke: dialog paths, dark theme, no-clip probes and a CI
   channel (engineering review UI-03)**: the FlaUI / UIA3 suite in
   `tests/GameOptimizer.UiSmoke` now also drives the read-only dialog interaction
@@ -201,6 +205,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   four-scenario run on this machine: **382 + 342 + 383 + 344 = 1451 checks,
   0 failures**; non-100% DPI remains deferred on an appropriate machine
   (open-risk item 8).
+
 - **Security static analysis and dependency-update automation (engineering review
   CI-03)**: a new `.github/workflows/codeql.yml` runs CodeQL over the C# sources
   (manual build mode with an explicit `dotnet build GameOptimizer.slnx -c Release`)
@@ -218,6 +223,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first week of Dependabot PR behavior are not yet observable from this
   machine (local commits are ahead of the remote) — registered as open-risk
   item 45.
+
 - **Code coverage measurement and ratchet gate (engineering review TEST-05)**:
   `coverlet.collector` (central package management, `PrivateAssets=all`) is now
   referenced by the four deterministic test projects, so
@@ -240,6 +246,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   assertions are unchanged. Blind spots (App page code-behind and XAML-generated
   code, gated Windows branches, branch-rate jitter across runs) are registered as
   open-risk item 44.
+
 - **GUI state snapshot and rollback center (engineering review FEAT-12)**: the
   Tools page now has a snapshot card that creates, lists, inspects and verifies
   snapshots, previews a restore with `DryRun`, and only applies it after an
@@ -260,6 +267,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   automatically before one-click / import / profile switch. The interactive
   full-path UI run and the isolated-VM restore / ACL evidence remain open
   (open-risk items 43 and 29).
+
 - **Interactive UI automation smoke and accessibility contract tests (engineering
   review UI-02)**: a separate, elevated FlaUI / UI Automation suite
   (`tests/GameOptimizer.UiSmoke`, launched by `pwsh scripts/ui-smoke.ps1`) drives
@@ -277,6 +285,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   per-row accessible names for the priority and repair lists. Screen-reader
   narration, non-100% display DPI, dialog flows, dark theme and human visual
   design review remain manual.
+
 - **Scenario profiles for one-click game / daily switching (engineering review
   FEAT-11)**: the Auto-optimize page can now save the current configuration as a
   named profile — the game / anti-cheat list plus the four switches (anti-cheat
@@ -298,6 +307,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   succeeded. Profiles are capped (20), named (≤ 32 characters, no duplicate
   names), never switched on a timer, and a corrupt / unreadable `profiles.json`
   pauses switching instead of being treated as an empty catalog.
+
 - **Read-only update checker on the About page (engineering review FEAT-10)**:
   a manual "check for updates" button and an opt-in (default off) once-per-process
   startup check compare the running version with the highest `vX.Y.Z` tag in the
@@ -313,6 +323,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   app setting under `HKLM\SOFTWARE\GameOptimizer\UpdateCheck` (removed by the
   uninstaller's existing whole-key delete); a failed save reverts the toggle with
   a message.
+
 - **Session view for the optimization-event log (engineering review FEAT-09)**:
   the read-only Events page now groups the tail of
   `logs\optimize-events.jsonl` into approximate "one game launch" session cards
@@ -326,6 +337,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ("about 2 minutes", rule version) and never parses Chinese messages, infers a
   game-end, or writes anything — no new system-write surface, no backfill of
   history beyond the read tail.
+
 - **Automatic power-plan restore when configured games exit (engineering review
   FEAT-08)**: a third, independent WMI permanent subscription
   (`GameProcessExited` / `GameExitPowerPlanRestoreConsumer`, callback
@@ -689,6 +701,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Documentation consistency pass after the 2026-11-07 round closed**: with all
+  twelve round tasks completed and the plan skeleton archived, the round-status
+  bookkeeping that had been frozen at the FEAT-13 commit was refreshed
+  (`docs/README.md`, the task-archive index table, and the round INDEX header),
+  and the FEAT-13 / FEAT-15 count drift was swept from the user-facing docs —
+  the Auto-Optimize page has five switches (README and the user guide, which
+  previously contradicted itself), the status page has four system-state cards,
+  the diagnostics report covers the launch-activation subscription, the
+  uninstall registry-key list includes the affinity-policy preference, and the
+  troubleshooting WMI sample now lists all four filter / consumer names;
+  `profiles.json` is described as carrying five switch fields
+  (data-and-migrations). The testing doc's gated-integration count was
+  reconciled with dev-spec (10 → 11: the FEAT-16 real-machine scan smoke), its
+  "three subscriptions / three callbacks" wording was updated to the
+  four-subscription reality, its DPI row no longer claims dark theme and dialog
+  paths are both automated and manual, and an acceptance-matrix row now points
+  the FEAT-13..17 features at their task records and open-risk items. dev-spec
+  gained the 2026-11-07 round rows in the decision index (VM-02 / TEST-05 /
+  CI-03 / ERR-04 / UI-03 / DOC-04 / FEAT-13..17), its SYS-01 row notes the
+  FEAT-15 re-review, the powercfg 22-vs-24 figures carry their temporal
+  context, the coverage table notes the latest measured values (Core 92.61% /
+  Worker 85.53%, baseline deliberately un-refreshed), and its links to
+  AGENTS.md sections removed by DOC-04 were re-pointed at existing sections.
+  The 2026-10-07 VM acceptance record's finding ③ carries a closure annotation
+  (fixed by INS-01), the test-baseline history gained the missing FEAT-14
+  entry plus a note explaining the parallel FEAT-13/16/17 branch counts, and
+  the Added section of this changelog was re-sorted newest-first. The remaining
+  AGENTS.md ↔ specialized-doc duplication is deliberately left for a future
+  round; the deferral and its re-trigger criteria are recorded in the dev-spec
+  decision index. Docs-only.
 - **Three silent exception swallows that disabled their traceability channels
   (engineering review ERR-04)**: the full audit of all 153 `catch (Exception)`
   sites across 49 source files classified every site (124 fully compliant,
@@ -2367,3 +2409,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Read-Host` prompt when the League of Legends install path is not found. (P1)
 - Refactor P1: logging works again (`optimizer.log` + rotation) after the log constants
   were lost in the `core/` split. (P1)
+
+[unreleased]: https://github.com/vdavidyang/GameOptimizer/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/vdavidyang/GameOptimizer/releases/tag/v1.0.0
