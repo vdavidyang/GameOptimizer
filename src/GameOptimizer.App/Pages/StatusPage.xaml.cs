@@ -35,4 +35,8 @@ public sealed partial class StatusPage : Page
             ViewModel.RefreshCommand.Execute(null);
         };
     }
+
+    /// <summary>FEAT-15：亲和性策略下拉的用户选择转发（程序化回填在 ViewModel 内有守卫，不触发写回）。</summary>
+    private void OnAffinityPolicySelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        ViewModel.ApplyAffinityPolicySelection(AffinityPolicySelector.SelectedIndex);
 }

@@ -462,6 +462,9 @@ public partial class App : Application
         services.AddSingleton<IReleaseFeed, GitHubReleaseFeed>();
         services.AddSingleton<UpdateCheckService>();
         services.AddSingleton<IUpdateCheckPreferences, RegistryUpdateCheckPreferences>();
+        // FEAT-15：亲和性策略偏好（HKLM\SOFTWARE\GameOptimizer\AffinityPolicy，默认现行冻结规则）。
+        // 只影响即时优化的掩码选择逻辑，不参与 IFEO / WMI / 电源计划等系统调度写入。
+        services.AddSingleton<IAffinityPolicyPreferences, RegistryAffinityPolicyPreferences>();
         // P5 页面与 ViewModel（页面单例：页面状态在导航间保留；系统访问全部经 Core 用例）。
         services.AddSingleton<StatusViewModel>();
         services.AddSingleton<AutoOptimizeViewModel>();

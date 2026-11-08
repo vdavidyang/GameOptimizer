@@ -469,6 +469,27 @@ public sealed class AutoOptimizeViewModelTests
         Assert.Equal("反作弊进程：已优化 1 项", vm.LastMessage);
     }
 
+    /// <summary>
+    /// FEAT-15：请求了混合架构感知策略但拓扑不满足时，立即优化的消息必须带上回退说明（如实提示，不静默）。
+    /// </summary>
+    [Fact]
+    public async Task OptimizeAntiCheatNow_HybridPolicyFallback_MessageCarriesNote()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.AffinityPolicyPreferences.Policy = AffinityPolicy.HybridAware;
+        // 生产适配器把查询异常折算为 Failed 拓扑（不外抛），按同一形态注入。
+        harness.Hardware.OnTopology = () => ProcessorTopology.Failed("拓扑被拒绝");
+        var process = new FakeProcessController.FakeProcess(42, "sguard") { AffinityMask = 0xFF };
+        harness.Processes.Processes.Add(process);
+
+        await vm.OptimizeAntiCheatNowCommand.ExecuteAsync(null);
+
+        Assert.StartsWith("已请求混合架构感知策略，但处理器拓扑查询失败（拓扑被拒绝），已回退现行冻结规则。", vm.LastMessage);
+        // 回退后按现行规则写末核掩码（8 核 → 0x80）。
+        Assert.Equal(0x80, process.AffinityMask);
+    }
+
     [Fact]
     public async Task OptimizeAntiCheatNow_UnsupportedEnvironment_NoSystemTouch()
     {

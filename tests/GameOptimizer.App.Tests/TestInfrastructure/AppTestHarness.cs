@@ -72,6 +72,7 @@ internal sealed class AppTestHarness
     public StateSnapshotLibraryService SnapshotLibrary { get; }
     public FakeReleaseFeed ReleaseFeed { get; } = new();
     public FakeUpdateCheckPreferences UpdateCheckPreferences { get; } = new();
+    public FakeAffinityPolicyPreferences AffinityPolicyPreferences { get; } = new();
     public UpdateCheckService Updates { get; }
     public GameDiscoveryService Discovery { get; }
     public UiBusyTracker Tracker { get; } = new();
@@ -104,8 +105,9 @@ internal sealed class AppTestHarness
         GameExitSubscriptions = new GameExitSubscriptionService(WmiManager, Baseline);
         GameLaunchSubscriptions = new GameLaunchSubscriptionService(WmiManager, Baseline);
         PowerPlans = new PowerPlanService(PowerPlanAdapter, PowerPlanStateStore, Baseline);
-        RuntimeOptimization = new RuntimeOptimizationService(Processes, SystemInformation);
-        GameAffinity = new GameAffinityService(Processes);
+        // FEAT-15：亲和性策略端口与拓扑探针接入两个即时优化服务（对齐组合根的注入形态）。
+        RuntimeOptimization = new RuntimeOptimizationService(Processes, SystemInformation, AffinityPolicyPreferences, Hardware);
+        GameAffinity = new GameAffinityService(Processes, AffinityPolicyPreferences, Hardware);
         OneClick = new OneClickOptimizationService(AntiCheatSubscriptions, GameAffinitySubscriptions, Priorities, PowerPlans, RuntimeOptimization, Baseline);
         AffinityRefresher = new GameAffinitySubscriptionRefresher(WmiManager, Baseline);
         AntiCheatRefresher = new AntiCheatSubscriptionRefresher(WmiManager, Baseline);
@@ -151,7 +153,7 @@ internal sealed class AppTestHarness
     }
 
     public StatusViewModel CreateStatusViewModel() =>
-        new(StatusService, NullLogger<StatusViewModel>.Instance);
+        new(StatusService, AffinityPolicyPreferences, NullLogger<StatusViewModel>.Instance);
 
     public AutoOptimizeViewModel CreateAutoOptimizeViewModel() =>
         new(StatusService, SettingsService, AntiCheatSubscriptions, GameAffinitySubscriptions, GameExitSubscriptions,

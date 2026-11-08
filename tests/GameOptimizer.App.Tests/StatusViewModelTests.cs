@@ -12,7 +12,7 @@ namespace GameOptimizer.App.Tests;
 /// <summary>
 /// 状态页读取回归（TEST-02 / PWR-04）：六张状态卡（反作弊订阅 / 相关性订阅 / 启动激活订阅 /
 /// 电源计划 / 供电状态 / 处理器拓扑）的分档文本、游戏列表与设置来源汇总、查询失败的隔离呈现，
-/// 以及刷新命令的忙碌门控。
+/// 刷新命令的忙碌门控，以及亲和性策略卡的可选用性折算与偏好保存（FEAT-15）。
 /// </summary>
 public sealed class StatusViewModelTests
 {
@@ -303,7 +303,7 @@ public sealed class StatusViewModelTests
     [Fact]
     public async Task Refresh_StatusServiceThrows_AllItemsErrorAndBusyReleased()
     {
-        var vm = new StatusViewModel(new ThrowingStatusService(), NullLogger<StatusViewModel>.Instance);
+        var vm = new StatusViewModel(new ThrowingStatusService(), new FakeAffinityPolicyPreferences(), NullLogger<StatusViewModel>.Instance);
 
         await vm.RefreshCommand.ExecuteAsync(null);
 
@@ -343,5 +343,121 @@ public sealed class StatusViewModelTests
     private sealed class ThrowingStatusService : IOptimizerStatusService
     {
         public OptimizerStatus GetStatus(StatusRequest request) => throw new InvalidOperationException("boom");
+    }
+
+    // ---- 亲和性策略卡（FEAT-15）：可选用性折算、偏好回填、保存与失败回退 ----
+
+    /// <summary>合成混合拓扑：8 性能核 + 4 能效核，单处理器组（与 Intel 酷睿 Ultra 形态一致）。</summary>
+    private static ProcessorTopology HybridTopology() => new()
+    {
+        LogicalProcessorCount = 20,
+        PhysicalCoreCount = 12,
+        EfficiencyClasses = [0, 1],
+        PerformanceCoreCount = 8,
+        EfficiencyCoreCount = 4,
+        ProcessorGroupCount = 1,
+        MaxProcessorsPerGroup = 64,
+        CurrentProcessAffinityMask = 0xFFFFF,
+        CurrentAffinityKnown = true,
+        PerformanceCoreGroupMask = 0xFFFF,
+        EfficiencyCoreGroupMask = 0xF0000,
+    };
+
+    [Fact]
+    public async Task Refresh_HybridTopology_PolicySelectableAndBackfilledWithoutWrite()
+    {
+        var harness = new AppTestHarness();
+        harness.Hardware.Topology = HybridTopology();
+        harness.AffinityPolicyPreferences.Policy = AffinityPolicy.HybridAware;
+        var vm = harness.CreateStatusViewModel();
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.True(vm.AffinityPolicyApplicable);
+        Assert.True(vm.AffinityPolicyEnabled);
+        Assert.Contains("可选用", vm.AffinityPolicyStateText);
+        // 已存偏好原样回填（程序化回填不注册为用户编辑 → 零写回）。
+        Assert.Equal(1, vm.SelectedAffinityPolicyIndex);
+        Assert.Equal(0, harness.AffinityPolicyPreferences.SaveCalls);
+    }
+
+    [Fact]
+    public async Task Refresh_NonHybridTopology_PolicyNotApplicable()
+    {
+        var harness = new AppTestHarness();
+        harness.AffinityPolicyPreferences.Policy = AffinityPolicy.HybridAware;
+        var vm = harness.CreateStatusViewModel();
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        // 默认假拓扑为非混合架构：即使已存偏好是混合策略，也如实显示不适用且不可选。
+        Assert.False(vm.AffinityPolicyApplicable);
+        Assert.False(vm.AffinityPolicyEnabled);
+        Assert.Contains("不适用", vm.AffinityPolicyStateText);
+        Assert.Contains("非混合架构", vm.AffinityPolicyStateText);
+    }
+
+    [Fact]
+    public async Task Refresh_TopologyQueryFailed_PolicyNotApplicableWithReason()
+    {
+        var harness = new AppTestHarness();
+        harness.Hardware.OnTopology = () => throw new InvalidOperationException("拓扑被拒绝");
+        var vm = harness.CreateStatusViewModel();
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.False(vm.AffinityPolicyApplicable);
+        Assert.Contains("不适用（拓扑查询失败）", vm.AffinityPolicyStateText);
+    }
+
+    [Fact]
+    public async Task SelectPolicy_UserChoice_PersistsPreference()
+    {
+        var harness = new AppTestHarness();
+        harness.Hardware.Topology = HybridTopology();
+        var vm = harness.CreateStatusViewModel();
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        vm.ApplyAffinityPolicySelection(1);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "亲和性策略保存收敛");
+
+        Assert.Equal(1, harness.AffinityPolicyPreferences.SaveCalls);
+        Assert.Equal(AffinityPolicy.HybridAware, harness.AffinityPolicyPreferences.Saved.Single());
+        Assert.Equal(1, vm.SelectedAffinityPolicyIndex);
+        Assert.Contains("已选择混合架构感知策略", vm.AffinityPolicyNoteText);
+    }
+
+    [Fact]
+    public async Task SelectPolicy_SaveFailure_RevertsSelectionAndExplains()
+    {
+        var harness = new AppTestHarness();
+        harness.Hardware.Topology = HybridTopology();
+        harness.AffinityPolicyPreferences.ThrowOnSave = true;
+        var vm = harness.CreateStatusViewModel();
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        vm.ApplyAffinityPolicySelection(1);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "亲和性策略保存失败收敛");
+
+        Assert.Equal(1, harness.AffinityPolicyPreferences.SaveCalls);
+        Assert.Empty(harness.AffinityPolicyPreferences.Saved);
+        // 保存失败回退选择并如实提示；偏好未落盘。
+        Assert.Equal(0, vm.SelectedAffinityPolicyIndex);
+        Assert.Contains("保存失败", vm.AffinityPolicyNoteText);
+        Assert.Contains("已恢复为原选择", vm.AffinityPolicyNoteText);
+    }
+
+    [Fact]
+    public async Task SelectPolicy_NotApplicable_NoWrite()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateStatusViewModel();
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        vm.ApplyAffinityPolicySelection(1);
+        await Task.CompletedTask;
+
+        Assert.Equal(0, harness.AffinityPolicyPreferences.SaveCalls);
+        Assert.Equal(0, vm.SelectedAffinityPolicyIndex);
     }
 }

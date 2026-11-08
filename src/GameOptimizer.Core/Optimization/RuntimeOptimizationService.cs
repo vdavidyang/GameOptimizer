@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Status;
 
 namespace GameOptimizer.Core.Optimization;
 
@@ -10,11 +11,15 @@ public sealed record ProcessOptimizationResult(string Target, int ProcessId, Ope
 /// <summary>
 /// 即时进程优化结果：环境不支持时 <see cref="EnvironmentSupported"/>=false 且不触碰任何进程；
 /// 否则逐进程给出结局。<see cref="AppliedCount"/> 沿用旧版实现语义（是否至少成功优化一个进程）。
+/// <see cref="AppliedPolicy"/> / <see cref="PolicyNote"/>（FEAT-15）携带亲和性策略的实际生效情况：
+/// 请求混合架构感知策略但拓扑不满足回退现行规则时，<see cref="PolicyNote"/> 说明回退原因（非空即有需要呈现的说明）。
 /// </summary>
 public sealed record RuntimeOptimizationResult(
     bool EnvironmentSupported,
     string? UnsupportedReason,
-    IReadOnlyList<ProcessOptimizationResult> Items)
+    IReadOnlyList<ProcessOptimizationResult> Items,
+    AffinityPolicy AppliedPolicy = AffinityPolicy.Standard,
+    string? PolicyNote = null)
 {
     public int AppliedCount => Items.Count(i => i.Status == Operations.OperationStatus.Succeeded);
 
@@ -23,10 +28,12 @@ public sealed record RuntimeOptimizationResult(
 
 /// <summary>
 /// 反作弊进程即时优化用例（P3-2，对齐 旧版实现 Optimize-RunningProcess 的系统行为）：
-/// 逐个目标进程设置配置的优先级类，并绑定到最后一个 CPU 核心。
-/// 超过 64 逻辑核心（需处理器组）时保守拒绝并报告：末核掩码由逻辑处理器总数构造
-/// （1L &lt;&lt; (核心数-1)），单个 Int64 无法跨处理器组表达。游戏亲和性只清除现有掩码的
-/// bit 0、不构造掩码，是已定案的例外（见 <see cref="GameAffinityService"/>）。
+/// 逐个目标进程设置配置的优先级类，并按亲和性策略绑定核心 ——
+/// 现行冻结规则（默认）绑定到最后一个核心（掩码由逻辑处理器总数构造，1L &lt;&lt; (核心数-1)），
+/// 超过 64 逻辑核心（需处理器组）时保守拒绝并报告；FEAT-15 的混合架构感知策略（可选）绑定到
+/// 拓扑报告的能效核掩码 —— 只在单处理器组内选核、不按逻辑处理器总数构造掩码，
+/// 拓扑未知 / 非混合 / 多组时由 <see cref="AffinityPolicyResolver"/> 回退现行规则并携带原因。
+/// 游戏亲和性只清除现有掩码的 bit 0、不构造掩码，是已定案的例外（见 <see cref="GameAffinityService"/>）。
 /// 进程退出 / 权限拒绝按进程捕获并如实报告；未运行的进程记为跳过；
 /// 进程枚举失败记为 <see cref="Operations.OperationStatus.EnumerationFailed"/>（不是"未找到"，ERR-01）。
 /// </summary>
@@ -37,25 +44,40 @@ public sealed class RuntimeOptimizationService
 
     private readonly IProcessController _processes;
     private readonly ISystemInformation _systemInformation;
+    private readonly IAffinityPolicyPreferences? _affinityPolicy;
+    private readonly ISystemHardwareInspector? _hardware;
 
-    public RuntimeOptimizationService(IProcessController processes, ISystemInformation systemInformation)
+    public RuntimeOptimizationService(
+        IProcessController processes,
+        ISystemInformation systemInformation,
+        IAffinityPolicyPreferences? affinityPolicy = null,
+        ISystemHardwareInspector? hardware = null)
     {
         _processes = processes;
         _systemInformation = systemInformation;
+        _affinityPolicy = affinityPolicy;
+        _hardware = hardware;
     }
 
     public RuntimeOptimizationResult OptimizeAntiCheat(IReadOnlyList<AntiCheatDefinition> targets)
     {
+        // FEAT-15：策略解析每次调用一次（拓扑探针只读一次），全部进程共用同一解析结局。
+        var resolution = ResolvePolicy();
+        var policyNote = DescribeFallback(resolution);
+
         var cpuCount = _systemInformation.GetLogicalProcessorCount();
         if (cpuCount <= 0 || cpuCount > MaxSupportedLogicalProcessors)
         {
             return new RuntimeOptimizationResult(
                 EnvironmentSupported: false,
                 UnsupportedReason: $"当前逻辑核心数为 {cpuCount}（超过 {MaxSupportedLogicalProcessors} 核心需要处理器组支持，暂未支持）。",
-                Items: []);
+                Items: [],
+                resolution.Applied,
+                policyNote);
         }
 
         var lastCoreMask = 1L << (cpuCount - 1);
+        var hybridMasks = resolution.Applied == AffinityPolicy.HybridAware;
         var items = new List<ProcessOptimizationResult>();
 
         foreach (var target in targets)
@@ -92,10 +114,20 @@ public sealed class RuntimeOptimizationService
                 try
                 {
                     _processes.SetPriority(process.Id, ToProcessPriorityClass(target.Priority));
-                    _processes.SetAffinityMask(process.Id, lastCoreMask);
-                    items.Add(new ProcessOptimizationResult(
-                        target.Name, process.Id, Operations.OperationStatus.Succeeded,
-                        $"优先级={PriorityNames.AntiCheat(target.Priority)}，CPU 相关性：最后一个核心"));
+                    if (hybridMasks)
+                    {
+                        _processes.SetAffinityMask(process.Id, resolution.EfficiencyCoreMask);
+                        items.Add(new ProcessOptimizationResult(
+                            target.Name, process.Id, Operations.OperationStatus.Succeeded,
+                            $"优先级={PriorityNames.AntiCheat(target.Priority)}，CPU 相关性：能效核（混合架构感知策略）"));
+                    }
+                    else
+                    {
+                        _processes.SetAffinityMask(process.Id, lastCoreMask);
+                        items.Add(new ProcessOptimizationResult(
+                            target.Name, process.Id, Operations.OperationStatus.Succeeded,
+                            $"优先级={PriorityNames.AntiCheat(target.Priority)}，CPU 相关性：最后一个核心"));
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -104,8 +136,20 @@ public sealed class RuntimeOptimizationService
             }
         }
 
-        return new RuntimeOptimizationResult(EnvironmentSupported: true, UnsupportedReason: null, items);
+        return new RuntimeOptimizationResult(EnvironmentSupported: true, UnsupportedReason: null, items, resolution.Applied, policyNote);
     }
+
+    /// <summary>读取偏好并解析实际策略：未接偏好端口 / 偏好为默认时零拓扑查询，行为与 FEAT-15 之前逐字节一致。</summary>
+    private AffinityPolicyResolution ResolvePolicy() =>
+        _affinityPolicy?.GetPolicy() == AffinityPolicy.HybridAware
+            ? AffinityPolicyResolver.Resolve(AffinityPolicy.HybridAware, _hardware?.GetProcessorTopology())
+            : AffinityPolicyResolution.Standard;
+
+    /// <summary>混合策略回退的说明（请求了混合策略但拓扑不满足时非空，呈现与留痕共用）。</summary>
+    internal static string? DescribeFallback(AffinityPolicyResolution resolution) =>
+        resolution.Applied == AffinityPolicy.HybridAware || resolution.FallbackReason is null
+            ? null
+            : $"已请求混合架构感知策略，但{resolution.FallbackReason}，已回退现行冻结规则。";
 
     internal static ProcessPriorityClass ToProcessPriorityClass(AntiCheatPriority priority) => priority switch
     {

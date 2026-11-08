@@ -80,6 +80,16 @@ public sealed record ProcessorTopology
     /// <summary>当前进程相关性是否读取成功；false 时掩码无意义，呈现为未知。</summary>
     public bool CurrentAffinityKnown { get; init; }
 
+    /// <summary>
+    /// 性能核（最低 EfficiencyClass）在第一个处理器组内的逻辑处理器掩码（FEAT-15）。
+    /// 多组机器只累计组 0 的位（混合亲和性策略只在单组内选核，多组整体回退现行规则）；
+    /// 拓扑不完整 / 无核心记录时为 0。
+    /// </summary>
+    public long PerformanceCoreGroupMask { get; init; }
+
+    /// <summary>能效核（高于最低 EfficiencyClass）在第一个处理器组内的逻辑处理器掩码（FEAT-15），口径同上。</summary>
+    public long EfficiencyCoreGroupMask { get; init; }
+
     public static ProcessorTopology Failed(string error) => new()
     {
         QuerySucceeded = false,

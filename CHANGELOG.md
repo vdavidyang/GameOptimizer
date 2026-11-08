@@ -9,6 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Hybrid-architecture affinity policy, P-core binding option (engineering
+  review FEAT-15)**: the status page gains an "affinity policy" selector next
+  to the processor-topology card (default: the frozen rules; optional:
+  hybrid-aware) — selectable only when the topology probe detects a hybrid
+  P/E machine (more than one EfficiencyClass); non-hybrid, unknown or failed
+  topologies show "not applicable". When selected (persisted as
+  `HKLM\SOFTWARE\GameOptimizer\AffinityPolicy\Policy`, removed with the
+  uninstaller's whole-key delete; a missing / unreadable / unknown value folds
+  back to the default), the two runtime optimizations select cores from the
+  topology probe's per-core `GROUP_AFFINITY` facts: games are restricted to
+  `current mask ∩ performance-core mask` (always a strict subset of what the
+  OS granted; an empty intersection skips instead of writing 0) and
+  anti-cheat is set to the efficiency-core mask. Masks are only ever built
+  from **group 0** on single-group machines — multi-group machines fall back
+  to the frozen rules because a 64-bit mask cannot span groups and the
+  process's primary group is unknowable to Core. Every non-applicable
+  condition (topology query failure, incomplete topology, non-hybrid,
+  multi-group, empty class masks) falls back with the reason carried
+  structurally (`RuntimeOptimizationResult.PolicyNote`), surfaced in the
+  immediate-optimization message and logged as a Worker warning; the default
+  path is byte-identical to pre-FEAT-15 behavior and never queries the
+  topology, and the >64-logical-processor conservative refusal is unchanged.
+  The constraint amendment was made through the mandated SYS-01 re-review
+  (see the [FEAT-15 task record](docs/development/review-tasks/2026-11-07/FEAT-15.md));
+  real-hybrid verification rides open-risk item 42. (1385 deterministic tests:
+  Core +16 / Windows +3 / Worker +3 / App +7.)
+
 - **Automatic power-plan activation when configured games launch (engineering
   review FEAT-13)**: a fourth, independent WMI permanent subscription
   (`GameProcessLaunched` / `GameLaunchPowerPlanConsumer`, callback

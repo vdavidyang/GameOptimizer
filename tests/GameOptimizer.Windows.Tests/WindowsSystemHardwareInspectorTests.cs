@@ -68,21 +68,31 @@ public sealed class WindowsSystemHardwareInspectorTests
     [Fact]
     public void ParseProcessorCores_UniformEfficiencyClass_IsNotHybrid()
     {
-        var (coreCount, classes) = WindowsSystemHardwareInspector.ParseProcessorCores(
+        var (coreCount, classes, cores) = WindowsSystemHardwareInspector.ParseProcessorCores(
             BuildBuffer(0, 0, 0, 0, 0, 0, 0, 0));
 
         Assert.Equal(8, coreCount);
         Assert.Equal([0], classes);
+        // FEAT-15：每个核心的组内掩码与所属组一并报告（合成记录的 GroupMask[0].Mask = 0b11）。
+        Assert.Equal(8, cores.Count);
+        Assert.All(cores, core =>
+        {
+            Assert.Equal(0, core.EfficiencyClass);
+            Assert.Equal(0, core.Group);
+            Assert.Equal(3, core.GroupMask);
+        });
     }
 
     [Fact]
     public void ParseProcessorCores_MixedEfficiencyClasses_ExposeHybrid()
     {
-        var (coreCount, classes) = WindowsSystemHardwareInspector.ParseProcessorCores(
+        var (coreCount, classes, cores) = WindowsSystemHardwareInspector.ParseProcessorCores(
             BuildBuffer(0, 0, 1, 1, 1, 1));
 
         Assert.Equal(6, coreCount);
         Assert.Equal([0, 1], classes);
+        Assert.Equal(2, cores.Count(c => c.EfficiencyClass == 0));
+        Assert.Equal(4, cores.Count(c => c.EfficiencyClass == 1));
     }
 
     [Fact]
@@ -93,6 +103,48 @@ public sealed class WindowsSystemHardwareInspectorTests
 
         Assert.Throws<InvalidOperationException>(
             () => WindowsSystemHardwareInspector.ParseProcessorCores(buffer));
+    }
+
+    /// <summary>组 0 内的 P / E 掩码汇总（FEAT-15）：P = 最低 EfficiencyClass，E = 其余类。</summary>
+    [Fact]
+    public void SumCoreGroupMasks_HybridSingleGroup_SplitsByClass()
+    {
+        var cores = new[]
+        {
+            new WindowsSystemHardwareInspector.ProcessorCoreInfo(0, 0, 0b0000_1111),
+            new WindowsSystemHardwareInspector.ProcessorCoreInfo(1, 0, 0b1111_0000),
+        };
+
+        var (performanceMask, efficiencyMask) = WindowsSystemHardwareInspector.SumCoreGroupMasks([0, 1], cores);
+
+        Assert.Equal(0b1111, performanceMask);
+        Assert.Equal(0b1111_0000, efficiencyMask);
+    }
+
+    /// <summary>多组机器只累计组 0 的位：其余组的位绝不并入同一掩码（不构造跨组掩码，SYS-01）。</summary>
+    [Fact]
+    public void SumCoreGroupMasks_MultiGroupEntries_OnlyFirstGroupCounted()
+    {
+        var cores = new[]
+        {
+            new WindowsSystemHardwareInspector.ProcessorCoreInfo(0, 0, 0b0011),
+            new WindowsSystemHardwareInspector.ProcessorCoreInfo(1, 1, 0b1100),
+            new WindowsSystemHardwareInspector.ProcessorCoreInfo(1, 0, 0b0100_0000),
+        };
+
+        var (performanceMask, efficiencyMask) = WindowsSystemHardwareInspector.SumCoreGroupMasks([0, 1], cores);
+
+        Assert.Equal(0b0011, performanceMask);
+        Assert.Equal(0b0100_0000, efficiencyMask);
+    }
+
+    [Fact]
+    public void SumCoreGroupMasks_NoCoreRecords_ReturnsZeroMasks()
+    {
+        var (performanceMask, efficiencyMask) = WindowsSystemHardwareInspector.SumCoreGroupMasks([], []);
+
+        Assert.Equal(0, performanceMask);
+        Assert.Equal(0, efficiencyMask);
     }
 
     /// <summary>按 PROCESSOR_RELATIONSHIP（单组，56 字节）拼出核心记录，再附加一条 NUMA 记录验证跳过。</summary>
