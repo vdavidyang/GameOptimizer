@@ -1,3 +1,5 @@
+using GameOptimizer.Core.Snapshot;
+
 namespace GameOptimizer.Core.Operations;
 
 /// <summary>
@@ -27,6 +29,9 @@ public static class OperationStatusExtensions
 /// <summary>操作条目结果：目标（进程/游戏名等）、结局与说明消息。</summary>
 public sealed record OperationItemResult(string Target, OperationStatus Status, string? Message = null)
 {
+    /// <summary>FEAT-14：条目写入前自动基线快照的结局（未接线基线闸 / 恢复类条目为 null）。</summary>
+    public BaselineSnapshotEnsureResult? Baseline { get; init; }
+
     public static OperationItemResult Success(string target, string? message = null) =>
         new(target, OperationStatus.Succeeded, message);
 
@@ -40,6 +45,9 @@ public sealed record OperationItemResult(string Target, OperationStatus Status, 
 /// <summary>批量操作结果：逐项结果 + 汇总计数（供 UI 统计"成功 X 项 / 失败 Y 项"）。</summary>
 public sealed record BatchOperationResult(IReadOnlyList<OperationItemResult> Items)
 {
+    /// <summary>FEAT-14：本次批量写入前自动基线快照的结局（批量写入前整批只确保一次；恢复类批量为 null）。</summary>
+    public BaselineSnapshotEnsureResult? Baseline { get; init; }
+
     public int SucceededCount => Count(OperationStatus.Succeeded);
 
     /// <summary>失败条目数（ERR-02）：与 <see cref="OperationStatusExtensions.IsFailure"/> 同一口径，枚举失败计入失败。</summary>

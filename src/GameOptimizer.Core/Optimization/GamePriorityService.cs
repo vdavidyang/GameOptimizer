@@ -1,6 +1,7 @@
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Snapshot;
 
 namespace GameOptimizer.Core.Optimization;
 
@@ -11,23 +12,33 @@ namespace GameOptimizer.Core.Optimization;
 public sealed class GamePriorityService
 {
     private readonly IProcessPriorityStore _store;
+    private readonly BaselineSnapshotGuard? _baselineGuard;
 
-    public GamePriorityService(IProcessPriorityStore store) => _store = store;
+    public GamePriorityService(IProcessPriorityStore store, BaselineSnapshotGuard? baselineGuard = null) =>
+        (_store, _baselineGuard) = (store, baselineGuard);
 
     /// <summary>按游戏列表逐项写入 IFEO 优先级（语义对齐 旧版实现 Set-AllGamePriorities）。</summary>
     public BatchOperationResult SetAll(IReadOnlyList<GameDefinition> games)
     {
+        // FEAT-14：整批写入前只确保一次基线快照（单项写入路径各自确保，已存在则零写入）。
+        var baseline = _baselineGuard?.Ensure();
         var items = new List<OperationItemResult>();
         foreach (var game in games)
         {
-            items.Add(SetSingle(game));
+            items.Add(SetPriority(game.Name, game.Process, game.Cpu, game.Io));
         }
 
-        return new BatchOperationResult(items);
+        var batch = new BatchOperationResult(items);
+        return baseline is null ? batch : batch with { Baseline = baseline };
     }
 
-    public OperationItemResult SetSingle(GameDefinition game) =>
-        SetPriority(game.Name, game.Process, game.Cpu, game.Io);
+    public OperationItemResult SetSingle(GameDefinition game)
+    {
+        // FEAT-14：单游戏开关的 IFEO 写入前确保基线快照（与批量写入同一结局结构）。
+        var baseline = _baselineGuard?.Ensure();
+        var item = SetPriority(game.Name, game.Process, game.Cpu, game.Io);
+        return baseline is null ? item : item with { Baseline = baseline };
+    }
 
     /// <summary>自定义进程设置（语义对齐 旧版实现 Set-CustomGamePriority 静默分支：先校验再写入）。</summary>
     public OperationItemResult SetCustom(string processName, CpuPriority cpu, IoPriority io, string? displayName = null)
@@ -38,7 +49,9 @@ public sealed class GamePriorityService
             return OperationItemResult.Failure(processName, "无效输入：进程名不得为空，CPU 优先级须为 1-6，I/O 优先级须为 0-3");
         }
 
-        return SetPriority(probe.Name, probe.Process, probe.Cpu, probe.Io);
+        var baseline = _baselineGuard?.Ensure();
+        var item = SetPriority(probe.Name, probe.Process, probe.Cpu, probe.Io);
+        return baseline is null ? item : item with { Baseline = baseline };
     }
 
     /// <summary>按游戏列表逐项删除并精确恢复（NotOwned 计为跳过，不算失败；对齐 旧版实现 Remove-AllGamePriorities 统计）。</summary>

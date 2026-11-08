@@ -46,21 +46,21 @@ internal static class WmiSubscriptionReconciler
 
             case WmiSubscriptionCompleteness.Partial:
                 var repaired = enable();
-                return repaired.Succeeded
+                return WithBaseline(repaired, repaired.Succeeded
                     ? WmiSubscriptionRefreshResult.Repaired(
                         $"{subject}订阅结构不完整（{state.DescribeParts()}），已按当前配置补齐")
                     : WmiSubscriptionRefreshResult.Fail(
                         $"{subject}订阅结构不完整（{state.DescribeParts()}），补齐失败：{repaired.Error}",
-                        repaired.RestoreOutcome);
+                        repaired.RestoreOutcome));
 
             case WmiSubscriptionCompleteness.Foreign:
                 var rebuilt = enable();
-                return rebuilt.Succeeded
+                return WithBaseline(rebuilt, rebuilt.Succeeded
                     ? WmiSubscriptionRefreshResult.Rebuilt(
                         $"{subject}订阅内容与当前配置不一致，已按当前配置重建")
                     : WmiSubscriptionRefreshResult.Fail(
                         $"{subject}订阅内容与当前配置不一致，重建失败：{rebuilt.Error}",
-                        rebuilt.RestoreOutcome);
+                        rebuilt.RestoreOutcome));
 
             default:
                 // 查询失败由调用方在 Inspect 之后先行返回；这里是防御性兜底，不猜状态也不写系统。
@@ -68,6 +68,13 @@ internal static class WmiSubscriptionReconciler
                     $"无法判定{subject}订阅状态（{state.Error}），未刷新");
         }
     }
+
+    /// <summary>
+    /// FEAT-14：补齐 / 重建属于系统写入，启用路径里触发的基线快照结局随核对结果透传，
+    /// 让启动核对 / 保存后核对 / 导入核对等调用方都能留痕，不必解析文本。
+    /// </summary>
+    private static WmiSubscriptionRefreshResult WithBaseline(WmiSubscriptionEnableResult enable, WmiSubscriptionRefreshResult refresh) =>
+        enable.Baseline is null ? refresh : refresh with { Baseline = enable.Baseline };
 
     /// <summary>目标列表为空：现网有残留对象就禁用（并报告禁用结果），本来就没有对象则零写入。</summary>
     private static WmiSubscriptionRefreshResult DisableForEmptyTargets(

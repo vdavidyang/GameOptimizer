@@ -1,3 +1,5 @@
+using GameOptimizer.Core.Snapshot;
+
 namespace GameOptimizer.Core.Optimization;
 
 /// <summary>
@@ -43,6 +45,11 @@ public sealed record WmiSubscriptionEnableResult(WmiSubscriptionEnableOutcome Ou
 {
     /// <summary>写入失败时旧订阅快照恢复的结构化结局（WMI-04）；非失败或未进入替换阶段为 NotAttempted。</summary>
     public WmiSubscriptionRestoreOutcome RestoreOutcome { get; init; } = WmiSubscriptionRestoreOutcome.NotAttempted;
+
+    /// <summary>
+    /// FEAT-14：本次启用前自动基线快照的结局（空目标列表等零写入路径为 null；未接线基线闸时同样为 null）。
+    /// </summary>
+    public BaselineSnapshotEnsureResult? Baseline { get; init; }
 
     /// <summary>三要素已按请求落地（含幂等零写入）。"应禁用"不算成功：调用的意图是开启。</summary>
     public bool Succeeded => Outcome == WmiSubscriptionEnableOutcome.Enabled;
@@ -90,6 +97,9 @@ public sealed record WmiSubscriptionRefreshResult(WmiSubscriptionRefreshOutcome 
 {
     /// <summary>写入失败时旧订阅快照恢复的结构化结局（WMI-04）；零写入或禁用路径为 NotAttempted。</summary>
     public WmiSubscriptionRestoreOutcome RestoreOutcome { get; init; } = WmiSubscriptionRestoreOutcome.NotAttempted;
+
+    /// <summary>FEAT-14：核对补齐 / 重建前自动基线快照的结局（零写入路径为 null；未接线基线闸时同样为 null）。</summary>
+    public BaselineSnapshotEnsureResult? Baseline { get; init; }
 
     /// <summary>核对过程没有失败（未开启 / 一致 / 修复 / 重建 / 按空列表禁用都算完成）。</summary>
     public bool Succeeded => Outcome != WmiSubscriptionRefreshOutcome.Failed;

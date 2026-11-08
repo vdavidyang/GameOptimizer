@@ -14,7 +14,7 @@ namespace GameOptimizer.Core.Snapshot;
 /// 只有 Ok 内嵌内容；IFEO 分节的进程集合在配置可用时取"配置游戏 ∪ 本工具备份的进程"，
 /// 配置不可用时只取备份进程（内置默认是展示兜底，不代表用户列表，CFG-01）。
 /// </summary>
-internal sealed class StateSnapshotCapture
+public sealed class StateSnapshotCapture
 {
     private readonly IGameSettingsStore _settingsStore;
     private readonly IProcessPriorityStore _ifeo;

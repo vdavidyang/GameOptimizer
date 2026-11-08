@@ -482,4 +482,78 @@ public sealed class StateSnapshotFileStoreTests : IDisposable
         Assert.True(store.Write(MinimalSnapshot(), path).Succeeded);
         File.SetLastWriteTime(path, lastWrite);
     }
+
+    // ---- 基线快照（FEAT-14）：命名、查找与保留豁免 ----
+
+    [Fact]
+    public void BaselinePath_LandsUnderManagedDirectoryWithTimestampName()
+    {
+        var managed = ManagedDirectory(_directory);
+        var store = new StateSnapshotFileStore(managed);
+
+        var path = store.BaselinePath();
+
+        Assert.StartsWith(managed, path, StringComparison.Ordinal);
+        Assert.Matches(@"^state-baseline-\d{8}-\d{6}\.json$", Path.GetFileName(path));
+    }
+
+    [Fact]
+    public void BaselinePath_SameSecondCollision_AppendsNumericSuffix()
+    {
+        var managed = ManagedDirectory(_directory);
+        Directory.CreateDirectory(managed);
+        var store = new StateSnapshotFileStore(managed);
+        File.WriteAllText(Path.Combine(managed, $"state-baseline-{DateTime.Now:yyyyMMdd-HHmmss}.json"), "{}");
+
+        Assert.Matches(@"^state-baseline-\d{8}-\d{6}-2\.json$", Path.GetFileName(store.BaselinePath()));
+    }
+
+    [Fact]
+    public void FindBaselinePath_MissingDirectory_ReturnsNull()
+    {
+        var store = new StateSnapshotFileStore(PathOf("not-created"));
+
+        Assert.Null(store.FindBaselinePath());
+    }
+
+    [Fact]
+    public void FindBaselinePath_ReturnsLatestBaselineOnly()
+    {
+        var managed = ManagedDirectory(_directory);
+        Directory.CreateDirectory(managed);
+        var store = new StateSnapshotFileStore(managed);
+        // 普通快照与基线并存：查找只认 state-baseline- 前缀，普通快照不算基线。
+        File.WriteAllText(Path.Combine(managed, "state-20260101-000000.json"), "{}");
+        File.WriteAllText(Path.Combine(managed, "state-baseline-20260101-000000.json"), "{}");
+        File.WriteAllText(Path.Combine(managed, "state-baseline-20260102-000000.json"), "{}");
+
+        Assert.EndsWith($"state-baseline-20260102-000000.json", store.FindBaselinePath(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Write_ManagedDirectory_RetentionNeverPrunesBaseline()
+    {
+        var managed = ManagedDirectory(_directory);
+        Directory.CreateDirectory(managed);
+        var store = new StateSnapshotFileStore(managed);
+        // 先写基线（最旧的一份），再写满 RetentionCount 份普通快照，随后再写一份触发淘汰。
+        var baseline = store.BaselinePath();
+        Assert.True(store.Write(MinimalSnapshot(), baseline).Succeeded);
+        File.SetLastWriteTime(baseline, new DateTime(2026, 1, 1, 8, 0, 0));
+        for (var index = 0; index < StateSnapshotFileStore.RetentionCount; index++)
+        {
+            var path = Path.Combine(managed, $"state-20260201-00000{index}.json");
+            WriteAt(store, path, new DateTime(2026, 2, 1, 8, index, 0));
+        }
+
+        var newer = Path.Combine(managed, "state-20261101-120000.json");
+        var written = store.Write(MinimalSnapshot(), newer);
+
+        Assert.True(written.Succeeded, written.Error);
+        Assert.Equal([Path.Combine(managed, "state-20260201-000000.json")], written.PrunedPaths ?? []);
+        // 基线不被淘汰：普通快照收敛到 RetentionCount 份，基线始终保留。
+        Assert.True(File.Exists(baseline));
+        Assert.Equal(StateSnapshotFileStore.RetentionCount, Directory.GetFiles(managed, "state-????????-??????.json").Length);
+        Assert.Single(Directory.GetFiles(managed, "state-baseline-*.json"));
+    }
 }

@@ -42,6 +42,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   health-repair scope as previously recorded). Covered by 44 net new cases
   (Core 29 / App 6 / Worker 9); deterministic suite 1196 passed + 10 skipped →
   1240 passed + 10 skipped.
+- **Automatic baseline snapshot before the first system write (engineering
+  review FEAT-14)**: the first time any system write happens — subscription
+  creation, an IFEO write, game power-plan creation, or one-click optimize —
+  the write-path use cases run a thin gate (`BaselineSnapshotGuard.Ensure`)
+  that captures a one-time baseline snapshot
+  (`%ProgramData%\GameOptimizer\snapshots\state-baseline-<timestamp>.json`)
+  recording the machine state **before** this tool changed anything. The gate
+  reuses the FEAT-06 capture pipeline and the frozen snapshot file store (no
+  new write semantics), is a zero-write no-op once a baseline file exists,
+  and its structured outcome (`Created` / `AlreadyPresent` / `Failed`) rides
+  on the existing result objects (`OneClickResult`,
+  `WmiSubscriptionEnableResult` / `RefreshResult`,
+  `PowerPlanOperationResult`, batch / item results). Capture failure is
+  surfaced in the one-click summary and the toggle / game-priority prompt
+  strips ("自动创建基线快照失败（不影响本次操作）…") and never blocks the
+  original operation; startup reconciliation logs the outcome. Baseline
+  snapshots are exempt from the keep-latest-10 retention, appear in the GUI
+  snapshot list like any other snapshot (so they can be verified with a
+  dry-run and restored through the usual preview → confirm flow), and
+  restore / removal paths (IFEO restore, subscription disable, power-plan
+  removal) and zero-write paths (empty target lists, same-name power-plan
+  conflicts) never trigger it. Worker callbacks are deliberately not gated —
+  they only fire once subscriptions exist, which on a fresh install happens
+  after a GUI write (baseline already in place). Isolated-VM acceptance of
+  "fresh install → one-click → baseline exists and dry-run verifies" is
+  deferred to the next VM batch (open-risk item 47). Full deterministic gate:
+  1356 passed + 11 skipped.
 - **Local game discovery with one-click add (engineering review FEAT-16)**: the
   game-priority page gains a “扫描本机游戏” (scan local games) action that
   read-only probes installed games and offers a checkbox dialog — scan and

@@ -1,6 +1,7 @@
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.PowerPlan;
+using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
 
 namespace GameOptimizer.Core.Operations;
@@ -63,6 +64,9 @@ public sealed record OneClickResult(IReadOnlyList<OneClickStepResult> Steps)
     /// 没有可撤销步骤时为 null。
     /// </summary>
     public OneClickRevertPlan? RevertPlan { get; init; }
+
+    /// <summary>FEAT-14：一键步骤开始前自动基线快照的结局（未接线基线闸或开始前已取消时为 null）。</summary>
+    public BaselineSnapshotEnsureResult? Baseline { get; init; }
 }
 
 /// <summary>一键全开的执行输入（游戏与反作弊配置 + 两条订阅各自的 Worker 回调命令）。</summary>
@@ -105,19 +109,22 @@ public sealed class OneClickOptimizationService
     private readonly GamePriorityService _gamePriorities;
     private readonly PowerPlanService _powerPlans;
     private readonly RuntimeOptimizationService _runtimeOptimization;
+    private readonly BaselineSnapshotGuard? _baselineGuard;
 
     public OneClickOptimizationService(
         AntiCheatSubscriptionService antiCheatSubscriptions,
         GameAffinitySubscriptionService gameAffinitySubscriptions,
         GamePriorityService gamePriorities,
         PowerPlanService powerPlans,
-        RuntimeOptimizationService runtimeOptimization)
+        RuntimeOptimizationService runtimeOptimization,
+        BaselineSnapshotGuard? baselineGuard = null)
     {
         _antiCheatSubscriptions = antiCheatSubscriptions;
         _gameAffinitySubscriptions = gameAffinitySubscriptions;
         _gamePriorities = gamePriorities;
         _powerPlans = powerPlans;
         _runtimeOptimization = runtimeOptimization;
+        _baselineGuard = baselineGuard;
     }
 
     /// <summary>
@@ -128,6 +135,9 @@ public sealed class OneClickOptimizationService
     /// </summary>
     public OneClickResult Enable(OneClickRequest request, CancellationToken cancellation = default, IProgress<OneClickStepResult>? progress = null)
     {
+        // FEAT-14：第一个持久步骤之前先确保基线快照（已存在则零写入；创建失败不阻断任何步骤）。
+        // 开始前就已取消的一键不做任何系统写入，也就不需要基线。
+        var baseline = cancellation.IsCancellationRequested ? null : _baselineGuard?.Ensure();
         var steps = new List<OneClickStepResult>();
 
         steps.Add(RunStep(OneClickStepIds.AntiCheatSubscription, StepName(OneClickStepIds.AntiCheatSubscription), cancellation, () =>
@@ -217,6 +227,7 @@ public sealed class OneClickOptimizationService
         {
             // 快照一键当时的游戏列表：撤销不得看到一键之后新增的条目（OC-01）。
             RevertPlan = revertableSteps.Count > 0 ? new OneClickRevertPlan(revertableSteps, request.Games.ToList()) : null,
+            Baseline = baseline,
         };
     }
 

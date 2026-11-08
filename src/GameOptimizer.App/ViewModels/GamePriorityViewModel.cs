@@ -6,6 +6,7 @@ using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
 using Microsoft.Extensions.Logging;
 
@@ -199,11 +200,11 @@ public partial class GamePriorityViewModel : ObservableObject
                 // IFEO-01：覆盖外部写入的值属于"接管"——SetPriority 会先把外部原值记入快照备份，明确告诉用户可恢复。
                 var takeover = item.Ownership == IfeoPriorityOwnership.Foreign;
                 var result = await Task.Run(() => _priorities.SetSingle(item.Definition));
-                LastMessage = result.Status == OperationStatus.Succeeded
+                LastMessage = ViewModelText.WithBaselineNote(result.Status == OperationStatus.Succeeded
                     ? takeover
                         ? $"已接管 {item.DisplayName} 的 IFEO 优先级（外部原值已备份，可随时恢复）"
                         : $"已写入 {item.DisplayName} 的 CPU/I/O 优先级"
-                    : $"写入失败：{item.DisplayName} —— {result.Message}";
+                    : $"写入失败：{item.DisplayName} —— {result.Message}", result.Baseline);
             }
             else
             {
@@ -281,7 +282,8 @@ public partial class GamePriorityViewModel : ObservableObject
             {
                 // WMI-02：修复不完整订阅、按新列表重建、列表清空后禁用订阅都要明确告诉用户（含删除最后一个游戏）。
                 _logger.LogInformation("保存后已调整相关性订阅：{Message}", refresh.Message);
-                LastMessage = $"游戏列表已保存；{refresh.Message}";
+                // FEAT-14：补齐 / 重建属于系统写入，可能顺带触发首次基线快照（或其失败），一并提示。
+                LastMessage = ViewModelText.WithBaselineNote($"游戏列表已保存；{refresh.Message}", refresh.Baseline);
             }
             else
             {
@@ -412,6 +414,12 @@ public partial class GamePriorityViewModel : ObservableObject
             notes.Add(antiCheat.Message!);
         }
 
+        // FEAT-14：核对补齐 / 重建可能顺带触发首次基线快照（或其失败），一并留进提示条。
+        if (BaselineNoteText(antiCheat) is { } antiCheatBaseline)
+        {
+            notes.Add(antiCheatBaseline);
+        }
+
         var affinity = await Task.Run(() => _subscriptionRefresher.RefreshIfEnabled(
             settings.Games,
             WorkerCallbackCommand.Create(_worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity)));
@@ -424,8 +432,19 @@ public partial class GamePriorityViewModel : ObservableObject
             notes.Add(affinity.Message!);
         }
 
+        if (BaselineNoteText(affinity) is { } affinityBaseline)
+        {
+            notes.Add(affinityBaseline);
+        }
+
         return notes.Count == 0 ? summary : $"{summary}；{string.Join("；", notes)}";
     }
+
+    /// <summary>核对路径触发的基线快照说明（FEAT-14）：仅首次创建 / 失败需要提示，返回 null 表示无需加入备注。</summary>
+    private static string? BaselineNoteText(WmiSubscriptionRefreshResult refresh) =>
+        refresh.Baseline is { } baseline && (baseline.Created || baseline.Failed)
+            ? ViewModelText.BaselineNote(baseline)
+            : null;
 
     private static string DescribeBatchOutcome(string prefix, IReadOnlyList<OperationItemResult> items)
     {
@@ -557,9 +576,10 @@ public partial class GamePriorityViewModel : ObservableObject
         {
             var games = Games.Select(g => g.Definition).ToList();
             var batch = await Task.Run(() => _priorities.SetAll(games));
-            LastMessage = batch.HasFailures
+            // FEAT-14：批量写入前可能触发首次基线快照（或其失败），随汇总一并提示。
+            LastMessage = ViewModelText.WithBaselineNote(batch.HasFailures
                 ? $"写入完成：成功 {batch.SucceededCount} 项，失败 {batch.FailedCount} 项（{ViewModelText.FailureDetails(batch.Items)}）"
-                : $"写入完成：成功 {batch.SucceededCount} 项";
+                : $"写入完成：成功 {batch.SucceededCount} 项", batch.Baseline);
             _logger.LogInformation("全部写入完成：{Message}", LastMessage);
             await ReloadCoreAsync();
             return null;
