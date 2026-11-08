@@ -130,7 +130,8 @@ pwsh scripts/build-winui.ps1
 # Repository hygiene gate (same script CI runs)
 pwsh scripts/check-repo-hygiene.ps1
 
-# Docs gate: relative links + #anchors resolve, fences balanced (same script CI runs)
+# Docs gate: relative links + #anchors resolve, fences balanced, stale count
+# phrases in live user docs (same script CI runs)
 pwsh scripts/check-doc-links.ps1
 
 # Interactive UI automation smoke (self-elevates; needs an unattended interactive session).
@@ -167,7 +168,7 @@ GameOptimizer/
 │   ├── GameOptimizer.Worker/      # Headless Session 0 Worker: CommandRouter, exit-code contract, snapshot/selfcheck commands
 │   └── Installer/GameOptimizer.nsi # NSIS installer script (the only distribution form is Setup.exe)
 ├── tests/                         # Core / App / Windows / Worker deterministic suites + UiSmoke (not in the solution)
-├── scripts/                       # build-winui, coverage, check-repo-hygiene, check-doc-links, ui-smoke, vm-acceptance
+├── scripts/                       # build-winui, build-release-checksums, coverage, check-repo-hygiene, check-doc-links, ui-smoke, vm-acceptance
 ├── docs/                          # engineering docs (map: docs/README.md), development/ (review-tasks, open-risks), archive/
 └── .github/                       # workflows: build-release, coverage, ui-smoke, codeql + dependabot.yml
 ```

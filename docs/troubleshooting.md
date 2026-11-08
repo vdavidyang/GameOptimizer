@@ -75,9 +75,9 @@
 ```powershell
 $ns = 'root\subscription'
 Get-CimInstance -Namespace $ns -ClassName __EventFilter |
-    Where-Object Name -in 'SGuardProcessCreated', 'GameProcessCreated', 'GameProcessExited'
+    Where-Object Name -in 'SGuardProcessCreated', 'GameProcessCreated', 'GameProcessExited', 'GameProcessLaunched'
 Get-CimInstance -Namespace $ns -ClassName CommandLineEventConsumer |
-    Where-Object Name -in 'SGuardOptimizerConsumer', 'GameAffinityOptimizerConsumer', 'GameExitPowerPlanRestoreConsumer'
+    Where-Object Name -in 'SGuardOptimizerConsumer', 'GameAffinityOptimizerConsumer', 'GameExitPowerPlanRestoreConsumer', 'GameLaunchPowerPlanConsumer'
 Get-CimInstance -Namespace $ns -ClassName __FilterToConsumerBinding
 ```
 

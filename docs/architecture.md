@@ -178,7 +178,7 @@ sequenceDiagram
 | `GameOptimizer.slnx` | 解决方案：4 个 src 工程 + 4 个测试工程（UiSmoke 不在内） |
 | `scripts/coverage.ps1` | 覆盖率采集 + 分层并集 + ratchet 门禁的一条本地命令（TEST-05；基线与采集口径见 [dev-spec](dev-spec.md#覆盖率基线)） |
 | `scripts/check-repo-hygiene.ps1` | 仓库卫生门禁：扫描 `git ls-files` 中被跟踪的构建产物 / 日志 / 发布目录（镜像 `.gitignore`） |
-| `scripts/check-doc-links.ps1` | 文档门禁：相对链接与 `#锚点` 可解析、代码围栏配平、每文档一个 H1、标题层级不跳级（扫描已跟踪 + 尚未新增的文档） |
+| `scripts/check-doc-links.ps1` | 文档门禁：相对链接与 `#锚点` 可解析、代码围栏配平、每文档一个 H1、标题层级不跳级，并点查 README / 使用指南 / 故障排查的易漂移计数短语（扫描已跟踪 + 尚未新增的文档） |
 | `scripts/ui-smoke.ps1` | 交互式 UI 冒烟启动器（UI-02 / UI-03，自提升）：缺 App / harness 时先构建，运行后还原用户的文本缩放 / 主题 / 高对比度，证据写入被忽略的 `artifacts/ui-smoke/`；`-ExpectDpiPercent` 断言非 100% 缩放会话 |
 | `src/GameOptimizer.App/Assets/AppIcon.ico` | exe 文件图标 + 窗口图标（`AppWindow.SetIcon` 按绝对路径加载；经 `Link` `Content` 项发布到应用根目录） |
 

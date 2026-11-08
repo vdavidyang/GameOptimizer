@@ -10,11 +10,11 @@ GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常
 | App ViewModel 交互回归 | `tests/GameOptimizer.App.Tests` | 引用 WinUI App 工程但不实例化 XAML：内存假件驱动真实 Core 用例装配 ViewModel，确定性锁定状态回填、忙碌门控、订阅开关、一键全开/撤销、游戏编辑校验、优化事件面板的映射 / 排序 / 脱敏 / 只读边界、配置导出 / 导入的门控 / 结果文案 / 导入后订阅重建，以及自检诊断报告的渲染 / 脱敏只重画不重读 / 门控 / 零系统写（不触碰 WMI / 注册表 / powercfg）。csproj 设 `CopyLocalLockFileAssemblies=true`：`UseWinUI=true` 使测试工程保持 Library、包运行时资产默认不复制（testhost 启动即崩），显式开启后复制 |
 | Windows 适配器测试 | `tests/GameOptimizer.Windows.Tests` | 解析、受控文件系统与进程间原语（命名互斥量：跨进程锁 / 单实例，每例独立名字、不触 WMI / 注册表 / powercfg）测试默认运行 |
 | Worker 命令路由测试 | `tests/GameOptimizer.Worker.Tests` | 确定性运行：假 `IWorkerUseCases` 与假 `IOptimizationEventLog` 注入真实 `CommandRouter`，锁定命令 × 关键分支的退出码矩阵（含三个快照命令的参数形态与旗标）与固定命令约定，并锁定回调结局 → 事件字段的折算（不触碰 WMI / 注册表 / powercfg / 真实进程）；另含 `SelfCheckReportLogger` 的直接渲染用例（注入结构化诊断报告断言日志行，MAINT-04） |
-| Windows 集成检查 | `tests/GameOptimizer.Windows.Tests` | 检查当前 Windows 环境的测试要求 `GAMEOPTIMIZER_ITEST=1`；未设置时在测试报告中显示为 skipped（`IntegrationFactAttribute` 发现期置 `Skip`，不混入通过数——TEST-04），设置后 10 例真实执行：`SystemIntegrationTests` 8 例是只读冒烟检查，`WmiMigrationIntegrationTests` 2 例含 WMI 写入（自建唯一命名对象并清理）；均不等于完整安装 / 升级验收 |
+| Windows 集成检查 | `tests/GameOptimizer.Windows.Tests` | 检查当前 Windows 环境的测试要求 `GAMEOPTIMIZER_ITEST=1`；未设置时在测试报告中显示为 skipped（`IntegrationFactAttribute` 发现期置 `Skip`，不混入通过数——TEST-04），设置后 11 例真实执行：`SystemIntegrationTests` 9 例是只读冒烟检查（FEAT-16 起含本机游戏安装扫描的真机只读冒烟），`WmiMigrationIntegrationTests` 2 例含 WMI 写入（自建唯一命名对象并清理）；均不等于完整安装 / 升级验收 |
 | 交互式 UI 自动化冒烟 | `tests/GameOptimizer.UiSmoke`（经 `pwsh scripts/ui-smoke.ps1`） | **需无人操作的可交互提升会话，不在解决方案与默认计数中**；CI / VM 触发通道为 `.github/workflows/ui-smoke.yml`（手动 + 每周，交互式 windows runner，不混入确定性门禁）。FlaUI / UIA3 只读驱动真实 App：七页 × 1040×720 / 800×600、200% 文本缩放、深色主题、高对比度，断言导航 / 标题 / 可访问名称 / 键盘焦点 / 关键控件水平边界 / 刷新后开关状态可读 / 忙碌禁用 / 错误 InfoBar、只读对话框路径（编辑 / 预设 / 导出 / 导入取消、快照两阶段门控与 dry-run 预览）与“关键说明文本不得裁切 / 不得被挤成竖排”探测点，截图与结构化节点证据写入被忽略的 `artifacts/ui-smoke/`；不改系统显示缩放（非 100% 会话用 `--expect-dpi-percent` 断言），文本缩放 / 主题 / 高对比度含崩溃标记还原。覆盖范围与未覆盖项见 [UI-03 档案](development/review-tasks/2026-11-07/UI-03.md)；讲述人端到端朗读与人工视觉走查仍属人工 / 后续工作（开放风险条目 8） |
 | 安装与系统行为 | 隔离 Windows 10/11 x64 VM | 更改 WMI、IFEO、电源计划、迁移、ACL 或卸载行为时需要验证 |
 
-设置 `GAMEOPTIMIZER_ITEST=1` 前，先检查集成测试源码，并只在适合的测试机上运行。修改系统状态的验收使用可还原快照的 VM。隔离 VM 批次运行 `dotnet test` 时把确定性用例与 10 例集成检查**分开计数**（报告中的 `skipped` 不混入通过数，未设置环境变量的运行不得记为"集成检查已执行"）。
+设置 `GAMEOPTIMIZER_ITEST=1` 前，先检查集成测试源码，并只在适合的测试机上运行。修改系统状态的验收使用可还原快照的 VM。隔离 VM 批次运行 `dotnet test` 时把确定性用例与 11 例集成检查**分开计数**（报告中的 `skipped` 不混入通过数，未设置环境变量的运行不得记为"集成检查已执行"）。
 
 ## 仓库门禁
 
@@ -30,7 +30,7 @@ dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Rele
 dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
 dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo
 
-# 真实系统集成检查（8 例只读 + 2 例 WMI 写入验证），仅在隔离 VM 运行；
+# 真实系统集成检查（9 例只读 + 2 例 WMI 写入验证），仅在隔离 VM 运行；
 # 未设置环境变量时报告为 skipped，不计入通过数
 $env:GAMEOPTIMIZER_ITEST = '1'
 dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
@@ -56,7 +56,7 @@ pwsh scripts/check-repo-hygiene.ps1
 pwsh scripts/check-doc-links.ps1
 ```
 
-该门禁同时校验页内与跨文件锚点（按 GitHub slug 规则：小写、去标点与 emoji、空格转 `-`）、HTML `id` / `name` 显式锚点、代码围栏配平、每份文档唯一 H1 与标题层级不跳级；`{#id}` 不是 GitHub 锚点语法，会被判为断链。脚本还会扫描尚未 `git add` 的新文档。
+该门禁同时校验页内与跨文件锚点（按 GitHub slug 规则：小写、去标点与 emoji、空格转 `-`）、HTML `id` / `name` 显式锚点、代码围栏配平、每份文档唯一 H1 与标题层级不跳级；`{#id}` 不是 GitHub 锚点语法，会被判为断链。脚本还会扫描尚未 `git add` 的新文档，并对 README / 使用指南 / 故障排查三份用户文档点查易漂移计数短语（如"四个开关 / 三张系统状态卡"）——这三份文档只描述当前形态，出现即失败。
 
 `scripts/build-winui.ps1` 会构建、运行四个测试项目、自包含发布 App 和 Worker 的 `win-x64` 目录，并在未跳过时调用 NSIS。CI 也会执行构建、测试、发布和安装包打包。门禁规则见 [AGENTS.md](../AGENTS.md)，开发流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 
@@ -106,12 +106,12 @@ Windows / App 先只记录：Windows 的门控集成检查默认 skipped、App �
 | 全新安装 | 干净快照安装，接受 UAC，使用默认安装目录并启动 App | 程序位于 `$PROGRAMFILES64`（即 `C:\Program Files\GameOptimizer`）；七个页面正常；ProgramData 路径存在；ACL 为 SYSTEM/Admin 完全控制、Users 只读 / 执行、关闭继承；快捷方式仅指向 App |
 | 旧版升级成功 | 安装旧版；自定义游戏与反作弊列表并启用旧订阅；覆盖安装新版 | `migrate-wmi` 成功；新 Consumer 指向 Worker；旧入口只在成功后删除；分别记录安装器执行后与首次启动后的 Filter.Query / Consumer 命令 / Binding；首次启动后旧配置导入并保留备份；最终 WQL 和配置一致（MIG-01 定案：安装期查询允许暂时基于内置默认，由 App 启动核对收敛）；日志记录冲突 |
 | 旧版升级失败 | 通过受控故障注入让安装期 `migrate-wmi` 失败 | 安装器保留旧脚本、旧订阅和旧快捷方式；日志说明原因；旧版回调目标仍在 |
-| 订阅完整性 | 启用 / 关闭三条订阅，逐条核对修改前后的 filter、consumer、binding | 启用时 filter、consumer、binding 齐全；关闭只删精确属于本工具的对象和引用；其他订阅不变；游戏退出还原开关不改变另外两条 |
+| 订阅完整性 | 启用 / 关闭四条订阅，逐条核对修改前后的 filter、consumer、binding | 启用时 filter、consumer、binding 齐全；关闭只删精确属于本工具的对象和引用；其他订阅不变；每个订阅开关只增删自己的三要素，不改变其余三条 |
 | 反作弊进程回调 | 启用后启动已配置反作弊进程；有条件时覆盖 ≤64 和 >64 逻辑处理器环境 | Worker 日志有逐进程结果；支持环境设置了优先级和末核亲和性；处理器组不支持时明确拒绝且未改进程 |
 | 游戏亲和性回调 | 启用后启动已配置游戏；覆盖核心 0 加其他核心、以及只绑定核心 0 的掩码 | 普通情况只清 bit 0；只绑定核心 0 时说明并跳过；>64 逻辑处理器机器按定案策略（SYS-01）仍只清主组 bit 0，记录实际掩码 |
 | App 控件 | 使用刷新、开关、即时操作、一键执行、取消和撤销 | 开关反映实际查询状态；检测中禁用；结果区分成功 / 跳过 / 失败；撤销只还原本次更改步骤；系统操作期间窗口不被强制关闭 |
-| 优化事件记录（FEAT-01 新增的系统写入面） | 批次 4 触发两条创建事件回调后读 `logs\optimize-events.jsonl`（`batch4-callbacks.ps1` §6b），并在"优化事件"页切页 / 刷新 / 开"隐藏 PID" | 文件由 SYSTEM 回调创建且 ACL 与数据目录同口径（继承 `(OI)`，Users 只读）；每目标一行、字段恰为 `timestamp` / `operation` / `target` / `processId` / `status` 五项且不含中文消息；三条回调命令各写自己的命令名（`restore-power-plan` 为一条 `target` 为空、`processId=0` 的回调整体行）；仅绑核心 0 的进程记为 `Skipped`；面板按约 2 分钟空闲窗口归成会话卡片（会话之间最新在前、卡片内条目最新在前）、PID 可隐藏；把文件改大触发 5 MB 轮转后 `.1` 仍在；面板读不出来的行不会谎报结局 |
-| 配置导出 / 导入（FEAT-03 新增的配置改写面） | 先在"游戏优先级"页导出配置（记下导出路径），再手工改几条游戏优先级，最后用导出文件导入并确认差异预览 | 导出文件与 `games.json` 同格式且为 UTF-8 无 BOM；差异预览列出新增 / 覆盖 / 同名同值 / 无效四类且此时 `games.json` 未变（哈希不变、无 `.bak`）；确认后出现 `games.json.Import-<时间戳>.bak` 且内容 = 覆盖前的原文件；同名条目按导入文件覆盖、导入文件里没有的现有条目保持不变；导入后已开启的三条订阅（反作弊、游戏相关性、游戏退出还原）按新列表收敛（创建订阅可用 `batch3` §5 的 `config-*` 子命令复核，退出还原订阅按 FEAT-08 行复核） |
+| 优化事件记录（FEAT-01 新增的系统写入面） | 批次 4 触发两条创建事件回调后读 `logs\optimize-events.jsonl`（`batch4-callbacks.ps1` §6b），并在"优化事件"页切页 / 刷新 / 开"隐藏 PID" | 文件由 SYSTEM 回调创建且 ACL 与数据目录同口径（继承 `(OI)`，Users 只读）；每目标一行、字段恰为 `timestamp` / `operation` / `target` / `processId` / `status` 五项且不含中文消息；四条回调命令各写自己的命令名（两条电源计划回调 `restore-power-plan` / `activate-power-plan` 各为一条 `target` 为空、`processId=0` 的回调整体行）；仅绑核心 0 的进程记为 `Skipped`；面板按约 2 分钟空闲窗口归成会话卡片（会话之间最新在前、卡片内条目最新在前）、PID 可隐藏；把文件改大触发 5 MB 轮转后 `.1` 仍在；面板读不出来的行不会谎报结局 |
+| 配置导出 / 导入（FEAT-03 新增的配置改写面） | 先在"游戏优先级"页导出配置（记下导出路径），再手工改几条游戏优先级，最后用导出文件导入并确认差异预览 | 导出文件与 `games.json` 同格式且为 UTF-8 无 BOM；差异预览列出新增 / 覆盖 / 同名同值 / 无效四类且此时 `games.json` 未变（哈希不变、无 `.bak`）；确认后出现 `games.json.Import-<时间戳>.bak` 且内容 = 覆盖前的原文件；同名条目按导入文件覆盖、导入文件里没有的现有条目保持不变；导入后已开启的四条订阅（反作弊、游戏相关性、游戏退出还原、游戏启动激活）按新列表收敛（创建订阅可用 `batch3` §5 的 `config-*` 子命令复核，两条电源计划订阅按 FEAT-08 / FEAT-13 行复核） |
 | IFEO 精确还原与所有权（IFEO-01，`batch3` §2） | 记录原 `CpuPriorityClass` / `IoPriority` 的存在、值和类型；另设 `Debugger` 或 `GlobalFlag`；启用再恢复；再覆盖外部值接管（手工预置无备份的值后 `harness ifeo-state` 核对事实字段，`ifeo-set` 接管、`ifeo-remove` 恢复），并改一次配置核对漂移口径 | 只改动 / 还原两个目标值且恢复原类型；无关值保留；无 GameOptimizer 备份的进程报告为未拥有；外部值 `ifeo-state` 显示 `OwnedBackup=False` 且界面为"外部写入"、开关为关；接管后备份记录外部原值与类型，恢复逐字还原并回到外部状态；配置变更后本工具值显示"与当前配置不一致" —— 见 [IFEO-01 任务档案](development/review-tasks/2026-10-24/IFEO-01.md)、[开放风险登记表](development/open-risks.md)条目 24 |
 | 电源计划 | 记录当前方案；重复启用；再关闭；覆盖同名不同 GUID、改名方案、读取活动方案失败、已记录方案消失、单条设置项失败等情况；启用后按 `GamePowerPlanSettings` 矩阵逐项读回 AC / DC 两列（`Win32_PowerSettingDataIndex`），并在笔记本上分别用电池 / 插电观察活动方案行为 | 按固定 GUID 复用单一产品方案（改名方案改名回标准名称）；同名不同 GUID 的方案零写入报冲突、关闭时不删除；rename / setactive 失败时本次复制出的方案被删除（补偿失败打印残留 GUID）；AC 列写入性能优先值、DC 列写入平衡电池默认值，两列同一次应用无条件写入（Windows 按供电状态取值），单项失败逐项警告但方案仍激活（已知部分 AMD 机器拒绝 DC 核心停放写入，错误码 13，属该项警告）；可用时还原原方案；无法读取当前方案时取消删除；每个 `powercfg` 失败都如实报告 —— 见 [PWR-01 任务档案](development/review-tasks/2026-10-24/PWR-01.md)、[PWR-04 任务档案](development/review-tasks/2026-10-31/PWR-04.md)、[开放风险登记表](development/open-risks.md)条目 18 / 42 |
 | 游戏退出自动还原（FEAT-08，隔离 VM） | 开启"游戏退出自动还原电源计划"；记录当前方案 → 启动已配置游戏 → 确认激活游戏方案 → 关闭游戏 → 等退出事件回调；另覆盖崩溃 / 强杀、双开（两个已配置游戏先后退出）、开关关闭时启动游戏、还原时记录缺失 / 方案被删除 | 游戏启动后订阅三要素齐全且回调命令为 `restore-power-plan`；游戏退出后 `worker.log` 有还原记录、活动方案回到启动前方案（记录不可用时为内置“平衡”）；`optimize-events.jsonl` 新增一条 `operation=restore-power-plan`、`target` 为空、`processId=0`、`status=Succeeded` 的回调整体行；崩溃 / 强杀漏触发时保持游戏方案且下次进程启动回调或手动关闭可收敛；双开时先退出一个不还原、全部退出才还原；开关关闭时零订阅、零电源方案写入 —— 见 [FEAT-08 任务档案](development/review-tasks/2026-10-25/FEAT-08.md) |
@@ -120,12 +120,13 @@ Windows / App 先只记录：Windows 的门控集成检查默认 skipped、App �
 | 数据目录 ACL 修复（ACL-01，`batch1` §3.5） | 安装后注入漂移（`icacls` 给数据目录与 `games.json` 加 Everyone 授权）→ 运行 `Worker --version` 触发供应 → 复查 `icacls`；另用标准用户账户尝试写入数据目录与读取配置 / 日志 | 目录与 `games.json` 恢复基线（Everyone 授权消失、SYSTEM / Administrators (OI)(CI)(F) 与 Users (OI)(CI)(RX) 保留、继承关闭）；`worker.log` 记录"已按基线修复"及修复前漂移；标准用户写数据目录被拒绝、读取配置与日志正常；已加固时再次启动零修复（`icacls` 无变化、无修复日志）—— 见 [ACL-01 任务档案](development/review-tasks/2026-10-24/ACL-01.md)、[开放风险登记表](development/open-risks.md)条目 22 |
 | 卸载和用户数据 | 分别选保留与删除 ProgramData 数据两条卸载路径 | 删除二进制前清理系统对象；配置（含 `games.json` / `profiles.json`）、日志（含 `optimize-events.jsonl`）与快照（`snapshots\`）按选择保留 / 删除——事件文件属配置与日志面，卸载用例不逐文件处理；失败出现在安装器信息和 Worker 日志 |
 | 安装 / 升级前的运行中程序门禁（INS-01，`batch7` §2） | App 运行中执行静默覆盖安装；另以交互模式点一次安装 | 静默：安装器请求 App 正常退出（`taskkill` 不带 `/F`）后继续，退出码 `0`，App 已关闭且安装目录完整；等不到退出则以退出码 `3` 中止且不改动任何文件。交互：出现"请关闭后重试"弹窗（`取消` 中止、不改动文件），文案与 `$RunningImage` 指向正确 —— 弹窗属人工核对项 |
-| 卸载清理失败（INS-01，`batch7` §3–§5） | 停 `WinMgmt` 注入清理失败后运行卸载；恢复 WMI 后重试；再以 `/FORCE` 重跑一次 | 失败：卸载器退出码 `1`，**安装文件 / Worker / 卸载注册表项 / 快捷方式全部保留**，`worker.log` 记录失败步骤；WMI 恢复后两条创建事件订阅仍完整（batch7 只启用这两条，退出还原订阅默认关闭、不在该批次内；回调链路未断）。重试：退出码 `0`、目录删除、三条订阅名均确认不存在（含未启用的退出还原）。`/FORCE`：退出码 `0` 且目录删除，日志说明残留订阅的后果 |
+| 卸载清理失败（INS-01，`batch7` §3–§5） | 停 `WinMgmt` 注入清理失败后运行卸载；恢复 WMI 后重试；再以 `/FORCE` 重跑一次 | 失败：卸载器退出码 `1`，**安装文件 / Worker / 卸载注册表项 / 快捷方式全部保留**，`worker.log` 记录失败步骤；WMI 恢复后两条创建事件订阅仍完整（batch7 只启用这两条，退出还原订阅默认关闭、不在该批次内；回调链路未断）。重试：退出码 `0`、目录删除、四条订阅名均确认不存在（含默认关闭的退出还原与启动激活）。`/FORCE`：退出码 `0` 且目录删除，日志说明残留订阅的后果 |
 | 注册表双视图（INS-01，`batch1` §2/§7、`batch7` §2/§5） | 全新安装 → 卸载；另做一次旧版覆盖升级 | 安装后 `InstallDir` 与卸载项在**64 位视图**，32 位视图无本工具键；卸载后两个视图都不留空壳（`HKLM\SOFTWARE\GameOptimizer` 与 `...\Uninstall\GameOptimizer`） |
 | 自检诊断报告内容核对（FEAT-04，真机手工核对，非隔离 VM 验收行） | 在已启用订阅 / 有 IFEO 备份 / 已建电源计划的真实机器上：工具页"生成报告"，另在 Worker 上跑一次 `selfcheck` 对照 `worker.log` 逐节行 | 报告十分节齐全且与机器真实状态一致（系统能力、供电状态与 AC/DC 矩阵摘要、核心拓扑、反作弊 / 游戏亲和性两条创建订阅的三要素与内容归属、IFEO 备份名单与 IFEO 归属、电源计划激活态与同名冲突、Worker 路径、ACL 加固口径、配置来源与计数）；分节查询失败只标注该节；勾选"脱敏"后用户名与绝对路径不再出现在文本中；复制到剪贴板的内容与页面一致；全程未发生任何系统状态变化；游戏退出还原订阅不在报告 / 修复范围，另按 FEAT-08 行核对 |
 | 供电状态与核心拓扑的只读呈现（PWR-04） | 在笔记本上分别用电池 / 插电打开"状态总览"与工具页诊断并刷新；另在混合架构或 >64 逻辑处理器机器上核对同一卡片与 `selfcheck[核心拓扑]` | 供电卡片显示实际状态（交流 / 电池）与电池电量，查询失败显示"未知"而不是交流电；拓扑卡片显示物理 / 逻辑核心数、EfficiencyClass、处理器组与当前进程掩码，CCD 标注未知；混合架构标注"末核绑定与清 bit 0 是否合适待 SYS-01 评审，本轮行为不变"，>64 逻辑处理器标注末核绑定保守拒绝；两处呈现全程零系统写入 —— 见 [PWR-04 任务档案](development/review-tasks/2026-10-31/PWR-04.md)、[开放风险登记表](development/open-risks.md)条目 42 |
-| 并发与生命周期（LIFECYCLE-01，真机时序，不属隔离 VM 行） | ① 双击两次 App；② 启动后立刻关闭窗口；③ 在 App 启动维护进行中运行安装器的 `migrate-wmi`（或 `uninstall`）；④ 让三条回调命令几乎同时触发 | ① 第二个实例提示"已在运行"后退出，`games.json` 无第二次导入痕迹；② 窗口延迟关闭（InfoBar 提示），维护完成后自动关闭，`gui.log` 有"后台维护完成"且订阅三要素齐全；③ `worker.log` 里两个进程的 WMI 操作不交错，最终三要素完整或如实报"等待锁超时"；④ `optimize-events.jsonl` 行数 = 三次回调各自的条目数之和，无半行（面板读不到的行不会出现）；见 [LIFECYCLE-01 任务档案](development/review-tasks/2026-10-24/LIFECYCLE-01.md) 与[开放风险登记表](development/open-risks.md)条目 17 |
-| DPI 和无障碍 | 检查窄窗口、高 DPI、高对比度和至少 200% 文本缩放 | 核心操作仍可见可用；文字不裁切；键盘焦点和屏幕阅读器名称可用；主题资源正确切换。**UI-02 已在 100% DPI 下自动化覆盖**七页 × 1040×720 / 800×600、200% 文本缩放与高对比度（879 项检查，见 [UI-02 档案](development/review-tasks/2026-10-31/UI-02.md)）；非 100% 显示 DPI、讲述人、深色主题、对话框路径与人工视觉走查仍须按本行人工验收（开放风险条目 8） |
+| 并发与生命周期（LIFECYCLE-01，真机时序，不属隔离 VM 行） | ① 双击两次 App；② 启动后立刻关闭窗口；③ 在 App 启动维护进行中运行安装器的 `migrate-wmi`（或 `uninstall`）；④ 让四条回调命令几乎同时触发 | ① 第二个实例提示"已在运行"后退出，`games.json` 无第二次导入痕迹；② 窗口延迟关闭（InfoBar 提示），维护完成后自动关闭，`gui.log` 有"后台维护完成"且订阅三要素齐全；③ `worker.log` 里两个进程的 WMI 操作不交错，最终三要素完整或如实报"等待锁超时"；④ `optimize-events.jsonl` 行数 = 四次回调各自的条目数之和，无半行（面板读不到的行不会出现）；见 [LIFECYCLE-01 任务档案](development/review-tasks/2026-10-24/LIFECYCLE-01.md) 与[开放风险登记表](development/open-risks.md)条目 17 |
+| 2026-11-07 轮功能（FEAT-13 ~ FEAT-17） | 游戏启动自动激活端到端（创建第四条订阅 → 启动已配置游戏 → 激活游戏方案 → 全部退出 → 还原）；"全新安装 → 一键全开"后核对基线快照存在且可 dry-run 核对；混合架构真机核对亲和性策略卡；预置伪安装信息后运行"扫描本机游戏"；诊断报告"保存到文件 / 打开反馈页面"交互点验 | 本机实机取证已随各自任务档案完成（FEAT-13 启动激活 E2E、FEAT-14 只读捕获、FEAT-15 非混合探针、FEAT-16 真实扫描、FEAT-17 门禁 + 浏览器点验）；隔离 VM 端到端与可交互会话点验顺延，见 [任务档案 2026-11-07](development/review-tasks/2026-11-07/INDEX.md) 与[开放风险登记表](development/open-risks.md)条目 35 / 47 / 42 / 46 / 8 |
+| DPI 和无障碍 | 检查窄窗口、高 DPI、高对比度和至少 200% 文本缩放 | 核心操作仍可见可用；文字不裁切；键盘焦点和屏幕阅读器名称可用；主题资源正确切换。**UI-02 / UI-03 已在 100% DPI 下自动化覆盖**七页 × 1040×720 / 800×600、200% 文本缩放、深色主题、高对比度、只读对话框路径与"关键说明文本不得裁切"探测点（UI-02 879 项 + UI-03 四场景 1451 项检查，见 [UI-02 档案](development/review-tasks/2026-10-31/UI-02.md)、[UI-03 档案](development/review-tasks/2026-11-07/UI-03.md)）；非 100% 显示 DPI、讲述人端到端朗读与人工视觉走查仍须按本行人工验收（开放风险条目 8） |
 
 升级场景必须同时检查安装器迁移门控和 App 启动的导入 / 核对路径（MIG-01 定案：安装期迁移是安全门，最终一致性由 App 启动的核对保证）。仅安装器退出码成功，不能证明导入的设置与 WQL 已一致。
 

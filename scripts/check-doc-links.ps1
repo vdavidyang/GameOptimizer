@@ -8,6 +8,16 @@
 #      header, and no blank line splits one table into two. (Prose / ASCII art
 #      lines that merely start with '|' are ignored unless the next line is a
 #      `--- | ---` separator.)
+#   6. the three live user-facing docs (README.md, docs/使用指南.md,
+#      docs/troubleshooting.md) contain none of the known-stale feature-count
+#      phrases (e.g. "四个开关", "三张系统状态卡") — those documents describe
+#      the current UI and carry no historical sections, so any hit is drift.
+#      The list stays deliberately narrow: only phrases that are stale in every
+#      possible context (a bare "三条订阅" is NOT one — it legitimately appears
+#      when a sentence counts a subset, e.g. the status page's three
+#      subscription cards). Historical documents (dev-spec decision rows, task
+#      archives, changelog, archive/) are deliberately NOT scanned: dated
+#      records may legitimately use the counts of their time.
 #
 # Anchors follow GitHub's slug rules: heading text is lowercased, inline Markdown
 # is stripped, characters other than letters / digits / spaces / '-' / '_' are
@@ -24,7 +34,7 @@
 # Exit codes:
 #   0  all links, anchors, code fences, headings, and tables are valid
 #   1  broken link / broken anchor / unbalanced fence / structure or table problem
-#      / not a git working tree
+#      / stale count phrase in a live user-facing doc / not a git working tree
 
 [CmdletBinding()]
 param()
@@ -238,7 +248,28 @@ foreach ($file in $files) {
     }
 }
 
-$failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count + $tableProblems.Count) -gt 0
+# --- pass 4: stale feature-count phrases in the live user-facing docs ---------
+$staleCountFiles = @('README.md', 'docs/使用指南.md', 'docs/troubleshooting.md')
+$staleCountPatterns = @('四个开关', '三张系统状态卡', '三张状态卡', '两条订阅 + 游戏电源计划')
+$staleCounts = [System.Collections.Generic.List[string]]::new()
+foreach ($file in $staleCountFiles) {
+    if ($files -notcontains $file) { continue }
+    $fullPath = Join-Path $repoRoot $file
+    $inFence = $false
+    $lineNo = 0
+    foreach ($line in (Get-Content -LiteralPath $fullPath)) {
+        $lineNo++
+        if ($line -match '^\s*(```|~~~)') { $inFence = -not $inFence; continue }
+        if ($inFence) { continue }
+        foreach ($p in $staleCountPatterns) {
+            if ($line.Contains($p)) {
+                $staleCounts.Add("$file -> 第 $lineNo 行：出现易漂移计数短语「$p」（该文档只描述当前形态，请对照代码核对最新计数）")
+            }
+        }
+    }
+}
+
+$failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count + $tableProblems.Count + $staleCounts.Count) -gt 0
 
 if ($brokenLinks.Count -gt 0) {
     Write-Host 'Broken relative links (fix the target or the link):' -ForegroundColor Red
@@ -259,6 +290,10 @@ if ($structure.Count -gt 0) {
 if ($tableProblems.Count -gt 0) {
     Write-Host 'Markdown table problems:' -ForegroundColor Red
     $tableProblems | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+}
+if ($staleCounts.Count -gt 0) {
+    Write-Host 'Stale feature-count phrases in live user-facing docs:' -ForegroundColor Red
+    $staleCounts | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
 }
 
 if ($failed) {
