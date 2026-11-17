@@ -743,6 +743,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Log rotation now happens inside a cross-process critical section
+  (engineering review LOG-02)**: the shared appender's size check and
+  rotation ran before the append handle was opened, so the rotation was
+  outside the handle-based cross-process serialization — two independent
+  Worker processes (or a callback plus a maintenance command) that hit the
+  5 MB threshold around the same time could both pass the size check and
+  rotate, producing duplicate rotations, overwritten `.1` / `.2`
+  generations or out-of-order sequences in the authoritative unattended
+  troubleshooting record. The whole "size check → rotate → append"
+  sequence is now covered by a dedicated lock file next to the log
+  (`<log>.lock`, exclusive handle, bounded wait ≈ the existing ~500 ms
+  retry budget) — Core keeps zero Windows-specific primitives. A writer
+  that cannot take the lock within the budget fails explicitly and the
+  failure is counted in the existing visible statistics
+  (`[WARN]` receipt + `selfcheck[日志写入]`); it never blocks a callback
+  indefinitely. The lock file is long-lived, never rotated and never
+  deleted, and is a leaf lock (never held together with the SET-03
+  `games.json.lock` or the WMI `Global\GameOptimizer.SystemState` mutex).
+  File names, rotation counts, the 5 MB threshold, the UTF-8 no-BOM
+  encoding and the event-record contract are unchanged. A real
+  three-process rotation race (via a new test-only helper executable that
+  drives the real appender) pins the invariants: every line complete,
+  exactly once, valid generations.
+
 - **Diagnostics-report and settings exports are now atomic (engineering
   review FILE-01)**: both external text exports — the diagnostics report
   save (FEAT-17) and the settings-export file (FEAT-03) — previously wrote

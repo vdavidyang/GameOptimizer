@@ -23,6 +23,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\GameOptimizer.Core\GameOptimizer.Core.csproj" />
+    <!-- LOG-02 多进程轮转竞态测试的子进程载荷（不是测试套件；输出目录提供其 exe）。 -->
+    <ProjectReference Include="..\GameOptimizer.LogRaceHelper\GameOptimizer.LogRaceHelper.csproj" />
   </ItemGroup>
 
 </Project>

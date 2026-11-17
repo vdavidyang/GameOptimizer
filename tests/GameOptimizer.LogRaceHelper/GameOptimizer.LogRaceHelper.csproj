@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    GameOptimizer.LogRaceHelper — LOG-02 多进程日志轮转竞态测试的子进程载荷。
+    不是测试套件、不在解决方案内：由 GameOptimizer.Core.Tests 以 ProjectReference 传递构建，
+    测试从其输出目录启动多个本进程实例，对同一路径并发驱动真实的 ReliableFileAppender。
+    保持最小 —— 只接受四个位置参数，任何解析失败都以非零退出码失败。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>GameOptimizer.LogRaceHelper</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\GameOptimizer.Core\GameOptimizer.Core.csproj" />
+  </ItemGroup>
+
+</Project>
