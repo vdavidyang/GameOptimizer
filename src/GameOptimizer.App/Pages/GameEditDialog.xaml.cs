@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -50,6 +51,7 @@ public sealed partial class GameEditDialog : ContentDialog
         ProcessBox.Text = game.Process;
         CpuBox.SelectedValue = (int)game.Cpu;
         IoBox.SelectedValue = (int)game.Io;
+        InstallRootBox.Text = game.InstallRoot ?? string.Empty;
     }
 
     /// <summary>收集当前输入为领域对象（校验通过后由调用方使用）。</summary>
@@ -59,7 +61,15 @@ public sealed partial class GameEditDialog : ContentDialog
         Process = ProcessBox.Text.Trim(),
         Cpu = (CpuPriority)Convert.ToInt32(CpuBox.SelectedValue),
         Io = (IoPriority)Convert.ToInt32(IoBox.SelectedValue),
+        InstallRoot = NormalizeInstallRoot(InstallRootBox.Text),
     };
+
+    /// <summary>安装目录约束：空白折算为 null（无约束），其余去两端空白（FEAT-18）。</summary>
+    private static string? NormalizeInstallRoot(string text)
+    {
+        var trimmed = text.Trim();
+        return trimmed.Length == 0 ? null : trimmed;
+    }
 
     private async void OnPrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
@@ -83,6 +93,14 @@ public sealed partial class GameEditDialog : ContentDialog
             || !Enum.IsDefined((IoPriority)Convert.ToInt32(IoBox.SelectedValue)))
         {
             ShowError("CPU 优先级须为 1-6，I/O 优先级须为 0-3");
+            args.Cancel = true;
+            return;
+        }
+
+        // FEAT-18：安装目录约束的客户端形态校验（服务端 GameSettingsService 保存入口还有同一套校验）。
+        if (ProcessIdentityPolicy.DescribeRejection(NormalizeInstallRoot(InstallRootBox.Text)) is { } identityError)
+        {
+            ShowError(identityError);
             args.Cancel = true;
             return;
         }

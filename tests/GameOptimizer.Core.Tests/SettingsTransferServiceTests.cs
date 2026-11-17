@@ -106,6 +106,34 @@ public sealed class SettingsTransferServiceTests : IDisposable
     }
 
     [Fact]
+    public void BuildExportContent_StripsInstallRootConstraintsButKeepsEntryCounts()
+    {
+        // FEAT-18 隐私定案：安装目录约束是本机绝对路径，不随导出离开本机；条目本身照常导出。
+        var settings = Sample();
+        settings.Games[0] = new GameDefinition
+        {
+            Name = settings.Games[0].Name,
+            Process = settings.Games[0].Process,
+            Cpu = settings.Games[0].Cpu,
+            Io = settings.Games[0].Io,
+            InstallRoot = @"C:\Games\League",
+        };
+        settings.AntiCheat[0] = new AntiCheatDefinition
+        {
+            Name = settings.AntiCheat[0].Name,
+            Process = settings.AntiCheat[0].Process,
+            Priority = settings.AntiCheat[0].Priority,
+            InstallRoot = @"C:\Games\League",
+        };
+
+        var content = _service.BuildExportContent(settings);
+
+        Assert.DoesNotContain("InstallRoot", content.Text);
+        Assert.Equal(1, content.GamesExported);
+        Assert.Equal(1, content.AntiCheatExported);
+    }
+
+    [Fact]
     public void Export_ThenLoad_RoundTripsThroughTheStoreReader()
     {
         var exported = _service.BuildExportContent(Sample());

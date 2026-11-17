@@ -45,14 +45,17 @@ internal sealed class WorkerUseCases : IWorkerUseCases
                 new WindowsProcessController(),
                 new WindowsSystemInformation(),
                 _affinityPolicy ?? new RegistryAffinityPolicyPreferences(),
-                _hardware ?? new WindowsSystemHardwareInspector())
+                _hardware ?? new WindowsSystemHardwareInspector(),
+                // FEAT-18：条目带安装目录约束时经 QueryFullProcessImageName 核验映像路径。
+                new WindowsProcessIdentityVerifier())
             .OptimizeAntiCheat(targets);
 
     public RuntimeOptimizationResult OptimizeGameAffinity(IReadOnlyList<GameDefinition> games) =>
         new GameAffinityService(
                 new WindowsProcessController(),
                 _affinityPolicy ?? new RegistryAffinityPolicyPreferences(),
-                _hardware ?? new WindowsSystemHardwareInspector())
+                _hardware ?? new WindowsSystemHardwareInspector(),
+                new WindowsProcessIdentityVerifier())
             .OptimizeRunningGames(games);
 
     public GameExitPowerPlanResult RestorePowerPlanOnGameExit(IReadOnlyList<GameDefinition> games) =>

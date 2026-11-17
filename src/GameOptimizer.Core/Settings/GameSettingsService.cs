@@ -32,6 +32,12 @@ public sealed class GameSettingsService
             return SettingsSaveResult.Fail(rejection);
         }
 
+        // FEAT-18：安装目录约束写错等于该条目永远不被优化 —— 保存入口当场拒绝，不写半有效配置。
+        if (ProcessIdentityPolicy.DescribeRejection(game.InstallRoot) is { } identityRejection)
+        {
+            return SettingsSaveResult.Fail(identityRejection);
+        }
+
         return UpdateCurrent(settings =>
         {
             if (HasProcess(settings.Games, game.Process))
@@ -55,6 +61,12 @@ public sealed class GameSettingsService
         if (ProcessTargetPolicy.DescribeRejection(antiCheat.Process) is { } rejection)
         {
             return SettingsSaveResult.Fail(rejection);
+        }
+
+        // FEAT-18：安装目录约束校验与游戏条目同一口径。
+        if (ProcessIdentityPolicy.DescribeRejection(antiCheat.InstallRoot) is { } identityRejection)
+        {
+            return SettingsSaveResult.Fail(identityRejection);
         }
 
         return UpdateCurrent(settings =>
@@ -122,6 +134,12 @@ public sealed class GameSettingsService
             return OperationItemResult.Failure(target, rejection);
         }
 
+        // FEAT-18：批量添加与单项保存同一套身份约束校验。
+        if (ProcessIdentityPolicy.DescribeRejection(game.InstallRoot) is { } identityRejection)
+        {
+            return OperationItemResult.Failure(target, identityRejection);
+        }
+
         if (HasProcess(settings.Games, game.Process))
         {
             return OperationItemResult.Skipped(target, $"已存在相同进程名的游戏条目：{game.Process}");
@@ -145,6 +163,12 @@ public sealed class GameSettingsService
             return OperationItemResult.Failure(target, rejection);
         }
 
+        // FEAT-18：批量添加与单项保存同一套身份约束校验。
+        if (ProcessIdentityPolicy.DescribeRejection(antiCheat.InstallRoot) is { } identityRejection)
+        {
+            return OperationItemResult.Failure(target, identityRejection);
+        }
+
         if (HasProcess(settings.AntiCheat, antiCheat.Process))
         {
             return OperationItemResult.Skipped(target, $"已存在相同进程名的反作弊条目：{antiCheat.Process}");
@@ -165,6 +189,12 @@ public sealed class GameSettingsService
         if (ProcessTargetPolicy.DescribeRejection(updated.Process) is { } rejection)
         {
             return SettingsSaveResult.Fail(rejection);
+        }
+
+        // FEAT-18：安装目录约束与新增同一套校验。
+        if (ProcessIdentityPolicy.DescribeRejection(updated.InstallRoot) is { } identityRejection)
+        {
+            return SettingsSaveResult.Fail(identityRejection);
         }
 
         return UpdateCurrent(settings =>

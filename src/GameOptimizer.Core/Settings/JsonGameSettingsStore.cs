@@ -632,6 +632,12 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             writer.WriteString("Process", game.Process);
             writer.WriteNumber("Cpu", (int)game.Cpu);
             writer.WriteNumber("Io", (int)game.Io);
+            // FEAT-18 可选字段：无约束时不写出（旧文件往返逐字节不变）。
+            if (!string.IsNullOrWhiteSpace(game.InstallRoot))
+            {
+                writer.WriteString("InstallRoot", game.InstallRoot);
+            }
+
             writer.WriteEndObject();
         }
 
@@ -645,6 +651,12 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             writer.WriteString("Name", entry.Name);
             writer.WriteString("Process", entry.Process);
             writer.WriteString("Priority", entry.Priority.ToString());
+            // FEAT-18 可选字段：无约束时不写出（旧文件往返逐字节不变）。
+            if (!string.IsNullOrWhiteSpace(entry.InstallRoot))
+            {
+                writer.WriteString("InstallRoot", entry.InstallRoot);
+            }
+
             writer.WriteEndObject();
         }
 
@@ -688,8 +700,26 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             return null;
         }
 
-        var game = new GameDefinition { Name = name, Process = process, Cpu = cpu.Value, Io = io.Value };
-        return GameSettingsValidator.IsValid(game) ? game : null;
+        // FEAT-18 可选字段：缺失 = 无约束；存在但非法（非绝对路径 / 含非法字符）→ 条目无效（跳过并警告），
+        // 绝不让"约束写错"的条目按进程名静默优化。
+        var (installRoot, installRootValid) = ReadInstallRoot(item);
+        var game = new GameDefinition { Name = name, Process = process, Cpu = cpu.Value, Io = io.Value, InstallRoot = installRoot };
+        return installRootValid && GameSettingsValidator.IsValid(game) ? game : null;
+    }
+
+    /// <summary>
+    /// 读取可选的 InstallRoot 身份约束（FEAT-18）：缺失 / 非字符串 = 无约束（null, true）；
+    /// 字符串且合法 = 约束值（值, true）；字符串但非法 = (null, false) —— 调用方把整个条目视为无效。
+    /// </summary>
+    private static (string? Value, bool Valid) ReadInstallRoot(JsonElement item)
+    {
+        if (!item.TryGetProperty("InstallRoot", out var rootElement) || rootElement.ValueKind != JsonValueKind.String)
+        {
+            return (null, true);
+        }
+
+        var value = rootElement.GetString();
+        return ProcessIdentityPolicy.IsValidInstallRoot(value) ? (value, true) : (null, false);
     }
 
     /// <summary>
@@ -720,8 +750,10 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             return null;
         }
 
-        var entry = new AntiCheatDefinition { Name = name, Process = process, Priority = priority.Value };
-        return GameSettingsValidator.IsValid(entry) ? entry : null;
+        // FEAT-18：InstallRoot 存在但非法 → 条目整体无效（与游戏条目同一口径）。
+        var (installRoot, installRootValid) = ReadInstallRoot(item);
+        var entry = new AntiCheatDefinition { Name = name, Process = process, Priority = priority.Value, InstallRoot = installRoot };
+        return installRootValid && GameSettingsValidator.IsValid(entry) ? entry : null;
     }
 
     /// <summary>

@@ -131,11 +131,28 @@ public sealed class SettingsTransferService
         AtomicTextFileWriter exportWriter) =>
         (_store, _reconciler, _exportWriter) = (store, reconciler, exportWriter);
 
-    /// <summary>按 games.json 格式生成导出内容（不写盘；预览与写入共用此文本）。</summary>
+    /// <summary>按 games.json 格式生成导出内容（不写盘；预览与写入共用此文本）。
+    /// 身份约束字段（FEAT-18 <c>InstallRoot</c>）在导出前剥离 —— 见 <see cref="StripIdentityFields"/>。</summary>
     public SettingsExportContent BuildExportContent(OptimizerSettings settings) => new(
-        JsonGameSettingsStore.Serialize(settings),
+        JsonGameSettingsStore.Serialize(StripIdentityFields(settings)),
         settings.Games.Count,
         settings.AntiCheat.Count);
+
+    /// <summary>
+    /// 导出前的身份约束剥离（FEAT-18 隐私定案）：<c>InstallRoot</c> 是本机绝对路径，而导出文件以
+    /// "可直接分享"为设计目标 —— 约束不随导出离开本机（条目照常导出，导入方得到"仅按进程名匹配"的
+    /// 等价条目）。剥离只影响导出文本，不修改传入的配置；条目计数不受影响。
+    /// </summary>
+    private static OptimizerSettings StripIdentityFields(OptimizerSettings settings) => new()
+    {
+        SchemaVersion = settings.SchemaVersion,
+        Games = settings.Games
+            .Select(game => new GameDefinition { Name = game.Name, Process = game.Process, Cpu = game.Cpu, Io = game.Io })
+            .ToList(),
+        AntiCheat = settings.AntiCheat
+            .Select(entry => new AntiCheatDefinition { Name = entry.Name, Process = entry.Process, Priority = entry.Priority })
+            .ToList(),
+    };
 
     /// <summary>
     /// 把已预览的导出内容写入用户选定路径（UTF-8 无 BOM，非 ASCII 不转义）。
