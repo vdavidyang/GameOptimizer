@@ -743,6 +743,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Game scanner per-item and per-source exception boundaries completed
+  (engineering review SCAN-01)**: the local game scanner's per-manifest
+  `try/catch` covered JSON parsing only — the `Path.Combine` /
+  `Path.GetFullPath` / existence checks ran outside it, so a syntactically
+  valid manifest with an illegal path field (e.g. an embedded NUL) aborted
+  the entire Epic source and every source after it; the same gap let a bad
+  Steam `installdir` abort a whole library scan. Per-manifest path
+  resolution is now folded into the per-item boundary (invalid fields skip
+  exactly that entry), the `Scan()` aggregation isolates each of the five
+  sources — a failing source is reported as a structured source error in
+  the new `GameScanResult` / `GameDiscoveryResult.SourceWarnings` and the
+  other four still return their candidates ("scan failed" is no longer
+  disguised as "not found"; the page summary shows source warnings
+  separately) — and the two `OpenSubKey(...)?.GetValue(...)` registry
+  probes now release their key handles deterministically via `using`
+  (matching the uninstall-registry scanner's existing pattern).
+  Candidate ordering, dedup and admission semantics are unchanged.
+
 - **Log rotation now happens inside a cross-process critical section
   (engineering review LOG-02)**: the shared appender's size check and
   rotation ran before the append handle was opened, so the rotation was

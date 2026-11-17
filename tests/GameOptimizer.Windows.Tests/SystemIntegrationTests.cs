@@ -110,15 +110,15 @@ public sealed class SystemIntegrationTests
     public void GameInstallationScanner_ProbesWithoutThrowing()
     {
         // 只断言五源扫描不抛异常且候选形状合法（本机装了什么游戏不断言）。
-        var candidates = new WindowsGameInstallationScanner().Scan();
-        Assert.All(candidates, candidate =>
+        var scan = new WindowsGameInstallationScanner().Scan();
+        Assert.All(scan.Candidates, candidate =>
         {
             Assert.False(string.IsNullOrWhiteSpace(candidate.Name));
             Assert.False(string.IsNullOrWhiteSpace(candidate.Process));
             Assert.False(string.IsNullOrWhiteSpace(candidate.Source));
         });
-        _output.WriteLine($"game scan candidates: {candidates.Count}");
-        foreach (var candidate in candidates.Take(15))
+        _output.WriteLine($"game scan candidates: {scan.Candidates.Count}，source errors: {scan.SourceErrors.Count}");
+        foreach (var candidate in scan.Candidates.Take(15))
         {
             _output.WriteLine($"  [{candidate.Source}] {candidate.Name} ← {candidate.Process} @ {candidate.InstallLocation}");
         }

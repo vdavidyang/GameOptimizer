@@ -37,6 +37,19 @@ public sealed class GameDiscoveryServiceTests
     }
 
     [Fact]
+    public void Discover_SourceErrorsFromScanner_AreCarriedThroughAsSourceWarnings()
+    {
+        // SCAN-01：来源级失败不吞掉 —— 随折算结果透传，调用方把"来源失败"与"未发现"分开呈现。
+        var scanner = new FakeScanner { SourceErrors = ["Steam 库来源扫描失败：注入的来源级失败"] };
+        var service = new GameDiscoveryService(scanner, new FakeStore(new OptimizerSettings(), SettingsLoadOutcome.Ok));
+
+        var result = service.Discover();
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(["Steam 库来源扫描失败：注入的来源级失败"], result.SourceWarnings);
+    }
+
+    [Fact]
     public void Discover_CandidatesPassThroughWithSourceAndLocation()
     {
         var steam = Candidate("Counter-Strike 2", "cs2.exe", "Steam");
@@ -180,10 +193,12 @@ public sealed class GameDiscoveryServiceTests
 
         public int Calls { get; private set; }
 
-        public IReadOnlyList<GameInstallCandidate> Scan()
+        public List<string> SourceErrors { get; init; } = [];
+
+        public GameScanResult Scan()
         {
             Calls++;
-            return Found;
+            return new GameScanResult(Found, SourceErrors);
         }
     }
 
