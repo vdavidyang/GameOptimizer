@@ -144,10 +144,10 @@ git push
 
 采用 [Semantic Versioning](https://semver.org/)，格式 `MAJOR.MINOR.PATCH`：
 
-|  部分  |   意义   |
+|  部分  |   意义    |
 | :----: | :------: |
 | MAJOR  |  大版本（不兼容变更）  |
 | MINOR  | 新增功能 |
 | PATCH  | Bug修复  |
 
-发布时打 `vX.Y.Z` tag：CI 与 `scripts/build-winui.ps1` 取最新 `v*` tag（去掉 `v` 前缀）作为安装包版本，无 tag 时回退 `1.0.0`。旧版 PowerShell / WPF 时代的 `v2.x` tag 已于 2026-10-24 移除，不代表当前产品线；tag 只为当前 WinUI 3 版本线打。
+发布版本只有一个入口：`scripts/resolve-release-version.ps1`（REL-01）。它只接受 `vX.Y.Z` 三段数字版本（可选 `v` 前缀；预发布后缀、两段 / 四段、前导零、非数字一律在**构建前**失败），tag 构建取 tag 名，CI 手动触发必须显式输入版本。解析出的版本以同一 `-p:Version` 传给 Release 构建与 App / Worker 发布（`AssemblyVersion` / `FileVersion` 随之统一，关于页、更新检查、诊断报告与快照显示的就是它），再以 `/DVERSION` 传给 NSIS；打包后 `scripts/verify-release-version.ps1` 断言 App / Worker / 安装器的版本资源与 Worker `--version` 的标准输出全部一致，不一致不产出 SHA-256 清单、不进入发布。无 tag 的纯本地构建保留 `1.0.0` 默认（CI 手动触发没有该默认），不得用于正式发布。旧版 PowerShell / WPF 时代的 `v2.x` tag 已于 2026-10-24 移除，不代表当前产品线；tag 只为当前 WinUI 3 版本线打。

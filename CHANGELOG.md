@@ -743,6 +743,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Release-tag version now reaches the App / Worker binaries (engineering
+  review REL-01)**: the release pipeline derived the installer version from
+  the `vX.Y.Z` tag only at the NSIS step, while the App / Worker `dotnet
+  publish` ran without any version property — the installer (and its
+  `DisplayVersion` registry value) showed the tag version while the About
+  page, the update check, the diagnostics report, the feedback link and the
+  snapshots kept reporting the SDK default `1.0.0`, so a freshly installed
+  release could still be reported as outdated. The version now has a single
+  entry: `scripts/resolve-release-version.ps1` accepts exactly three numeric
+  segments with an optional leading `v` (prerelease suffixes, two- /
+  four-segment input, leading zeros and junk fail **before the build
+  starts**; the CI manual trigger requires an explicit version input), and
+  the resolved version is passed as the same `-p:Version` to the Release
+  build and both publishes (Core / Windows inherit it through the
+  ProjectReference, so every shipped assembly shares it) and as `/DVERSION`
+  to NSIS — which now also stamps a version resource onto `Setup.exe`
+  (`VIProductVersion`). A packaging-time gate,
+  `scripts/verify-release-version.ps1`, reads the App / Worker / installer
+  version resources and the published Worker's `--version` stdout (the
+  command now emits one machine-readable line; the worker-log line and exit
+  code are unchanged) and fails the release before any checksum or
+  `Setup.exe` attachment when anything disagrees. Plain local builds without
+  a tag keep the explicit `1.0.0` default and must not be used for a
+  release; no new release channel or auto-update path was introduced. Two
+  deterministic tests pin the wiring (Worker + App suites: the four product
+  assemblies must share one version source; Worker `--version` stdout
+  equals the assembly version), and two same-second flaky snapshot-name
+  tests were de-raced test-only (bounded retry to a common second, no
+  product change) after the gate run hit the default-path one.
+
 - **Documentation consistency pass after the 2026-11-07 round closed**: with all
   twelve round tasks completed and the plan skeleton archived, the round-status
   bookkeeping that had been frozen at the FEAT-13 commit was refreshed

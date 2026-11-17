@@ -127,6 +127,33 @@ public sealed class CommandRouterTests
     }
 
     [Fact]
+    public void Run_Version_WritesAssemblyVersionToStdout()
+    {
+        // REL-01：--version 的机器可读出口 —— 发布链一致性断言
+        // （scripts/verify-release-version.ps1）以标准输出比对发布版本，
+        // 该输出读取的正是关于页 / 更新检查 / 诊断报告呈现的程序集版本。
+        var useCases = new FakeWorkerUseCases();
+        var original = Console.Out;
+        using var stdout = new StringWriter();
+        try
+        {
+            Console.SetOut(stdout);
+
+            var exit = Run(useCases, VersionCommand);
+
+            Assert.Equal(WorkerExitCodes.Success, exit);
+            Assert.Equal(
+                typeof(CommandRouter).Assembly.GetName().Version?.ToString(3),
+                stdout.ToString().TrimEnd('\r', '\n'));
+            Assert.Empty(useCases.Calls);
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+    }
+
+    [Fact]
     public void Run_SelfCheck_ProducesReportThroughTheUseCaseSeam()
     {
         // FEAT-04：selfcheck 经 IWorkerUseCases.SelfCheck 取报告并逐节留痕；

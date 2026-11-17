@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Settings;
@@ -370,15 +371,33 @@ public sealed class StateSnapshotFileStoreTests : IDisposable
         Directory.CreateDirectory(managed);
         var store = new StateSnapshotFileStore(managed);
 
-        var first = store.DefaultPath();
-        File.WriteAllText(first, "{}");
-        var second = store.DefaultPath();
-        File.WriteAllText(second, "{}");
-
-        Assert.NotEqual(first, second);
-        Assert.Matches(@"^state-\d{8}-\d{6}-2\.json$", Path.GetFileName(second));
-        Assert.Matches(@"^state-\d{8}-\d{6}-3\.json$", Path.GetFileName(store.DefaultPath()));
+        // DefaultPath 直接取 DateTime.Now（无时钟注入）：秒边界落在三次调用之间时，
+        // 后续调用会合法地返回下一秒的无后缀名——那是跨秒情形，不是本用例钉住的
+        // "同秒文件已存在时追加序号"。以有界重试把三次调用收敛到同一秒（REL-01
+        // 门禁运行中实测命中一次该竞态；按 flaky 政策修复同步条件而不是重跑到绿）。
+        for (var attempt = 1; ; attempt++)
+        {
+            var first = store.DefaultPath();
+            File.WriteAllText(first, "{}");
+            var second = store.DefaultPath();
+            File.WriteAllText(second, "{}");
+            var third = store.DefaultPath();
+            if (Stamp(first) == Stamp(second) && Stamp(second) == Stamp(third))
+            {
+                Assert.NotEqual(first, second);
+                Assert.Matches(@"^state-\d{8}-\d{6}-2\.json$", Path.GetFileName(second));
+                Assert.Matches(@"^state-\d{8}-\d{6}-3\.json$", Path.GetFileName(third));
+                return;
+            }
+            File.Delete(first);
+            File.Delete(second);
+            Assert.True(attempt < 20, $"DefaultPath 连续 20 次跨过秒边界，无法收敛到同一秒：{first} / {second}");
+        }
     }
+
+    /// <summary>提取快照 / 基线文件名中的时间戳段（state- 前缀后的 yyyyMMdd-HHmmss），跨秒判定用。</summary>
+    private static string Stamp(string path) =>
+        Regex.Match(Path.GetFileName(path), @"^state-(?:baseline-)?(\d{8}-\d{6})").Groups[1].Value;
 
     [Fact]
     public void Write_ManagedDirectory_PrunesOldestBeyondRetentionAndReportsPruned()
@@ -503,9 +522,25 @@ public sealed class StateSnapshotFileStoreTests : IDisposable
         var managed = ManagedDirectory(_directory);
         Directory.CreateDirectory(managed);
         var store = new StateSnapshotFileStore(managed);
-        File.WriteAllText(Path.Combine(managed, $"state-baseline-{DateTime.Now:yyyyMMdd-HHmmss}.json"), "{}");
 
-        Assert.Matches(@"^state-baseline-\d{8}-\d{6}-2\.json$", Path.GetFileName(store.BaselinePath()));
+        // 种子文件名与 BaselinePath 内部的 DateTime.Now 各取一次时间：秒边界落在
+        // 两者之间时会合法地返回下一秒的无后缀名——跨秒情形，不是本用例钉住的
+        // "同秒冲突追加序号"。以有界重试把两者收敛到同一秒（与 DefaultPath 的
+        // 同秒用例同一竞态形态与修复方式）。
+        for (var attempt = 1; ; attempt++)
+        {
+            var seed = Path.Combine(managed, $"state-baseline-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+            File.WriteAllText(seed, "{}");
+            var path = store.BaselinePath();
+            if (Path.GetFileName(path) == $"state-baseline-{Stamp(seed)}-2.json")
+            {
+                Assert.StartsWith(managed, path, StringComparison.Ordinal);
+                Assert.Matches(@"^state-baseline-\d{8}-\d{6}-2\.json$", Path.GetFileName(path));
+                return;
+            }
+            File.Delete(seed);
+            Assert.True(attempt < 20, $"BaselinePath 连续 20 次跨过秒边界，无法收敛到同一秒：seed={seed}，path={path}");
+        }
     }
 
     [Fact]

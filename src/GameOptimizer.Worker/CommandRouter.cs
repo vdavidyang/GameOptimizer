@@ -132,6 +132,9 @@ internal sealed class CommandRouter
 
     private int RunVersion()
     {
+        // REL-01：--version 的机器可读出口——发布链一致性断言（scripts/verify-release-version.ps1）
+        // 以标准输出比对发布版本；WinExe 无控制台时写入空流，无害。worker.log 留痕与退出码契约不变。
+        Console.WriteLine(GetVersion());
         _logger.LogInformation("GameOptimizer.Worker 版本 {Version}", GetVersion());
         return WorkerExitCodes.Success;
     }
