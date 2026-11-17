@@ -37,7 +37,9 @@ pwsh scripts/build-winui.ps1                     # 发版流水线：build + tes
 ```
 
 零警告口径：本地命令保持宽松（`Directory.Build.props` 刻意不设 `TreatWarningsAsErrors`，警告只报告不失败），
-CI 的构建步骤单独带 `-warnaserror` 把警告折算为错误并以 `$LASTEXITCODE` 守卫退出——含警告的分支在流水线上变红。
+CI 的构建步骤单独带 `-warnaserror` 把警告折算为错误并以 `$LASTEXITCODE` 守卫退出——含警告的分支在流水线上变红；
+自 CI-04（2026-11-18）起该机控在每次 push / PR 运行（`.github/workflows/quality.yml`：卫生与文档检查始终运行，
+代码变更时执行零警告构建），不再只在 tag 发布流水线生效。
 因此本地迭代时用 `dotnet build` 读警告，提交前按下面的检查清单自行确认清零；`scripts/build-winui.ps1` 只在发版前运行。
 
 ## 集成测试与隔离 VM

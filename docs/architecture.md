@@ -168,6 +168,7 @@ sequenceDiagram
 | `scripts/build-winui.ps1` | Release 构建、测试、发布、可选 NSIS 打包与 SHA-256 校验清单；发布布局为自包含多文件目录（不用 `PublishSingleFile`——单文件布局破坏 WinUI 窗口子类化，报 `DllNotFoundException`），安装器按原样打包发布目录 |
 | `scripts/build-release-checksums.ps1` | 发布产物 SHA-256 校验清单（`SHA256SUMS.txt`）生成，tag Release workflow 与 build-winui.ps1 共用 |
 | `.github/workflows/build-release.yml` | CI 构建与 tag Release 打包（`SHA256SUMS.txt` 随 Release 附件发布） |
+| `.github/workflows/quality.yml` | 常规 push / PR 质量门禁（CI-04）：仓库卫生与文档检查无条件运行，代码变更（`scripts/detect-code-changes.ps1` 分类）时额外执行 Release `-warnaserror` 构建；测试与覆盖率不在其内 |
 | `.github/workflows/coverage.yml` | 覆盖率采集与 ratchet 门禁（强制层 Core / Worker，TEST-05；见 [dev-spec](dev-spec.md#覆盖率基线)） |
 | `.github/workflows/codeql.yml` | CodeQL（csharp）安全静态分析（CI-03）：定时 + PR + push main 触发，手动构建模式显式 `dotnet build`，告警进 Security 标签页分诊、不作 PR 门禁 |
 | `.github/workflows/ui-smoke.yml` | 交互式 UI 冒烟的 CI / VM 触发通道（UI-03）：手动 + 每周定时，交互式 windows runner，不混入默认确定性门禁 |

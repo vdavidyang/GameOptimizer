@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Regular push/PR quality gate (engineering review CI-04)**: a new
+  `.github/workflows/quality.yml` closes the gap where docs-only changes
+  bypassed every gate (`coverage.yml`'s `paths-ignore` covers Markdown /
+  `docs/**` / `LICENSE`) and warnings could merge through regular commits
+  (the `-warnaserror` machine control lived only in the tag-driven release
+  pipeline). The workflow runs the repository-hygiene and
+  docs-link/title/fence checks unconditionally on every push to `main` and
+  every pull request; when the change set touches anything outside those
+  doc-only paths — classified by the new `scripts/detect-code-changes.ps1`
+  (the exact inverse of `coverage.yml`'s `paths-ignore`; undecidable cases —
+  manual dispatch, unreachable base, empty diff — fail safe to "code
+  changed") — it additionally runs the Release `-warnaserror` build with the
+  same command and `$LASTEXITCODE` guard as the release pipeline. The four
+  test suites and coverage stay exclusive to `coverage.yml` (no duplicated
+  test time), and `build-release.yml` remains the tag-time full gate — both
+  are untouched, and the zero-warning policy itself is unchanged (local
+  builds stay permissive, no warning-suppression allowlist). The remote
+  first run is not observable from this machine — registered as open-risk
+  item 48.
+
 - **Hybrid-architecture affinity policy, P-core binding option (engineering
   review FEAT-15)**: the status page gains an "affinity policy" selector next
   to the processor-topology card (default: the frozen rules; optional:
