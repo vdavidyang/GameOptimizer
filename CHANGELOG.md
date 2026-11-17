@@ -9,6 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Optional per-entry process identity constraints (engineering review
+  FEAT-18)**: game and anti-cheat entries in `games.json` gain an optional
+  `InstallRoot` constraint. When set, the two runtime optimizations
+  (anti-cheat priority/affinity callback and game-affinity callback, plus
+  the App's "optimize now") verify each found process's image path through
+  a new Core port (`IProcessIdentityVerifier`, Windows adapter using
+  `QueryFullProcessImageName`) before changing it: only processes whose
+  image lives inside the configured directory (subtrees included, directory
+  boundary aligned, case-insensitive) are optimized; a path that cannot be
+  read (process already exited, access denied) or does not match skips that
+  process with a recorded reason — the gate is fail-closed and never
+  silently degrades to name-only optimization. Entries without a constraint
+  behave byte-for-byte as before (zero extra queries). The constraint value
+  is validated at every save entry (absolute path, explicit invalid
+  character set, 512-character bound; one normalization shared by
+  validation and matching in `ProcessIdentityPolicy`), an invalid
+  constraint in the file makes the whole entry invalid, and the game edit
+  dialog exposes the field with an explicit boundary notice: Windows IFEO
+  applies per image name, so the constraint cannot scope IFEO — it only
+  gates runtime optimization. The same-name publisher / signer verification
+  is deferred as a second-phase candidate per the review plan. For privacy,
+  the settings export strips the constraint (machine-local paths must not
+  travel in shared files); profiles and snapshots keep it unchanged. The
+  `schemaVersion` stays 1 — the field is optional and omitted when unset, so
+  old files round-trip unchanged.
+
 - **Subscription reconciliation after every configuration change
   (engineering review RECON-01)**: saving the game list (add / edit /
   remove), preset & scan batch adds, configuration import and App startup

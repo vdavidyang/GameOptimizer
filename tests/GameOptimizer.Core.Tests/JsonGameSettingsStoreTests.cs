@@ -42,6 +42,73 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void Load_InstallRootConstraint_RoundTripsAndStaysAbsentWhenUnset()
+    {
+        // FEAT-18：可选字段缺省不落盘（旧文件往返逐字节不变）；带约束的条目往返保留约束。
+        var withConstraint = new OptimizerSettings
+        {
+            Games =
+            [
+                new() { Name = "游戏A", Process = "gameA.exe", Cpu = CpuPriority.High, Io = IoPriority.High, InstallRoot = @"C:\Games\A" },
+                new() { Name = "游戏B", Process = "gameB.exe", Cpu = CpuPriority.Normal, Io = IoPriority.Normal },
+            ],
+            AntiCheat =
+            [
+                new() { Name = "反作弊A", Process = "acA", Priority = AntiCheatPriority.Idle, InstallRoot = @"C:\Games\A" },
+            ],
+        };
+        Assert.True(new JsonGameSettingsStore(_filePath).Save(withConstraint).Succeeded);
+        var text = File.ReadAllText(_filePath);
+        // JSON 文本中的反斜杠是转义形态（\\）。
+        Assert.Contains("\"InstallRoot\": \"C:\\\\Games\\\\A\"", text);
+
+        var loaded = new JsonGameSettingsStore(_filePath).Load();
+        var loadedSettings = loaded.Settings;
+        Assert.Equal(@"C:\Games\A", loadedSettings.Games[0].InstallRoot);
+        Assert.Null(loadedSettings.Games[1].InstallRoot);
+        Assert.Equal(@"C:\Games\A", loadedSettings.AntiCheat[0].InstallRoot);
+    }
+
+    [Fact]
+    public void Load_OldFileWithoutInstallRoot_ReadsWithoutWarningsAndNullConstraint()
+    {
+        File.WriteAllText(_filePath, """
+            {
+              "schemaVersion": 1,
+              "games": [ { "Name": "旧游戏", "Process": "old.exe", "Cpu": 3, "Io": 3 } ],
+              "antiCheat": [ { "Name": "旧反作弊", "Process": "oldac", "Priority": "Idle" } ]
+            }
+            """);
+
+        var loaded = new JsonGameSettingsStore(_filePath).Load();
+
+        Assert.Empty(loaded.Warnings);
+        Assert.Null(loaded.Settings.Games[0].InstallRoot);
+        Assert.Null(loaded.Settings.AntiCheat[0].InstallRoot);
+    }
+
+    [Fact]
+    public void Load_InvalidInstallRoot_MakesTheWholeEntryInvalidWithWarning()
+    {
+        // FEAT-18：约束写错的条目不能按进程名静默优化 —— 整条跳过并警告。
+        File.WriteAllText(_filePath, """
+            {
+              "schemaVersion": 1,
+              "games": [
+                { "Name": "坏约束", "Process": "bad.exe", "Cpu": 3, "Io": 3, "InstallRoot": "Games\\MyGame" },
+                { "Name": "好条目", "Process": "good.exe", "Cpu": 3, "Io": 3 }
+              ],
+              "antiCheat": []
+            }
+            """);
+
+        var loaded = new JsonGameSettingsStore(_filePath).Load();
+
+        Assert.Equal(["good.exe"], loaded.Settings.Games.Select(game => game.Process));
+        Assert.Contains(loaded.Warnings, warning => warning.Contains("games 段存在无效条目"));
+    }
+
+    [Fact]
     public void Load_ValidRootObject_ParsesGamesAndAntiCheat()
     {
         File.WriteAllText(_filePath, """

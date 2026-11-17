@@ -367,6 +367,8 @@ public partial class App : Application
             settingsStore,
             sp.GetRequiredService<SubscriptionReconciliationCoordinator>()));
         services.AddSingleton<GamePriorityService>();
+        // FEAT-18：运行时"立即优化"与 Worker 回调同一套身份约束核验（条目带安装目录约束时查映像路径）。
+        services.AddSingleton<IProcessIdentityVerifier, WindowsProcessIdentityVerifier>();
         services.AddSingleton<RuntimeOptimizationService>();
         services.AddSingleton<GameAffinityService>();
         services.AddSingleton<GameAffinitySubscriptionService>();

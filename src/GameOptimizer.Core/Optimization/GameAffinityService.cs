@@ -26,15 +26,18 @@ public sealed class GameAffinityService
     private readonly IProcessController _processes;
     private readonly IAffinityPolicyPreferences? _affinityPolicy;
     private readonly ISystemHardwareInspector? _hardware;
+    private readonly IProcessIdentityVerifier? _identityVerifier;
 
     public GameAffinityService(
         IProcessController processes,
         IAffinityPolicyPreferences? affinityPolicy = null,
-        ISystemHardwareInspector? hardware = null)
+        ISystemHardwareInspector? hardware = null,
+        IProcessIdentityVerifier? identityVerifier = null)
     {
         _processes = processes;
         _affinityPolicy = affinityPolicy;
         _hardware = hardware;
+        _identityVerifier = identityVerifier;
     }
 
     public RuntimeOptimizationResult OptimizeRunningGames(IReadOnlyList<GameDefinition> games)
@@ -78,6 +81,13 @@ public sealed class GameAffinityService
 
             foreach (var process in running)
             {
+                // FEAT-18：条目带安装目录约束时先核验映像路径 —— 不匹配 / 不可读跳过该进程，绝不按名优化。
+                if (!ProcessIdentityGate.AllowsOptimization(
+                        _identityVerifier, game.InstallRoot, process.Id, game.Name, items))
+                {
+                    continue;
+                }
+
                 try
                 {
                     var currentMask = _processes.GetAffinityMask(process.Id);

@@ -142,7 +142,8 @@ sequenceDiagram
 | `src/GameOptimizer.Worker/SelfCheckReportLogger.cs` / `StateSnapshotCommandRunner.cs` | MAINT-04 从 `CommandRouter` 外提：前者把纯结构化 `DiagnosticsReport` 逐分节渲染为日志行（含 PWR-04 的 `selfcheck[供电状态]` / `selfcheck[核心拓扑]`，可直接注入测试），后者承载 FEAT-06 三命令的参数形态、逐项留痕与退出码折算；`export-state` 另把 FEAT-12 保留策略删除的最旧快照与删除失败写入 `worker.log` |
 | `src/GameOptimizer.Worker/WorkerUseCases.cs` | Worker 组合根：逐命令装配 Core 用例与 Windows 适配器 |
 | `src/GameOptimizer.Core/Events/JsonOptimizationEventLog.cs` | 优化事件记录的格式、追加与尾部读取（FEAT-01；`logs\optimize-events.jsonl`）；追加走共享的 `ReliableFileAppender`（LOG-01） |
-| `src/GameOptimizer.Core/Logging/ReliableFileAppender.cs` | 共享的高可靠文件追加单元（LOG-01）：按路径门闩、整批写入（`FileShare.Read`）、轮转与追加同临界区、仅共享 / 锁定冲突的有界重试、失败计数；统一日志（`FileLoggerProvider`）与优化事件记录共用 |
+| `src/GameOptimizer.Core/Logging/ReliableFileAppender.cs` | 共享的高可靠文件追加单元（LOG-01）：按路径门闩、整批写入（`FileShare.Read`）、轮转与追加同临界区、仅共享 / 锁定冲突的有界重试、失败计数；LOG-02 后"大小核查 → 轮转 → 追加"整体在跨进程锁文件临界区内执行（与 SET-03 的 `games.json.lock` 同型，从不与 `SystemState` 嵌套），多进程追加不再因并发轮转丢行；统一日志（`FileLoggerProvider`）与优化事件记录共用 |
+| `src/GameOptimizer.Core/IO/AtomicTextFileWriter.cs` | 外部文本导出的原子写入单元（FILE-01）：诊断报告与配置导出共用——内容先写进程 ID + GUID 唯一同目录临时文件，关闭后才原子替换目标（仅共享 / 锁定冲突有界重试，失败时既有目标逐字节不变、自有临时文件必被清理）；确认覆盖语义与 UTF-8 无 BOM 编码不变 |
 | `src/GameOptimizer.Core/Events/OptimizationEventSessions.cs` | 事件记录的消费侧会话分组（FEAT-09）：纯函数、规则版本化；按空闲窗口切段并在会话内按目标聚类，只对已读尾部生效 |
 | `src/GameOptimizer.App/ViewModels/EventsViewModel.cs` | 优化事件面板：会话卡片映射、会话 / 行排序、PID 脱敏与只读刷新门控 |
 | `src/GameOptimizer.Core/Updates/UpdateCheckService.cs` | 只读更新检查用例（FEAT-10 / NET-01）：异步消费 `IReleaseFeed` 的结构化结果并比较版本，六种结局不抛异常（取消与超时分列）；`ReleaseVersion.TryParseTag` 与适配器共用标签解析口径 |
@@ -153,6 +154,9 @@ sequenceDiagram
 | `src/GameOptimizer.Core/Settings/GamePresetCatalog.cs` | 内置游戏 / 反作弊预设候选（FEAT-02；与 `DefaultSettings` 兜底列表互不为来源，只作为"添加预设"的数据） |
 | `src/GameOptimizer.Core/Settings/SettingsTransferService.cs` | 配置导出 / 导入用例（FEAT-03）：导出用与存储同一写入器序列化后写用户选定路径、导入按进程名合并（写前必备份、备份失败即取消）、写入后按新列表核对四类订阅 |
 | `src/GameOptimizer.Core/Settings/ProcessTargetPolicy.cs` | 关键系统进程与进程名形状的准入门槛（SEC-05）：旧配置导入、全部配置变更入口、订阅目标生成与 IFEO / 运行时写入共用同一判定与拒绝原因；只做进程名准入，不做路径识别或签名校验 |
+| `src/GameOptimizer.Core/Settings/ProcessIdentityPolicy.cs` | 配置条目可选安装目录约束（FEAT-18）的校验与目录边界比对：单点归一化（大小写不敏感、正斜杠归一、尾分隔符剥离、显式非法字符集）同时供保存入口校验 / 拒绝原因与运行时匹配共用；IFEO 按映像名生效的边界在此注释并要求 UI 如实呈现 |
+| `src/GameOptimizer.Core/Optimization/IProcessIdentityVerifier.cs` / `ProcessIdentityGate.cs` | 运行时身份核对端口与其门（FEAT-18）：门在逐进程优化前经端口核对映像路径——约束存在且路径读不到 / 不在约束目录内即跳过并留痕，绝不静默退化为按进程名优化；跳过文案不含路径（路径属机器数据，不得进事件记录） |
+| `src/GameOptimizer.Windows/SystemInterop/WindowsProcessIdentityVerifier.cs` | 映像路径查询适配器（FEAT-18 实现 Core 端口）：`OpenProcess` + `QueryFullProcessImageName`，查询失败折算为结构化失败（错误文本、无路径、不抛出）；P/Invoke 按 SEC-04 硬化（`LibraryImport` + System32 搜索限定） |
 | `src/GameOptimizer.Core/Diagnostics/DiagnosticsService.cs` | 只读诊断聚合用例（FEAT-04）：版本 / 系统能力（含 >64 判定）/ 反作弊与游戏亲和性**两条创建事件订阅**与游戏启动激活订阅（FEAT-13）的三要素与内容归属（FEAT-07：齐全但 WQL / 回调不是当前配置生成的记 `Foreign`；退出还原订阅不在诊断范围）/ IFEO 备份与逐配置进程归属（FEAT-07：Owned / Drift / Foreign / Missing）/ 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源逐节容错编排；Worker `selfcheck` 与 App 生成报告共用，报告为纯结构化模型（呈现文案在 App / Worker 侧） |
 | `src/GameOptimizer.Core/Diagnostics/DiagnosticsReportExporter.cs` / `src/GameOptimizer.App/ViewModels/DiagnosticsFeedbackLink.cs` | 诊断报告一键导出（FEAT-17）：前者把呈现层已渲染（含脱敏状态）的报告文本写入用户自选路径（UTF-8 无 BOM，与日志 / 配置导出同一编码口径；异常上抛由页面独占执行模板折算，取消不进入用例）；后者纯函数构建预填标题 / 正文的 GitHub 新建 Issue 链接（标题带版本、正文编码页面当前报告，超长报告按比例收缩并追加"改用保存到文件"的截断说明，链接长度恒在上限内），工具只启动浏览器、不发任何请求 |
 | `src/GameOptimizer.Windows/IO/DataDirectoryAclInspector.cs` / `DataDirectoryAclBaseline.cs` | 数据目录 ACL 只读检查（FEAT-04）：读 DACL 判定与安装器 `icacls` 同基线的加固口径，ACE 判定为 internal 纯函数（确定性测试对齐 `DataDirectoryProvisioner.CreateHardenedSecurity`）；加固基线（三个主体 + `(OI)(CI)`）由 `DataDirectoryAclBaseline` 单点维护、供应器与检查器共用（ACL-02） |

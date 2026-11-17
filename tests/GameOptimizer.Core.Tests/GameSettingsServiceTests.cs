@@ -32,6 +32,75 @@ public sealed class GameSettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public void AddGame_ValidInstallRoot_PersistsAndRoundTrips()
+    {
+        var save = _service.AddGame(new GameDefinition
+        {
+            Name = "约束游戏",
+            Process = "constrained.exe",
+            Cpu = CpuPriority.Normal,
+            Io = IoPriority.Normal,
+            InstallRoot = @"C:\Games\Constrained",
+        });
+
+        Assert.True(save.Succeeded, save.Error);
+        Assert.Equal(@"C:\Games\Constrained", Assert.Single(_service.Load().Settings.Games, game => game.Process == "constrained.exe").InstallRoot);
+    }
+
+    [Fact]
+    public void AddGame_InvalidInstallRoot_IsRejectedWithoutWriting()
+    {
+        // FEAT-18：约束写错等于该条目永远不被优化 —— 保存入口当场拒绝，不写半有效配置。
+        var save = _service.AddGame(new GameDefinition
+        {
+            Name = "坏约束",
+            Process = "badroot.exe",
+            Cpu = CpuPriority.Normal,
+            Io = IoPriority.Normal,
+            InstallRoot = "Games\\Relative",
+        });
+
+        Assert.False(save.Succeeded);
+        Assert.Contains("绝对路径", save.Error);
+        Assert.False(File.Exists(_filePath));
+    }
+
+    [Fact]
+    public void UpdateGame_InvalidInstallRoot_IsRejected()
+    {
+        Assert.True(_service.AddGame(new GameDefinition { Name = "游戏", Process = "g.exe", Cpu = CpuPriority.Normal, Io = IoPriority.Normal }).Succeeded);
+
+        var save = _service.UpdateGame("g.exe", new GameDefinition
+        {
+            Name = "游戏",
+            Process = "g.exe",
+            Cpu = CpuPriority.Normal,
+            Io = IoPriority.Normal,
+            InstallRoot = @"C:\Games\My*Game",
+        });
+
+        Assert.False(save.Succeeded);
+        Assert.Contains("不合法", save.Error);
+    }
+
+    [Fact]
+    public void AddGamesAndAntiCheats_InvalidInstallRoot_FailsThatItemWithoutBlockingOthers()
+    {
+        var batch = _service.AddGamesAndAntiCheats(
+        [
+            new GameDefinition { Name = "坏", Process = "badroot.exe", Cpu = CpuPriority.Normal, Io = IoPriority.Normal, InstallRoot = @"C:\Games\A*" },
+            new GameDefinition { Name = "好", Process = "goodroot.exe", Cpu = CpuPriority.Normal, Io = IoPriority.Normal, InstallRoot = @"C:\Games\Good" },
+        ],
+        []);
+
+        Assert.Equal(OperationStatus.Failed, batch.Items[0].Status);
+        Assert.Equal(OperationStatus.Succeeded, batch.Items[1].Status);
+        var games = _service.Load().Settings.Games;
+        Assert.Null(games.Find(game => game.Process == "badroot.exe"));
+        Assert.NotNull(games.Find(game => game.Process == "goodroot.exe"));
+    }
+
+    [Fact]
     public void AddGame_ValidEntry_PersistsToFile()
     {
         var save = _service.AddGame(new GameDefinition { Name = "新游戏", Process = "new.exe", Cpu = CpuPriority.Normal, Io = IoPriority.Normal });

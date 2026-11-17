@@ -46,17 +46,20 @@ public sealed class RuntimeOptimizationService
     private readonly ISystemInformation _systemInformation;
     private readonly IAffinityPolicyPreferences? _affinityPolicy;
     private readonly ISystemHardwareInspector? _hardware;
+    private readonly IProcessIdentityVerifier? _identityVerifier;
 
     public RuntimeOptimizationService(
         IProcessController processes,
         ISystemInformation systemInformation,
         IAffinityPolicyPreferences? affinityPolicy = null,
-        ISystemHardwareInspector? hardware = null)
+        ISystemHardwareInspector? hardware = null,
+        IProcessIdentityVerifier? identityVerifier = null)
     {
         _processes = processes;
         _systemInformation = systemInformation;
         _affinityPolicy = affinityPolicy;
         _hardware = hardware;
+        _identityVerifier = identityVerifier;
     }
 
     public RuntimeOptimizationResult OptimizeAntiCheat(IReadOnlyList<AntiCheatDefinition> targets)
@@ -111,6 +114,13 @@ public sealed class RuntimeOptimizationService
 
             foreach (var process in running)
             {
+                // FEAT-18：条目带安装目录约束时先核验映像路径 —— 不匹配 / 不可读跳过该进程，绝不按名优化。
+                if (!ProcessIdentityGate.AllowsOptimization(
+                        _identityVerifier, target.InstallRoot, process.Id, target.Name, items))
+                {
+                    continue;
+                }
+
                 try
                 {
                     _processes.SetPriority(process.Id, ToProcessPriorityClass(target.Priority));
