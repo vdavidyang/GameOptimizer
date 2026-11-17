@@ -219,7 +219,7 @@ pwsh scripts/build-winui.ps1
 
 | 文件 | 作用 |
 | --- | --- |
-| `scripts/build-winui.ps1` | 构建 / 测试 / 发布 / 打包 NSIS（版本取 git tag，无 tag 回退 `1.0.0`） |
+| `scripts/build-winui.ps1` | 构建 / 测试 / 发布 / 打包 NSIS（版本经 `scripts/resolve-release-version.ps1` 校验，只接受 `vX.Y.Z`，非法输入构建前失败；无 tag 回退 `1.0.0`，仅本地开发构建；打包后断言安装器与 App / Worker 版本一致） |
 | `src/Installer/GameOptimizer.nsi` | NSIS 安装脚本：安装到 `$PROGRAMFILES64`（即 `C:\Program Files\GameOptimizer`，旧版覆盖升级沿用原目录）、加固 `%ProgramData%` ACL、运行中程序门禁、双视图注册表清理、升级迁移与卸载清理 |
 | `scripts/check-repo-hygiene.ps1` | 仓库卫生门禁（禁止提交构建产物 / 临时日志） |
 | `tests/GameOptimizer.Core.Tests` | 纯 .NET 单元测试（任何机器可跑） |

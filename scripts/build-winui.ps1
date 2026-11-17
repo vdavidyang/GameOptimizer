@@ -2,15 +2,23 @@
 .SYNOPSIS
   Build, test and package the .NET 10 / WinUI 3 refactor solution (P2+).
 .DESCRIPTION
-  1. dotnet build (Release) - zero warnings/errors expected.
-  2. dotnet test (Core.Tests + App.Tests + Worker.Tests always; Windows.Tests gated by GAMEOPTIMIZER_ITEST=1 internally).
-  3. dotnet publish App + Worker (self-contained, win-x64) into artifacts/publish/.
-  4. Build the NSIS installer (scripts/..\src\Installer\GameOptimizer.nsi) with makensis
-     and write the SHA-256 checksum manifest (SHA256SUMS.txt) next to it.
+  1. Resolve the release version once (REL-01 single entry, scripts/resolve-release-version.ps1).
+  2. dotnet build (Release) - zero warnings/errors expected; -p:Version carries the
+     resolved version into every assembly.
+  3. dotnet test (Core.Tests + App.Tests + Worker.Tests always; Windows.Tests gated by GAMEOPTIMIZER_ITEST=1 internally).
+  4. dotnet publish App + Worker (self-contained, win-x64) with -p:Version, so the
+     assembly / file versions match the installer version.
+  5. Build the NSIS installer (scripts/..\src\Installer\GameOptimizer.nsi) with makensis.
+  6. Verify release-version consistency (scripts/verify-release-version.ps1):
+     App / Worker / installer version resources and the Worker --version output
+     must all report the resolved version, then write the SHA-256 checksum manifest.
   Exit codes: 0 = success, 1 = any step failed.
 #>
 param(
-    # Installer version; defaults to the latest v* git tag, else 1.0.0.
+    # Release version (vX.Y.Z or X.Y.Z); validated by the single version entry and
+    # rejected there before the build starts. Defaults to the newest v* git tag,
+    # else 1.0.0 — plain local development builds. An official release must pass
+    # an explicit version (CI passes the tag name / the manual-dispatch input).
     [string]$Version = "",
     # Skip installer packaging (build + test + publish only).
     [switch]$SkipInstaller
@@ -20,15 +28,16 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $repoRoot
 try {
-    if (-not $Version) {
-        $tag = git describe --tags --abbrev=0 --match "v*" 2>$null
-        if ($LASTEXITCODE -eq 0 -and $tag) { $Version = $tag.TrimStart("v") } else { $Version = "1.0.0" }
-    }
-    Write-Host "==> [1/4] Build (Release, x64)" -ForegroundColor Cyan
-    dotnet build GameOptimizer.slnx -c Release --nologo
+    # REL-01：版本单一入口 —— CI（build-release.yml）与本脚本共用同一解析 / 校验；
+    # 非法输入（预发布后缀 / 两段 / 非数字）在构建前失败，不产出版本不一致的安装包。
+    $resolver = Join-Path $PSScriptRoot "resolve-release-version.ps1"
+    if ($Version) { $Version = & $resolver -Candidate $Version } else { $Version = & $resolver }
+
+    Write-Host "==> [1/5] Build (Release, x64, version $Version)" -ForegroundColor Cyan
+    dotnet build GameOptimizer.slnx -c Release --nologo -p:Version=$Version
     if ($LASTEXITCODE -ne 0) { throw "build failed" }
 
-    Write-Host "==> [2/4] Test" -ForegroundColor Cyan
+    Write-Host "==> [2/5] Test" -ForegroundColor Cyan
     dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo
     if ($LASTEXITCODE -ne 0) { throw "core tests failed" }
     dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo
@@ -38,17 +47,18 @@ try {
     dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo
     if ($LASTEXITCODE -ne 0) { throw "worker tests failed" }
 
-    Write-Host "==> [3/4] Publish (self-contained win-x64)" -ForegroundColor Cyan
-    dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -o artifacts/publish/app --nologo
+    Write-Host "==> [3/5] Publish (self-contained win-x64, version $Version)" -ForegroundColor Cyan
+    dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=$Version -o artifacts/publish/app --nologo
     if ($LASTEXITCODE -ne 0) { throw "app publish failed" }
-    dotnet publish src/GameOptimizer.Worker/GameOptimizer.Worker.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -o artifacts/publish/worker --nologo
+    dotnet publish src/GameOptimizer.Worker/GameOptimizer.Worker.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=$Version -o artifacts/publish/worker --nologo
     if ($LASTEXITCODE -ne 0) { throw "worker publish failed" }
     $appSize = [math]::Round((Get-ChildItem artifacts/publish/app -Recurse | Measure-Object Length -Sum).Sum / 1MB)
     $workerSize = [math]::Round((Get-ChildItem artifacts/publish/worker -Recurse | Measure-Object Length -Sum).Sum / 1MB)
     Write-Host ("    publish sizes: app={0} MB, worker={1} MB" -f $appSize, $workerSize) -ForegroundColor Green
 
+    $verify = Join-Path $PSScriptRoot "verify-release-version.ps1"
     if (-not $SkipInstaller) {
-        Write-Host "==> [4/4] NSIS installer ($Version)" -ForegroundColor Cyan
+        Write-Host "==> [4/5] NSIS installer ($Version)" -ForegroundColor Cyan
         $makensis = "makensis.exe"
         if (-not (Get-Command $makensis -ErrorAction SilentlyContinue)) {
             if (Test-Path "D:\NSIS\makensis.exe") { $makensis = "D:\NSIS\makensis.exe" }
@@ -63,7 +73,23 @@ try {
         Move-Item -Path $setup -Destination $distSetup -Force
         $setupSize = [math]::Round((Get-Item $distSetup).Length / 1MB)
         Write-Host "    $distSetup ($setupSize MB)" -ForegroundColor Green
+
+        # REL-01：打包后一致性断言 —— 安装器版本资源、App / Worker 程序集版本资源与
+        # Worker --version 的运行时输出必须全部等于解析出的版本；先于校验清单执行，
+        # 版本不一致时不产出 SHA256SUMS.txt。
+        Write-Host "==> [5/5] Release-version consistency gate ($Version)" -ForegroundColor Cyan
+        & $verify -ExpectedVersion $Version `
+            -AppExe "artifacts/publish/app/GameOptimizer.App.exe" `
+            -WorkerExe "artifacts/publish/worker/GameOptimizer.Worker.exe" `
+            -SetupExe $distSetup
         & (Join-Path $PSScriptRoot "build-release-checksums.ps1") -Path $distSetup
+    }
+    else {
+        # 跳过安装器时仍核对 App / Worker 与 Worker --version（-SetupExe 缺省为空）。
+        Write-Host "==> [5/5] Release-version consistency gate ($Version)" -ForegroundColor Cyan
+        & $verify -ExpectedVersion $Version `
+            -AppExe "artifacts/publish/app/GameOptimizer.App.exe" `
+            -WorkerExe "artifacts/publish/worker/GameOptimizer.Worker.exe"
     }
     Write-Host "ALL STEPS PASSED" -ForegroundColor Green
     exit 0

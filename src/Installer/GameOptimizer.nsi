@@ -28,6 +28,14 @@ Unicode true ; 以 UTF-8 处理含中文的脚本（避免 Bad text encoding）
   !define VERSION "1.0.0"
 !endif
 
+; REL-01：安装器自身的版本资源 —— 发布链一致性断言（scripts/verify-release-version.ps1）
+; 读取 Setup.exe 的版本信息与解析出的发布版本比对；VIProductVersion 必须是四段数字。
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey "ProductName" "GameOptimizer"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "FileDescription" "GameOptimizer 安装程序"
+VIAddVersionKey "FileVersion" "${VERSION}"
+
 ; 安装器 / 卸载器退出码（唯一出口值，供无人值守安装与验收脚本判定）
 !define EXIT_CLEANUP_FAILED 1   ; 卸载清理未完成，已保留安装文件（未删除任何程序文件）
 !define EXIT_INSTANCE_RUNNING 3 ; 检测到本工具的程序仍在运行，安装 / 升级 / 卸载未开始
