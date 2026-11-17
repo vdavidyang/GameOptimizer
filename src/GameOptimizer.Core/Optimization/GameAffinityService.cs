@@ -20,6 +20,10 @@ namespace GameOptimizer.Core.Optimization;
 /// 当前仅绑定首核的进程跳过（移除后将无可用核心；混合策略下与性能核无交集同理跳过）；
 /// 进程退出 / 权限拒绝逐进程报告；
 /// 进程枚举失败记为 <see cref="Operations.OperationStatus.EnumerationFailed"/>（不是"未找到"，ERR-01）。
+/// FEAT-19：亲和性策略按"条目覆盖 → 全局默认"逐条目解析（<see cref="GameAffinityPolicyOverride"/>），
+/// 拓扑探针每次调用至多查询一次（全部混合请求共用同一解析结局，回退说明一致）；
+/// 结果级 <see cref="RuntimeOptimizationResult.AppliedPolicy"/> 是"任一条目实际生效混合策略"的聚合口径，
+/// <see cref="RuntimeOptimizationResult.PolicyNote"/> 携带混合请求的回退说明（无回退为 null）。
 /// </summary>
 public sealed class GameAffinityService
 {
@@ -42,13 +46,14 @@ public sealed class GameAffinityService
 
     public RuntimeOptimizationResult OptimizeRunningGames(IReadOnlyList<GameDefinition> games)
     {
-        // FEAT-15：策略解析每次调用一次（拓扑探针只读一次），全部进程共用同一解析结局。
-        var resolution = _affinityPolicy?.GetPolicy() == AffinityPolicy.HybridAware
-            ? AffinityPolicyResolver.Resolve(AffinityPolicy.HybridAware, _hardware?.GetProcessorTopology())
-            : AffinityPolicyResolution.Standard;
-        var policyNote = RuntimeOptimizationService.DescribeFallback(resolution);
-        var hybridMasks = resolution.Applied == AffinityPolicy.HybridAware;
+        // FEAT-15：全局策略读取一次；FEAT-19：每游戏按"条目覆盖 → 全局默认"解析。
+        // 拓扑探针每次调用至多查询一次（首个请求混合策略的条目触发），全部条目共用同一探针事实，
+        // 因此所有混合请求的解析结局与回退说明一致（一次探针只能有一种解析）。
+        var globalPolicy = _affinityPolicy?.GetPolicy() ?? AffinityPolicy.Standard;
         var items = new List<ProcessOptimizationResult>();
+        AffinityPolicyResolution? hybridResolution = null;
+        string? hybridFallbackNote = null;
+        var anyHybridApplied = false;
 
         foreach (var game in games)
         {
@@ -59,6 +64,32 @@ public sealed class GameAffinityService
                 continue;
             }
 
+            // FEAT-19：条目覆盖 → 全局默认（Inherit 时与 FEAT-19 之前逐字节一致）；覆盖只选择既有策略。
+            var requested = game.AffinityPolicyOverride switch
+            {
+                GameAffinityPolicyOverride.Standard => AffinityPolicy.Standard,
+                GameAffinityPolicyOverride.HybridAware => AffinityPolicy.HybridAware,
+                _ => globalPolicy,
+            };
+            AffinityPolicyResolution resolution;
+            if (requested == AffinityPolicy.HybridAware)
+            {
+                hybridResolution ??= AffinityPolicyResolver.Resolve(
+                    AffinityPolicy.HybridAware, _hardware?.GetProcessorTopology());
+                hybridFallbackNote ??= RuntimeOptimizationService.DescribeFallback(hybridResolution);
+                resolution = hybridResolution;
+            }
+            else
+            {
+                resolution = AffinityPolicyResolution.Standard;
+            }
+
+            if (resolution.Applied == AffinityPolicy.HybridAware)
+            {
+                anyHybridApplied = true;
+            }
+
+            var hybridMasks = resolution.Applied == AffinityPolicy.HybridAware;
             var processName = RuntimeOptimizationService.StripExeSuffix(game.Process);
             IReadOnlyList<RunningProcess> running;
             try
@@ -126,6 +157,11 @@ public sealed class GameAffinityService
             }
         }
 
-        return new RuntimeOptimizationResult(EnvironmentSupported: true, UnsupportedReason: null, items, resolution.Applied, policyNote);
+        return new RuntimeOptimizationResult(
+            EnvironmentSupported: true,
+            UnsupportedReason: null,
+            items,
+            anyHybridApplied ? AffinityPolicy.HybridAware : AffinityPolicy.Standard,
+            hybridFallbackNote);
     }
 }

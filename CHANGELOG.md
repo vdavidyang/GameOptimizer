@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Per-game policy inheritance and override (engineering review FEAT-19)**:
+  game entries in `games.json` gain three optional override fields —
+  `AffinityPolicyOverride` (`Inherit` / `Standard` / `HybridAware`) and
+  `ExitRestoreParticipation` / `LaunchActivationParticipation` (`Inherit` /
+  `Exclude`). Defaults inherit the global selections, so old files read with
+  byte-identical effective behavior; the fields are omitted when default
+  (schemaVersion stays 1, old files round-trip unchanged) and an unknown
+  value makes the whole entry invalid (same fail-closed rule as FEAT-18).
+  The affinity override resolves per entry ("entry override → global
+  default") using only the two existing policies — the topology probe is
+  read at most once per optimization call, no new mask-construction
+  algorithm, no bypass of the >64 refusal or the FEAT-15 fallback rules.
+  Excluded games stay in runtime optimization and the game-affinity
+  subscription; they leave only the exit-restore / launch-activation
+  subscription WQL (an all-excluded list is a structured "should be
+  disabled" with its own message, never a never-firing query), and the
+  exit-restore "all games exited" judgment now waits only for
+  participating games so an excluded-but-running game can no longer block
+  the restore. The game edit dialog exposes the three choices in a
+  "policy override" group with explicit follow-global defaults. Overrides
+  carry no machine-local information: the settings export keeps them
+  (only FEAT-18's `InstallRoot` path is stripped); profiles and snapshots
+  keep them unchanged.
+
 - **Optional per-entry process identity constraints (engineering review
   FEAT-18)**: game and anti-cheat entries in `games.json` gain an optional
   `InstallRoot` constraint. When set, the two runtime optimizations
@@ -768,6 +792,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   convergence evidence still tracked by open-risk items 15 / 16 / 18 / 22.
 
 ### Fixed
+
+- **The UI smoke script now runs the binary it actually builds**: the
+  default app path pointed at `bin\x64\Release\...` while the script's own
+  project-level `dotnet build` outputs `bin\Release\...` — on a fresh clone
+  the script could never find the app it just built, and after only an x64
+  solution build it silently ran a stale binary (the 2026-11-18 smoke rounds
+  tested a pre-FEAT-19 dialog because of exactly this gap). The default now
+  matches the script's build output; explicit `-AppPath` overrides are
+  unchanged.
 
 - **Game scanner per-item and per-source exception boundaries completed
   (engineering review SCAN-01)**: the local game scanner's per-manifest

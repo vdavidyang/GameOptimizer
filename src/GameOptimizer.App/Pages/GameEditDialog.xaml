@@ -50,6 +50,40 @@
             <TextBlock Text="运行时优化前会核对进程映像路径必须位于该目录内，不匹配则跳过。注意：IFEO 优先级写入仍按进程名生效，同名程序仍会读取同一 IFEO 键，此约束无法限制 IFEO。"
                        FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
         </StackPanel>
+        <!-- FEAT-19 策略覆盖：默认全部"跟随全局"，与既有条目的行为逐字节一致。 -->
+        <StackPanel Spacing="4">
+            <TextBlock Text="策略覆盖（可选，默认跟随全局）" FontSize="12" />
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Spacing="4">
+                    <TextBlock Text="亲和性策略" FontSize="11" />
+                    <ComboBox x:Name="AffinityPolicyBox" SelectedIndex="0" HorizontalAlignment="Stretch"
+                              ItemsSource="{x:Bind AffinityPolicyOptions}" DisplayMemberPath="Name" SelectedValuePath="Value"
+                              AutomationProperties.AutomationId="GameEditAffinityPolicyBox"
+                              AutomationProperties.Name="亲和性策略覆盖" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4">
+                    <TextBlock Text="启动自动激活" FontSize="11" />
+                    <ComboBox x:Name="LaunchActivationBox" SelectedIndex="0" HorizontalAlignment="Stretch"
+                              ItemsSource="{x:Bind ParticipationOptions}" DisplayMemberPath="Name" SelectedValuePath="Value"
+                              AutomationProperties.AutomationId="GameEditLaunchActivationBox"
+                              AutomationProperties.Name="游戏启动自动激活参与" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="4">
+                    <TextBlock Text="退出还原" FontSize="11" />
+                    <ComboBox x:Name="ExitRestoreBox" SelectedIndex="0" HorizontalAlignment="Stretch"
+                              ItemsSource="{x:Bind ParticipationOptions}" DisplayMemberPath="Name" SelectedValuePath="Value"
+                              AutomationProperties.AutomationId="GameEditExitRestoreBox"
+                              AutomationProperties.Name="游戏退出还原参与" />
+                </StackPanel>
+            </Grid>
+            <TextBlock Text="覆盖只作用于本条目：亲和性策略按条目选择（混合架构感知不适用时按既有规则回退）；电源自动化选“不参与”后，此游戏不进对应订阅的监控列表，退出还原判定也不再等待它。"
+                       FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+        </StackPanel>
         <TextBlock x:Name="ErrorText" Text="" Foreground="{ThemeResource SystemFillColorCriticalBrush}"
                    FontSize="12" TextWrapping="Wrap" Visibility="Collapsed" />
     </StackPanel>
