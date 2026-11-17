@@ -81,7 +81,11 @@ if (-not $NoElevate -and -not (Test-IsElevated)) {
 Push-Location $repoRoot
 try {
     if (-not $AppPath) {
-        $AppPath = Join-Path $repoRoot "src\GameOptimizer.App\bin\x64\Release\net10.0-windows10.0.19041.0\win-x64\GameOptimizer.App.exe"
+        # 2026-11-18（FEAT-19 验证）：默认路径必须与下方"仅项目构建"的实际产物一致 ——
+        # 项目级 dotnet build（无 -p:Platform=x64）输出 bin\Release\...\win-x64，而 bin\x64\Release
+        # 只在恰好跑过 x64 平台解构建时才存在；否则这里要么永远抛"找不到应用"（全新检出），
+        # 要么长期运行陈旧二进制（2026-11-18 冒烟两轮假失败即由此而来）。
+        $AppPath = Join-Path $repoRoot "src\GameOptimizer.App\bin\Release\net10.0-windows10.0.19041.0\win-x64\GameOptimizer.App.exe"
     }
     if (-not (Test-Path -LiteralPath $AppPath)) {
         Write-Host "==> 应用未构建，先构建 Release..." -ForegroundColor Cyan

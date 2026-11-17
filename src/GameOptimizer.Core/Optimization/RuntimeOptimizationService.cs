@@ -13,6 +13,8 @@ public sealed record ProcessOptimizationResult(string Target, int ProcessId, Ope
 /// 否则逐进程给出结局。<see cref="AppliedCount"/> 沿用旧版实现语义（是否至少成功优化一个进程）。
 /// <see cref="AppliedPolicy"/> / <see cref="PolicyNote"/>（FEAT-15）携带亲和性策略的实际生效情况：
 /// 请求混合架构感知策略但拓扑不满足回退现行规则时，<see cref="PolicyNote"/> 说明回退原因（非空即有需要呈现的说明）。
+/// FEAT-19：游戏相关性用例按"条目覆盖 → 全局默认"逐条目解析（探针只读一次，全部混合请求共用同一解析结局），
+/// <see cref="AppliedPolicy"/> 是"任一条目实际生效混合策略"的聚合口径，<see cref="PolicyNote"/> 携带混合请求的回退说明。
 /// </summary>
 public sealed record RuntimeOptimizationResult(
     bool EnvironmentSupported,

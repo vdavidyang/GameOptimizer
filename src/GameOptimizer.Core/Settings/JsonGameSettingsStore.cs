@@ -638,6 +638,22 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
                 writer.WriteString("InstallRoot", game.InstallRoot);
             }
 
+            // FEAT-19 可选字段：缺省（继承全局）不写出（旧文件往返逐字节不变）。
+            if (game.AffinityPolicyOverride != GameAffinityPolicyOverride.Inherit)
+            {
+                writer.WriteString("AffinityPolicyOverride", game.AffinityPolicyOverride.ToString());
+            }
+
+            if (game.ExitRestoreParticipation != GamePowerPlanParticipation.Inherit)
+            {
+                writer.WriteString("ExitRestoreParticipation", game.ExitRestoreParticipation.ToString());
+            }
+
+            if (game.LaunchActivationParticipation != GamePowerPlanParticipation.Inherit)
+            {
+                writer.WriteString("LaunchActivationParticipation", game.LaunchActivationParticipation.ToString());
+            }
+
             writer.WriteEndObject();
         }
 
@@ -703,8 +719,46 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         // FEAT-18 可选字段：缺失 = 无约束；存在但非法（非绝对路径 / 含非法字符）→ 条目无效（跳过并警告），
         // 绝不让"约束写错"的条目按进程名静默优化。
         var (installRoot, installRootValid) = ReadInstallRoot(item);
-        var game = new GameDefinition { Name = name, Process = process, Cpu = cpu.Value, Io = io.Value, InstallRoot = installRoot };
-        return installRootValid && GameSettingsValidator.IsValid(game) ? game : null;
+
+        // FEAT-19 可选字段：缺失 = 继承全局；存在但非法（未知策略 / 参与值）→ 条目无效（同一 fail-closed 口径），
+        // 绝不让"覆盖写错"的条目按继承全局静默执行。
+        var (affinityOverride, affinityOverrideValid) = ReadOptionalEnum(item, "AffinityPolicyOverride", GameAffinityPolicyOverride.Inherit);
+        var (exitRestore, exitRestoreValid) = ReadOptionalEnum(item, "ExitRestoreParticipation", GamePowerPlanParticipation.Inherit);
+        var (launchActivation, launchActivationValid) = ReadOptionalEnum(item, "LaunchActivationParticipation", GamePowerPlanParticipation.Inherit);
+
+        var game = new GameDefinition
+        {
+            Name = name,
+            Process = process,
+            Cpu = cpu.Value,
+            Io = io.Value,
+            InstallRoot = installRoot,
+            AffinityPolicyOverride = affinityOverride,
+            ExitRestoreParticipation = exitRestore,
+            LaunchActivationParticipation = launchActivation,
+        };
+        return installRootValid && affinityOverrideValid && exitRestoreValid && launchActivationValid
+            && GameSettingsValidator.IsValid(game) ? game : null;
+    }
+
+    /// <summary>
+    /// 读取可选的枚举字段（FEAT-19）：缺失 / 非字符串 = 默认值（值, true）；
+    /// 字符串且是已定义的枚举名（大小写不敏感）= 枚举值（值, true）；其余 = (默认值, false) ——
+    /// 调用方把整个条目视为无效（与 <see cref="ReadInstallRoot"/> 同一 fail-closed 口径）。
+    /// 只接受名称字符串，不接受数字 —— 新字段没有历史数字形态需要兼容。
+    /// </summary>
+    private static (TEnum Value, bool Valid) ReadOptionalEnum<TEnum>(JsonElement item, string property, TEnum defaultValue)
+        where TEnum : struct, Enum
+    {
+        if (!item.TryGetProperty(property, out var element) || element.ValueKind != JsonValueKind.String)
+        {
+            return (defaultValue, true);
+        }
+
+        var value = element.GetString();
+        return Enum.TryParse<TEnum>(value, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)
+            ? (parsed, true)
+            : (defaultValue, false);
     }
 
     /// <summary>

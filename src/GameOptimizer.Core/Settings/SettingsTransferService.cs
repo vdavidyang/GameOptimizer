@@ -142,12 +142,22 @@ public sealed class SettingsTransferService
     /// 导出前的身份约束剥离（FEAT-18 隐私定案）：<c>InstallRoot</c> 是本机绝对路径，而导出文件以
     /// "可直接分享"为设计目标 —— 约束不随导出离开本机（条目照常导出，导入方得到"仅按进程名匹配"的
     /// 等价条目）。剥离只影响导出文本，不修改传入的配置；条目计数不受影响。
+    /// FEAT-19 的策略覆盖字段**原样保留**：它们不携带机器本地信息，导入方按自己的全局开关解读继承语义。
     /// </summary>
     private static OptimizerSettings StripIdentityFields(OptimizerSettings settings) => new()
     {
         SchemaVersion = settings.SchemaVersion,
         Games = settings.Games
-            .Select(game => new GameDefinition { Name = game.Name, Process = game.Process, Cpu = game.Cpu, Io = game.Io })
+            .Select(game => new GameDefinition
+            {
+                Name = game.Name,
+                Process = game.Process,
+                Cpu = game.Cpu,
+                Io = game.Io,
+                AffinityPolicyOverride = game.AffinityPolicyOverride,
+                ExitRestoreParticipation = game.ExitRestoreParticipation,
+                LaunchActivationParticipation = game.LaunchActivationParticipation,
+            })
             .ToList(),
         AntiCheat = settings.AntiCheat
             .Select(entry => new AntiCheatDefinition { Name = entry.Name, Process = entry.Process, Priority = entry.Priority })

@@ -38,6 +38,21 @@ public sealed partial class GameEditDialog : ContentDialog
         new((int)IoPriority.High, PriorityNames.Io(IoPriority.High)),
     ];
 
+    /// <summary>FEAT-19：亲和性策略覆盖选项（默认继承全局；覆盖只选择既有策略）。</summary>
+    public IReadOnlyList<PriorityOption> AffinityPolicyOptions { get; } =
+    [
+        new((int)GameAffinityPolicyOverride.Inherit, "跟随全局策略"),
+        new((int)GameAffinityPolicyOverride.Standard, "现行冻结规则"),
+        new((int)GameAffinityPolicyOverride.HybridAware, "混合架构感知"),
+    ];
+
+    /// <summary>FEAT-19：电源自动化参与选项（默认跟随全局开关；排除 = 不参与）。</summary>
+    public IReadOnlyList<PriorityOption> ParticipationOptions { get; } =
+    [
+        new((int)GamePowerPlanParticipation.Inherit, "跟随全局开关"),
+        new((int)GamePowerPlanParticipation.Exclude, "不参与"),
+    ];
+
     public GameEditDialog()
     {
         InitializeComponent();
@@ -52,6 +67,9 @@ public sealed partial class GameEditDialog : ContentDialog
         CpuBox.SelectedValue = (int)game.Cpu;
         IoBox.SelectedValue = (int)game.Io;
         InstallRootBox.Text = game.InstallRoot ?? string.Empty;
+        AffinityPolicyBox.SelectedValue = (int)game.AffinityPolicyOverride;
+        LaunchActivationBox.SelectedValue = (int)game.LaunchActivationParticipation;
+        ExitRestoreBox.SelectedValue = (int)game.ExitRestoreParticipation;
     }
 
     /// <summary>收集当前输入为领域对象（校验通过后由调用方使用）。</summary>
@@ -62,7 +80,23 @@ public sealed partial class GameEditDialog : ContentDialog
         Cpu = (CpuPriority)Convert.ToInt32(CpuBox.SelectedValue),
         Io = (IoPriority)Convert.ToInt32(IoBox.SelectedValue),
         InstallRoot = NormalizeInstallRoot(InstallRootBox.Text),
+        AffinityPolicyOverride = SelectedEnum<GameAffinityPolicyOverride>(AffinityPolicyBox.SelectedValue),
+        LaunchActivationParticipation = SelectedEnum<GamePowerPlanParticipation>(LaunchActivationBox.SelectedValue),
+        ExitRestoreParticipation = SelectedEnum<GamePowerPlanParticipation>(ExitRestoreBox.SelectedValue),
     };
+
+    /// <summary>FEAT-19：下拉框整数值折算为枚举（客户端校验保证已定义，防御性兜底为继承全局）。</summary>
+    private static T SelectedEnum<T>(object? selectedValue)
+        where T : struct, Enum
+    {
+        var value = Convert.ToInt32(selectedValue);
+        return Enum.IsDefined(typeof(T), value) ? (T)Enum.ToObject(typeof(T), value) : default;
+    }
+
+    /// <summary>FEAT-19：下拉框当前值是否为已定义的枚举值（保存前的防御性校验）。</summary>
+    private static bool IsDefinedSelection<T>(object? selectedValue)
+        where T : struct, Enum =>
+        selectedValue is not null && Enum.IsDefined(typeof(T), Convert.ToInt32(selectedValue));
 
     /// <summary>安装目录约束：空白折算为 null（无约束），其余去两端空白（FEAT-18）。</summary>
     private static string? NormalizeInstallRoot(string text)
@@ -93,6 +127,16 @@ public sealed partial class GameEditDialog : ContentDialog
             || !Enum.IsDefined((IoPriority)Convert.ToInt32(IoBox.SelectedValue)))
         {
             ShowError("CPU 优先级须为 1-6，I/O 优先级须为 0-3");
+            args.Cancel = true;
+            return;
+        }
+
+        // FEAT-19：策略覆盖下拉框的防御性范围校验（正常经下拉框选择不会越界，与 CPU / I/O 检查同一取向）。
+        if (!IsDefinedSelection<GameAffinityPolicyOverride>(AffinityPolicyBox.SelectedValue)
+            || !IsDefinedSelection<GamePowerPlanParticipation>(LaunchActivationBox.SelectedValue)
+            || !IsDefinedSelection<GamePowerPlanParticipation>(ExitRestoreBox.SelectedValue))
+        {
+            ShowError("策略覆盖选项无效");
             args.Cancel = true;
             return;
         }

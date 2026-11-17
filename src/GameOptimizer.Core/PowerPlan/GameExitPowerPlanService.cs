@@ -12,13 +12,13 @@ public enum GameExitPowerPlanOutcome
     /// <summary>原方案记录缺失 / 无效 / 切换失败：已回退内置“平衡”方案（PWR-01 既有语义）。</summary>
     RestoredBalanced,
 
-    /// <summary>仍有已配置游戏在运行（双开 / 多游戏会话）：本次不做任何写入。</summary>
+    /// <summary>仍有参与退出还原的游戏在运行（双开 / 多游戏会话）：本次不做任何写入。</summary>
     SkippedGameStillRunning,
 
     /// <summary>当前活动方案不是本工具的游戏方案（用户已手动切换 / 未激活）：本次不做任何写入。</summary>
     SkippedPlanNotActive,
 
-    /// <summary>配置里没有游戏：订阅不应存在，本次不做任何写入。</summary>
+    /// <summary>没有参与退出还原的游戏（配置为空或全部被条目排除，FEAT-19）：订阅不应存在，本次不做任何写入。</summary>
     SkippedNoConfiguredGames,
 
     /// <summary>安全检查或还原失败：保持现状（宁可留在游戏方案，不切到未知方案），错误文本说明原因。</summary>
@@ -47,7 +47,7 @@ public sealed record GameExitPowerPlanResult(
 
 /// <summary>
 /// 游戏退出自动还原电源计划用例（FEAT-08）：WMI 退出事件回调在 Session 0 触发，
-/// 判定顺序为"已配置游戏进程全部退出 → 当前活动方案 == 本工具固定 GUID → 恢复激活前记录的原方案"。
+/// 判定顺序为"参与退出还原的游戏进程全部退出（FEAT-19：被条目排除的游戏不阻塞判定）→ 当前活动方案 == 本工具固定 GUID → 恢复激活前记录的原方案"。
 /// <para>安全边界：</para>
 /// <list type="bullet">
 /// <item>进程枚举失败不是"已退出"（ERR-01 同一口径）：无法确认时不做任何写入，宁可留在游戏方案。</item>
@@ -71,19 +71,25 @@ public sealed class GameExitPowerPlanService
     }
 
     /// <summary>
-    /// 全部已配置游戏退出且当前处于游戏方案时还原电源方案；否则零写入并如实报告跳过原因。
+    /// 全部**参与退出还原**的游戏（FEAT-19：<see cref="GamePowerPlanParticipationPolicy.ParticipatesInExitRestore"/>）
+    /// 已退出且当前处于游戏方案时还原电源方案；否则零写入并如实报告跳过原因。
+    /// 被条目排除的游戏不参与"全部已退出"判定 —— 否则一个被排除但仍在运行的游戏会永久阻止还原；
+    /// 排除条目的运行状态只由它的启动 / 退出事件本身（若未排除启动参与）与下一次创建回调收敛。
     /// 本方法不修改原方案记录：记录指向的正是"游戏前的方案"，下次激活游戏方案时会被重新记录。
     /// </summary>
     public GameExitPowerPlanResult RestoreIfAllGamesExited(IReadOnlyList<GameDefinition> games)
     {
-        if (games.Count == 0)
+        var participating = games.Where(GamePowerPlanParticipationPolicy.ParticipatesInExitRestore).ToList();
+        if (participating.Count == 0)
         {
             return new(
                 GameExitPowerPlanOutcome.SkippedNoConfiguredGames,
-                "配置里没有游戏：没有需要监控退出事件的进程，未做任何写入");
+                games.Count == 0
+                    ? "配置里没有游戏：没有需要监控退出事件的进程，未做任何写入"
+                    : "配置里的游戏都不参与游戏退出还原（已按条目排除）：订阅不应存在，未做任何写入");
         }
 
-        foreach (var game in games)
+        foreach (var game in participating)
         {
             var processName = RuntimeOptimizationService.StripExeSuffix(game.Process);
             IReadOnlyList<RunningProcess> running;
