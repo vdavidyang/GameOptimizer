@@ -50,9 +50,11 @@ public sealed partial class GamePriorityItem : ObservableObject
 /// <summary>
 /// 游戏优先级页 ViewModel（P5）：列表与每个游戏开关展示系统真实状态；
 /// 增删改经 GameSettingsService 统一校验（重名进程 / 空值 / 越界优先级返回明确错误并展示）；
-/// 保存后经 GameAffinitySubscriptionRefresher 刷新订阅所用配置（订阅开启时以新列表重建）。
+/// 保存成功后经 <see cref="SubscriptionReconciliationCoordinator"/> 按变更分节核对订阅
+/// （RECON-01：游戏列表变更核对游戏相关性 / 退出还原 / 启动激活三条订阅，反作弊列表变更核对反作弊订阅；
+/// 未开启时只读零写入，绝不自动启用）。
 /// 配置导出 / 导入（FEAT-03）经 <see cref="SettingsTransferService"/>：导出前先生成预览、导入先算差异预览，
-/// 两条路径都不触碰订阅与电源计划，写入与订阅核对全部发生在 Core 用例内。
+/// 两条路径都不触碰电源计划，写入与订阅核对全部发生在 Core 用例内。
 /// 全部耗时操作异步执行，忙碌门控与在途登记由 <see cref="ExclusiveOperationRunner"/> 单点负责。
 /// </summary>
 public partial class GamePriorityViewModel : ObservableObject
@@ -60,11 +62,9 @@ public partial class GamePriorityViewModel : ObservableObject
     private readonly IOptimizerStatusService _statusService;
     private readonly GameSettingsService _settingsService;
     private readonly GamePriorityService _priorities;
-    private readonly GameAffinitySubscriptionRefresher _subscriptionRefresher;
-    private readonly AntiCheatSubscriptionRefresher _antiCheatSubscriptionRefresher;
+    private readonly SubscriptionReconciliationCoordinator _reconciler;
     private readonly SettingsTransferService _transfer;
     private readonly GameDiscoveryService _discovery;
-    private readonly WorkerInstallation _worker;
     private readonly ILogger<GamePriorityViewModel> _logger;
     private readonly ExclusiveOperationRunner _runner;
 
@@ -72,22 +72,18 @@ public partial class GamePriorityViewModel : ObservableObject
         IOptimizerStatusService statusService,
         GameSettingsService settingsService,
         GamePriorityService priorities,
-        GameAffinitySubscriptionRefresher subscriptionRefresher,
-        AntiCheatSubscriptionRefresher antiCheatSubscriptionRefresher,
+        SubscriptionReconciliationCoordinator reconciler,
         SettingsTransferService transfer,
         GameDiscoveryService discovery,
-        WorkerInstallation worker,
         UiBusyTracker tracker,
         ILogger<GamePriorityViewModel> logger)
     {
         _statusService = statusService;
         _settingsService = settingsService;
         _priorities = priorities;
-        _subscriptionRefresher = subscriptionRefresher;
-        _antiCheatSubscriptionRefresher = antiCheatSubscriptionRefresher;
+        _reconciler = reconciler;
         _transfer = transfer;
         _discovery = discovery;
-        _worker = worker;
         _logger = logger;
         _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LastMessage = message);
     }
@@ -258,7 +254,7 @@ public partial class GamePriorityViewModel : ObservableObject
         return error;
     }
 
-    /// <summary>统一保存流程：设置保存 →（成功后）刷新订阅所用配置 → 刷新页面状态。返回错误消息或 null。</summary>
+    /// <summary>统一保存流程：设置保存 →（成功后）按变更分节核对订阅 → 刷新页面状态。返回错误消息或 null。</summary>
     private Task<string?> SaveAsync(string operation, Func<SettingsSaveResult> save) =>
         _runner.RunAsync(operation, async () =>
         {
@@ -268,26 +264,36 @@ public partial class GamePriorityViewModel : ObservableObject
                 return result.Error ?? "保存失败";
             }
 
-            // 保存成功后刷新订阅所用配置（相关性订阅开启时以新列表幂等重建，WQL 与配置不漂移）。
-            var settings = _settingsService.Load().Settings;
-            var refresh = await Task.Run(() => _subscriptionRefresher.RefreshIfEnabled(
-                settings.Games,
-                WorkerCallbackCommand.Create(_worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity)));
-            if (!refresh.Succeeded)
+            // 保存成功后按新列表核对三条游戏相关订阅（RECON-01：相关性 / 退出还原 / 启动激活；
+            // 未开启时只读零写入，一致时零写入，漂移才重建，列表为空禁用）。
+            var load = await Task.Run(() => _settingsService.Load());
+            var reconciliation = await Task.Run(() => _reconciler.ReconcileAfterSettingsChange(
+                load, SettingsChangeSections.Games));
+            if (!reconciliation.Succeeded)
             {
-                _logger.LogError("保存后刷新相关性订阅失败：{Error}", refresh.Error);
-                LastMessage = $"游戏列表已保存，但刷新相关性订阅失败：{refresh.Error}";
+                foreach (var note in reconciliation.FailureNotes())
+                {
+                    _logger.LogError("保存后订阅核对失败：{Note}", note);
+                }
+
+                LastMessage = $"游戏列表已保存，但{string.Join("；", reconciliation.FailureNotes())}";
             }
-            else if (refresh.ChangedSystem)
+            else if (reconciliation.ChangedSystem)
             {
                 // WMI-02：修复不完整订阅、按新列表重建、列表清空后禁用订阅都要明确告诉用户（含删除最后一个游戏）。
-                _logger.LogInformation("保存后已调整相关性订阅：{Message}", refresh.Message);
+                foreach (var note in reconciliation.ChangedNotes())
+                {
+                    _logger.LogInformation("保存后已调整订阅：{Note}", note);
+                }
+
                 // FEAT-14：补齐 / 重建属于系统写入，可能顺带触发首次基线快照（或其失败），一并提示。
-                LastMessage = ViewModelText.WithBaselineNote($"游戏列表已保存；{refresh.Message}", refresh.Baseline);
+                LastMessage = ViewModelText.WithBaselineNote(
+                    $"游戏列表已保存；{string.Join("；", reconciliation.ChangedNotes())}",
+                    reconciliation.Baseline);
             }
             else
             {
-                _logger.LogInformation("保存后已确认相关性订阅配置为最新（订阅未开启时为无操作）");
+                _logger.LogInformation("保存后已确认订阅与当前配置一致（订阅未开启时为只读无操作）");
             }
 
             await ReloadCoreAsync();
@@ -298,8 +304,9 @@ public partial class GamePriorityViewModel : ObservableObject
     /// 批量添加预设（FEAT-02；SET-01 定案）：一次经 <see cref="GameSettingsService.AddGamesAndAntiCheats"/>
     /// 校验、去重并原子落盘（一次读盘 + 至多一次写盘，与单项保存同一用例语义），逐条折算结果并在提示条汇总
     /// （重复项按"已存在跳过"列出目标名，失败项列出原因）。文件 IO 与订阅核对都在工作线程执行，不占用 UI 线程。
-    /// 有条目新增后按"已开启才核对"的规则核对两类订阅（一致零写入 / 漂移重建 / 空列表禁用；未开启时只读无操作，
-    /// 绝不自动启用）；核对失败不回滚已写入的配置，下次启动的既有一致性核对继续收敛。
+    /// 有条目新增后按"已开启才核对"的规则按变更分节核对订阅（RECON-01：游戏条目核对三条游戏相关订阅，
+    /// 反作弊条目核对反作弊订阅；一致零写入 / 漂移重建 / 空列表禁用；未开启时只读无操作，绝不自动启用）；
+    /// 核对失败不回滚已写入的配置，下次启动的既有一致性核对继续收敛。
     /// 返回值：仅当有条目失败时返回汇总（供对话框保持打开并展示原因），否则 null（调用方关闭对话框）。
     /// </summary>
     public async Task<string?> AddPresetsAsync(
@@ -334,7 +341,19 @@ public partial class GamePriorityViewModel : ObservableObject
             var summary = DescribeBatchOutcome(summaryPrefix, batch.Items);
             if (batch.Items.Any(item => item.Status == OperationStatus.Succeeded))
             {
-                summary = await ReconcileSubscriptionsAfterBatchAddAsync(summary);
+                // RECON-01：按本次实际写入的分节选择核对对象（传入了哪段就核对消费它的订阅）。
+                var sections = SettingsChangeSections.None;
+                if (games.Count > 0)
+                {
+                    sections |= SettingsChangeSections.Games;
+                }
+
+                if (antiCheat.Count > 0)
+                {
+                    sections |= SettingsChangeSections.AntiCheat;
+                }
+
+                summary = await ReconcileSubscriptionsAfterBatchAddAsync(summary, sections);
             }
 
             LastMessage = summary;
@@ -396,54 +415,31 @@ public partial class GamePriorityViewModel : ObservableObject
         return $"扫描完成：{string.Join("；", parts)}";
     }
 
-    /// <summary>预设写入后按新配置核对两类订阅（SET-01）：与手动保存同一条收敛路径；改动与失败如实追加到提示条。</summary>
-    private async Task<string> ReconcileSubscriptionsAfterBatchAddAsync(string summary)
+    /// <summary>
+    /// 预设写入后按新配置核对订阅（SET-01 + RECON-01）：与手动保存同一条协调路径，按变更分节选择订阅；
+    /// 失败与实际改动如实追加到提示条（核对失败的条目自带"下次启动会再次核对"）。
+    /// </summary>
+    private async Task<string> ReconcileSubscriptionsAfterBatchAddAsync(string summary, SettingsChangeSections sections)
     {
-        var settings = await Task.Run(() => _settingsService.Load().Settings);
+        var load = await Task.Run(() => _settingsService.Load());
+        var reconciliation = await Task.Run(() => _reconciler.ReconcileAfterSettingsChange(load, sections));
         var notes = new List<string>();
-
-        var antiCheat = await Task.Run(() => _antiCheatSubscriptionRefresher.RefreshIfEnabled(
-            settings.AntiCheat,
-            WorkerCallbackCommand.Create(_worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat)));
-        if (!antiCheat.Succeeded)
-        {
-            notes.Add($"反作弊订阅未完成按新列表的核对：{antiCheat.Error}（下次启动会再次核对）");
-        }
-        else if (antiCheat.ChangedSystem)
-        {
-            notes.Add(antiCheat.Message!);
-        }
+        notes.AddRange(reconciliation.FailureNotes());
+        notes.AddRange(reconciliation.ChangedNotes());
 
         // FEAT-14：核对补齐 / 重建可能顺带触发首次基线快照（或其失败），一并留进提示条。
-        if (BaselineNoteText(antiCheat) is { } antiCheatBaseline)
+        if (BaselineNoteText(reconciliation.Baseline) is { } baseline)
         {
-            notes.Add(antiCheatBaseline);
-        }
-
-        var affinity = await Task.Run(() => _subscriptionRefresher.RefreshIfEnabled(
-            settings.Games,
-            WorkerCallbackCommand.Create(_worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity)));
-        if (!affinity.Succeeded)
-        {
-            notes.Add($"相关性订阅未完成按新列表的核对：{affinity.Error}（下次启动会再次核对）");
-        }
-        else if (affinity.ChangedSystem)
-        {
-            notes.Add(affinity.Message!);
-        }
-
-        if (BaselineNoteText(affinity) is { } affinityBaseline)
-        {
-            notes.Add(affinityBaseline);
+            notes.Add(baseline);
         }
 
         return notes.Count == 0 ? summary : $"{summary}；{string.Join("；", notes)}";
     }
 
     /// <summary>核对路径触发的基线快照说明（FEAT-14）：仅首次创建 / 失败需要提示，返回 null 表示无需加入备注。</summary>
-    private static string? BaselineNoteText(WmiSubscriptionRefreshResult refresh) =>
-        refresh.Baseline is { } baseline && (baseline.Created || baseline.Failed)
-            ? ViewModelText.BaselineNote(baseline)
+    private static string? BaselineNoteText(BaselineSnapshotEnsureResult? baseline) =>
+        baseline is { } result && (result.Created || result.Failed)
+            ? ViewModelText.BaselineNote(result)
             : null;
 
     private static string DescribeBatchOutcome(string prefix, IReadOnlyList<OperationItemResult> items)

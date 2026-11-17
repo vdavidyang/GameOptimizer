@@ -55,6 +55,7 @@ internal sealed class AppTestHarness
     public AntiCheatSubscriptionRefresher AntiCheatRefresher { get; }
     public GameExitSubscriptionRefresher GameExitRefresher { get; }
     public GameLaunchSubscriptionRefresher GameLaunchRefresher { get; }
+    public SubscriptionReconciliationCoordinator Reconciler { get; }
     public SettingsTransferService Transfer { get; }
     public OptimizerStatusService StatusService { get; }
     public CrossCacheService CrossCleaner { get; }
@@ -113,16 +114,13 @@ internal sealed class AppTestHarness
         AntiCheatRefresher = new AntiCheatSubscriptionRefresher(WmiManager, Baseline);
         GameExitRefresher = new GameExitSubscriptionRefresher(WmiManager, Baseline);
         GameLaunchRefresher = new GameLaunchSubscriptionRefresher(WmiManager, Baseline);
-        Transfer = new SettingsTransferService(
-            SettingsStore,
-            AntiCheatRefresher,
-            AffinityRefresher,
-            GameExitRefresher,
-            GameLaunchRefresher,
-            new WorkerInstallation(WorkerExePath));
+        Worker = new WorkerInstallation(WorkerExePath);
+        // RECON-01：配置变更后的订阅核对协调器（对齐组合根 —— 与四条 Refresher 同一批假件）。
+        Reconciler = new SubscriptionReconciliationCoordinator(
+            AntiCheatRefresher, AffinityRefresher, GameExitRefresher, GameLaunchRefresher, Worker);
+        Transfer = new SettingsTransferService(SettingsStore, Reconciler);
         StatusService = new OptimizerStatusService(WmiManager, PowerPlanInspector, PriorityStore, Hardware, SettingsStore);
         CrossCleaner = new CrossCacheService(Prober, Scanner);
-        Worker = new WorkerInstallation(WorkerExePath);
         // FEAT-11：场景配置档（档案目录为内存假件；写前备份目标是设置存储声明的临时 games.json）。
         ScenarioProfiles = new ScenarioProfileService(
             ProfileStore,
@@ -161,8 +159,8 @@ internal sealed class AppTestHarness
             Worker, Tracker, NullLogger<AutoOptimizeViewModel>.Instance);
 
     public GamePriorityViewModel CreateGamePriorityViewModel() =>
-        new(StatusService, SettingsService, Priorities, AffinityRefresher, AntiCheatRefresher, Transfer, Discovery,
-            Worker, Tracker, NullLogger<GamePriorityViewModel>.Instance);
+        new(StatusService, SettingsService, Priorities, Reconciler, Transfer, Discovery,
+            Tracker, NullLogger<GamePriorityViewModel>.Instance);
 
     public ToolsViewModel CreateToolsViewModel() =>
         new(CrossCleaner, Diagnostics, ReportExport, HealthRepair, SnapshotLibrary, Tracker,

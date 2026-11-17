@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Subscription reconciliation after every configuration change
+  (engineering review RECON-01)**: saving the game list (add / edit /
+  remove), preset & scan batch adds, configuration import and App startup
+  reconciliation now share one Core coordinator
+  (`SubscriptionReconciliationCoordinator`) that reconciles the enabled
+  subscriptions selected by the changed sections — a games change covers the
+  game-affinity, game-exit-restore and game-launch-activate subscriptions
+  (all three consume the game list); an anti-cheat change covers the
+  anti-cheat subscription. Previously the page-save path reconciled only the
+  game-affinity subscription and batch adds only affinity + anti-cheat, so
+  enabled exit-restore / launch-activate subscriptions kept the stale WQL
+  until the next App start. Convergence semantics are unchanged (WMI-01 /
+  WMI-02): not-enabled and already-consistent subscriptions are zero-write,
+  drifted content is rebuilt, an empty game list disables the enabled game
+  subscriptions, and a save never enables a subscription. Per-subscription
+  failures are reported item by item without rolling back the written
+  configuration, and an unusable configuration (CFG-01 `Corrupt` /
+  `Transient`) is rejected with zero writes instead of rewriting WQL from
+  the built-in defaults. Scenario-profile switching keeps its own
+  enable/disable switch path (a profile switch must disable subscriptions
+  the profile turns off, which reconciliation deliberately does not do).
+
 - **Regular push/PR quality gate (engineering review CI-04)**: a new
   `.github/workflows/quality.yml` closes the gap where docs-only changes
   bypassed every gate (`coverage.yml`'s `paths-ignore` covers Markdown /

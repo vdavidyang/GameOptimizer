@@ -113,26 +113,14 @@ public sealed class SettingsTransferService
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
     private readonly IGameSettingsStore _store;
-    private readonly AntiCheatSubscriptionRefresher _antiCheatRefresher;
-    private readonly GameAffinitySubscriptionRefresher _affinityRefresher;
-    private readonly GameExitSubscriptionRefresher _gameExitRefresher;
-    private readonly GameLaunchSubscriptionRefresher _gameLaunchRefresher;
-    private readonly WorkerInstallation _worker;
+    private readonly SubscriptionReconciliationCoordinator _reconciler;
 
     public SettingsTransferService(
         IGameSettingsStore store,
-        AntiCheatSubscriptionRefresher antiCheatRefresher,
-        GameAffinitySubscriptionRefresher affinityRefresher,
-        GameExitSubscriptionRefresher gameExitRefresher,
-        GameLaunchSubscriptionRefresher gameLaunchRefresher,
-        WorkerInstallation worker)
+        SubscriptionReconciliationCoordinator reconciler)
     {
         _store = store;
-        _antiCheatRefresher = antiCheatRefresher;
-        _affinityRefresher = affinityRefresher;
-        _gameExitRefresher = gameExitRefresher;
-        _gameLaunchRefresher = gameLaunchRefresher;
-        _worker = worker;
+        _reconciler = reconciler;
     }
 
     /// <summary>按 games.json 格式生成导出内容（不写盘；预览与写入共用此文本）。</summary>
@@ -263,7 +251,19 @@ public sealed class SettingsTransferService
         }
 
         var notes = new List<string>();
-        ReconcileSubscriptions(merged, notes);
+        // RECON-01：按本次导入实际写入的分节选择核对对象（候选里有哪段就核对消费它的订阅）。
+        var sections = SettingsChangeSections.None;
+        if (preview.Candidate.Games.Count > 0)
+        {
+            sections |= SettingsChangeSections.Games;
+        }
+
+        if (preview.Candidate.AntiCheat.Count > 0)
+        {
+            sections |= SettingsChangeSections.AntiCheat;
+        }
+
+        ReconcileSubscriptions(merged, sections, notes);
         return new SettingsImportResult(true, null, addedCount, overwrittenCount, save.BackupPath, notes);
     }
 
@@ -498,89 +498,33 @@ public sealed class SettingsTransferService
     }
 
     /// <summary>
-    /// 导入写入成功后按新配置核对三类订阅（订阅未开启时只读无操作，漂移才幂等重建）；
+    /// 导入写入成功后按变更分节核对订阅（RECON-01 协调器；订阅未开启时只读无操作，漂移才幂等重建）；
     /// 核对失败或异常只记备注——配置已写入且不回滚，订阅由下次启动的既有核对继续收敛。
+    /// 与页面保存同一条协调路径（同一协调器、同一收敛语义），只是备注保留导入自己的语境前缀，
+    /// 且修复 / 重建（正常收敛）不写备注，与"导入成功不产生噪音"的既有语义一致。
     /// </summary>
-    private void ReconcileSubscriptions(OptimizerSettings settings, List<string> notes)
+    private void ReconcileSubscriptions(OptimizerSettings settings, SettingsChangeSections sections, List<string> notes)
     {
         try
         {
-            var antiCheat = _antiCheatRefresher.RefreshIfEnabled(
-                settings.AntiCheat,
-                WorkerCallbackCommand.Create(_worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat));
-            if (!antiCheat.Succeeded)
+            var reconciliation = _reconciler.ReconcileAfterSettingsChange(settings, sections);
+            foreach (var note in reconciliation.FailureNotes())
             {
-                notes.Add($"导入后反作弊订阅未完成按新列表的核对：{antiCheat.Error}（下次启动会再次核对）");
+                notes.Add($"导入后{note}");
             }
-            else if (antiCheat.Outcome == WmiSubscriptionRefreshOutcome.Disabled)
-            {
-                // 导入的列表为空 → 订阅被禁用（自动优化不再运行）：这是用户需要知道的结果（WMI-02）。
-                // 修复 / 重建属正常收敛，不写备注（与"导入成功不产生噪音"的既有语义一致）。
-                notes.Add($"导入后{antiCheat.Message}");
-            }
-        }
-        catch (Exception ex)
-        {
-            notes.Add($"导入后反作弊订阅核对未执行：{ex.Message}（下次启动会再次核对）");
-        }
 
-        try
-        {
-            var affinity = _affinityRefresher.RefreshIfEnabled(
-                settings.Games,
-                WorkerCallbackCommand.Create(_worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity));
-            if (!affinity.Succeeded)
+            foreach (var item in reconciliation.Items)
             {
-                notes.Add($"导入后相关性订阅未完成按新列表的核对：{affinity.Error}（下次启动会再次核对）");
-            }
-            else if (affinity.Outcome == WmiSubscriptionRefreshOutcome.Disabled)
-            {
-                notes.Add($"导入后{affinity.Message}");
+                if (item.Result.Outcome == WmiSubscriptionRefreshOutcome.Disabled)
+                {
+                    // 导入后列表为空 → 对应订阅被禁用（自动优化不再运行）：这是用户需要知道的结果（WMI-02）。
+                    notes.Add($"导入后{item.Result.Message}");
+                }
             }
         }
         catch (Exception ex)
         {
-            notes.Add($"导入后相关性订阅核对未执行：{ex.Message}（下次启动会再次核对）");
-        }
-
-        // FEAT-08：退出还原订阅默认关，开启时同样按新游戏列表收敛；未开启时只读无操作。
-        try
-        {
-            var gameExit = _gameExitRefresher.RefreshIfEnabled(
-                settings.Games,
-                WorkerCallbackCommand.Create(_worker.ExePath, KnownIdentifiers.WorkerCommandRestorePowerPlan));
-            if (!gameExit.Succeeded)
-            {
-                notes.Add($"导入后游戏退出还原订阅未完成按新列表的核对：{gameExit.Error}（下次启动会再次核对）");
-            }
-            else if (gameExit.Outcome == WmiSubscriptionRefreshOutcome.Disabled)
-            {
-                notes.Add($"导入后{gameExit.Message}");
-            }
-        }
-        catch (Exception ex)
-        {
-            notes.Add($"导入后游戏退出还原订阅核对未执行：{ex.Message}（下次启动会再次核对）");
-        }
-
-        // FEAT-13：启动激活订阅默认关，开启时同样按新游戏列表收敛；未开启时只读无操作。
-        try
-        {
-            var gameLaunch = _gameLaunchRefresher.RefreshIfEnabled(
-                settings.Games,
-                WorkerCallbackCommand.Create(_worker.ExePath, KnownIdentifiers.WorkerCommandActivatePowerPlan));
-            if (!gameLaunch.Succeeded)
-            {
-                notes.Add($"导入后游戏启动激活订阅未完成按新列表的核对：{gameLaunch.Error}（下次启动会再次核对）");
-            }
-            else if (gameLaunch.Outcome == WmiSubscriptionRefreshOutcome.Disabled)
-            {
-                notes.Add($"导入后{gameLaunch.Message}");
-            }
-        }
-        catch (Exception ex)
-        {
-            notes.Add($"导入后游戏启动激活订阅核对未执行：{ex.Message}（下次启动会再次核对）");
+            notes.Add($"导入后订阅核对未执行：{ex.Message}（下次启动会再次核对）");
         }
     }
 }
