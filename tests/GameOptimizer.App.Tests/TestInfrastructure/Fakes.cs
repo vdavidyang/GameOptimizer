@@ -716,10 +716,12 @@ internal sealed class FakeGameInstallationScanner : IGameInstallationScanner
 
     public int Calls { get; private set; }
 
-    public IReadOnlyList<GameInstallCandidate> Scan()
+    public List<string> SourceErrors { get; } = [];
+
+    public GameScanResult Scan()
     {
         Calls++;
-        return [.. Found];
+        return new GameScanResult([.. Found], SourceErrors);
     }
 }
 

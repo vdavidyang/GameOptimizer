@@ -14,14 +14,18 @@ public sealed record GameDiscoveryResult(
     string? Error,
     IReadOnlyList<GameInstallCandidate> Addable,
     IReadOnlyList<GameInstallCandidate> AlreadyListed,
-    IReadOnlyList<string> Rejected)
+    IReadOnlyList<string> Rejected,
+    IReadOnlyList<string> SourceWarnings)
 {
     public static GameDiscoveryResult Ok(
         IReadOnlyList<GameInstallCandidate> addable,
         IReadOnlyList<GameInstallCandidate> alreadyListed,
-        IReadOnlyList<string> rejected) => new(true, null, addable, alreadyListed, rejected);
+        IReadOnlyList<string> rejected,
+        IReadOnlyList<string>? sourceWarnings = null) =>
+        new(true, null, addable, alreadyListed, rejected, sourceWarnings ?? []);
 
-    public static GameDiscoveryResult Failed(string error) => new(false, error, [], [], []);
+    public static GameDiscoveryResult Failed(string error) =>
+        new(false, error, [], [], [], []);
 }
 
 /// <summary>
@@ -61,7 +65,9 @@ public sealed class GameDiscoveryService
         var seenProcesses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var rejected = new List<string>();
 
-        foreach (var candidate in _scanner.Scan())
+        var scan = _scanner.Scan();
+        // SCAN-01：来源级失败不吞掉 —— 随结果透传给调用方，与"未发现"分开呈现。
+        foreach (var candidate in scan.Candidates)
         {
             if (!ProcessTargetPolicy.IsEligibleTarget(candidate.Process))
             {
@@ -88,6 +94,6 @@ public sealed class GameDiscoveryService
             addable.Add(candidate);
         }
 
-        return GameDiscoveryResult.Ok(addable, alreadyListed, rejected);
+        return GameDiscoveryResult.Ok(addable, alreadyListed, rejected, scan.SourceErrors);
     }
 }

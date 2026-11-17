@@ -12,7 +12,8 @@ namespace GameOptimizer.Windows.Discovery;
 /// <c>name</c> / <c>installdir</c> + 游戏目录内可执行文件）→ WeGame / Riot 目录约定 → 卸载注册表。
 /// 卸载注册表无法判定"是否游戏"，只收进程名命中内置预设库（<see cref="GamePresetCatalog"/>）
 /// 的条目——宁缺勿滥，预设库之外的非启动器游戏由启动器目录覆盖或手动录入。
-/// 目录扫描不跟随重解析点（与 CROSS-01 同口径），单个数据源失败不抛异常（跳过继续）。
+/// 目录扫描不跟随重解析点（与 CROSS-01 同口径）；来源级失败被隔离为结构化来源错误并继续其余来源，
+/// 单份清单 / 单个候选的损坏或非法路径字段只跳过该条（SCAN-01），不把扫描失败伪装成"未发现"。
 /// </summary>
 /// <remarks>
 /// 解析与筛选逻辑提取为 <c>internal</c> 纯函数 / 临时目录可测函数（沿 LoLPathProber 的 TEST-01 先例），
@@ -28,14 +29,41 @@ public sealed class WindowsGameInstallationScanner : IGameInstallationScanner
     /// <summary>单个游戏根目录最多产出多少个候选（按文件大小降序保留，主进程几乎总是最大的可执行文件）。</summary>
     internal const int MaxCandidatesPerGameRoot = 8;
 
-    public IReadOnlyList<GameInstallCandidate> Scan() =>
-    [
-        .. ScanEpicManifests(),
-        .. ScanSteamLibraries(),
-        .. ScanWeGameLibraries(),
-        .. ScanRiotGames(),
-        .. ScanUninstallRegistry(),
-    ];
+    /// <summary>
+    /// 五个来源按固定优先级聚合（SCAN-01）：来源级异常被隔离为结构化的来源错误 ——
+    /// 一个来源失败（如注册表视图不可读）不中止其余来源，错误随结果返回供调用方如实呈现；
+    /// 单份清单 / 单个候选的路径损坏只跳过该条（来源内部各自捕获）。
+    /// </summary>
+    public GameScanResult Scan() => AggregateSources(
+        ("Epic 清单", ScanEpicManifests),
+        ("Steam 库", ScanSteamLibraries),
+        ("WeGame", ScanWeGameLibraries),
+        ("Riot", ScanRiotGames),
+        ("卸载注册表", ScanUninstallRegistry));
+
+    /// <summary>
+    /// 来源聚合（internal：注入可测）：逐来源枚举，来源抛异常时记录来源级错误并继续其余来源
+    /// （迭代器的延迟执行在枚举时才抛出，由本方法捕获），其余来源的结果照常返回。
+    /// </summary>
+    internal static GameScanResult AggregateSources(params (string Name, Func<IEnumerable<GameInstallCandidate>> Scan)[] sources)
+    {
+        var candidates = new List<GameInstallCandidate>();
+        var errors = new List<string>();
+        foreach (var (name, scan) in sources)
+        {
+            try
+            {
+                candidates.AddRange(scan());
+            }
+            catch (Exception ex)
+            {
+                // SCAN-01：来源失败不是"未发现"——结构化留痕，调用方把扫描失败与空结果分开呈现。
+                errors.Add($"{name}来源扫描失败：{ex.Message}");
+            }
+        }
+
+        return new GameScanResult(candidates, errors);
+    }
 
     // ---- Epic：清单文件精确给出启动可执行文件 ----
 
@@ -58,37 +86,55 @@ public sealed class WindowsGameInstallationScanner : IGameInstallationScanner
 
         foreach (var file in files)
         {
-            string? name;
-            string? installLocation;
-            string? launchExecutable;
+            GameInstallCandidate? candidate;
             try
             {
-                (name, installLocation, launchExecutable) = ParseEpicManifest(File.ReadAllText(file));
+                var (name, installLocation, launchExecutable) = ParseEpicManifest(File.ReadAllText(file));
+                if (string.IsNullOrWhiteSpace(launchExecutable))
+                {
+                    continue;
+                }
+
+                // LaunchExecutable 是相对 InstallLocation 的路径（可含子目录，正斜杠写法）；
+                // 非法路径字段（含 NUL 等不可转换值）与不可读的解析失败同待遇：只跳过该条清单（SCAN-01）。
+                var executable = ResolveEpicExecutable(installLocation, launchExecutable);
+                if (executable is null)
+                {
+                    continue;
+                }
+
+                candidate = new GameInstallCandidate(
+                    string.IsNullOrWhiteSpace(name) ? Path.GetFileNameWithoutExtension(executable) : name.Trim(),
+                    EnsureExeSuffix(Path.GetFileName(executable)),
+                    "Epic",
+                    Path.GetDirectoryName(executable));
             }
             catch (Exception)
             {
-                // 单个清单损坏只影响该清单：跳过继续。
+                // 单个清单损坏或路径字段非法只影响该清单：跳过继续。
                 continue;
             }
 
-            if (string.IsNullOrWhiteSpace(launchExecutable))
-            {
-                continue;
-            }
+            yield return candidate;
+        }
+    }
 
-            // LaunchExecutable 是相对 InstallLocation 的路径（可含子目录，正斜杠写法）。
+    /// <summary>
+    /// Epic 清单的启动可执行文件折算（internal：路径字段注入可直接测试）：相对路径转全路径 + 存在性检查。
+    /// 路径字段非法（含 NUL 等无法转换的值）或文件不存在返回 null —— 单条清单的非法路径字段不中止来源。
+    /// </summary>
+    internal static string? ResolveEpicExecutable(string? installLocation, string launchExecutable)
+    {
+        try
+        {
+            // Path.Combine / GetFullPath 对含 NUL 等非法字符的输入抛异常，由本方法折算为 null。
             var executable = Path.GetFullPath(Path.Combine(
                 installLocation ?? string.Empty, launchExecutable.Replace('/', '\\')));
-            if (!File.Exists(executable))
-            {
-                continue;
-            }
-
-            yield return new GameInstallCandidate(
-                string.IsNullOrWhiteSpace(name) ? Path.GetFileNameWithoutExtension(executable) : name.Trim(),
-                EnsureExeSuffix(Path.GetFileName(executable)),
-                "Epic",
-                Path.GetDirectoryName(executable));
+            return File.Exists(executable) ? executable : null;
+        }
+        catch (Exception)
+        {
+            return null;
         }
     }
 
@@ -132,7 +178,9 @@ public sealed class WindowsGameInstallationScanner : IGameInstallationScanner
         var roots = new List<string>();
         try
         {
-            if (Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam")?.GetValue("SteamPath") is string steamPath
+            // SCAN-01：OpenSubKey 的键句柄在读取后立即释放（using），不留未关闭的注册表句柄。
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
+            if (key?.GetValue("SteamPath") is string steamPath
                 && !string.IsNullOrWhiteSpace(steamPath))
             {
                 roots.Add(steamPath.Replace('/', '\\'));
@@ -145,7 +193,8 @@ public sealed class WindowsGameInstallationScanner : IGameInstallationScanner
 
         try
         {
-            if (Registry.LocalMachine.OpenSubKey(@"Software\WOW6432Node\Valve\Steam")?.GetValue("InstallPath") is string installPath
+            using var key = Registry.LocalMachine.OpenSubKey(@"Software\WOW6432Node\Valve\Steam");
+            if (key?.GetValue("InstallPath") is string installPath
                 && !string.IsNullOrWhiteSpace(installPath))
             {
                 roots.Add(installPath);
@@ -185,24 +234,25 @@ public sealed class WindowsGameInstallationScanner : IGameInstallationScanner
         {
             string? name;
             string? installDir;
+            string gameRoot;
             try
             {
                 (name, installDir) = ParseSteamAppManifest(File.ReadAllText(manifest));
+                if (string.IsNullOrWhiteSpace(installDir))
+                {
+                    continue;
+                }
+
+                // 非法 installDir 字段（含 NUL 等不可转换值）与解析失败同待遇：只跳过该条清单（SCAN-01）。
+                gameRoot = Path.Combine(library, "steamapps", "common", installDir);
+                if (!Directory.Exists(gameRoot))
+                {
+                    continue;
+                }
             }
             catch (Exception)
             {
-                // 单个清单损坏只影响该清单：跳过继续。
-                continue;
-            }
-
-            if (string.IsNullOrWhiteSpace(installDir))
-            {
-                continue;
-            }
-
-            var gameRoot = Path.Combine(library, "steamapps", "common", installDir);
-            if (!Directory.Exists(gameRoot))
-            {
+                // 单个清单损坏或路径字段非法只影响该清单：跳过继续。
                 continue;
             }
 
@@ -353,7 +403,9 @@ public sealed class WindowsGameInstallationScanner : IGameInstallationScanner
             {
                 try
                 {
-                    if (key.OpenSubKey(subKey)?.GetValue(valueName) is string installPath
+                    // SCAN-01：读取后立即释放键句柄（与卸载注册表扫描的既有写法一致）。
+                    using var opened = key.OpenSubKey(subKey);
+                    if (opened?.GetValue(valueName) is string installPath
                         && !string.IsNullOrWhiteSpace(installPath))
                     {
                         candidates.Add(Path.Combine(installPath, registryChild));

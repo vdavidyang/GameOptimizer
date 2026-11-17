@@ -1096,6 +1096,25 @@ public sealed class GamePriorityViewModelTests
         Assert.Contains("1 项不符合加入条件（svchost.exe）", vm.LastMessage);
     }
 
+    /// <summary>SCAN-01：来源级失败随提示条如实呈现，不把"来源失败"伪装成"未发现"。</summary>
+    [Fact]
+    public async Task ScanLocalGames_SourceWarnings_AreShownInSummaryWithoutWriting()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        harness.GameScanner.SourceErrors.Add("Steam 库来源扫描失败：注入的来源级失败");
+
+        var result = await vm.ScanLocalGamesAsync();
+
+        Assert.NotNull(result);
+        Assert.True(result.Succeeded);
+        Assert.Contains("Steam 库来源扫描失败：注入的来源级失败", vm.LastMessage);
+        Assert.Contains("未发现可加入的游戏", vm.LastMessage);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+        Assert.Empty(harness.WmiManager.CreateCalls);
+    }
+
     [Fact]
     public async Task ScanLocalGames_NoCandidates_ReportsNotFoundWithoutDialogContent()
     {

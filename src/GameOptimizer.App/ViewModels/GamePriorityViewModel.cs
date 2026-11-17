@@ -412,6 +412,12 @@ public partial class GamePriorityViewModel : ObservableObject
             parts.Add($"{result.Rejected.Count} 项不符合加入条件（{string.Join("、", result.Rejected)}）");
         }
 
+        // SCAN-01：来源级失败不吞掉 —— "扫描失败"与"未发现"分开呈现（候选为空但带来源警告时不误报"没有游戏"）。
+        if (result.SourceWarnings.Count > 0)
+        {
+            parts.Add(string.Join("；", result.SourceWarnings));
+        }
+
         return $"扫描完成：{string.Join("；", parts)}";
     }
 
