@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text;
 
 namespace GameOptimizer.Core.Logging;
@@ -29,18 +30,25 @@ public sealed record FileAppendStatistics(
 }
 
 /// <summary>
-/// 高可靠的整批文件追加器（LOG-01）：统一日志（<c>gui.log</c> / <c>worker.log</c>）与优化事件记录
+/// 高可靠的整批文件追加器（LOG-01 / LOG-02）：统一日志（<c>gui.log</c> / <c>worker.log</c>）与优化事件记录
 /// （<c>optimize-events.jsonl</c>）共用的唯一写入实现，把 LIFECYCLE-01 已验证的取向提升为共享契约：
 /// <list type="bullet">
-/// <item>跨进程串行化靠**文件句柄的共享模式**：写入以 <see cref="FileShare.Read"/> 打开（只允许别人读），
-/// 第二个写者拿到共享冲突后有限重试；Core 不依赖 Windows 专有原语，读方（日志页 / 事件面板）仍可随时打开。</item>
+/// <item>跨进程串行化靠**同目录锁文件（<c>&lt;日志&gt;.lock</c>）的独占句柄**（LOG-02）：一次写入的
+/// "大小检查 → 轮转 → 追加"全过程在同一临界区内完成 —— 此前轮转发生在追加句柄之外，两个进程可能同时
+/// 通过大小检查并各自轮转，出现重复轮转 / 代际覆盖。锁等待有界（默认 ≈ 500 ms，与追加重试预算同量级），
+/// 拿不到锁时明确失败并计入可见统计，不无限阻塞 Worker 回调；锁文件长期保留（不参与轮转、不删除），
+/// 数据目录 ACL 的 (OI) 继承使其与日志同权。</item>
+/// <item>写入句柄仍以 <see cref="FileShare.Read"/> 打开（只允许别人读）：读方（日志页 / 事件面板）随时可开，
+/// 偶发的外部独占持有者（非常规工具）按既有 20 × 25 ms 预算重试。Core 不依赖 Windows 专有原语。</item>
 /// <item>重试只对共享冲突（ERROR_SHARING_VIOLATION 32 / ERROR_LOCK_VIOLATION 33）；路径不可写、磁盘满等
 /// 确定性失败立即如实返回，不做无谓等待，也不无限期阻塞 Worker 回调。</item>
-/// <item>轮转判定与追加在**同一临界区**内完成；轮转失败继续追加原文件并返回 <see cref="FileAppendOutcome.RotationError"/>。</item>
+/// <item>轮转失败继续追加原文件并返回 <see cref="FileAppendOutcome.RotationError"/>（宁可暂时超出上限，不丢行）。</item>
 /// <item>一个批次在一个句柄持有期内写完，因此不会出现两个写者交错出半行。</item>
 /// <item>失败计数与最近原因可在 <see cref="Statistics"/> 读取，让"日志写入失败"从被吞掉的异常变成可见事实。</item>
 /// </list>
-/// 文件名、UTF-8 无 BOM 与 5 MB / 2 份备份的既有口径不变。
+/// 锁序：本锁文件是叶子锁 —— 持有期间只做文件追加，从不获取 <c>games.json.lock</c>（SET-03）或
+/// WMI 的 <c>Global\GameOptimizer.SystemState</c>（LIFECYCLE-01），也不反向（那两把锁的持有者若写日志，
+/// 各自独立拿本锁，无嵌套）。文件名、UTF-8 无 BOM 与 5 MB / 2 份备份的既有口径不变。
 /// </summary>
 public sealed class ReliableFileAppender
 {
@@ -60,7 +68,7 @@ public sealed class ReliableFileAppender
 
     /// <summary>
     /// 按文件路径的进程内写者门闩：同一进程里可能存在多个实例（App 只有一个，但测试与事件面板会），
-    /// 按实例加锁会让它们互相看不到对方；真正的串行点是跨进程的文件句柄，这里只省掉无谓的重试。
+    /// 按实例加锁会让它们互相看不到对方；真正的串行点是跨进程的锁文件句柄，这里只省掉无谓的重试。
     /// </summary>
     private static readonly ConcurrentDictionary<string, object> WriteGates = new(StringComparer.OrdinalIgnoreCase);
 
@@ -115,6 +123,8 @@ public sealed class ReliableFileAppender
     /// <summary>
     /// 追加一批行（每行以 <see cref="Environment.NewLine"/> 结尾，整批一次句柄写完）。
     /// 从不抛出：失败只如实返回原因，由调用方决定如何留痕。
+    /// "大小检查 → 轮转 → 追加"全过程在跨进程锁文件临界区内完成（LOG-02）；锁等待有界，
+    /// 拿不到锁时明确失败并计入可见统计。
     /// </summary>
     public FileAppendOutcome Append(IReadOnlyList<string> lines)
     {
@@ -131,9 +141,22 @@ public sealed class ReliableFileAppender
         {
             Exception? error;
             Exception? rotationError;
+            FileStream? crossProcessLock;
             lock (gate)
             {
-                error = TryAppend(lines, out rotationError);
+                (crossProcessLock, error) = TryAcquireCrossProcessLock();
+                if (crossProcessLock is null)
+                {
+                    // 锁等待超时 / 锁文件不可用：明确失败（不进入追加，也不做无谓重试 —— 预算已在锁内耗尽）。
+                    rotationError = null;
+                    lastError = error!;
+                    break;
+                }
+
+                using (crossProcessLock)
+                {
+                    error = TryAppend(lines, out rotationError);
+                }
             }
 
             lastRotationError = rotationError;
@@ -168,6 +191,53 @@ public sealed class ReliableFileAppender
         return new FileAppendOutcome(false, lastError?.Message ?? "追加文件失败", lastRotationError?.Message);
     }
 
+    /// <summary>
+    /// 跨进程写入锁文件（<c>&lt;日志&gt;.lock</c>）的独占句柄：覆盖"大小检查 → 轮转 → 追加"全过程。
+    /// 共享冲突按与追加同一预算（<see cref="DefaultAppendAttempts"/> × <see cref="DefaultAppendRetryDelay"/>
+    /// ≈ 500 ms）做有界等待；耗尽后返回 null 并携带失败原因。其余异常（目录 / 锁文件本身不可用）是
+    /// 确定性失败，立即返回。锁文件长期保留，从不删除、从不轮转。
+    /// </summary>
+    private (FileStream? Handle, Exception? Error) TryAcquireCrossProcessLock()
+    {
+        try
+        {
+            var directory = Path.GetDirectoryName(_filePath);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+        }
+        catch (Exception ex)
+        {
+            return (null, ex);
+        }
+
+        var budget = TimeSpan.FromTicks(_appendAttempts * _appendRetryDelay.Ticks);
+        var elapsed = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                return (new FileStream(_filePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None), null);
+            }
+            catch (Exception ex) when (IsSharingViolation(ex))
+            {
+                var remaining = budget - elapsed.Elapsed;
+                if (remaining <= TimeSpan.Zero || _appendRetryDelay <= TimeSpan.Zero)
+                {
+                    return (null, new IOException(
+                        $"等待日志写入锁超时（{budget.TotalMilliseconds:0} ms）：另一进程正在写入 {Path.GetFileName(_filePath)}", ex));
+                }
+
+                Thread.Sleep(_appendRetryDelay > remaining ? remaining : _appendRetryDelay);
+            }
+            catch (Exception ex)
+            {
+                return (null, ex);
+            }
+        }
+    }
+
     /// <summary>一次完整的"轮转判定 + 追加"；成功返回 null，失败返回异常（共享冲突由调用方重试）。</summary>
     private Exception? TryAppend(IReadOnlyList<string> lines, out Exception? rotationError)
     {
@@ -185,8 +255,8 @@ public sealed class ReliableFileAppender
                 rotationError = Rotate();
             }
 
-            // FileShare.Read：允许日志页 / 事件面板读（它们用 FileShare.ReadWrite），拒绝第二个写者 ——
-            // 这就是跨进程的追加锁。轮转在上面、句柄之外完成，失败按既有政策继续追加原文件。
+            // FileShare.Read：允许日志页 / 事件面板读（它们用 FileShare.ReadWrite）。写者之间的串行由
+            // 上面的跨进程锁文件保证（LOG-02），追加句柄的共享模式只服务读者；轮转失败按既有政策继续追加原文件。
             using var stream = new FileStream(_filePath, FileMode.Append, FileAccess.Write, FileShare.Read);
             using var writer = new StreamWriter(stream, Utf8NoBom);
             foreach (var line in lines)
