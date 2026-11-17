@@ -139,6 +139,10 @@ GUI"游戏优先级"页提供两条路径，把机器级游戏列表带出 / 带
 
 1. 生成完整文本供预览（`JsonGameSettingsStore.Serialize`，与落盘共用同一写入器）；**预览不产生任何文件**。
 2. 用户在预览对话框上确认后，才弹出保存位置选择器并写入（UTF-8 无 BOM、非 ASCII 不转义）。
+   写入经共享的原子文本写入单元（`AtomicTextFileWriter`，FILE-01：与诊断报告导出同一实现）：
+   先写同目录唯一临时文件（进程 ID + GUID 命名），完整关闭后原子替换目标 —— 替换失败时已有文件
+   逐字节不变、不留本次临时文件，目标原本不存在时不产生空文件，目标目录不可写在创建临时文件阶段
+   立即失败。
    导出文件与 `games.json` 的 schema 逐字节同形（`schemaVersion` / `games` / `antiCheat`，
    根小写、条目 PascalCase），因此既可直接分享，也可直接手编后走导入。
    位置选择器用 WinAppSDK 的 `Microsoft.Windows.Storage.Pickers`（由页面代码隐藏持有，

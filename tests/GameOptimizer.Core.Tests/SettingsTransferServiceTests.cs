@@ -131,6 +131,35 @@ public sealed class SettingsTransferServiceTests : IDisposable
         Assert.Contains("写入导出文件失败", result.Error);
     }
 
+    [Fact]
+    public void WriteExport_ReplaceFailsWhileTargetIsLocked_ExistingFilePreserved()
+    {
+        // FILE-01：导出经共享的原子写入单元 —— 目标被外部句柄独占时替换失败，
+        // 已有导出文件逐字节不变，且不留本次临时文件。
+        var exported = _service.BuildExportContent(Sample());
+        Assert.True(_service.WriteExport(_importPath, exported).Succeeded);
+        var originalBytes = File.ReadAllBytes(_importPath);
+        var failingService = new SettingsTransferService(
+            _store,
+            new SubscriptionReconciliationCoordinator(
+                new AntiCheatSubscriptionRefresher(_wmi),
+                new GameAffinitySubscriptionRefresher(_wmi),
+                new GameExitSubscriptionRefresher(_wmi),
+                new GameLaunchSubscriptionRefresher(_wmi),
+                new WorkerInstallation(WorkerExePath)),
+            new GameOptimizer.Core.IO.AtomicTextFileWriter(TimeSpan.Zero));
+
+        using (var lockHandle = new FileStream(_importPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var result = failingService.WriteExport(_importPath, failingService.BuildExportContent(Sample()));
+            Assert.False(result.Succeeded);
+            Assert.Contains("写入导出文件失败", result.Error);
+        }
+
+        Assert.Equal(originalBytes, File.ReadAllBytes(_importPath));
+        Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
+    }
+
     // ---- 导入预览：候选文件不可用 ----
 
     [Fact]

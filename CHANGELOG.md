@@ -743,6 +743,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Diagnostics-report and settings exports are now atomic (engineering
+  review FILE-01)**: both external text exports — the diagnostics report
+  save (FEAT-17) and the settings-export file (FEAT-03) — previously wrote
+  with `File.WriteAllText`, which truncates an existing target before the
+  new content is complete: a disk-full or mid-write device error could leave
+  a broken file where the user's previous export / report used to be, so the
+  "failure produces no file" promise only held when the target could not be
+  opened at all. Both paths now share one small Core unit
+  (`GameOptimizer.Core.IO.AtomicTextFileWriter`): the content is written to
+  a unique same-directory temp file (process ID + GUID name, never a shared
+  name) and only after that write is fully closed is the target atomically
+  replaced. A failed replace leaves the existing target byte-for-byte
+  unchanged and no temp file of this attempt is left behind; a target that
+  did not exist gets no empty file; an unwritable directory fails at temp
+  creation without touching anything. Cancellation still never reaches the
+  writer (zero writes), the UTF-8 no-BOM encoding and the
+  preview-then-confirm export flow are unchanged, and the `games.json`
+  SET-03 configuration write unit is untouched (no lock nesting).
+
 - **Release-tag version now reaches the App / Worker binaries (engineering
   review REL-01)**: the release pipeline derived the installer version from
   the `vX.Y.Z` tag only at the NSIS step, while the App / Worker `dotnet

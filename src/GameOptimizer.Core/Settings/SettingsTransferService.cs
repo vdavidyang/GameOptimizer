@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Optimization;
 
@@ -114,14 +115,21 @@ public sealed class SettingsTransferService
 
     private readonly IGameSettingsStore _store;
     private readonly SubscriptionReconciliationCoordinator _reconciler;
+    private readonly AtomicTextFileWriter _exportWriter;
 
     public SettingsTransferService(
         IGameSettingsStore store,
         SubscriptionReconciliationCoordinator reconciler)
+        : this(store, reconciler, new AtomicTextFileWriter())
     {
-        _store = store;
-        _reconciler = reconciler;
     }
+
+    /// <summary>测试接缝：可注入压短重试间隔的写入单元，失败注入用例不必等待默认窗口。</summary>
+    internal SettingsTransferService(
+        IGameSettingsStore store,
+        SubscriptionReconciliationCoordinator reconciler,
+        AtomicTextFileWriter exportWriter) =>
+        (_store, _reconciler, _exportWriter) = (store, reconciler, exportWriter);
 
     /// <summary>按 games.json 格式生成导出内容（不写盘；预览与写入共用此文本）。</summary>
     public SettingsExportContent BuildExportContent(OptimizerSettings settings) => new(
@@ -129,12 +137,16 @@ public sealed class SettingsTransferService
         settings.Games.Count,
         settings.AntiCheat.Count);
 
-    /// <summary>把已预览的导出内容写入用户选定路径（UTF-8 无 BOM，非 ASCII 不转义）。</summary>
+    /// <summary>
+    /// 把已预览的导出内容写入用户选定路径（UTF-8 无 BOM，非 ASCII 不转义）。
+    /// 写入经共享的原子文本写入单元（FILE-01）：目标已存在时经同目录唯一临时文件整体替换，
+    /// 失败时已有目标逐字节不动、不留本次半成品；目录不可写在创建临时文件阶段立即失败。
+    /// </summary>
     public OperationResult WriteExport(string targetPath, SettingsExportContent content)
     {
         try
         {
-            File.WriteAllText(targetPath, content.Text, Utf8NoBom);
+            _exportWriter.Write(targetPath, content.Text, Utf8NoBom);
             return OperationResult.Ok;
         }
         catch (Exception ex)
