@@ -27,6 +27,9 @@ internal sealed class FakeSettingsStore : IGameSettingsStore
 
     public SettingsSource Source { get; set; } = SettingsSource.File;
 
+    /// <summary>CFG-01：注入加载结局（Corrupt / Transient 模拟"文件存在但读不到"，门禁必须拒绝系统写入）。</summary>
+    public SettingsLoadOutcome Outcome { get; set; } = SettingsLoadOutcome.Ok;
+
     public string? FallbackReason { get; set; }
 
     public List<string> Warnings { get; } = [];
@@ -51,6 +54,7 @@ internal sealed class FakeSettingsStore : IGameSettingsStore
             {
                 Settings = Current,
                 Source = Source,
+                Outcome = Outcome,
                 FallbackReason = FallbackReason,
                 Warnings = [.. Warnings],
             };

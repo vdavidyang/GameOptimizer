@@ -278,41 +278,29 @@ public partial class App : Application
     /// 尚不存在（查询或基于内置默认生成），导入旧配置后的列表与之不同；核对发现 WQL 或回调命令行
     /// 与当前配置不一致时幂等重建，保证"订阅监控的进程"与"配置页展示的列表"一致。
     /// 每次启动都执行：一致时只读跳过（无 WMI 写入），上次启动核对失败也会在本次重试收敛。
-    /// 未开启的订阅保持现状。配置存在但读不到 / 损坏时（CFG-01）核对在 Core 侧直接失败、
-    /// 不按内置默认重建 —— 订阅保持原样，日志里给出结局与原因。
+    /// 未开启的订阅保持现状。经 RECON-01 的订阅核对协调器执行（与页面保存 / 批量添加 / 配置导入
+    /// 同一条路径）。配置存在但读不到 / 损坏时（CFG-01）协调器统一拒绝、零写入 —— 订阅保持原样，
+    /// 日志里给出结局与原因。
     /// </summary>
     private static void RefreshSubscriptionsFromCurrentSettings(IServiceProvider services, ILogger? logger)
     {
         try
         {
             var settings = services.GetRequiredService<IGameSettingsStore>().Load();
-            var worker = services.GetRequiredService<WorkerInstallation>();
-
-            var antiCheat = services.GetRequiredService<AntiCheatSubscriptionRefresher>()
-                .RefreshIfEnabled(
+            var reconciliation = services.GetRequiredService<SubscriptionReconciliationCoordinator>()
+                .ReconcileAfterSettingsChange(
                     settings,
-                    WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat));
-            LogSubscriptionRefresh(logger, "反作弊订阅", antiCheat);
+                    SettingsChangeSections.Games | SettingsChangeSections.AntiCheat);
 
-            var gameAffinity = services.GetRequiredService<GameAffinitySubscriptionRefresher>()
-                .RefreshIfEnabled(
-                    settings,
-                    WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity));
-            LogSubscriptionRefresh(logger, "相关性订阅", gameAffinity);
+            foreach (var item in reconciliation.Items)
+            {
+                LogSubscriptionRefresh(logger, $"{item.Subject}订阅", item.Result);
+            }
 
-            // FEAT-08：默认关的订阅核对是只读空操作；开启后若游戏列表变化，在此收敛 WQL（WMI-01 / WMI-02 同一路径）。
-            var gameExit = services.GetRequiredService<GameExitSubscriptionRefresher>()
-                .RefreshIfEnabled(
-                    settings,
-                    WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandRestorePowerPlan));
-            LogSubscriptionRefresh(logger, "游戏退出还原订阅", gameExit);
-
-            // FEAT-13：启动激活订阅同一口径 —— 默认关，开启后按当前游戏列表收敛。
-            var gameLaunch = services.GetRequiredService<GameLaunchSubscriptionRefresher>()
-                .RefreshIfEnabled(
-                    settings,
-                    WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandActivatePowerPlan));
-            LogSubscriptionRefresh(logger, "游戏启动激活订阅", gameLaunch);
+            if (reconciliation.GateError is not null)
+            {
+                logger?.LogError("订阅与当前配置核对未执行：{Error}", reconciliation.GateError);
+            }
         }
         catch (Exception ex)
         {
@@ -373,15 +361,11 @@ public partial class App : Application
         services.AddSingleton<ILoLPathProber, LoLPathProber>();
         services.AddSingleton<IRunningProcessScanner, RunningProcessScanner>();
         services.AddSingleton<GameSettingsService>();
-        // FEAT-03：配置导出 / 导入用例（读写机器级 games.json；导入写盘前先备份，成功后按新配置核对各条订阅，
-        // 与页面保存同一条收敛路径）。构造点在各 Refresher 注册之后解析，故用工厂注册。
+        // FEAT-03：配置导出 / 导入用例（读写机器级 games.json；导入写盘前先备份，成功后经订阅核对协调器
+        // 按变更分节核对订阅，与页面保存同一条收敛路径）。构造点在协调器注册之后解析，故用工厂注册。
         services.AddSingleton(sp => new SettingsTransferService(
             settingsStore,
-            sp.GetRequiredService<AntiCheatSubscriptionRefresher>(),
-            sp.GetRequiredService<GameAffinitySubscriptionRefresher>(),
-            sp.GetRequiredService<GameExitSubscriptionRefresher>(),
-            sp.GetRequiredService<GameLaunchSubscriptionRefresher>(),
-            sp.GetRequiredService<WorkerInstallation>()));
+            sp.GetRequiredService<SubscriptionReconciliationCoordinator>()));
         services.AddSingleton<GamePriorityService>();
         services.AddSingleton<RuntimeOptimizationService>();
         services.AddSingleton<GameAffinityService>();
@@ -395,6 +379,9 @@ public partial class App : Application
         // 回调经 Worker activate-power-plan 激活游戏电源计划）。
         services.AddSingleton<GameLaunchSubscriptionService>();
         services.AddSingleton<GameLaunchSubscriptionRefresher>();
+        // RECON-01：配置变更后的订阅核对协调器 —— 手工保存 / 批量添加 / 配置导入 / 启动核对共用
+        // 同一条"按变更分节收敛四条订阅"的路径，ViewModel 与导入用例不再各自拼装逐条核对。
+        services.AddSingleton<SubscriptionReconciliationCoordinator>();
         services.AddSingleton<PowerPlanService>();
         // FEAT-12：全量状态快照的 GUI 入口（复用 FEAT-06 的捕获 / 核对 / 恢复服务与文件存储；
         // 不在 UI 里重新实现恢复语义，也不调用 Worker 进程执行快照逻辑）。

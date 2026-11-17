@@ -10,8 +10,9 @@ namespace GameOptimizer.App.Tests;
 
 /// <summary>
 /// 游戏优先级页交互回归（TEST-02）：列表加载与 IFEO 状态回填、单游戏开关转发与拒绝、
-/// 增删改校验（重名 / 空值 / 不存在）、批量写入与恢复文案、保存后按当前配置核对重建相关性订阅、
-/// 预设一次落盘与已开启订阅的立即核对（SET-01）、以及忙碌门控。
+/// 增删改校验（重名 / 空值 / 不存在）、批量写入与恢复文案、保存后按变更分节核对订阅
+/// （RECON-01：游戏列表变更核对相关性 / 退出还原 / 启动激活三条订阅；预设的反作弊条目核对反作弊订阅；
+/// CFG-01 门禁拒绝时零写入）、预设一次落盘与已开启订阅的立即核对（SET-01）、以及忙碌门控。
 /// </summary>
 public sealed class GamePriorityViewModelTests
 {
@@ -20,6 +21,12 @@ public sealed class GamePriorityViewModelTests
 
     private static WorkerCallbackCommand AffinityCallback() =>
         WorkerCallbackCommand.Create(AppTestHarness.WorkerExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity);
+
+    private static WorkerCallbackCommand ExitCallback() =>
+        WorkerCallbackCommand.Create(AppTestHarness.WorkerExePath, KnownIdentifiers.WorkerCommandRestorePowerPlan);
+
+    private static WorkerCallbackCommand LaunchCallback() =>
+        WorkerCallbackCommand.Create(AppTestHarness.WorkerExePath, KnownIdentifiers.WorkerCommandActivatePowerPlan);
 
     private static GameDefinition ThirdGame() =>
         new() { Name = "游戏三", Process = "game3.exe", Cpu = CpuPriority.Normal, Io = IoPriority.Normal };
@@ -252,6 +259,106 @@ public sealed class GamePriorityViewModelTests
         Assert.Null(await vm.AddGameAsync(new GameDefinition { Name = "游戏四", Process = "game4.exe", Cpu = CpuPriority.Normal, Io = IoPriority.Normal }));
         Assert.DoesNotContain("已自动创建基线快照", vm.LastMessage);
         Assert.Single(harness.SnapshotLibrary.List().Files);
+    }
+
+    /// <summary>
+    /// RECON-01：三条游戏相关订阅都已开启且漂移时，新增游戏后各按新列表核对重建一次
+    /// （各取自己的固定名称与回调命令；反作弊订阅不在游戏分节内，不被触碰）。
+    /// </summary>
+    [Fact]
+    public async Task AddGame_WithExitAndLaunchSubscriptionsEnabled_ReconcilesAllThree()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        harness.GameAffinitySubscriptions.Enable(harness.SettingsService.Load().Settings.Games, AffinityCallback());
+        harness.GameExitSubscriptions.Enable(harness.SettingsService.Load().Settings.Games, ExitCallback());
+        harness.GameLaunchSubscriptions.Enable(harness.SettingsService.Load().Settings.Games, LaunchCallback());
+        harness.WmiManager.CreateCalls.Clear();
+
+        var error = await vm.AddGameAsync(ThirdGame());
+
+        Assert.Null(error);
+        Assert.Equal(1, harness.SettingsStore.SaveCalls);
+        Assert.Equal(3, harness.WmiManager.CreateCalls.Count);
+        var affinity = Assert.Single(harness.WmiManager.CreateCalls,
+            r => r.FilterName == KnownIdentifiers.GameAffinityWmiFilterName);
+        Assert.Contains("game3.exe", affinity.Query);
+        Assert.Contains(KnownIdentifiers.WorkerCommandOptimizeGameAffinity, affinity.ConsumerCommandLineTemplate);
+        var exit = Assert.Single(harness.WmiManager.CreateCalls,
+            r => r.FilterName == KnownIdentifiers.GameExitWmiFilterName);
+        Assert.Contains("game3.exe", exit.Query);
+        Assert.Contains(KnownIdentifiers.WorkerCommandRestorePowerPlan, exit.ConsumerCommandLineTemplate);
+        var launch = Assert.Single(harness.WmiManager.CreateCalls,
+            r => r.FilterName == KnownIdentifiers.GameLaunchWmiFilterName);
+        Assert.Contains("game3.exe", launch.Query);
+        Assert.Contains(KnownIdentifiers.WorkerCommandActivatePowerPlan, launch.ConsumerCommandLineTemplate);
+        // 提示条逐条说明三条订阅的重建（用户可见的收敛结果）。
+        Assert.Contains("游戏相关性订阅内容与当前配置不一致", vm.LastMessage);
+        Assert.Contains("游戏退出还原订阅内容与当前配置不一致", vm.LastMessage);
+        Assert.Contains("游戏启动激活订阅内容与当前配置不一致", vm.LastMessage);
+    }
+
+    /// <summary>
+    /// RECON-01：删除最后一个游戏时，三条已开启的游戏订阅都按空列表禁用
+    /// （不再继续监控已删除的条目 / 残留电源计划触发）；未开启的订阅不受影响。
+    /// </summary>
+    [Fact]
+    public async Task RemoveLastGame_DisablesAllEnabledGameSubscriptions()
+    {
+        var harness = new AppTestHarness(new OptimizerSettings
+        {
+            Games = [new() { Name = "游戏一", Process = "game1.exe", Cpu = CpuPriority.High, Io = IoPriority.High }],
+            AntiCheat = AppTestHarness.TwoGamesAndOneAntiCheat().AntiCheat,
+        });
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        harness.GameAffinitySubscriptions.Enable(harness.SettingsService.Load().Settings.Games, AffinityCallback());
+        harness.GameExitSubscriptions.Enable(harness.SettingsService.Load().Settings.Games, ExitCallback());
+        harness.GameLaunchSubscriptions.Enable(harness.SettingsService.Load().Settings.Games, LaunchCallback());
+        harness.WmiManager.CreateCalls.Clear();
+        harness.WmiManager.RemoveCalls.Clear();
+
+        var error = await vm.RemoveGameAsync("game1.exe");
+
+        Assert.Null(error);
+        Assert.Empty(vm.Games);
+        Assert.Empty(harness.WmiManager.CreateCalls);
+        Assert.Equal(
+        [
+            (KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName),
+            (KnownIdentifiers.GameExitWmiFilterName, KnownIdentifiers.GameExitWmiConsumerName),
+            (KnownIdentifiers.GameLaunchWmiFilterName, KnownIdentifiers.GameLaunchWmiConsumerName),
+        ], harness.WmiManager.RemoveCalls);
+        Assert.Equal(3, vm.LastMessage.Split('；').Count(part => part.Contains("已禁用")));
+    }
+
+    /// <summary>
+    /// CFG-01：保存后配置不可作为系统写入依据（Corrupt / Transient）时，订阅核对被门禁拒绝 ——
+    /// 零写入、订阅保持原样，提示条说明并指向下次启动的核对（不得按内置默认列表重写 WQL）。
+    /// </summary>
+    [Fact]
+    public async Task AddGame_ConfigUnusableAfterSave_GateRejectsReconciliationWithoutWrites()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        harness.GameAffinitySubscriptions.Enable(harness.SettingsService.Load().Settings.Games, AffinityCallback());
+        harness.WmiManager.CreateCalls.Clear();
+        // 模拟保存成功后配置读不到（文件存在但损坏）：门禁必须拒绝按内置默认重建订阅。
+        harness.SettingsStore.Outcome = SettingsLoadOutcome.Corrupt;
+        harness.SettingsStore.FallbackReason = "配置文件损坏";
+
+        var error = await vm.AddGameAsync(ThirdGame());
+
+        Assert.Null(error);
+        Assert.Equal(1, harness.SettingsStore.SaveCalls);
+        Assert.Empty(harness.WmiManager.CreateCalls);
+        Assert.Empty(harness.WmiManager.RemoveCalls);
+        Assert.Contains("游戏列表已保存", vm.LastMessage);
+        Assert.Contains("配置不可作为系统写入依据", vm.LastMessage);
+        Assert.Contains("订阅保持原样", vm.LastMessage);
+        Assert.Contains("下次启动会再次核对", vm.LastMessage);
     }
 
     [Fact]
@@ -555,7 +662,10 @@ public sealed class GamePriorityViewModelTests
         Assert.Empty(harness.WmiManager.RemoveCalls);
     }
 
-    /// <summary>核对失败只追加提示、不回滚已写入的配置（下次启动的既有一致性核对继续收敛）。</summary>
+    /// <summary>
+    /// 核对失败只追加提示、不回滚已写入的配置（下次启动的既有一致性核对继续收敛）。
+    /// RECON-01：仅游戏条目的批量按游戏分节核对三条游戏相关订阅 —— 反作弊订阅不被触碰、不产生备注。
+    /// </summary>
     [Fact]
     public async Task AddPresets_RefreshFailure_ReportsItWithoutRollingBackConfig()
     {
@@ -570,11 +680,63 @@ public sealed class GamePriorityViewModelTests
         Assert.Null(error);
         Assert.Equal(1, harness.SettingsStore.SaveCalls);
         Assert.Contains("预设添加完成：新增 1 项", vm.LastMessage);
-        Assert.Contains("反作弊订阅未完成按新列表的核对", vm.LastMessage);
-        Assert.Contains("相关性订阅未完成按新列表的核对", vm.LastMessage);
+        Assert.Contains("游戏相关性订阅未完成按新列表的核对", vm.LastMessage);
+        Assert.Contains("游戏退出还原订阅未完成按新列表的核对", vm.LastMessage);
+        Assert.Contains("游戏启动激活订阅未完成按新列表的核对", vm.LastMessage);
+        Assert.DoesNotContain("反作弊订阅", vm.LastMessage);
         Assert.Contains("下次启动会再次核对", vm.LastMessage);
         // 配置已写入且页面按新列表刷新。
         Assert.Equal(3, vm.Games.Count);
+    }
+
+    /// <summary>RECON-01：预设两段都有条目时（查询失败注入）四条订阅都核对、都失败、逐条进提示条。</summary>
+    [Fact]
+    public async Task AddPresets_BothSections_RefreshFailureReportsAllFourSubscriptions()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        harness.WmiManager.InspectError = "注入的查询失败";
+
+        var error = await vm.AddPresetsAsync(
+            [new GameDefinition { Name = "预设一", Process = "preset1.exe", Cpu = CpuPriority.High, Io = IoPriority.High }],
+            [new AntiCheatDefinition { Name = "预设反作弊", Process = "BEService", Priority = AntiCheatPriority.Idle }]);
+
+        Assert.Null(error);
+        Assert.Equal(1, harness.SettingsStore.SaveCalls);
+        Assert.Contains("反作弊订阅未完成按新列表的核对", vm.LastMessage);
+        Assert.Contains("游戏相关性订阅未完成按新列表的核对", vm.LastMessage);
+        Assert.Contains("游戏退出还原订阅未完成按新列表的核对", vm.LastMessage);
+        Assert.Contains("游戏启动激活订阅未完成按新列表的核对", vm.LastMessage);
+    }
+
+    /// <summary>
+    /// RECON-01 分节边界：仅游戏条目的批量不核对反作弊订阅 —— 反作弊订阅即使已开启且漂移也保持原样
+    /// （零写入），其内容收敛走下次启动 / 手动关开 / 反作弊条目保存的核对路径。
+    /// </summary>
+    [Fact]
+    public async Task AddPresets_GamesOnlyBatch_DoesNotReconcileTheAntiCheatSubscription()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        // 反作弊订阅已开启但内容漂移（列表不含尚未加入的候选进程）：游戏批量不得替它重建。
+        harness.AntiCheatSubscriptions.Enable(
+            [new AntiCheatDefinition { Name = "别的反作弊", Process = "other-ac.exe", Priority = AntiCheatPriority.Normal }],
+            WorkerCallbackCommand.Create(AppTestHarness.WorkerExePath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat));
+        harness.WmiManager.CreateCalls.Clear();
+
+        var error = await vm.AddPresetsAsync(
+            [new GameDefinition { Name = "预设一", Process = "preset1.exe", Cpu = CpuPriority.High, Io = IoPriority.High }], []);
+
+        Assert.Null(error);
+        Assert.Equal(1, harness.SettingsStore.SaveCalls);
+        // 零写入：没有任何 Create（游戏订阅未开启，反作弊订阅不在分节内）。
+        Assert.Empty(harness.WmiManager.CreateCalls);
+        Assert.DoesNotContain("反作弊", vm.LastMessage);
+        // 反作弊订阅的现网 WQL 仍是旧列表（未被本次保存重写）。
+        var state = harness.WmiManager.Inspect(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName);
+        Assert.Contains("other-ac.exe", state.FilterQuery);
     }
 
     /// <summary>SET-01：批量写盘移出调用线程 —— Load 门未开时调用即刻返回未完成的任务，写盘在工作线程等待（不占 UI 线程）。</summary>

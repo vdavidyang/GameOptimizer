@@ -34,11 +34,12 @@ public sealed class SettingsTransferServiceTests : IDisposable
         _store = new JsonGameSettingsStore(_settingsPath);
         _service = new SettingsTransferService(
             _store,
-            new AntiCheatSubscriptionRefresher(_wmi),
-            new GameAffinitySubscriptionRefresher(_wmi),
-            new GameExitSubscriptionRefresher(_wmi),
-            new GameLaunchSubscriptionRefresher(_wmi),
-            new WorkerInstallation(WorkerExePath));
+            new SubscriptionReconciliationCoordinator(
+                new AntiCheatSubscriptionRefresher(_wmi),
+                new GameAffinitySubscriptionRefresher(_wmi),
+                new GameExitSubscriptionRefresher(_wmi),
+                new GameLaunchSubscriptionRefresher(_wmi),
+                new WorkerInstallation(WorkerExePath)));
     }
 
     public void Dispose()
@@ -519,11 +520,12 @@ public sealed class SettingsTransferServiceTests : IDisposable
         var failing = new FailingStore(_store, _settingsPath);
         var service = new SettingsTransferService(
             failing,
-            new AntiCheatSubscriptionRefresher(_wmi),
-            new GameAffinitySubscriptionRefresher(_wmi),
-            new GameExitSubscriptionRefresher(_wmi),
-            new GameLaunchSubscriptionRefresher(_wmi),
-            new WorkerInstallation(WorkerExePath));
+            new SubscriptionReconciliationCoordinator(
+                new AntiCheatSubscriptionRefresher(_wmi),
+                new GameAffinitySubscriptionRefresher(_wmi),
+                new GameExitSubscriptionRefresher(_wmi),
+                new GameLaunchSubscriptionRefresher(_wmi),
+                new WorkerInstallation(WorkerExePath)));
         var preview = service.PreviewImport(_importPath);
 
         var result = service.ApplyImport(preview);
@@ -589,12 +591,39 @@ public sealed class SettingsTransferServiceTests : IDisposable
 
         var result = _service.ApplyImport(preview);
 
-        // 配置已写入且不回滚；四条订阅核对失败如实记备注（下次启动的既有核对会再次收敛）。
+        // 配置已写入且不回滚；按变更分节（RECON-01：本候选只有游戏段）核对的三条游戏相关订阅
+        // 全部失败并逐条记备注（下次启动的既有核对会再次收敛）；反作弊订阅不在本次分节内，不产生备注。
         Assert.True(result.Performed);
-        Assert.Equal(4, result.Notes.Count);
-        Assert.All(result.Notes, note => Assert.Contains("核对", note));
+        Assert.Equal(3, result.Notes.Count);
+        Assert.Contains(result.Notes, note => note.Contains("游戏相关性订阅未完成按新列表的核对"));
+        Assert.Contains(result.Notes, note => note.Contains("游戏退出还原订阅未完成按新列表的核对"));
+        Assert.Contains(result.Notes, note => note.Contains("游戏启动激活订阅未完成按新列表的核对"));
+        Assert.DoesNotContain(result.Notes, note => note.Contains("反作弊订阅"));
+        Assert.All(result.Notes, note => Assert.Contains("下次启动会再次核对", note));
         Assert.Empty(_wmi.CreateCalls);
         Assert.Contains(_store.Load().Settings.Games, g => g.Process == "new.exe");
+    }
+
+    /// <summary>RECON-01：候选两段都写入时（InspectError 注入）四条订阅都核对、都失败、逐条记备注。</summary>
+    [Fact]
+    public void ApplyImport_BothSegmentsWritten_AllFourSubscriptionsReconciledAndReported()
+    {
+        _wmi.InspectError = "注入的查询失败";
+        WriteImportFile("""
+            {"schemaVersion":1,
+             "games":[{"Name":"新游戏","Process":"new.exe","Cpu":3,"Io":3}],
+             "antiCheat":[{"Name":"新反作弊","Process":"newac.exe","Priority":"High"}]}
+            """);
+        var preview = _service.PreviewImport(_importPath);
+
+        var result = _service.ApplyImport(preview);
+
+        Assert.True(result.Performed);
+        Assert.Equal(4, result.Notes.Count);
+        Assert.Contains(result.Notes, note => note.Contains("反作弊订阅未完成按新列表的核对"));
+        Assert.Contains(result.Notes, note => note.Contains("游戏相关性订阅未完成按新列表的核对"));
+        Assert.Contains(result.Notes, note => note.Contains("游戏退出还原订阅未完成按新列表的核对"));
+        Assert.Contains(result.Notes, note => note.Contains("游戏启动激活订阅未完成按新列表的核对"));
     }
 
     // ---- 导出 → 导入 的完整往返（用户场景：迁移 / 恢复） ----
