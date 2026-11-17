@@ -103,9 +103,12 @@ linked archive reports and task records — the rules themselves are current, no
 
 ```powershell
 # THE gate: Release build must complete with zero warnings AND zero errors.
-# CI machine-enforces this with `-warnaserror` on its own build step (CI-only —
-# TreatWarningsAsErrors is deliberately NOT set in Directory.Build.props, so the
-# local command above stays permissive and warnings are simply reported).
+# CI machine-enforces this with `-warnaserror` on its own build step — on every
+# push / PR via `.github/workflows/quality.yml` (CI-04: hygiene + docs checks
+# always run; the zero-warning build runs when code changed) and again in the
+# tag-driven release pipeline (CI-only — TreatWarningsAsErrors is deliberately
+# NOT set in Directory.Build.props, so the local command above stays permissive
+# and warnings are simply reported).
 dotnet build GameOptimizer.slnx -c Release --nologo
 
 # All deterministic tests — current counts are maintained in docs/dev-spec.md (all green).

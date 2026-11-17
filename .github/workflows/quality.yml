@@ -1,0 +1,94 @@
+name: Quality
+
+# 常规 push / PR 质量门禁（CI-04）：仓库卫生与文档检查在每次 push main / PR 上无条件运行
+# （文档-only 变更不再因 coverage.yml 的 paths-ignore 绕过一切门禁）；变更触及代码时
+# 额外执行 Release -warnaserror 构建，把"零警告"政策的机控点从 tag 发布流水线前移到常规提交。
+# 分工不变：四组测试与覆盖率仍由 coverage.yml 独占（不重复测试耗时）；tag 发布的最终完整
+# 门禁仍由 build-release.yml 独占——两者与本工作流互不改动。
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一分支上的旧运行没有价值：新的推送直接取消在跑的质量门禁。
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 1) 仓库卫生 + 文档检查：无条件运行——文档-only PR 也必须过这两道门。
+  docs-and-hygiene:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: 仓库卫生检查（不跟踪构建产物/临时日志）
+        shell: pwsh
+        run: ./scripts/check-repo-hygiene.ps1
+
+      - name: 文档检查（相对链接 / 锚点 / 代码围栏）
+        shell: pwsh
+        run: ./scripts/check-doc-links.ps1
+
+  # 2) 变更分类：判定本次 push / PR 是否触及代码。分类不可定（手动触发、基线不可达、
+  #    空 diff）时按"触及代码"处理——宁可多构建一次，绝不静默跳过门禁（见脚本头部说明）。
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      code: ${{ steps.detect.outputs.code }}
+    steps:
+      - name: Checkout（全量历史，供 merge-base / before 差异）
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # 事件上下文经 env 传入（不拼进命令行，避免表达式注入面）。
+      - name: 判定是否触及代码（docs-only 时输出 code=false）
+        id: detect
+        shell: pwsh
+        env:
+          GO_EVENT_NAME: ${{ github.event_name }}
+          GO_BASE_REF: ${{ github.base_ref }}
+          GO_BEFORE: ${{ github.event.before }}
+        run: ./scripts/detect-code-changes.ps1 -EventName "$env:GO_EVENT_NAME" -BaseRef "$env:GO_BASE_REF" -Before "$env:GO_BEFORE"
+
+  # 3) 零警告构建：仅在代码变更时运行（与 build-release.yml 同款命令与守卫；
+  #    coverage.yml 的构建不带该开关——警告的红/绿口径由本工作流机控到常规提交）。
+  build:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: 安装 .NET SDK（global.json 固定版本）
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # 与 build-release.yml / coverage.yml 同款键：同一版本的包缓存可以互相复用。
+      - name: 缓存 NuGet 包（~/.nuget/packages）
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', 'Directory.Packages.props') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      # -warnaserror 是"零警告"政策的机控点：dotnet build 的警告不产生非零退出码，
+      # 只靠评审拦不住。本地与 scripts/build-winui.ps1 仍不加该开关，保持迭代期宽松。
+      - name: 构建（Release，零警告零错误）
+        shell: pwsh
+        run: |
+          dotnet build GameOptimizer.slnx -c Release --nologo -warnaserror
+          if ($LASTEXITCODE -ne 0) { exit 1 }

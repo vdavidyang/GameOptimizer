@@ -63,8 +63,15 @@ pwsh scripts/check-doc-links.ps1
 "零警告"自工程评审 CI-01 起由流水线机控而非评审记忆：CI 构建步骤单独带 `-warnaserror`，并以
 `if ($LASTEXITCODE -ne 0) { exit 1 }` 守卫退出（`dotnet build` 的警告本身不产生非零退出码，且 Actions
 以点源脚本执行步骤、原生命令失败不改变步骤退出码，两者缺一门禁就是空转）。本地构建与 `build-winui.ps1`
-仍不带该开关——警告照常报告、不中断迭代。该工作流只在推送 `v*` tag 或手动触发时运行，所以机控在这两处
-生效：怀疑某分支带警告时对其执行一次 `workflow_dispatch` 即可得到红/绿结论。
+仍不带该开关——警告照常报告、不中断迭代。CI-01 时该机控只在 tag 发布流水线（`build-release.yml`，
+仅 `v*` tag / 手动触发）生效，常规 push / PR 既不跑卫生与文档检查、也不强制零警告——该空窗由
+CI-04（2026-11-18）闭合：新增 `.github/workflows/quality.yml`，仓库卫生与文档检查在每次
+push main / PR 无条件运行，代码变更（由 `scripts/detect-code-changes.ps1` 分类——全部变更为
+Markdown / `docs/**` / `LICENSE` 时判 docs-only，判定不可定一律按代码处理）时额外执行同一款
+Release `-warnaserror` 构建，带警告的常规提交自此在流水线变红。测试与覆盖率仍由 `coverage.yml`
+独占（该工作流的 `paths-ignore` 只影响它自己，不再意味着文档变更绕过一切门禁）；tag 发布门禁仍由
+`build-release.yml` 独占。怀疑某分支带警告时，对 `quality.yml` 执行一次 `workflow_dispatch`
+（无 paths 过滤、分类 fail-safe 按代码处理）即可得到红/绿结论。
 
 CI-02 起，构建 job 设 60 分钟超时；NuGet 还原缓存 `~/.nuget/packages`（键为 `global.json` +
 `Directory.Packages.props` 的内容哈希，未命中或缓存损坏时照常全量还原，正确性不依赖缓存）；四段测试
