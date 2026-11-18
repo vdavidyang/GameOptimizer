@@ -28,6 +28,7 @@
 | [开发规格（dev-spec）](dev-spec.md) | 当前测试基线、文档事实来源归属、评审定案索引 | 现行 |
 | [测试基线历史](development/test-baseline-history.md) | 各次变更后的测试计数、构建门禁与"行为不变"证据 | 历史记录 |
 | [任务档案](development/review-tasks/README.md) | 工程评审任务定义与执行记录（按轮次索引） | 历史记录 |
+| [任务档案 2026-11-17](development/review-tasks/2026-11-17/INDEX.md) | 本轮 9 项任务（P1 2 + P2 5 + 功能候选 2）中 8 项已完成（2026-11-18）、PRIV-01 待开工；逐项状态以索引表为准 | 历史记录（进行中） |
 | [任务档案 2026-11-07](development/review-tasks/2026-11-07/INDEX.md) | 本轮 12 项任务（P0 2 + P1 3 + P2 2 + 功能候选 5）全部完成，已收口；逐项状态以索引表为准 | 历史记录 |
 | [任务档案 2026-10-31](development/review-tasks/2026-10-31/INDEX.md) | 本轮 8 项任务（P1 3 + P2 4 + 功能候选 1）全部完成，已收口；逐项状态以索引表为准 | 历史记录 |
 | [任务档案 2026-10-25](development/review-tasks/2026-10-25/INDEX.md) | 该轮 15 项任务（P1 2 + P2 9 + 功能候选 4）全部完成；完成状态以索引表为准 | 历史记录 |

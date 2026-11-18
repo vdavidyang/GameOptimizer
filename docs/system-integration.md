@@ -8,7 +8,7 @@
 - App 清单要求管理员权限（`requireAdministrator`）：**整个 App 进程**——WinUI 渲染、ViewModel、JSON 解析、文件选择器——都以高完整性运行，这是当前架构的诚实边界。特权操作的写入面收敛在 Core 用例之后：UI 不直接触碰系统，注册表 / WMI / 电源计划 / 进程 / ACL 访问全部经 Windows 适配器执行并受 `AGENTS.md` 冻结约束（所有权、快照恢复、精确匹配）。把 UI 降为中完整性、经 broker / Worker 窄接口提权执行系统写入的改造已单独立项，见[开放风险登记表条目 27](development/open-risks.md)。
 - 永久 WMI 命令行消费者在非交互式系统上下文（Session 0）启动 `GameOptimizer.Worker.exe`。WMI 回调不依赖 GUI 常驻。
 - Worker 是内部 WinExe；不要为它增加普通用户快捷方式、启动项、交互输入或控制台 UI。
-- Worker 日志位于 `%ProgramData%\GameOptimizer\logs\worker.log`，GUI 日志位于同目录的 `gui.log`；四条回调命令还把结局追加进同目录的 `optimize-events.jsonl`（结构化优化事件记录，供界面的"优化事件"页只读呈现；两条优化回调逐目标，游戏退出还原 / 游戏启动激活各记一条回调整体行）。
+- Worker 日志位于 `%ProgramData%\GameOptimizer\logs\worker.log`，GUI 日志位于同目录的 `gui.log`；四条回调命令还把结局追加进同目录的 `optimize-events.jsonl`（字段契约与轮转 / 追加口径单点维护在[数据与迁移 · 优化事件记录](data-and-migrations.md#优化事件记录feat-01)：两条优化回调逐目标，游戏退出还原 / 游戏启动激活各记一条回调整体行）。
 
 安装包尚未做 Authenticode 签名：tag Release 由 CI 在打包后生成 `SHA256SUMS.txt` 安装包哈希清单并随附件发布（SEC-03，校验方式见 README）；哈希只保证分发完整性、不构成来源保证，来源验证（签名）待证书 / 托管签名服务立项，见[开放风险登记表条目 7](development/open-risks.md)。
 
@@ -100,7 +100,7 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<
 - 创建是多步写入（复制 → 改名 → 应用设置 → 记录原活动方案 → 激活），**任一步失败都删除本次复制出的方案**；补偿删除失败时，失败文本给出可能残留的 GUID。`/duplicatescheme` 返回的 GUID 与固定 GUID 不一致同样按失败处理并补偿，避免产生无法识别的孤儿方案。已存在的本工具方案在激活失败时**不删除**——它在本操作前就存在。
 - 设置项是 **best-effort**：个别设置项在当前 Windows 版本不存在时逐项降级为警告，方案仍创建并激活；"方案可用"因此不再等价于"全部设置已写入"，警告随操作结果文本（`PowerPlanOperationResult.Warnings`）呈现。
 - **AC / DC 分段（PWR-04）**：12 项游戏电源设置由 Core 的 `GamePowerPlanSettings` 持有两列值。AC 列保持既有性能优先值；DC 列把 10 项降级为 Windows Balanced 方案的电池默认值（最小处理器状态 5、核心停放 25 / 0、性能提高阈值 90、闲置降级阈值 20、时间检查间隔 30 ms、允许节流 2、USB 选择性暂停 1、USB3 链接电源管理 2），最大处理器状态保持 `100 / 100`（防止模板把上限压到 99% 而压掉睿频），异类线程调度策略保持 `0 / 0` —— 混合架构语义尚未验证，本轮不做供电差异化。适配器**无条件写入两列**（每项分别检查错误码），拔插电后由 Windows 选择对应列；写入端不按当前供电状态分支，未知供电状态不会漏写任何一列。电池供电时状态页与自动优化页说明 DC 列生效及降级项数，诊断报告与 `selfcheck` 同步给出 AC / DC 矩阵摘要。
-- **硬件能力只读呈现（PWR-04）**：`WindowsSystemHardwareInspector` 通过 `GetSystemPowerStatus`（交流 / 电池 / 未知、电池标志与电量）、`GetLogicalProcessorInformationEx(RelationProcessorCore)`（物理核心与 EfficiencyClass）、`GetActiveProcessorCount` / `GetActiveProcessorGroupCount`（逻辑处理器与组）与 `GetProcessAffinityMask`（当前进程主组相关性）提供只读能力。255 与其他未定义值一律映射为未知，查询失败返回结构化失败，绝不猜成交流电或非混合架构；CCD 没有公开查询接口，模型与呈现均明示未知。该能力只进入状态页、诊断报告与 `selfcheck`，不参与末核绑定、清 bit 0 或任何亲和性计算（SYS-01 冻结行为不变）。本机（AMD Ryzen 7 5800H）实测：9 项可写设置的 AC / DC 值经真实 Power API 写入并由 WMI 回读一致；两项核心停放设置的 DC 值（25 / 0）在本机被固件以 Power API 错误码 13 拒绝（`powercfg /setdcvalueindex` 也只接受 100），按 best-effort 转为逐项警告，方案仍创建并激活。混合架构真机与电池实际放电证据待补（开放风险条目 42）。
+- **硬件能力只读呈现（PWR-04）**：`WindowsSystemHardwareInspector` 通过 `GetSystemPowerStatus`（交流 / 电池 / 未知、电池标志与电量）、`GetLogicalProcessorInformationEx(RelationProcessorCore)`（物理核心与 EfficiencyClass）、`GetActiveProcessorCount` / `GetActiveProcessorGroupCount`（逻辑处理器与组）与 `GetProcessAffinityMask`（当前进程主组相关性）提供只读能力。255 与其他未定义值一律映射为未知，查询失败返回结构化失败，绝不猜成交流电或非混合架构；CCD 没有公开查询接口，模型与呈现均明示未知。该能力只进入状态页、诊断报告与 `selfcheck`，不参与末核绑定、清 bit 0 或任何亲和性计算（SYS-01 冻结行为不变）。本机（AMD Ryzen 7 5800H）实测：除两项核心停放设置的 DC 值（25 / 0）被本机固件以 Power API 错误码 13 拒绝（`powercfg /setdcvalueindex` 对核心停放也只接受 100）、按 best-effort 转为逐项警告（方案仍创建并激活）外，其余设置的 AC / DC 值经真实 Power API 写入并由 WMI 回读与矩阵一致。混合架构真机与电池实际放电证据待补（开放风险条目 42）。
 - 激活本工具方案前，`PowerPlanStateStore` 保存原活动方案 GUID。读取或写入失败都会以警告报告（不再静默），删除时据此回退内置"平衡"。若删除时无法读取当前活动方案，操作会取消，避免在不知道还原目标时删除当前方案。
 - 若原方案记录缺失、已不存在或切换失败，移除流程会回退到内置“平衡”方案；恢复 / 切换成功后才删除本工具方案。
 - 设置应用与激活经 **Power API**（`PowerWriteACValueIndex` / `PowerWriteDCValueIndex` / `PowerSetActiveScheme`，powrprof.dll）进程内完成（PWR-02）：应用一次优化设置不再启动 24 个 `powercfg` 子进程（启用一次方案合计约 4 个）。枚举 / 复制 / 改名 / 删除仍走 `powercfg` 子进程，每条命令检查退出码并把 stderr 并入失败详情；子进程超过 30 秒未退出时终止整个进程树并返回明确错误，不留残留进程；输出按**系统** OEM 代码页（`GetOEMCP`，与用户文化无关）解码，SYSTEM 上下文与中文方案名不受用户语言影响。PowerWrite* 的改动在方案**重新激活**时生效——两条启用路径都在设置写入之后调用激活，刷新时序不变。
@@ -111,19 +111,7 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<
 
 ## 数据目录与 ACL
 
-`ProgramDataLocations` 为 App 和 Worker 提供一致路径：
-
-```text
-%ProgramData%\GameOptimizer\games.json
-%ProgramData%\GameOptimizer\profiles.json
-%ProgramData%\GameOptimizer\logs\gui.log
-%ProgramData%\GameOptimizer\logs\worker.log
-%ProgramData%\GameOptimizer\logs\optimize-events.jsonl
-```
-
-NSIS 使用 SID 设置 ACL：SYSTEM 和 Administrators 完全控制，Users 只读 / 执行，关闭继承。`DataDirectoryProvisioner` 在 App 与 Worker **每次启动**时校验同一基线并修复漂移（ACL-01）：目录缺失时以安全描述符一步创建（不留下"先创建、后收权"的窗口）；已存在时读取 DACL 与基线比对，不一致就按基线重写并复核——基线之外的 Allow 授权（例如后来添加的 Everyone 写 ACE）与缺失的基线授权都会被纠正，修复动作与修复前的漂移项写入日志，修完仍不达标按 Error 留痕、绝不静默。关键配置文件 `games.json` 一并检查：它必须仍然继承数据目录（没有受保护 / 独立的 DACL 与显式授权），否则恢复继承。修复只收敛到基线且**只收紧不放开**：显式 Deny 原样保留，上级继承的 Deny（例如 GPO 施加）在禁用继承后回填为同主体 / 同权限的显式规则继续生效——删除 Deny（显式或继承）等于放开权限；继承的 Allow 仍随继承关闭一并移除（基线取代全部授权项）。加固基线（三个主体 + `(OI)(CI)` 声明）由 `DataDirectoryAclBaseline` 单点维护，供应器与检查器共用（ACL-02）。ACL 未达标不阻断回调，但诊断报告与 selfcheck 会如实标注。数据格式与导入规则见[数据与迁移](data-and-migrations.md)。
-
-两个日志文件与优化事件记录的追加共用 `ReliableFileAppender`（LOG-01）：写句柄以 `FileShare.Read` 打开，并发写者只在共享 / 锁定冲突时有界重试（20 × 25 ms），轮转与追加同临界区，确定性失败（权限拒绝、磁盘满、路径不可写）立即返回且**从不抛出**——日志不可写不会改变任何命令的退出码。写失败不再完全静默：进程内计数，下一次成功写入先落一行 `[WARN] [GameOptimizer.Log] 日志写入失败 N 次（…）`，Worker `selfcheck` 以 `selfcheck[日志写入]` 分节报告；跨进程轮转竞争与"永久不可写"的外部通道仍未取证，见[开放风险登记表条目 40](development/open-risks.md)。
+App 与 Worker 共享 `%ProgramData%\GameOptimizer` 同一目录；路径清单（含派生的锁文件与快照目录）、ACL 加固基线与 `DataDirectoryProvisioner` 每次启动的校验 / 修复行为（ACL-01 / ACL-02）、日志与优化事件记录共用的 `ReliableFileAppender` 追加器口径（LOG-01 / LOG-02）单点维护在[数据与迁移 · 数据位置与所有权](data-and-migrations.md#数据位置与所有权)，安装器侧的 `icacls` 口径与其一致，此处不再各写一份。本侧只保留两条系统集成事实：ACL 未达标**不阻断回调**（只有数据目录不可用才失败退出），诊断报告与 `selfcheck` 如实标注；跨进程轮转竞争与"永久不可写"的外部通道仍未取证，见[开放风险登记表条目 40](development/open-risks.md)。
 
 ## 稳定标识与兼容名称
 
@@ -162,8 +150,8 @@ Worker 每次只接收一个固定命令：
 | `activate-power-plan` | WMI 回调（FEAT-13 订阅）；游戏方案存在且当前不是活动方案时记录原方案并激活，方案不存在 / 已是活动方案零写入，查询或激活失败退出 `1` |
 | `migrate-wmi` | NSIS 升级路径；把旧脚本订阅迁移为 Worker 回调 |
 | `uninstall` | NSIS 卸载路径；移除本工具 WMI 订阅（四条）、还原 IFEO 值、删除本工具电源计划，并在收尾复核四条订阅确实已不存在（任一步失败即退出 `1`，安装器据此保留 Worker） |
-| `selfcheck` | 只读诊断：版本 / 运行身份 / 系统能力（含 >64 判定）/ 供电状态（交流 / 电池 / 未知，电池时说明 DC 列生效）/ 核心拓扑（物理 / 逻辑核心、EfficiencyClass、处理器组、当前相关性；未知、混合架构与 >64 按 Warning，明示不改变冻结行为）/ 两类订阅三要素与内容归属（FEAT-07 冲突检测：内容不是当前配置写入的按 Warning 留痕并单行记录现网 WQL / 回调）/ IFEO 备份与 IFEO 归属（配置内进程逐项按 IFEO-01 归类，外部值与漂移按 Warning 留痕）/ 电源计划（同名外部方案按 Warning 留痕）/ Worker 可达性 / 数据目录 ACL / 配置来源与警告，逐节写入 `worker.log`（FEAT-04：经 `IWorkerUseCases` 与 App 生成报告共用同一只读聚合用例；报告产出即退出码 0，分节失败只在日志如实留痕；冲突只报告，不接管）；末节 `selfcheck[日志写入]` 报告**本进程**的统一日志写入计数（LOG-01：成功写入次数、失败次数、轮转失败次数与最近失败原因；无失败时也写一行"无失败"，有失败按 Warning 留痕——这是"日志写不进去"唯一能落盘时的可见面，写不进去时本身也写不出，见开放风险条目 40） |
-| `export-state [路径]` | 全量状态快照导出（FEAT-06，只读）：捕获配置加载结局（可读时内嵌 `games.json` 内容）/ 每进程 IFEO 值事实与所有权（含仅见于备份键的进程）/ 各条订阅的完整度、WQL 与回调命令行 / 电源计划存在性与当时活动方案，写为 `schemaVersion: 1` 的 JSON；默认路径 `%ProgramData%\GameOptimizer\snapshots\state-<时间戳>.json`（继承数据目录 ACL），也可显式给路径；全程只读。写入托管目录时按 FEAT-12 保留最近 10 份（同秒默认名追加序号，临时文件为 GUID 唯一名，删除最旧快照与删除失败写入 `worker.log`）；显式路径在托管目录之外时不触发保留策略 |
+| `selfcheck` | 只读诊断：版本 / 运行身份 / 系统能力（含 >64 判定）/ 供电状态（交流 / 电池 / 未知，电池时说明 DC 列生效）/ 核心拓扑（物理 / 逻辑核心、EfficiencyClass、处理器组、当前相关性；未知、混合架构与 >64 按 Warning，明示不改变冻结行为）/ 反作弊与游戏亲和性两条创建订阅及游戏启动激活订阅（FEAT-13）的三要素与内容归属（FEAT-07 冲突检测：内容不是当前配置写入的按 Warning 留痕并单行记录现网 WQL / 回调）/ IFEO 备份与 IFEO 归属（配置内进程逐项按 IFEO-01 归类，外部值与漂移按 Warning 留痕）/ 电源计划（同名外部方案按 Warning 留痕）/ Worker 可达性 / 数据目录 ACL / 配置来源与警告，逐节写入 `worker.log`（FEAT-04：经 `IWorkerUseCases` 与 App 生成报告共用同一只读聚合用例；报告产出即退出码 0，分节失败只在日志如实留痕；冲突只报告，不接管）；末节 `selfcheck[日志写入]` 报告**本进程**的统一日志写入计数（LOG-01：成功写入次数、失败次数、轮转失败次数与最近失败原因；无失败时也写一行"无失败"，有失败按 Warning 留痕——这是"日志写不进去"唯一能落盘时的可见面，写不进去时本身也写不出，见开放风险条目 40） |
+| `export-state [路径]` | 全量状态快照导出（FEAT-06，只读）：捕获配置加载结局（可读时内嵌 `games.json` 内容）/ 每进程 IFEO 值事实与所有权（含仅见于备份键的进程）/ 各条订阅的完整度、WQL 与回调命令行 / 电源计划存在性与当时活动方案，写为 `schemaVersion: 1` 的 JSON；默认路径 `%ProgramData%\GameOptimizer\snapshots\state-<时间戳>.json`（继承数据目录 ACL），也可显式给路径；全程只读。写入托管目录时按 FEAT-12 保留策略收敛到最近 10 份（命名 / 临时文件 / 删除与失败留痕口径见[数据与迁移 · 全量状态快照](data-and-migrations.md#全量状态快照feat-06--feat-12)）；显式路径在托管目录之外时不触发保留策略 |
 | `restore-state <路径> [--dry-run] [--include-foreign]` | 按快照恢复（FEAT-06）：**只经既有收敛路径**逐项执行——IFEO 走所有权语义的写入 / 还原（外部值默认跳过并逐条说明，`--include-foreign` 才接管）、订阅走 WMI-01 事务（WQL 取快照，**回调命令行永远按当前 Worker 安装生成**，旧路径不复活）、电源计划走 PWR-01 的创建 / 删除、配置写回前必备份 `games.json.Restore-<时间戳>.bak`（备份失败即取消该分节）；任一项失败不阻断其余项，已与快照一致的项零写入跳过，快照侧未知与现网查询失败一律保守跳过；`--dry-run` 完整逐项判定并输出待执行预览但不调用任何写接口 |
 | `verify-state <路径>` | 现网与快照逐分节核对（FEAT-06，只读）：一致退出 `0`；发现差异**或**任一分节无法核对（快照侧未知 / 现网查询失败）退出 `1`——这是给脚本用的"现网是否回到快照状态"判定，不是诊断报告（selfcheck 承担后者） |
 | `--version` | 向标准输出发出一行三段版本号并写入 `worker.log`，退出码 `0`（REL-01：该输出读取运行时程序集版本——与关于页 / 更新检查 / 诊断报告同源；发布链一致性断言 `scripts/verify-release-version.ps1` 以它比对发布版本） |

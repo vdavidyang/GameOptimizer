@@ -18,6 +18,12 @@
 #      subscription cards). Historical documents (dev-spec decision rows, task
 #      archives, changelog, archive/) are deliberately NOT scanned: dated
 #      records may legitimately use the counts of their time.
+#   7. docs/dev-spec.md's baseline prose total ("全库 N 通过 + M skipped") equals
+#      the sum of the four per-suite counts in the same file's baseline table —
+#      prose paragraph and table are the single source of truth and must be
+#      updated in the same close-out (updating only one of them is exactly the
+#      drift this probe guards against). Only dev-spec is probed: other docs
+#      deliberately keep no current totals.
 #
 # Anchors follow GitHub's slug rules: heading text is lowercased, inline Markdown
 # is stripped, characters other than letters / digits / spaces / '-' / '_' are
@@ -32,9 +38,11 @@
 #   pwsh -NoProfile -File scripts/check-doc-links.ps1
 #
 # Exit codes:
-#   0  all links, anchors, code fences, headings, and tables are valid
+#   0  all links, anchors, code fences, headings, tables, and the dev-spec
+#      baseline counts are valid
 #   1  broken link / broken anchor / unbalanced fence / structure or table problem
-#      / stale count phrase in a live user-facing doc / not a git working tree
+#      / stale count phrase in a live user-facing doc / dev-spec baseline prose
+#      total ≠ suite-table sum / not a git working tree
 
 [CmdletBinding()]
 param()
@@ -269,7 +277,31 @@ foreach ($file in $staleCountFiles) {
     }
 }
 
-$failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count + $tableProblems.Count + $staleCounts.Count) -gt 0
+# --- pass 5: dev-spec baseline prose total vs per-suite table sum -------------
+$baselineMismatches = [System.Collections.Generic.List[string]]::new()
+$devSpecRel = 'docs/dev-spec.md'
+if ($files -contains $devSpecRel) {
+    $proseTotal = $null
+    $suiteSum = 0
+    $suiteRows = 0
+    $inFence = $false
+    foreach ($line in (Get-Content -LiteralPath (Join-Path $repoRoot $devSpecRel))) {
+        if ($line -match '^\s*(```|~~~)') { $inFence = -not $inFence; continue }
+        if ($inFence) { continue }
+        if ($null -eq $proseTotal -and $line -match '全库\s*(\d+)\s*通过\s*\+\s*(\d+)\s*skipped') {
+            $proseTotal = [int]$matches[1]
+        }
+        if ($line -match '^\|\s*`GameOptimizer\.(Core|Windows|App|Worker)\.Tests`\s*\|\s*(\d+)\s*\|') {
+            $suiteSum += [int]$matches[2]
+            $suiteRows++
+        }
+    }
+    if ($null -ne $proseTotal -and $suiteRows -eq 4 -and $proseTotal -ne $suiteSum) {
+        $baselineMismatches.Add("docs/dev-spec.md -> 基线段落总数（全库 $proseTotal 通过）与四个套件行合计（$suiteSum）不一致——总述段落与套件表必须在同一次收口同步更新")
+    }
+}
+
+$failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count + $tableProblems.Count + $staleCounts.Count + $baselineMismatches.Count) -gt 0
 
 if ($brokenLinks.Count -gt 0) {
     Write-Host 'Broken relative links (fix the target or the link):' -ForegroundColor Red
@@ -295,6 +327,10 @@ if ($staleCounts.Count -gt 0) {
     Write-Host 'Stale feature-count phrases in live user-facing docs:' -ForegroundColor Red
     $staleCounts | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
 }
+if ($baselineMismatches.Count -gt 0) {
+    Write-Host 'dev-spec baseline count mismatches:' -ForegroundColor Red
+    $baselineMismatches | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+}
 
 if ($failed) {
     Write-Host ''
@@ -303,5 +339,5 @@ if ($failed) {
     exit 1
 }
 
-Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) + $tableCount table(s) across $($files.Count) Markdown file(s)" -ForegroundColor Green
+Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) + $tableCount table(s) across $($files.Count) Markdown file(s); dev-spec baseline prose total = suite table sum" -ForegroundColor Green
 exit 0
