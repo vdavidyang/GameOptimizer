@@ -27,6 +27,10 @@ public sealed partial class GamePriorityPage : AppPageBase
         InitializeComponent();
         ViewModel = viewModel;
         _logger = logger;
+        // 刻意不用状态页 / 工具页的"仅首次加载刷新"守卫（UI-04 定案）：本页每次导航都全量重查 ——
+        // IFEO 优先级 / 订阅 / 电源计划都可被外部（游戏自身、其他工具、用户手动）改变，
+        // 回到本页必须看到现网事实，外部漂移正是该页要反映的对象；
+        // 重查经 ViewModel 的独占执行器串行，与页面内操作的忙碌门控共用一套（无并发风险）。
         ((FrameworkElement)Content).Loaded += (_, _) => ViewModel.ReloadCommand.Execute(null);
     }
 

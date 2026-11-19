@@ -51,6 +51,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **GamePriorityPage's every-navigation reload is now a pinned decision
+  (engineering review UI-04)**: the game-priority page re-queries the full
+  status (six status cards plus per-game IFEO facts) on every navigation,
+  while the status and tools pages deliberately refresh only on first load.
+  The divergence was undocumented; the decision is now explicit — the
+  priority page's reload stays, because external drift (IFEO values,
+  subscriptions and power plans can be changed by games, other tools or the
+  user) is exactly what the page exists to reflect, and the reload serializes
+  through the ViewModel's exclusive-operation runner so there is no
+  concurrency risk. A three-line intent comment documents this at the Loaded
+  wiring, and a source-contract test (2 cases, same evidence style as the
+  XAML accessibility contract) locks both sides: the priority page without a
+  guard and with the pinned intent, the other two pages keeping their guard.
+  No query semantics changed.
+
 - **Page and dialog presentation boilerplate converged onto base classes
   (engineering review UI-03)**: `ToVisibility` existed as three byte-identical
   private copies across pages and `ShowError` as four same-shaped copies
