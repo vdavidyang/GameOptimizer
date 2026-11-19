@@ -61,7 +61,7 @@
                 <StackPanel Spacing="10">
                     <TextBlock Text="一键自检诊断报告" Style="{StaticResource AppCardTitleStyle}"
                                AutomationProperties.AutomationId="ToolsDiagnosticsCardTitle" />
-                    <TextBlock Text="检查订阅、IFEO 备份、电源计划、Worker 状态与数据目录权限，生成可复制、可保存的报告；也可一键打开预填内容的 GitHub 反馈页。"
+                    <TextBlock Text="检查订阅、IFEO 备份、电源计划、Worker 状态与数据目录权限，生成可复制、可保存的报告；也可打开预填内容的 GitHub 反馈页——打开前会先确认：打开页面即把标题与正文作为 URL 查询串发送给 GitHub，默认以脱敏文本预填。"
                                Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <Button Command="{x:Bind ViewModel.GenerateDiagnosticsCommand}" Content="生成报告"
