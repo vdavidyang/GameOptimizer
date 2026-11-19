@@ -51,6 +51,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The uninstaller's keep-data silent semantics are now explicit (engineering
+  review VM-03)**: the uninstaller's final "also delete user configuration
+  and logs?" dialog had no `/SD` switch, so silent uninstallation (`/S`)
+  implicitly answered "No" through the `MB_DEFBUTTON2` button order — the
+  semantics depended on a button-position detail that a future re-ordering
+  could silently flip. The dialog now carries `/SD IDNO`: silent uninstall
+  always keeps user data (`%ProgramData%\GameOptimizer`), matching the
+  interactive default and the copy's recommendation; interactive mode is
+  unaffected (deletion still requires an explicit "Yes") and `/FORCE` still
+  only overrides the failed-cleanup file retention. The installer compiles
+  with the same warnings as before (compile-verified against HEAD). The
+  batch1 §7 / batch6g scenario re-verification runs with the next isolated-VM
+  acceptance round (destructive batches stay off the dev machine — open-risk
+  entry 54), and the CI-runner evaluation is on record: batch1 (silent
+  install → selfcheck → silent uninstall) is runner-feasible pending a
+  first remote run, batch5/7's WMI-service-stop injection stays manual for
+  now (runner-agent reporting risk), and runner batches would never substitute
+  for the isolated-VM snapshot acceptance.
+
 - **Coverage ratchet now judges branch coverage (engineering review CI-06)**:
   the pipeline collected `branchRate` into the baseline but only judged
   `lineRate`, so branch regression was invisible. Three back-to-back runs on
