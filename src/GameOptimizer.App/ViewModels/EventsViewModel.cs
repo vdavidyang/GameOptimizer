@@ -44,6 +44,7 @@ public partial class EventsViewModel : ObservableObject
     private readonly string _sourcePrefix;
     private IReadOnlyList<OptimizationEvent> _loaded = [];
     private IReadOnlyList<OptimizationEventSession> _sessions = [];
+    private OptimizationEventStatisticsSummary? _stats;
 
     public EventsViewModel(IOptimizationEventLog eventLog, IGameDataLocations locations, UiBusyTracker tracker, ILogger<EventsViewModel> logger)
     {
@@ -69,6 +70,14 @@ public partial class EventsViewModel : ObservableObject
     /// <summary>会话卡片（最新在前）；卡片摘要列出目标聚类，卡片内逐条事件也最新在前。</summary>
     public ObservableCollection<OptimizationEventSessionCard> Sessions { get; } = [];
 
+    /// <summary>统计卡在首次成功读取后出现（读取失败不出现 —— 不假装有统计）。</summary>
+    [ObservableProperty]
+    public partial bool HasStats { get; set; }
+
+    /// <summary>统计卡逐行文本（FEAT-22）；内容随刷新整批重建。</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<string> StatsLines { get; set; } = [];
+
     /// <summary>切换脱敏不重新读文件，只按已加载的事件重画。</summary>
     partial void OnMaskSensitiveInfoChanged(bool value) => Render();
 
@@ -78,6 +87,7 @@ public partial class EventsViewModel : ObservableObject
         await _runner.RunAsync("读取优化事件", async () =>
         {
             _loaded = await Task.Run(() => _eventLog.ReadRecent(MaxEvents));
+            _stats = OptimizationEventStatistics.Summarize(_loaded, DateTimeOffset.Now);
             _sessions = OptimizationEventSessions.Group(_loaded);
             Render();
             return null;
@@ -102,6 +112,95 @@ public partial class EventsViewModel : ObservableObject
         EventSourceText = _sessions.Count == 0
             ? $"{_sourcePrefix} · 尚无事件记录"
             : $"{_sourcePrefix} · 最近 {_loaded.Count} 条事件，归为 {_sessions.Count} 个会话 · 约 {DescribeIdleWindow()} 分钟窗口归组，规则 v{OptimizationEventSessions.GroupingRulesVersion} · 逐条原因见 worker.log";
+
+        // 统计卡（FEAT-22）：与上方会话卡片同源（同一批已读尾部），只在成功读取后出现；
+        // 文件缺失按"尚无事件记录"折算（IOptimizationEventLog 契约），读取失败不动本卡
+        //（失败折算在页头消息里，不把"读不到"伪装成"没有事件"，ERR-01 同口径）。
+        if (_stats is { } stats)
+        {
+            StatsLines = BuildStatsLines(stats);
+            HasStats = true;
+        }
+    }
+
+    private IReadOnlyList<string> BuildStatsLines(OptimizationEventStatisticsSummary stats)
+    {
+        if (_loaded.Count == 0)
+        {
+            return ["尚无事件记录：近 7 天 / 30 天暂无统计数据"];
+        }
+
+        var lines = new List<string>
+        {
+            DescribeStatsWindow("近 7 天", stats.Last7Days),
+            DescribeStatsWindow("近 30 天", stats.Last30Days),
+        };
+        if (stats.LastSession is { } session)
+        {
+            lines.Add($"最近一次会话：{DescribeTimeRange(session)} · {DescribeOutcomeCounts(session.Events.ToList())}");
+        }
+
+        // 隐私口径（FEAT-22）：统计卡只含计数与命令名，PID 与目标明细保留在下方的会话卡片层。
+        lines.Add($"统计口径：基于最近 {_loaded.Count} 条事件（读取上限 {MaxEvents} 条）；PID 与目标明细只在下方会话卡片中呈现。");
+        return lines;
+    }
+
+    private static string DescribeStatsWindow(string label, OptimizationEventWindowStats window)
+    {
+        if (window.Events == 0)
+        {
+            return $"{label}：无事件";
+        }
+
+        var line = $"{label}：事件 {window.Events} · 成功 {window.Succeeded}";
+        if (window.Skipped > 0)
+        {
+            line += $" · 跳过 {window.Skipped}";
+        }
+
+        if (window.Failed > 0)
+        {
+            line += $" · 失败 {window.Failed}";
+        }
+
+        var commands = string.Join(" · ", window.Commands.Select(DescribeCommandStats));
+        return $"{line}（{commands}）";
+    }
+
+    private static string DescribeCommandStats(OptimizationEventCommandStats command)
+    {
+        var details = new List<string>();
+        if (command.Succeeded > 0)
+        {
+            details.Add($"成功 {command.Succeeded}");
+        }
+
+        if (command.Skipped > 0)
+        {
+            details.Add($"跳过 {command.Skipped}");
+        }
+
+        if (command.Failed > 0)
+        {
+            details.Add($"失败 {command.Failed}");
+        }
+
+        var label = $"{DescribeOperation(command.Operation)} {command.Events}";
+        return details.Count == 0 ? label : $"{label}（{string.Join(" · ", details)}）";
+    }
+
+    /// <summary>结局计数（事件数 / 成功 / 跳过 / 失败）的共用折算：会话卡片摘要与统计卡同口径（ERR-02）。</summary>
+    private static string DescribeOutcomeCounts(IReadOnlyList<OptimizationEvent> events)
+    {
+        var summary = $"事件 {events.Count} 条 · 成功 {events.Count(entry => entry.Status == OperationStatus.Succeeded)}";
+        var skipped = events.Count(entry => entry.Status == OperationStatus.Skipped);
+        if (skipped > 0)
+        {
+            summary += $" · 跳过 {skipped}";
+        }
+
+        var failed = events.Count(entry => entry.Status.IsFailure());
+        return failed > 0 ? $"{summary} · 失败 {failed}" : summary;
     }
 
     private OptimizationEventItem Map(OptimizationEvent entry) =>
@@ -126,19 +225,10 @@ public partial class EventsViewModel : ObservableObject
     /// </summary>
     private static string DescribeSummary(OptimizationEventSession session)
     {
-        var events = session.Events.ToList();
         var targets = string.Join(
             " · ",
             session.TargetGroups.Select(group => string.IsNullOrEmpty(group.Target) ? CallbackWideTarget : group.Target));
-        var summary = $"{targets} · 事件 {events.Count} 条 · 成功 {events.Count(entry => entry.Status == OperationStatus.Succeeded)}";
-        var skipped = events.Count(entry => entry.Status == OperationStatus.Skipped);
-        if (skipped > 0)
-        {
-            summary += $" · 跳过 {skipped}";
-        }
-
-        var failed = events.Count(entry => entry.Status.IsFailure());
-        return failed > 0 ? $"{summary} · 失败 {failed}" : summary;
+        return $"{targets} · {DescribeOutcomeCounts(session.Events.ToList())}";
     }
 
     private static string DescribeIdleWindow() =>

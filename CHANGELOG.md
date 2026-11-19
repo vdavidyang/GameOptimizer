@@ -215,6 +215,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Optimization-effect summary card on the Events page (engineering
+  review FEAT-22)**: the events page gains a stats card quantifying how
+  the unattended automation is doing — callback counts for the last
+  7 / 30 days broken down by callback command (anti-cheat optimization /
+  game affinity / exit restore / launch activation) with success / skip /
+  fail counts, plus a last-session summary. The numbers share the same
+  source as the session cards (the same read tail, capped at 200 entries).
+  Core adds a read-only pure aggregation (`OptimizationEventStatistics
+  .Summarize`) that reuses the FEAT-09 session grouping for the last
+  session and applies the ERR-02 failure accounting (enumeration failure
+  counts as failed); window boundaries are inclusive at the cutoff. The
+  card appears only after a successful read; a failed read keeps it
+  hidden (the failure is reported in the page message — "cannot read" is
+  never disguised as "no events"). For screenshot-friendly feedback the
+  card carries only counts and command names — PIDs and target details
+  stay in the session-card layer. Read-only over the existing
+  `optimize-events.jsonl`: no new files, no new fields, zero system
+  writes. Core +5 / App +4 tests; existing FEAT-01 / FEAT-09 matrices
+  pass zero-modification.
+
 - **Opt-in "report-only" policy for foreign subscriptions (engineering
   review FEAT-21)**: WMI-02 rebuilds a complete subscription whose WQL /
   callback command line diverge from the current configuration (Foreign).

@@ -116,6 +116,9 @@ public sealed class XamlAccessibilityContractTests
         "GameScanExplainText",
         "GameScanToggleAllButton",
         "GameScanCandidatesList",
+        // FEAT-22：优化效果摘要卡（说明文本探测点 —— 冒烟断言统计行不裁切依赖稳定 ID）。
+        "EventsStatsCard",
+        "EventsStatsCardTitle",
     };
 
     private static readonly Lazy<IReadOnlyList<XamlFile>> XamlFiles = new(LoadXamlFiles);

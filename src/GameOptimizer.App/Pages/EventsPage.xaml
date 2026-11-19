@@ -16,6 +16,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -47,7 +48,28 @@
         <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.EventSourceText, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
                    TextWrapping="Wrap" />
 
-        <Grid Grid.Row="2" ColumnSpacing="12" Margin="12,0,12,0">
+        <!-- 优化效果摘要卡（FEAT-22）：与上方会话卡片同源（同一批已读尾部）的时间窗统计，
+             只含计数与命令名，PID 与目标明细保留在下方会话卡片层（截图友好）。
+             首次成功读取后出现；读取失败不出现（不假装有统计，失败折算在页头消息里）。 -->
+        <Border Grid.Row="2" Style="{StaticResource AppCardSurfaceStyle}" Padding="12,10"
+                AutomationProperties.AutomationId="EventsStatsCard"
+                Visibility="{x:Bind ToVisibility(ViewModel.HasStats), Mode=OneWay}">
+            <StackPanel Spacing="4">
+                <TextBlock Text="优化效果摘要" Style="{StaticResource AppCardTitleStyle}"
+                           AutomationProperties.AutomationId="EventsStatsCardTitle" />
+                <ItemsControl ItemsSource="{x:Bind ViewModel.StatsLines, Mode=OneWay}"
+                              AutomationProperties.AutomationId="EventsStatsLines"
+                              AutomationProperties.Name="优化效果摘要统计">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <TextBlock Text="{x:Bind}" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <Grid Grid.Row="3" ColumnSpacing="12" Margin="12,0,12,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="1.5*" />
                 <ColumnDefinition Width="1.1*" />
@@ -62,7 +84,7 @@
             <TextBlock Grid.Column="4" Text="结局" Style="{StaticResource AppCardTitleStyle}" />
         </Grid>
 
-        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+        <ScrollViewer Grid.Row="4" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
             <ItemsControl ItemsSource="{x:Bind ViewModel.Sessions}"
                           AutomationProperties.AutomationId="EventsSessionsList"
                           AutomationProperties.Name="优化事件会话">
