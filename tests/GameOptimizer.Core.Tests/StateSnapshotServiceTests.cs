@@ -1001,7 +1001,11 @@ public sealed class StateSnapshotServiceTests : IDisposable
     // ---- GUI 快照库（FEAT-12） ----
 
     private StateSnapshotLibraryService CreateLibrary(TestRig rig) =>
-        new(rig.Service, new StateSnapshotFileStore(Path.Combine(_directory, StateSnapshotFileStore.DefaultDirectoryName)));
+        new(rig.Service, CreateBaselineFiles(rig));
+
+    /// <summary>与 <see cref="CreateLibrary"/> 同一托管目录的快照文件存储（写基线 / 造损坏文件用）。</summary>
+    private StateSnapshotFileStore CreateBaselineFiles(TestRig rig) =>
+        new(Path.Combine(_directory, StateSnapshotFileStore.DefaultDirectoryName));
 
     [Fact]
     public void Library_CreateListReadDelete_RoundTrips()
@@ -1133,6 +1137,100 @@ public sealed class StateSnapshotServiceTests : IDisposable
         Assert.Contains("上限", outcome.LoadError);
         Assert.Equal(0, rig.SettingsStore.SaveCalls);
         Assert.Empty(rig.Ifeo.SetCalls);
+    }
+
+    // ---- 基线消费（FEAT-20）：RestoreBaseline 只是把最新基线快照喂给既有按路径恢复 ----
+
+    private static StateSnapshotCapture CreateCapture(TestRig rig) =>
+        new(rig.SettingsStore, rig.Ifeo, rig.Wmi, rig.PowerAdapter);
+
+    /// <summary>按 FEAT-14 闸的同一管线捕获一份基线快照（写入 <c>state-baseline-*.json</c>）。</summary>
+    private static void SeedBaseline(TestRig rig, StateSnapshotFileStore files)
+    {
+        Directory.CreateDirectory(files.DirectoryPath);
+        Assert.True(files.Write(CreateCapture(rig).Capture(), files.BaselinePath()).Succeeded, "写入基线快照失败");
+    }
+
+    [Fact]
+    public void BaselineRestore_WithoutBaseline_FailsHonestlyWithoutWrites()
+    {
+        var rig = CreateRig();
+        var library = CreateLibrary(rig);
+
+        var outcome = library.RestoreBaseline(new StateRestoreOptions());
+
+        Assert.False(outcome.SnapshotLoaded);
+        Assert.Null(outcome.Restore);
+        Assert.Contains("基线快照", outcome.LoadError);
+        // 没有基线可恢复时零写入：任何本工具对象都不被触碰，绝不退回"按当前配置猜"。
+        Assert.Empty(rig.Ifeo.SetCalls);
+        Assert.Empty(rig.Ifeo.RemoveCalls);
+        Assert.Empty(rig.Wmi.CreateCalls);
+        Assert.Empty(rig.Wmi.RemoveCalls);
+        Assert.Empty(rig.PowerAdapter.SetActiveCalls);
+        Assert.Equal(0, rig.SettingsStore.SaveCalls);
+    }
+
+    [Fact]
+    public void BaselineRestore_ConsumesLatestBaseline_ThroughExistingRestorePath()
+    {
+        var rig = CreateRig();
+        var library = CreateLibrary(rig);
+        SeedBaseline(rig, CreateBaselineFiles(rig));
+        Assert.NotNull(library.FindBaselinePath());
+
+        // 基线捕获后系统继续漂移：IFEO 值被移除、反作弊订阅被拆除。
+        rig.Ifeo.Seed("gameA.exe", IfeoFacts("gameA.exe", cpuValue: null, ioValue: null, ownedBackup: false));
+        rig.Wmi.States.Remove(KnownIdentifiers.AntiCheatWmiFilterName);
+
+        var outcome = library.RestoreBaseline(new StateRestoreOptions(DryRun: false));
+
+        Assert.True(outcome.SnapshotLoaded);
+        Assert.True(outcome.Restore!.Succeeded, Describe(outcome.Restore));
+        var setCall = Assert.Single(rig.Ifeo.SetCalls);
+        Assert.Equal("gameA.exe", setCall.Process);
+        Assert.Contains(rig.Wmi.CreateCalls, r => r.FilterName == KnownIdentifiers.AntiCheatWmiFilterName);
+        Assert.True(rig.Wmi.States.ContainsKey(KnownIdentifiers.AntiCheatWmiFilterName));
+        // 恢复不消费基线文件本身（FEAT-14 保留豁免）：下次"回到一键前"仍然可用。
+        Assert.NotNull(library.FindBaselinePath());
+    }
+
+    [Fact]
+    public void BaselineRestore_DryRun_PlansOnlyWithoutWrites()
+    {
+        var rig = CreateRig();
+        var library = CreateLibrary(rig);
+        SeedBaseline(rig, CreateBaselineFiles(rig));
+        rig.Ifeo.Seed("gameA.exe", IfeoFacts("gameA.exe", cpuValue: null, ioValue: null, ownedBackup: false));
+        rig.Wmi.States.Remove(KnownIdentifiers.AntiCheatWmiFilterName);
+
+        var outcome = library.RestoreBaseline(new StateRestoreOptions(DryRun: true));
+
+        Assert.True(outcome.SnapshotLoaded);
+        Assert.True(outcome.Restore!.PlannedCount > 0);
+        Assert.DoesNotContain(outcome.Restore.Items, item => item.Status == StateRestoreItemStatus.Executed);
+        Assert.Empty(rig.Ifeo.SetCalls);
+        Assert.Empty(rig.Wmi.CreateCalls);
+        Assert.Equal(0, rig.SettingsStore.SaveCalls);
+    }
+
+    [Fact]
+    public void BaselineRestore_CorruptBaselineFile_IsLoadFailedWithoutWrites()
+    {
+        var rig = CreateRig();
+        var library = CreateLibrary(rig);
+        var files = CreateBaselineFiles(rig);
+        Directory.CreateDirectory(files.DirectoryPath);
+        File.WriteAllText(files.BaselinePath(), "{ not json");
+
+        var outcome = library.RestoreBaseline(new StateRestoreOptions());
+
+        Assert.False(outcome.SnapshotLoaded);
+        Assert.Null(outcome.Restore);
+        Assert.Contains("解析", outcome.LoadError);
+        Assert.Empty(rig.Ifeo.SetCalls);
+        Assert.Empty(rig.Wmi.CreateCalls);
+        Assert.Equal(0, rig.SettingsStore.SaveCalls);
     }
 
     // ---- 替身与夹具 ----

@@ -1,3 +1,4 @@
+using System.Text;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
@@ -182,6 +183,29 @@ internal static class ViewModelText
         }
 
         return text + "。";
+    }
+
+    /// <summary>快照恢复的逐项结局文本（FEAT-12 / FEAT-20 共用）：汇总行 + 每条目"结局 目标：说明"。</summary>
+    public static string DescribeRestore(StateRestoreResult result, bool dryRun)
+    {
+        var text = new StringBuilder();
+        text.AppendLine(dryRun
+            ? $"恢复预览（dry-run，未写入系统）：计划 {result.PlannedCount} 项"
+            : $"恢复结果：执行 {result.ExecutedCount} 项，跳过 {result.SkippedCount} 项，失败 {result.FailedCount} 项");
+        foreach (var item in result.Items)
+        {
+            var status = item.Status switch
+            {
+                StateRestoreItemStatus.Planned => "计划",
+                StateRestoreItemStatus.Executed => "完成",
+                StateRestoreItemStatus.Skipped => "跳过",
+                StateRestoreItemStatus.Failed => "失败",
+                _ => item.Status.ToString(),
+            };
+            text.AppendLine($"[{status}] {item.Target}" + (string.IsNullOrEmpty(item.Detail) ? string.Empty : $"：{item.Detail}"));
+        }
+
+        return text.ToString().TrimEnd();
     }
 
     /// <summary>
