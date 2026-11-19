@@ -132,7 +132,8 @@
 ```
 
 - `settings` 是**与 `games.json` 完全同形**的一份配置：字段名、条目映射与校验复用同一实现
-  （写出走 `JsonGameSettingsStore.Serialize`，读取走同一份 `MapGame` / `MapAntiCheat` / `ReadSchemaVersion`），
+  （写出走 `JsonGameSettingsStore.Serialize`，读取走同一份 `MapGame` / `MapAntiCheat` / `ReadSchemaVersion`；
+  实现单点在 `GameSettingsJsonCodec`（MAINT-08），经 `JsonGameSettingsStore` 同名转发，调用方引用面不变），
   因此不存在第二套游戏列表 schema，也没有第二个校验器。它的 `schemaVersion` 独立判定：与当前版本不一致的档案
   被**整条跳过并记警告**（版本化演进，不猜字段），其余档案照常可用。
 - `switches` 是五个开关的期望值（反作弊订阅 / 游戏相关性订阅 / 游戏退出还原订阅 / 游戏启动激活订阅 / 游戏专用电源计划）。
