@@ -150,6 +150,58 @@ public sealed class JsonScenarioProfileStoreTests : IDisposable
         Assert.Single(Store.Load().Catalog.Profiles);
     }
 
+    /// <summary>
+    /// SET-04 判别性用例（时钟无关，沿 SET-03 模板）：旧口径的固定临时名 <c>profiles.json.tmp</c>
+    /// 被独占持有（旧版本残留 / 并发写者占用）也不影响本次写入 —— 唯一临时文件命名不再触碰该路径。
+    /// </summary>
+    [Fact]
+    public void Save_DoesNotDependOnTheLegacySharedTempPath()
+    {
+        var legacyTemp = FilePath + ".tmp";
+        File.WriteAllText(legacyTemp, "旧口径残留的临时文件");
+
+        using (new FileStream(legacyTemp, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var result = Store.Save(new ScenarioProfileCatalog
+            {
+                Profiles = [new ScenarioProfile { Id = "p-1", Name = "游戏模式" }],
+            });
+
+            Assert.True(result.Succeeded);
+        }
+
+        // 固定旧名原样保留（不属于本次写入的所有物），本次写入经唯一临时名完成并已无自有残留。
+        Assert.Equal("旧口径残留的临时文件", File.ReadAllText(legacyTemp));
+        Assert.True(File.Exists(FilePath));
+        Assert.Single(Store.Load().Catalog.Profiles);
+        Assert.Equal([legacyTemp], Directory.GetFiles(_directory, "*.tmp"));
+    }
+
+    /// <summary>SET-04：目标被独占导致替换失败时，失败如实折算且本次自有临时文件无残留、原文件逐字节不变。</summary>
+    [Fact]
+    public void Save_TargetHeldExclusively_FailsWithoutResidue()
+    {
+        Assert.True(Store.Save(new ScenarioProfileCatalog
+        {
+            Profiles = [new ScenarioProfile { Id = "p-1", Name = "第一版" }],
+        }).Succeeded);
+        var before = File.ReadAllText(FilePath);
+
+        using (new FileStream(FilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var result = Store.Save(new ScenarioProfileCatalog
+            {
+                Profiles = [new ScenarioProfile { Id = "p-2", Name = "第二版" }],
+            });
+
+            Assert.False(result.Succeeded);
+            Assert.Contains("保存 profiles.json 失败", result.Error);
+        }
+
+        Assert.Equal(before, File.ReadAllText(FilePath));
+        Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
+    }
+
     [Fact]
     public void Load_CorruptJson_ReturnsCorruptWithoutOverwritingFile()
     {

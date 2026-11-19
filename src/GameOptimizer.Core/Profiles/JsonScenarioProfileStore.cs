@@ -91,6 +91,10 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
     public ScenarioProfileSaveResult Save(ScenarioProfileCatalog catalog)
     {
         var directory = Path.GetDirectoryName(_filePath);
+        // SET-04：临时文件用唯一名（<路径>.<进程 ID>-<GUID>.tmp，与 SET-03 / FILE-01 / 快照存储同一口径），
+        // 不再共用固定名 profiles.json.tmp —— 两个进程并发保存或旧版残留不再互相踩踏，
+        // 固定旧名被独占持有也不影响本次写入；本次自有临时文件无论成败都清理。
+        var tempPath = $"{_filePath}.{Environment.ProcessId}-{Guid.NewGuid():N}.tmp";
         try
         {
             if (!string.IsNullOrEmpty(directory))
@@ -98,7 +102,6 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
                 Directory.CreateDirectory(directory);
             }
 
-            var tempPath = _filePath + ".tmp";
             using (var stream = File.Create(tempPath))
             using (var writer = new Utf8JsonWriter(stream, WriterOptions))
             {
@@ -111,6 +114,27 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
         catch (Exception ex)
         {
             return ScenarioProfileSaveResult.Fail($"保存 profiles.json 失败：{ex.Message}");
+        }
+        finally
+        {
+            DeleteOwnTempFile(tempPath);
+        }
+    }
+
+    /// <summary>清理本次写入自己的临时文件；唯一命名不会阻塞下一次写入，清理失败不改变本次写入的结局。</summary>
+    private static void DeleteOwnTempFile(string tempPath)
+    {
+        try
+        {
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
+        }
+        catch (Exception)
+        {
+            // 唯一命名（进程 ID + GUID）下残留不阻塞后续写入；该降级无正确性影响（与
+            // AtomicTextFileWriter.DeleteOwnTempFile 同语义，MAINT-07 收敛后共用一份实现）。
         }
     }
 

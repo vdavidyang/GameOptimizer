@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **profiles.json writes use a unique temp file (engineering review SET-04)**:
+  `JsonScenarioProfileStore.Save` used the fixed name `profiles.json.tmp` —
+  the last machine-level data writer outside the SET-03 unique-temp-file
+  convention. The temp file is now `profiles.json.<pid>-<guid>.tmp` (same
+  shape as `games.json`, exports and snapshots), the writer's own temp file
+  is cleaned up on every outcome, and a held legacy `profiles.json.tmp` no
+  longer affects a concurrent save (clock-independent discriminating test
+  following the SET-03 template; exclusive-held target fails honestly with
+  byte-identical original and zero temp residue). No schema, timing or lock
+  semantics changed — profiles.json still has no cross-process lock by
+  design.
+
 - **Status page now flows through the shared exclusive-operation runner
   (engineering review LIFECYCLE-02)**: `StatusViewModel` was the last ViewModel
   with hand-written `IsBusy` try/finally boilerplate, and its affinity-policy
