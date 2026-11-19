@@ -143,6 +143,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Single-operation result envelope convention (engineering review
+  MAINT-10)**: Core use cases return result envelopes rather than throwing,
+  but 10+ shapes grew without a written rule for how warnings travel. The
+  convention is now documented in architecture.md as the mandatory rule for
+  **future** result types: `Succeeded` + `Error` as the two mandatory elements
+  (Error exactly null on success, the single failure-reason channel),
+  `Message` for the success summary, and degradations that do not block
+  success carried as a structured `IReadOnlyList<string> Warnings` list
+  (never null, never flips success) with one of two documented display shapes
+  — composed into the display text (`PowerPlanOperationResult` style) or
+  list-only with each consumer rendering it (`GameExitPowerPlanResult` style).
+  Existing envelopes are deliberately not bulk-migrated. A reflection-based
+  `ResultEnvelopeAssertions` helper plus 7 direct cases in Core.Tests pin the
+  two-element invariant, both warning shapes, the "skip is not failure"
+  outcome semantics, and the helper's own loud failure on malformed probes;
+  App.Tests pass zero-modification.
+
 - **Per-game policy inheritance and override (engineering review FEAT-19)**:
   game entries in `games.json` gain three optional override fields —
   `AffinityPolicyOverride` (`Inherit` / `Standard` / `HybridAware`) and
