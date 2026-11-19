@@ -215,6 +215,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Battle.net and GOG scan sources (engineering review FEAT-23)**: the
+  local game scanner (FEAT-16) gains two sources — candidates appear in
+  the same confirm dialog with their source label and flow through the
+  existing admission / dedup / batch-add pipeline. Both sources are
+  uninstall-registry publisher markers: entries with Publisher
+  "Blizzard Entertainment" (excluding the Battle.net Agent itself) and
+  Publisher "GOG.com". The publisher marker IS the game confirmation, so
+  these entries skip the preset-catalog name gate the generic uninstall
+  source applies; the Agent's SQLite product database and Galaxy's game
+  library were rejected at the start-of-work review because parsing them
+  needs a new runtime dependency (MAINT-01 red line) — no new packages.
+  The marked sources sit after the preset-gated uninstall source, so
+  cross-source dedup keeps the first occurrence's priority. Entry folding
+  reuses the shared directory scan (noise filter, depth and per-root
+  caps, reparse points not followed). SCAN-01 per-source isolation and
+  structured source errors unchanged; read-only, zero writes. Windows
+  +17 tests; the existing 71 scanner tests and the SCAN-01 boundary
+  matrix pass zero-modification; the gated real-machine seven-source
+  scan smoke ran read-only and passed.
+
 - **Optimization-effect summary card on the Events page (engineering
   review FEAT-22)**: the events page gains a stats card quantifying how
   the unattended automation is doing — callback counts for the last

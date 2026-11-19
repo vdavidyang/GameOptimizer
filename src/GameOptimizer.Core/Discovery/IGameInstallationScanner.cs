@@ -31,7 +31,7 @@ public sealed record GameScanResult(
 public interface IGameInstallationScanner
 {
     /// <summary>
-    /// 只读扫描卸载注册表与常见启动器目录（Steam / WeGame / Riot / Epic），返回发现的候选。
+    /// 只读扫描卸载注册表与常见启动器目录（Steam / WeGame / Riot / Epic / Battle.net / GOG），返回发现的候选。
     /// 单个数据源失败不抛异常（结构化计入 <see cref="GameScanResult.SourceErrors"/> 后继续下一个源）；
     /// 单份清单 / 单个候选损坏只跳过该条。候选为空且无来源错误表示"未发现"；
     /// 候选为空但携带来源错误时调用方按"扫描部分失败"如实呈现。

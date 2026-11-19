@@ -7,11 +7,15 @@ using Microsoft.Win32;
 namespace GameOptimizer.Windows.Discovery;
 
 /// <summary>
-/// 本机游戏安装只读扫描（FEAT-16）。数据源按固定优先级求值：
+/// 本机游戏安装只读扫描（FEAT-16、FEAT-23）。数据源按固定优先级求值：
 /// Epic 清单（<c>LaunchExecutable</c> 精确给出进程名）→ Steam 库（<c>appmanifest_*.acf</c> 的
-/// <c>name</c> / <c>installdir</c> + 游戏目录内可执行文件）→ WeGame / Riot 目录约定 → 卸载注册表。
+/// <c>name</c> / <c>installdir</c> + 游戏目录内可执行文件）→ WeGame / Riot 目录约定 → 卸载注册表 →
+/// Battle.net / GOG 厂商标记卸载项（FEAT-23）。
 /// 卸载注册表无法判定"是否游戏"，只收进程名命中内置预设库（<see cref="GamePresetCatalog"/>）
 /// 的条目——宁缺勿滥，预设库之外的非启动器游戏由启动器目录覆盖或手动录入。
+/// Battle.net / GOG 卸载项靠厂商名（Publisher）确认"是游戏"，因此不再过预设库名单门；
+/// Battle.net Agent 的产品数据库是 SQLite（解析需新运行时依赖，MAINT-01 红线），
+/// 数据源定案走卸载注册表厂商标记（FEAT-23 档案）。
 /// 目录扫描不跟随重解析点（与 CROSS-01 同口径）；来源级失败被隔离为结构化来源错误并继续其余来源，
 /// 单份清单 / 单个候选的损坏或非法路径字段只跳过该条（SCAN-01），不把扫描失败伪装成"未发现"。
 /// </summary>
@@ -30,7 +34,7 @@ public sealed class WindowsGameInstallationScanner : IGameInstallationScanner
     internal const int MaxCandidatesPerGameRoot = 8;
 
     /// <summary>
-    /// 五个来源按固定优先级聚合（SCAN-01）：来源级异常被隔离为结构化的来源错误 ——
+    /// 七个来源按固定优先级聚合（SCAN-01）：来源级异常被隔离为结构化的来源错误 ——
     /// 一个来源失败（如注册表视图不可读）不中止其余来源，错误随结果返回供调用方如实呈现；
     /// 单份清单 / 单个候选的路径损坏只跳过该条（来源内部各自捕获）。
     /// </summary>
@@ -39,7 +43,9 @@ public sealed class WindowsGameInstallationScanner : IGameInstallationScanner
         ("Steam 库", ScanSteamLibraries),
         ("WeGame", ScanWeGameLibraries),
         ("Riot", ScanRiotGames),
-        ("卸载注册表", ScanUninstallRegistry));
+        ("卸载注册表", ScanUninstallRegistry),
+        ("Battle.net", ScanBattleNetGames),
+        ("GOG", ScanGogGames));
 
     /// <summary>
     /// 来源聚合（internal：注入可测）：逐来源枚举，来源抛异常时记录来源级错误并继续其余来源
@@ -619,6 +625,151 @@ public sealed class WindowsGameInstallationScanner : IGameInstallationScanner
                     ? Path.GetFileNameWithoutExtension(iconExecutable)
                     : displayName.Trim(),
                 Path.GetFileName(iconExecutable), "卸载注册表", Path.GetDirectoryName(iconExecutable));
+        }
+    }
+
+    // ---- Battle.net / GOG：厂商标记卸载项（FEAT-23） ----
+
+    /// <summary>Blizzard 游戏卸载项的厂商名（Publisher）。</summary>
+    internal const string BattleNetPublisher = "Blizzard Entertainment";
+
+    /// <summary>GOG 游戏卸载项的厂商名（Publisher；Galaxy 与离线安装包同口径）。</summary>
+    internal const string GogPublisher = "GOG.com";
+
+    /// <summary>
+    /// Battle.net 来源（FEAT-23）：卸载注册表里 Publisher 为 Blizzard Entertainment 的游戏条目。
+    /// Battle.net Agent 的产品数据库（<c>product.db</c>）是 SQLite —— 解析它需要新的运行时依赖
+    /// （MAINT-01 红线），数据源定案走卸载注册表厂商标记；Agent 本体的卸载项不是游戏，按固定
+    /// 显示名排除。条目靠厂商名确认"是游戏"，不再过预设库名单门。
+    /// </summary>
+    private static IEnumerable<GameInstallCandidate> ScanBattleNetGames() =>
+        EnumerateMarkedUninstallEntries()
+            .Where(entry => IsBattleNetEntry(entry.DisplayName, entry.Publisher))
+            .SelectMany(entry => ProbeMarkedEntry("Battle.net", entry.DisplayName, entry.InstallLocation, entry.DisplayIcon));
+
+    /// <summary>GOG 来源（FEAT-23）：卸载注册表里 Publisher 为 GOG.com 的条目（Inno Setup
+    /// <c>{guid}_is1</c> 形态，Galaxy 与离线安装包都会登记）；同样靠厂商名确认、不过预设库门。</summary>
+    private static IEnumerable<GameInstallCandidate> ScanGogGames() =>
+        EnumerateMarkedUninstallEntries()
+            .Where(entry => IsGogEntry(entry.Publisher))
+            .SelectMany(entry => ProbeMarkedEntry("GOG", entry.DisplayName, entry.InstallLocation, entry.DisplayIcon));
+
+    /// <summary>遍历三个卸载视图（与既有卸载来源同视图），逐条返回呈现四值；视图不可读 / 单条
+    /// 读取失败只跳过（SCAN-01 与既有卸载来源同口径，不抛来源级异常）。</summary>
+    private static IEnumerable<(string? DisplayName, string? InstallLocation, string? DisplayIcon, string? Publisher)> EnumerateMarkedUninstallEntries()
+    {
+        foreach (var (rootKey, subKeyPath) in new[]
+                 {
+                     (Registry.LocalMachine, @"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+                     (Registry.LocalMachine, @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+                     (Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+                 })
+        {
+            RegistryKey? uninstallRoot;
+            try
+            {
+                uninstallRoot = rootKey.OpenSubKey(subKeyPath);
+            }
+            catch (Exception)
+            {
+                continue;
+            }
+
+            if (uninstallRoot is null)
+            {
+                continue;
+            }
+
+            using (uninstallRoot)
+            {
+                string[] entryNames;
+                try
+                {
+                    entryNames = uninstallRoot.GetSubKeyNames();
+                }
+                catch (Exception)
+                {
+                    continue;
+                }
+
+                foreach (var entryName in entryNames)
+                {
+                    string? displayName;
+                    string? installLocation;
+                    string? displayIcon;
+                    string? publisher;
+                    try
+                    {
+                        using var entry = uninstallRoot.OpenSubKey(entryName);
+                        if (entry is null)
+                        {
+                            continue;
+                        }
+
+                        displayName = entry.GetValue("DisplayName") as string;
+                        installLocation = entry.GetValue("InstallLocation") as string;
+                        displayIcon = entry.GetValue("DisplayIcon") as string;
+                        publisher = entry.GetValue("Publisher") as string;
+                    }
+                    catch (Exception)
+                    {
+                        continue;
+                    }
+
+                    yield return (displayName, installLocation, displayIcon, publisher);
+                }
+            }
+        }
+    }
+
+    /// <summary>Blizzard 条目判定（internal：标记矩阵可直接测试）：Publisher 为 Blizzard
+    /// Entertainment 且不是 Battle.net Agent 本体（Agent 只管理游戏、不参与优化，按固定显示名排除）。</summary>
+    internal static bool IsBattleNetEntry(string? displayName, string? publisher)
+    {
+        if (!string.Equals(publisher?.Trim(), BattleNetPublisher, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var name = displayName?.Trim() ?? string.Empty;
+        return !string.Equals(name, "Battle.net", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(name, "Battle.net Agent", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>GOG 条目判定（internal）：Publisher 为 GOG.com（大小写不敏感、容忍首尾空白）。</summary>
+    internal static bool IsGogEntry(string? publisher) =>
+        string.Equals(publisher?.Trim(), GogPublisher, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 厂商标记条目的候选折算（internal：临时目录可直接测试）：条目本身已确认是游戏（厂商标记），
+    /// 折算与既有卸载来源同形 —— InstallLocation 目录扫描（含噪音筛 / 深度 / 候选上限 /
+    /// 重解析点不跟随）优先，缺失时回退 DisplayIcon 可执行文件；都没有则无候选。
+    /// </summary>
+    internal static IEnumerable<GameInstallCandidate> ProbeMarkedEntry(
+        string source, string? displayName, string? installLocation, string? displayIcon)
+    {
+        if (Directory.Exists(installLocation))
+        {
+            foreach (var (directory, executable) in CollectGameExecutables(installLocation))
+            {
+                yield return new GameInstallCandidate(
+                    string.IsNullOrWhiteSpace(displayName)
+                        ? Path.GetFileName(installLocation.TrimEnd(Path.DirectorySeparatorChar))
+                        : displayName.Trim(),
+                    Path.GetFileName(executable), source, directory);
+            }
+
+            yield break;
+        }
+
+        var iconExecutable = ExtractDisplayIconExecutable(displayIcon);
+        if (iconExecutable is not null && File.Exists(iconExecutable))
+        {
+            yield return new GameInstallCandidate(
+                string.IsNullOrWhiteSpace(displayName)
+                    ? Path.GetFileNameWithoutExtension(iconExecutable)
+                    : displayName.Trim(),
+                Path.GetFileName(iconExecutable), source, Path.GetDirectoryName(iconExecutable));
         }
     }
 

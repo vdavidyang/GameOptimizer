@@ -109,7 +109,7 @@ public sealed class SystemIntegrationTests
     [IntegrationFact]
     public void GameInstallationScanner_ProbesWithoutThrowing()
     {
-        // 只断言五源扫描不抛异常且候选形状合法（本机装了什么游戏不断言）。
+        // 只断言七源扫描不抛异常且候选形状合法（本机装了什么游戏不断言；FEAT-23 起含 Battle.net / GOG 厂商标记源）。
         var scan = new WindowsGameInstallationScanner().Scan();
         Assert.All(scan.Candidates, candidate =>
         {

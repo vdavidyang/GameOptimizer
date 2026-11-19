@@ -479,4 +479,89 @@ public sealed class WindowsGameInstallationScannerTests : IDisposable
     [Fact]
     public void ScanSteamLibrary_MissingLibrary_ReturnsEmpty() =>
         Assert.Empty(WindowsGameInstallationScanner.ScanSteamLibrary(Path.Combine(_root, "no-such-library")));
+
+    // ---- FEAT-23：Battle.net / GOG 厂商标记卸载项 ----
+
+    [Theory]
+    [InlineData("GOG.com", true)]
+    [InlineData(" gog.com ", true)]
+    [InlineData("GOG", false)]
+    [InlineData("Steam", false)]
+    [InlineData(null, false)]
+    public void IsGogEntry_PublisherMatrix(string? publisher, bool expected) =>
+        Assert.Equal(expected, WindowsGameInstallationScanner.IsGogEntry(publisher));
+
+    [Theory]
+    [InlineData("Diablo IV", "Blizzard Entertainment", true)]
+    [InlineData("Overwatch", "blizzard entertainment ", true)]
+    [InlineData("Some Game", "GOG.com", false)]
+    [InlineData("Some Game", null, false)]
+    // 无 DisplayName 的 Blizzard 条目仍按厂商确认（折算回退目录名 / 图标名）。
+    [InlineData(null, "Blizzard Entertainment", true)]
+    // Battle.net Agent 本体不是游戏（Agent 只管理游戏、不参与优化）。
+    [InlineData("Battle.net", "Blizzard Entertainment", false)]
+    [InlineData("Battle.net Agent", "Blizzard Entertainment", false)]
+    [InlineData(" battle.net ", "Blizzard Entertainment", false)]
+    public void IsBattleNetEntry_PublisherAndAgentMatrix(string? displayName, string? publisher, bool expected) =>
+        Assert.Equal(expected, WindowsGameInstallationScanner.IsBattleNetEntry(displayName, publisher));
+
+    [Fact]
+    public void ProbeMarkedEntry_GogInstallLocation_YieldsCandidatesWithoutPresetGate()
+    {
+        // 进程名不在预设库（Cyberpunk2077）也能产出候选 —— 厂商标记即游戏确认，不过预设库门。
+        var install = Path.Combine(_root, "gog-game");
+        Directory.CreateDirectory(install);
+        File.WriteAllBytes(Path.Combine(install, "Cyberpunk2077.exe"), [2, 1]);
+        File.WriteAllBytes(Path.Combine(install, "vcredist_x64.exe"), [1]);
+
+        var candidates = WindowsGameInstallationScanner.ProbeMarkedEntry(
+            "GOG", "赛博朋克 2077", install, null).ToList();
+
+        var candidate = Assert.Single(candidates);
+        Assert.Equal("赛博朋克 2077", candidate.Name);
+        Assert.Equal("Cyberpunk2077.exe", candidate.Process);
+        Assert.Equal("GOG", candidate.Source);
+        Assert.Equal(install, candidate.InstallLocation);
+    }
+
+    [Fact]
+    public void ProbeMarkedEntry_BattleNetDisplayIconFallbackWithoutInstallLocation()
+    {
+        var iconDir = Path.Combine(_root, "bnet-icon-only");
+        Directory.CreateDirectory(iconDir);
+        var iconExe = Path.Combine(iconDir, "Diablo IV.exe");
+        File.WriteAllBytes(iconExe, [1]);
+
+        var candidates = WindowsGameInstallationScanner.ProbeMarkedEntry(
+            "Battle.net", "Diablo IV", null, $@"""{iconExe}"",0").ToList();
+
+        var candidate = Assert.Single(candidates);
+        Assert.Equal("Diablo IV", candidate.Name);
+        Assert.Equal("Diablo IV.exe", candidate.Process);
+        Assert.Equal("Battle.net", candidate.Source);
+        Assert.Equal(iconDir, candidate.InstallLocation);
+    }
+
+    [Fact]
+    public void ProbeMarkedEntry_MissingDisplayName_FallsBackToFolderOrIconName()
+    {
+        var install = Path.Combine(_root, "Unnamed GOG Game");
+        Directory.CreateDirectory(install);
+        File.WriteAllBytes(Path.Combine(install, "Game.exe"), [1]);
+
+        var candidates = WindowsGameInstallationScanner.ProbeMarkedEntry("GOG", null, install, null).ToList();
+        Assert.Equal("Unnamed GOG Game", Assert.Single(candidates).Name);
+
+        // 没有 InstallLocation 时回退 DisplayIcon 的可执行文件名（不带扩展名）。
+        var iconDir = Path.Combine(_root, "unnamed-icon");
+        Directory.CreateDirectory(iconDir);
+        var iconExe = Path.Combine(iconDir, "IconGame.exe");
+        File.WriteAllBytes(iconExe, [1]);
+        var iconCandidates = WindowsGameInstallationScanner.ProbeMarkedEntry("GOG", null, null, iconExe).ToList();
+        Assert.Equal("IconGame", Assert.Single(iconCandidates).Name);
+    }
+
+    [Fact]
+    public void ProbeMarkedEntry_MissingEverything_ProducesNothing() =>
+        Assert.Empty(WindowsGameInstallationScanner.ProbeMarkedEntry("GOG", "某游戏", null, null));
 }
