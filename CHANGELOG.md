@@ -51,6 +51,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Page and dialog presentation boilerplate converged onto base classes
+  (engineering review UI-03)**: `ToVisibility` existed as three byte-identical
+  private copies across pages and `ShowError` as four same-shaped copies
+  across dialogs (each setting the dialog's ErrorText). All seven pages now
+  inherit `AppPageBase` and all five dialogs inherit `AppDialogBase`: the
+  boolean-to-visibility fold lives once as a protected instance member (an
+  x:Bind function binding requires an instance method), and `ShowError` lives
+  once while each dialog wires its XAML-generated private ErrorText field to
+  the base with a one-line `AttachErrorText(ErrorText)` call (an unattached
+  dialog fails loudly with a descriptive exception instead of a null
+  reference). Two mechanical constraints are pinned in the base-class docs
+  and the task record: the XAML root element must be the base type itself
+  (otherwise the generated `.g.i.cs` base clause conflicts, CS0263), and the
+  base classes stay in the root `GameOptimizer.App` namespace (P2 red line).
+  No binding behavior, copy or layout changed — App.Tests pass
+  zero-modification (267) and the interactive ui-smoke passed all four
+  scenario groups (exit 0, dialog paths included).
+
 - **Five overlong methods split stepwise into private methods (engineering
   review MAINT-09)**: five Core methods of 97–128 lines each mixed several
   responsibilities in one body — the legacy-settings import pipeline (discover

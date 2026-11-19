@@ -12,7 +12,7 @@ namespace GameOptimizer.App;
 /// <see cref="SubmitValidator"/> 回传——有失败时对话框保持打开并展示原因，便于调整后重试。
 /// 候选展示模型复用 <see cref="PresetItem"/>（勾选 + 待提交的领域定义，与预设库对话框同形）。
 /// </summary>
-public sealed partial class GameScanDialog : ContentDialog
+public sealed partial class GameScanDialog : AppDialogBase
 {
     /// <summary>服务端提交委托：返回错误消息（null = 已添加，可关闭）；在保存点击后、对话框关闭前执行。</summary>
     public Func<IReadOnlyList<GameDefinition>, Task<string?>>? SubmitValidator { get; set; }
@@ -36,6 +36,7 @@ public sealed partial class GameScanDialog : ContentDialog
         })];
 
         InitializeComponent();
+        AttachErrorText(ErrorText);
         PrimaryButtonClick += OnPrimaryButtonClick;
     }
 
@@ -80,11 +81,5 @@ public sealed partial class GameScanDialog : ContentDialog
         {
             item.IsSelected = selectAll;
         }
-    }
-
-    private void ShowError(string message)
-    {
-        ErrorText.Text = message;
-        ErrorText.Visibility = Visibility.Visible;
     }
 }

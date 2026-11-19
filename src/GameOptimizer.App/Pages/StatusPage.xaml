@@ -1,7 +1,8 @@
-<Page
+<pages:AppPageBase
     x:Class="GameOptimizer.App.StatusPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:pages="using:GameOptimizer.App"
     xmlns:vm="using:GameOptimizer.App.ViewModels">
 
     <!-- 状态总览页（P2 纵向链路的页面化，P5 迁入导航壳）：
@@ -100,4 +101,4 @@
             </ListView>
         </StackPanel>
     </ScrollViewer>
-</Page>
+</pages:AppPageBase>

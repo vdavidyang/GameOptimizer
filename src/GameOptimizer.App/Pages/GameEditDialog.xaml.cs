@@ -1,6 +1,5 @@
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Settings;
-using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace GameOptimizer.App;
@@ -12,7 +11,7 @@ public sealed record PriorityOption(int Value, string Name);
 /// 游戏条目输入对话框（P5）：客户端校验空值与优先级选择范围；服务端校验（重名进程、越界等）
 /// 经 <see cref="SubmitValidator"/> 执行，返回错误时对话框保持打开并展示原因。
 /// </summary>
-public sealed partial class GameEditDialog : ContentDialog
+public sealed partial class GameEditDialog : AppDialogBase
 {
     /// <summary>服务端校验委托：返回错误消息（null = 通过）；在保存点击后、对话框关闭前执行。</summary>
     public Func<GameDefinition, Task<string?>>? SubmitValidator { get; set; }
@@ -56,6 +55,7 @@ public sealed partial class GameEditDialog : ContentDialog
     public GameEditDialog()
     {
         InitializeComponent();
+        AttachErrorText(ErrorText);
         PrimaryButtonClick += OnPrimaryButtonClick;
     }
 
@@ -169,11 +169,5 @@ public sealed partial class GameEditDialog : ContentDialog
                 deferral.Complete();
             }
         }
-    }
-
-    private void ShowError(string message)
-    {
-        ErrorText.Text = message;
-        ErrorText.Visibility = Visibility.Visible;
     }
 }

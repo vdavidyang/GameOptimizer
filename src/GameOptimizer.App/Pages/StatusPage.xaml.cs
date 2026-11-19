@@ -9,7 +9,7 @@ namespace GameOptimizer.App;
 /// 状态总览页：系统访问全部经由 StatusViewModel → Core 用例 → Windows 适配器。
 /// XAML 代码后置类位于根命名空间 GameOptimizer.App（WinAppSDK 2.5.1 XAML 编译器限制，见 P2 报告）。
 /// </summary>
-public sealed partial class StatusPage : Page
+public sealed partial class StatusPage : AppPageBase
 {
     private readonly ILogger<StatusPage> _logger;
     private bool _autoRefreshed;

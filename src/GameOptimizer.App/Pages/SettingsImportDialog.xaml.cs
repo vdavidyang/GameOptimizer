@@ -1,6 +1,5 @@
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Settings;
-using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace GameOptimizer.App;
@@ -13,7 +12,7 @@ public sealed record SettingsImportDiffItem(string Kind, string Target, string D
 /// 确认按钮触发 <see cref="SubmitValidator"/>（真正的写入），失败时保持对话框打开并展示原因
 /// —— 与 <see cref="GameEditDialog"/> / <see cref="GamePresetDialog"/> 同一形态。
 /// </summary>
-public sealed partial class SettingsImportDialog : ContentDialog
+public sealed partial class SettingsImportDialog : AppDialogBase
 {
     /// <summary>确认后的提交委托：返回 null 表示已写入（可关闭），非 null 为未写入的原因。</summary>
     public Func<Task<string?>>? SubmitValidator { get; set; }
@@ -23,6 +22,7 @@ public sealed partial class SettingsImportDialog : ContentDialog
     public SettingsImportDialog(SettingsImportPreview preview)
     {
         InitializeComponent();
+        AttachErrorText(ErrorText);
         Differences = [.. preview.Items.Items.Select(ToItem)];
         DiffList.ItemsSource = Differences;
         SummaryText.Text = $"新增 {preview.AddedCount} 项，覆盖 {preview.OverwriteCount} 项，"
@@ -51,12 +51,6 @@ public sealed partial class SettingsImportDialog : ContentDialog
         {
             deferral.Complete();
         }
-    }
-
-    private void ShowError(string message)
-    {
-        ErrorText.Text = message;
-        ErrorText.Visibility = Visibility.Visible;
     }
 
     private static SettingsImportDiffItem ToItem(OperationItemResult item) => new(

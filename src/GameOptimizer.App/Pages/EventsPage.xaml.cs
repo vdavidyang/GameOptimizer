@@ -8,7 +8,7 @@ namespace GameOptimizer.App;
 /// 优化事件页（FEAT-01）：读取与脱敏呈现全部经 <see cref="EventsViewModel"/>，
 /// 代码后置只负责"页面可见即刷新一次"，不触碰文件系统与系统状态。
 /// </summary>
-public sealed partial class EventsPage : Page
+public sealed partial class EventsPage : AppPageBase
 {
     public EventsViewModel ViewModel { get; }
 
