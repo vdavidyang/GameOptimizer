@@ -14,6 +14,8 @@ namespace GameOptimizer.Core.Optimization;
 /// （见 <see cref="GameLaunchSubscriptionRefresher"/>）。
 /// FEAT-19：WQL 目标只含**参与启动激活**的游戏（<see cref="GamePowerPlanParticipationPolicy.ParticipatesInLaunchActivation"/>），
 /// 被条目排除的游戏启动不触发激活；运行时优化（反作弊 / 游戏亲和性）不受参与排除影响。
+/// MAINT-06：Enable / Disable / Inspect / 期望查询的实现单点在
+/// <see cref="DescriptorSubscriptionService{TTarget}"/>，本类只承载描述符（差异位）与公共签名。
 /// </summary>
 public sealed class GameLaunchSubscriptionService
 {
@@ -23,19 +25,35 @@ public sealed class GameLaunchSubscriptionService
     /// <summary>FEAT-19：列表非空但所有游戏都被条目排除（不参与启动激活）时的"应禁用"说明文案。</summary>
     internal const string AllExcludedMessage = "配置里的游戏都不参与游戏启动激活（已按条目排除）：订阅应保持禁用";
 
-    private readonly IWmiSubscriptionManager _manager;
-    private readonly BaselineSnapshotGuard? _baselineGuard;
+    /// <summary>本订阅的描述符（MAINT-06 静态注册）：固定名称、FEAT-19 参与过滤、创建事件 WQL 与"全排除"文案。</summary>
+    internal static readonly SubscriptionDescriptor<GameDefinition> Descriptor = new()
+    {
+        FilterName = KnownIdentifiers.GameLaunchWmiFilterName,
+        ConsumerName = KnownIdentifiers.GameLaunchWmiConsumerName,
+        SelectTargets = static games => games
+            .Where(g => GamePowerPlanParticipationPolicy.ParticipatesInLaunchActivation(g)
+                        && ProcessTargetPolicy.IsEligibleTarget(g.Process))
+            .ToList(),
+        BuildQuery = static games => WmiQueryBuilder.BuildProcessCreationQuery(
+            games.Select(g => WmiQueryBuilder.NormalizeProcessName(g.Process))),
+        ProcessOf = static game => game.Process,
+        EmptyTargetListMessage = EmptyTargetListMessage,
+        AllExcludedMessage = AllExcludedMessage,
+        AdmissionListName = "游戏列表",
+        Subject = "游戏启动激活",
+        SelectList = static settings => settings.Games,
+    };
+
+    private readonly DescriptorSubscriptionService<GameDefinition> _core;
 
     public GameLaunchSubscriptionService(IWmiSubscriptionManager manager, BaselineSnapshotGuard? baselineGuard = null) =>
-        (_manager, _baselineGuard) = (manager, baselineGuard);
+        _core = new(manager, baselineGuard, Descriptor);
 
     /// <summary>
     /// 由游戏列表构造创建事件查询（纯函数）：<see cref="Enable"/> 与刷新核对共用同一构造，
     /// 保证"比对用的期望查询"与"实际创建的查询"不会漂移。列表为空时抛出（空列表不能生成合法 WQL）。
     /// </summary>
-    public static string BuildQuery(IReadOnlyList<GameDefinition> games) =>
-        WmiQueryBuilder.BuildProcessCreationQuery(
-            games.Select(g => WmiQueryBuilder.NormalizeProcessName(g.Process)));
+    public static string BuildQuery(IReadOnlyList<GameDefinition> games) => Descriptor.BuildQuery(games);
 
     /// <summary>
     /// 只保留可作为监控目标的条目（SEC-05 运行时纵深防御 + FEAT-19 参与）：受保护进程与路径形态进程名
@@ -43,18 +61,14 @@ public sealed class GameLaunchSubscriptionService
     /// 被条目排除（不参与启动激活）的游戏也不进入 WQL。
     /// </summary>
     public static IReadOnlyList<GameDefinition> SelectTargets(IReadOnlyList<GameDefinition> games) =>
-        games.Where(g => GamePowerPlanParticipationPolicy.ParticipatesInLaunchActivation(g)
-                         && ProcessTargetPolicy.IsEligibleTarget(g.Process)).ToList();
+        Descriptor.SelectTargets(games);
 
     /// <summary>
     /// 期望查询（诊断 / 修复 / 核对共用）：没有可监控目标时返回空查询（订阅应不存在），
     /// 否则按可监控目标生成 —— 与 <see cref="Enable"/> 实际创建的查询同一口径，比对不会漂移。
     /// </summary>
-    public static string BuildExpectedQuery(IReadOnlyList<GameDefinition> games)
-    {
-        var eligible = SelectTargets(games);
-        return eligible.Count == 0 ? string.Empty : BuildQuery(eligible);
-    }
+    public static string BuildExpectedQuery(IReadOnlyList<GameDefinition> games) =>
+        DescriptorSubscriptionService<GameDefinition>.BuildExpectedQuery(Descriptor, games);
 
     /// <summary>
     /// 创建（或幂等重建）游戏启动激活订阅。列表为空时返回
@@ -64,45 +78,12 @@ public sealed class GameLaunchSubscriptionService
     /// 全部游戏被条目排除（FEAT-19，不参与启动激活）时返回独立的"应禁用"说明 ——
     /// 空目标意味着订阅不应存在，绝不生成永不触发的 WQL。
     /// </summary>
-    public WmiSubscriptionEnableResult Enable(IReadOnlyList<GameDefinition> games, WorkerCallbackCommand callback)
-    {
-        if (games.Count == 0)
-        {
-            return WmiSubscriptionEnableResult.DisableRequired(EmptyTargetListMessage);
-        }
-
-        var eligible = SelectTargets(games);
-        if (eligible.Count == 0)
-        {
-            var admissionEligible = games.Where(g => ProcessTargetPolicy.IsEligibleTarget(g.Process)).ToList();
-            return WmiSubscriptionEnableResult.DisableRequired(admissionEligible.Count == 0
-                ? ProcessTargetPolicy.DescribeNoEligibleTargets("游戏列表", games.Select(g => g.Process))
-                : AllExcludedMessage);
-        }
-
-        var query = BuildQuery(eligible);
-        // FEAT-14：订阅写入前确保基线快照（已存在则零写入；失败不阻断本次启用）。
-        var baseline = _baselineGuard?.Ensure();
-        var created = _manager.Create(new WmiSubscriptionRequest
-        {
-            FilterName = KnownIdentifiers.GameLaunchWmiFilterName,
-            ConsumerName = KnownIdentifiers.GameLaunchWmiConsumerName,
-            Query = query,
-            ConsumerCommandLineTemplate = callback.CommandLine,
-            WorkingDirectory = callback.WorkingDirectory,
-        });
-
-        var result = created.Succeeded
-            ? WmiSubscriptionEnableResult.Success()
-            : WmiSubscriptionEnableResult.Fail(created.Error ?? "创建订阅失败", created.RestoreOutcome);
-        return baseline is null ? result : result with { Baseline = baseline };
-    }
+    public WmiSubscriptionEnableResult Enable(IReadOnlyList<GameDefinition> games, WorkerCallbackCommand callback) =>
+        _core.Enable(games, callback);
 
     /// <summary>精确移除游戏启动激活订阅（幂等）。</summary>
-    public WmiOperationResult Disable() =>
-        _manager.Remove(KnownIdentifiers.GameLaunchWmiFilterName, KnownIdentifiers.GameLaunchWmiConsumerName);
+    public WmiOperationResult Disable() => _core.Disable();
 
     /// <summary>读取该订阅的现网三要素状态（只读；自动优化页用它回填开关）。</summary>
-    public WmiSubscriptionState Inspect() =>
-        _manager.Inspect(KnownIdentifiers.GameLaunchWmiFilterName, KnownIdentifiers.GameLaunchWmiConsumerName);
+    public WmiSubscriptionState Inspect() => _core.Inspect();
 }

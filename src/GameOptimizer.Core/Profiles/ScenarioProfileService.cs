@@ -296,75 +296,69 @@ public sealed class ScenarioProfileService
     }
 
     /// <summary>反作弊订阅：档案开启 → 既有 <c>Enable</c>（内容已一致时幂等零写入）；关闭 → 精确移除。</summary>
-    private OperationItemResult ApplyAntiCheatSubscription(ScenarioProfile target)
-    {
-        if (!target.Switches.AntiCheatSubscription)
-        {
-            return ToItem(StepAntiCheat, "已按配置档关闭", _antiCheatSubscriptions.Disable());
-        }
-
-        var result = _antiCheatSubscriptions.Enable(
-            target.Settings.AntiCheat,
-            Callback(KnownIdentifiers.WorkerCommandOptimizeAntiCheat));
-        return result.RequiresDisable
-            ? ToEmptyTargetItem(StepAntiCheat, "反作弊列表", result, _antiCheatSubscriptions.Disable())
-            : result.Succeeded
-                ? OperationItemResult.Success(StepAntiCheat, "已按配置档开启")
-                : OperationItemResult.Failure(StepAntiCheat, result.Error ?? "开启订阅失败");
-    }
+    private OperationItemResult ApplyAntiCheatSubscription(ScenarioProfile target) =>
+        ApplySubscriptionToggle(
+            StepAntiCheat,
+            target.Switches.AntiCheatSubscription,
+            "反作弊列表",
+            KnownIdentifiers.WorkerCommandOptimizeAntiCheat,
+            callback => _antiCheatSubscriptions.Enable(target.Settings.AntiCheat, callback),
+            _antiCheatSubscriptions.Disable);
 
     /// <summary>游戏相关性订阅：与反作弊订阅同一份开关语义。</summary>
-    private OperationItemResult ApplyGameAffinitySubscription(ScenarioProfile target)
-    {
-        if (!target.Switches.GameAffinitySubscription)
-        {
-            return ToItem(StepGameAffinity, "已按配置档关闭", _gameAffinitySubscriptions.Disable());
-        }
-
-        var result = _gameAffinitySubscriptions.Enable(
-            target.Settings.Games,
-            Callback(KnownIdentifiers.WorkerCommandOptimizeGameAffinity));
-        return result.RequiresDisable
-            ? ToEmptyTargetItem(StepGameAffinity, "游戏列表", result, _gameAffinitySubscriptions.Disable())
-            : result.Succeeded
-                ? OperationItemResult.Success(StepGameAffinity, "已按配置档开启")
-                : OperationItemResult.Failure(StepGameAffinity, result.Error ?? "开启订阅失败");
-    }
+    private OperationItemResult ApplyGameAffinitySubscription(ScenarioProfile target) =>
+        ApplySubscriptionToggle(
+            StepGameAffinity,
+            target.Switches.GameAffinitySubscription,
+            "游戏列表",
+            KnownIdentifiers.WorkerCommandOptimizeGameAffinity,
+            callback => _gameAffinitySubscriptions.Enable(target.Settings.Games, callback),
+            _gameAffinitySubscriptions.Disable);
 
     /// <summary>游戏退出还原订阅（FEAT-08，默认关）：与其余两条同一份开关语义，但开关互相独立。</summary>
-    private OperationItemResult ApplyGameExitSubscription(ScenarioProfile target)
-    {
-        if (!target.Switches.GameExitSubscription)
-        {
-            return ToItem(StepGameExit, "已按配置档关闭", _gameExitSubscriptions.Disable());
-        }
-
-        var result = _gameExitSubscriptions.Enable(
-            target.Settings.Games,
-            Callback(KnownIdentifiers.WorkerCommandRestorePowerPlan));
-        return result.RequiresDisable
-            ? ToEmptyTargetItem(StepGameExit, "游戏列表", result, _gameExitSubscriptions.Disable())
-            : result.Succeeded
-                ? OperationItemResult.Success(StepGameExit, "已按配置档开启")
-                : OperationItemResult.Failure(StepGameExit, result.Error ?? "开启订阅失败");
-    }
+    private OperationItemResult ApplyGameExitSubscription(ScenarioProfile target) =>
+        ApplySubscriptionToggle(
+            StepGameExit,
+            target.Switches.GameExitSubscription,
+            "游戏列表",
+            KnownIdentifiers.WorkerCommandRestorePowerPlan,
+            callback => _gameExitSubscriptions.Enable(target.Settings.Games, callback),
+            _gameExitSubscriptions.Disable);
 
     /// <summary>游戏启动激活订阅（FEAT-13，默认关）：与其余订阅同一份开关语义，开关互相独立。</summary>
-    private OperationItemResult ApplyGameLaunchSubscription(ScenarioProfile target)
+    private OperationItemResult ApplyGameLaunchSubscription(ScenarioProfile target) =>
+        ApplySubscriptionToggle(
+            StepGameLaunch,
+            target.Switches.GameLaunchSubscription,
+            "游戏列表",
+            KnownIdentifiers.WorkerCommandActivatePowerPlan,
+            callback => _gameLaunchSubscriptions.Enable(target.Settings.Games, callback),
+            _gameLaunchSubscriptions.Disable);
+
+    /// <summary>
+    /// 四条订阅共用的开关语义（MAINT-06 收敛逐行同构的四份 Apply 实现；回调命令由调用方声明）：
+    /// 关闭 → 精确移除；开启 → 既有 <c>Enable</c>（内容已一致时幂等零写入），
+    /// "应禁用"结局按空目标折算为禁用条目（WMI-02），其余按成败折算。文案逐字节沿用原四份实现。
+    /// </summary>
+    private OperationItemResult ApplySubscriptionToggle(
+        string stepId,
+        bool enabled,
+        string listName,
+        string workerCommand,
+        Func<WorkerCallbackCommand, WmiSubscriptionEnableResult> enable,
+        Func<WmiOperationResult> disable)
     {
-        if (!target.Switches.GameLaunchSubscription)
+        if (!enabled)
         {
-            return ToItem(StepGameLaunch, "已按配置档关闭", _gameLaunchSubscriptions.Disable());
+            return ToItem(stepId, "已按配置档关闭", disable());
         }
 
-        var result = _gameLaunchSubscriptions.Enable(
-            target.Settings.Games,
-            Callback(KnownIdentifiers.WorkerCommandActivatePowerPlan));
+        var result = enable(Callback(workerCommand));
         return result.RequiresDisable
-            ? ToEmptyTargetItem(StepGameLaunch, "游戏列表", result, _gameLaunchSubscriptions.Disable())
+            ? ToEmptyTargetItem(stepId, listName, result, disable())
             : result.Succeeded
-                ? OperationItemResult.Success(StepGameLaunch, "已按配置档开启")
-                : OperationItemResult.Failure(StepGameLaunch, result.Error ?? "开启订阅失败");
+                ? OperationItemResult.Success(stepId, "已按配置档开启")
+                : OperationItemResult.Failure(stepId, result.Error ?? "开启订阅失败");
     }
 
     /// <summary>电源计划：档案开启 → 既有创建 / 激活（已存在则幂等更新）；关闭 → 既有删除并恢复原方案。</summary>
