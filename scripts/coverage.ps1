@@ -9,9 +9,11 @@
   得到四个产品层的行 / 分支覆盖率，写入 artifacts/coverage/summary.md|json。
 
   ratchet：读取 docs/development/coverage-baseline.json，对 `enforced` 列出的层
-  （初期 Core / Worker）要求行覆盖率只允许持平或上升；下降超过 -Tolerance 个百分点时
-  脚本退出 1（CI 变红）。Windows / App 只记录不强制——Windows 的门控集成检查默认 skipped，
-  其分支天然不在确定性分母内。UiSmoke 刻意不引用采集器，不进分母。
+  （初期 Core / Worker）要求行覆盖率**与分支覆盖率**都只允许持平或上升；行下降超过 -Tolerance、
+  分支下降超过 -BranchTolerance 个百分点时脚本退出 1（CI 变红）。Windows / App 只记录不强制
+  （CI-06 评估：Windows 分支抖动实测为零、纳入技术上可行，但其当前覆盖率已低于已记录基线
+  1.18 / 1.69 个百分点——纳入需要显式下调基线，与任务边界冲突，待覆盖率回升后重新评估）。
+  UiSmoke 刻意不引用采集器，不进分母。
 
   只加度量：脚本不修改任何被测代码，也不为覆盖率数字补测试。
 
@@ -25,7 +27,13 @@
   ratchet 基线文件，默认 docs/development/coverage-baseline.json（入库）。
 
 .PARAMETER Tolerance
-  ratchet 容差（百分点），默认 0.1：只为吸收并发 / 时钟相关用例造成的覆盖面抖动，
+  ratchet 行覆盖容差（百分点），默认 0.1：只为吸收并发 / 时钟相关用例造成的覆盖面抖动，
+  不得用来掩盖真实下降。
+
+.PARAMETER BranchTolerance
+  ratchet 分支覆盖容差（百分点），默认 0.25：实测（CI-06，同一提交树连续三轮采集）Core 分支覆盖
+  存在 ±0.14 百分点的固有抖动——竞态类用例（LOG-02 三进程竞态、SET-03 并发、LIFECYCLE-01 锁时序）
+  的走向决定个别分支臂是否被命中，行覆盖无此现象；0.25 ≈ 实测抖动的 1.8 倍裕量。
   不得用来掩盖真实下降。
 
 .PARAMETER SkipBuild
@@ -53,6 +61,7 @@ param(
     [string]$ResultsDirectory = 'artifacts/coverage',
     [string]$BaselinePath = 'docs/development/coverage-baseline.json',
     [double]$Tolerance = 0.1,
+    [double]$BranchTolerance = 0.25,
     [switch]$SkipBuild,
     [switch]$NoRatchet,
     [switch]$UpdateBaseline
@@ -94,6 +103,14 @@ $defaultEnforced = @('Core', 'Worker')
 
 function Format-Rate([double]$rate) {
     return $rate.ToString('0.00', [System.Globalization.CultureInfo]::InvariantCulture)
+}
+
+function Format-Delta([double]$value) {
+    # -0.0 在 .NET 里与 0 相等、格式化却会带负号，必须显式归零再拼符号。
+    $rounded = [math]::Round($value, 2)
+    if ($rounded -eq 0) { return '0.00' }
+    if ($rounded -gt 0) { return '+' + (Format-Rate $rounded) }
+    return (Format-Rate $rounded)
 }
 
 function Write-TextFile([string]$path, [string]$content) {
@@ -259,7 +276,8 @@ try {
     }
 
     # ── 基线 ──────────────────────────────────────────────────────────────────
-    $baselineFullPath = Join-Path $repoRoot $BaselinePath
+    # -BaselinePath 允许绝对路径（注入 / 重定基线演练用临时基线文件），此时不再拼仓库根。
+    $baselineFullPath = if ([System.IO.Path]::IsPathRooted($BaselinePath)) { $BaselinePath } else { Join-Path $repoRoot $BaselinePath }
     $baseline = $null
     if (Test-Path $baselineFullPath) {
         $baseline = Get-Content -LiteralPath $baselineFullPath -Encoding utf8 -Raw | ConvertFrom-Json
@@ -287,17 +305,23 @@ try {
     }
     Write-Host ''
 
-    # ── ratchet 判定 ──────────────────────────────────────────────────────────
+    # ── ratchet 判定（CI-06：行覆盖与分支覆盖双口径，强制层都只允许持平或上升）──────────────
     $ratchetRows = @()
     $ratchetFailed = @()
     foreach ($entry in $stats.Values) {
         $enforced = $enforcedLayers -contains $entry.Layer
         $baselineRate = $null
+        $baselineBranchRate = $null
         if ($baseline -and $baseline.layers -and $baseline.layers.($entry.Layer)) {
             $baselineRate = [double]$baseline.layers.($entry.Layer).lineRate
+            if ($baseline.layers.($entry.Layer).PSObject.Properties['branchRate']) {
+                $baselineBranchRate = [double]$baseline.layers.($entry.Layer).branchRate
+            }
         }
         $delta = $null
+        $branchDelta = $null
         if ($null -ne $baselineRate) { $delta = $entry.LineRate - $baselineRate }
+        if ($null -ne $baselineBranchRate) { $branchDelta = $entry.BranchRate - $baselineBranchRate }
 
         $verdict = if ($enforced) { '记录' } else { '仅记录' }
         if ($enforced -and -not $UpdateBaseline -and -not $NoRatchet) {
@@ -309,44 +333,53 @@ try {
                 $verdict = 'FAIL (无基线)'
                 $ratchetFailed += "$($entry.Layer) 在基线文件里没有记录（$BaselinePath）"
             }
-            elseif ($delta -lt -$Tolerance) {
-                $verdict = 'FAIL (下降)'
-                $ratchetFailed += ("{0} 行覆盖 {1}% < 基线 {2}%（容差 {3} 百分点）" -f `
-                        $entry.Layer, (Format-Rate $entry.LineRate), (Format-Rate $baselineRate), (Format-Rate $Tolerance))
+            elseif ($null -eq $baselineBranchRate) {
+                $verdict = 'FAIL (无基线)'
+                $ratchetFailed += "$($entry.Layer) 在基线文件里没有分支覆盖记录（CI-06 双口径基线必需 branchRate）"
             }
-            else { $verdict = 'PASS' }
+            else {
+                if ($delta -lt -$Tolerance) {
+                    $verdict = 'FAIL (下降)'
+                    $ratchetFailed += ("{0} 行覆盖 {1}% < 基线 {2}%（容差 {3} 百分点）" -f `
+                            $entry.Layer, (Format-Rate $entry.LineRate), (Format-Rate $baselineRate), (Format-Rate $Tolerance))
+                }
+                if ($branchDelta -lt -$BranchTolerance) {
+                    $verdict = 'FAIL (下降)'
+                    $ratchetFailed += ("{0} 分支覆盖 {1}% < 基线 {2}%（容差 {3} 百分点）" -f `
+                            $entry.Layer, (Format-Rate $entry.BranchRate), (Format-Rate $baselineBranchRate), (Format-Rate $BranchTolerance))
+                }
+                if ($verdict -ne 'FAIL (下降)') { $verdict = 'PASS' }
+            }
         }
         elseif ($enforced) { $verdict = '记录' }
 
         $ratchetRows += [pscustomobject]@{
-            Layer        = $entry.Layer
-            Enforced     = $enforced
-            LineRate     = [math]::Round($entry.LineRate, 2)
-            BranchRate   = [math]::Round($entry.BranchRate, 2)
-            BaselineRate = if ($null -ne $baselineRate) { [math]::Round($baselineRate, 2) } else { $null }
-            Delta        = if ($null -ne $delta) { [math]::Round($delta, 2) } else { $null }
-            Verdict      = $verdict
+            Layer              = $entry.Layer
+            Enforced           = $enforced
+            LineRate           = [math]::Round($entry.LineRate, 2)
+            BranchRate         = [math]::Round($entry.BranchRate, 2)
+            BaselineRate       = if ($null -ne $baselineRate) { [math]::Round($baselineRate, 2) } else { $null }
+            BranchBaselineRate = if ($null -ne $baselineBranchRate) { [math]::Round($baselineBranchRate, 2) } else { $null }
+            Delta              = if ($null -ne $delta) { [math]::Round($delta, 2) } else { $null }
+            BranchDelta        = if ($null -ne $branchDelta) { [math]::Round($branchDelta, 2) } else { $null }
+            Verdict            = $verdict
         }
     }
 
     foreach ($row in $ratchetRows) {
         $baselineText = if ($null -ne $row.BaselineRate) { (Format-Rate $row.BaselineRate) + '%' } else { '-' }
-        $deltaText = '-'
-        if ($null -ne $row.Delta) {
-            # -0.0 在 .NET 里与 0 相等、格式化却会带负号，必须显式归零再拼符号。
-            $roundedDelta = [math]::Round([double]$row.Delta, 2)
-            if ($roundedDelta -eq 0) { $deltaText = '0.00' }
-            elseif ($roundedDelta -gt 0) { $deltaText = '+' + (Format-Rate $roundedDelta) }
-            else { $deltaText = Format-Rate $roundedDelta }
-        }
+        $branchBaselineText = if ($null -ne $row.BranchBaselineRate) { (Format-Rate $row.BranchBaselineRate) + '%' } else { '-' }
+        $deltaText = if ($null -ne $row.Delta) { Format-Delta $row.Delta } else { '-' }
+        $branchDeltaText = if ($null -ne $row.BranchDelta) { Format-Delta $row.BranchDelta } else { '-' }
         $color = switch -Wildcard ($row.Verdict) {
             'FAIL*' { 'Red' }
             'PASS' { 'Green' }
             default { 'DarkGray' }
         }
         $scope = if ($row.Enforced) { '（强制）' } else { '（仅记录）' }
-        Write-Host ("    {0,-8} {1,9}  基线 {2,-8} Δ{3,-7} {4,-14} {5}" -f `
-                $row.Layer, ((Format-Rate $row.LineRate) + '%'), $baselineText, $deltaText, $row.Verdict, $scope) -ForegroundColor $color
+        Write-Host ("    {0,-8} 行 {1,9}  基线 {2,-8} Δ{3,-7}  分支 {4,9}  基线 {5,-8} Δ{6,-7}  {7,-12} {8}" -f `
+                $row.Layer, ((Format-Rate $row.LineRate) + '%'), $baselineText, $deltaText, `
+                ((Format-Rate $row.BranchRate) + '%'), $branchBaselineText, $branchDeltaText, $row.Verdict, $scope) -ForegroundColor $color
     }
 
     # ── 摘要产物 ──────────────────────────────────────────────────────────────
@@ -361,7 +394,9 @@ try {
     $summaryMarkdown += '| --- | --- | --- | --- | --- | --- | --- |'
     foreach ($row in $ratchetRows) {
         $entry = $stats[$row.Layer]
-        $ratchetCell = if ($row.Enforced) { "$($row.Verdict)（强制，基线 $(if ($null -ne $row.BaselineRate) { (Format-Rate $row.BaselineRate) + '%' } else { '-' })）" } else { '仅记录' }
+        $ratchetCell = if ($row.Enforced) {
+            "$($row.Verdict)（强制，行基线 $(if ($null -ne $row.BaselineRate) { (Format-Rate $row.BaselineRate) + '%' } else { '-' }) / 分支基线 $(if ($null -ne $row.BranchBaselineRate) { (Format-Rate $row.BranchBaselineRate) + '%' } else { '-' })）"
+        } else { '仅记录' }
         $summaryMarkdown += ("| {0} | `{1}` | {2}% | {3} / {4} | {5}% | {6} / {7} | {8} |" -f `
                 $row.Layer, $entry.Assembly, (Format-Rate $row.LineRate), $entry.LinesCovered, $entry.LinesValid, `
                 (Format-Rate $row.BranchRate), $entry.BranchesCovered, $entry.BranchesValid, $ratchetCell)
@@ -375,7 +410,7 @@ try {
         $summaryMarkdown += ("| {0} | `{1}` | {2}% | {3}% |" -f $suite.Suite, $suite.File, (Format-Rate $suite.LineRate), (Format-Rate $suite.BranchRate))
     }
     $summaryMarkdown += ''
-    $summaryMarkdown += "命令：``pwsh scripts/coverage.ps1``（基线：``$BaselinePath``，容差 $Tolerance 百分点）"
+    $summaryMarkdown += "命令：``pwsh scripts/coverage.ps1``（基线：``$BaselinePath``，行容差 $Tolerance / 分支容差 $BranchTolerance 百分点）"
     Write-TextFile (Join-Path $resultsRoot 'summary.md') (($summaryMarkdown -join [Environment]::NewLine) + [Environment]::NewLine)
 
     $summaryJson = [ordered]@{
@@ -383,6 +418,7 @@ try {
         configuration = $Configuration
         collector = 'coverlet.collector'
         tolerance = $Tolerance
+        branchTolerance = $BranchTolerance
         enforced = @($enforcedLayers)
         layers = [ordered]@{}
         suites = @($suiteTable)
@@ -398,7 +434,9 @@ try {
             branchesCovered = $entry.BranchesCovered
             branchesValid = $entry.BranchesValid
             baselineLineRate = $row.BaselineRate
+            baselineBranchRate = $row.BranchBaselineRate
             delta = $row.Delta
+            branchDelta = $row.BranchDelta
             verdict = $row.Verdict
         }
     }
@@ -409,11 +447,12 @@ try {
 
     if ($UpdateBaseline) {
         $baselineJson = [ordered]@{
-            note = 'TEST-05 ratchet 基线：由 scripts/coverage.ps1 -UpdateBaseline 生成；enforced 层行覆盖率只允许持平或上升（容差见 tolerance）。'
+            note = 'TEST-05 ratchet 基线：由 scripts/coverage.ps1 -UpdateBaseline 生成；enforced 层行覆盖率（tolerance）与分支覆盖率（branchTolerance，CI-06：实测 Core 分支抖动 0.14 百分点，0.25 ≈ 1.8 倍裕量）都只允许持平或上升。'
             measuredOn = $measuredOn
             collector = 'coverlet.collector'
             command = 'pwsh scripts/coverage.ps1'
             tolerance = $Tolerance
+            branchTolerance = $BranchTolerance
             enforced = @($enforcedLayers)
             layers = [ordered]@{}
         }
