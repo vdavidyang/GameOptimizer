@@ -54,18 +54,22 @@ public partial class StatusViewModel : ObservableObject
 {
     private readonly IOptimizerStatusService _statusService;
     private readonly IAffinityPolicyPreferences _affinityPolicyPreferences;
+    private readonly IWmiForeignSubscriptionPreferences _foreignPolicyPreferences;
     private readonly ILogger<StatusViewModel> _logger;
     private readonly ExclusiveOperationRunner _runner;
     private bool _suppressPolicySelectionWrite;
+    private bool _suppressForeignPolicyWrite;
 
     public StatusViewModel(
         IOptimizerStatusService statusService,
         IAffinityPolicyPreferences affinityPolicyPreferences,
+        IWmiForeignSubscriptionPreferences foreignPolicyPreferences,
         UiBusyTracker tracker,
         ILogger<StatusViewModel> logger)
     {
         _statusService = statusService;
         _affinityPolicyPreferences = affinityPolicyPreferences;
+        _foreignPolicyPreferences = foreignPolicyPreferences;
         _logger = logger;
         // 刷新失败折算到六张状态卡（既有呈现面）；策略保存失败在操作体内折算到策略说明文字，
         // 不会走到该回调（保存失败不得改写状态卡）。
@@ -92,6 +96,7 @@ public partial class StatusViewModel : ObservableObject
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RefreshCommand))]
     [NotifyPropertyChangedFor(nameof(AffinityPolicyEnabled))]
+    [NotifyPropertyChangedFor(nameof(ForeignPolicyEnabled))]
     public partial bool IsBusy { get; set; }
 
     // ---- 亲和性策略（FEAT-15，拓扑卡片旁的可选偏好）----
@@ -122,6 +127,19 @@ public partial class StatusViewModel : ObservableObject
     /// <summary>下拉仅在"可选用且无在途操作"时可交互。</summary>
     public bool AffinityPolicyEnabled => AffinityPolicyApplicable && !IsBusy;
 
+    // ---- Foreign 订阅处置策略（FEAT-21，机器级 opt-in，默认关）----
+
+    /// <summary>Foreign 订阅"只报告不接管"开关（程序化回填经 <see cref="ForceForeignPolicy"/>，不注册为用户编辑）。</summary>
+    [ObservableProperty]
+    public partial bool ReportForeignOnly { get; set; }
+
+    /// <summary>Foreign 策略说明与保存结果（保存失败在此如实提示并回退开关）。</summary>
+    [ObservableProperty]
+    public partial string ForeignPolicyNoteText { get; set; } = string.Empty;
+
+    /// <summary>开关仅在无在途操作时可交互。</summary>
+    public bool ForeignPolicyEnabled => !IsBusy;
+
     [RelayCommand(CanExecute = nameof(CanRefresh))]
     private Task RefreshAsync() =>
         _runner.RunAsync(
@@ -132,7 +150,10 @@ public partial class StatusViewModel : ObservableObject
                 var status = await Task.Run(() => _statusService.GetStatus(new StatusRequest { IncludeGamePriorities = true }));
                 // FEAT-15：策略偏好与拓扑同批读取，刷新后回填下拉（回填不注册为用户编辑，不触发写回）。
                 var storedPolicy = await Task.Run(_affinityPolicyPreferences.GetPolicy);
+                // FEAT-21：Foreign 处置策略与状态同批读取，刷新后回填开关（回填不注册为用户编辑，不触发写回）。
+                var reportForeignOnly = await Task.Run(_foreignPolicyPreferences.GetReportForeignOnly);
                 ApplyStatus(status, storedPolicy);
+                ForceForeignPolicy(reportForeignOnly);
                 _logger.LogInformation("状态刷新完成：反作弊订阅 {AntiCheat}，相关性订阅 {Affinity}，启动激活订阅 {GameLaunch}，电源计划 {PowerPlan}，游戏 {Games} 项",
                     status.AntiCheatWmi.IsComplete, status.GameAffinityWmi.IsComplete, status.GameLaunchWmi.IsComplete, status.PowerPlan.Exists, status.GameListCount);
                 return null;
@@ -323,6 +344,68 @@ public partial class StatusViewModel : ObservableObject
         }
 
         _suppressPolicySelectionWrite = false;
+    }
+
+    /// <summary>
+    /// 页面 Foreign 开关事件转发：程序化回填 / 忙碌期间不触发写回；偏好即选即存（机器级 HKLM 写入，
+    /// 需管理员权限）经独占执行器执行，失败回退开关并在本卡说明文字如实提示（不改写状态卡）。
+    /// </summary>
+    public void ApplyForeignPolicyToggle(bool enabled)
+    {
+        if (_suppressForeignPolicyWrite)
+        {
+            return;
+        }
+
+        if (enabled == ReportForeignOnly || IsBusy)
+        {
+            ForceForeignPolicy(ReportForeignOnly);
+            return;
+        }
+
+        _ = SaveForeignPolicyAsync(enabled);
+    }
+
+    private Task SaveForeignPolicyAsync(bool enabled) =>
+        _runner.RunAsync(
+            "保存 Foreign 订阅处置策略",
+            async () =>
+            {
+                try
+                {
+                    await Task.Run(() => _foreignPolicyPreferences.SaveReportForeignOnly(enabled));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "保存 Foreign 订阅处置策略失败");
+                    ForceForeignPolicy(!enabled);
+                    ForeignPolicyNoteText = $"Foreign 策略保存失败（需要管理员权限），已恢复为原状态：{ex.Message}";
+                    return null;
+                }
+
+                ForceForeignPolicy(enabled);
+                ForeignPolicyNoteText = enabled
+                    ? "已开启：内容与当前配置不一致的（Foreign）订阅在核对时只报告、不自动重建 —— 监控名单可能与配置暂时不一致；"
+                        + "关闭后下次核对（启动或保存配置）立即按当前配置重建收敛。"
+                    : "已关闭（默认）：Foreign 订阅在核对时按当前配置自动重建，监控名单始终收敛到当前配置。";
+                _logger.LogInformation("Foreign 订阅处置策略已保存：{Enabled}", enabled);
+                return null;
+            });
+
+    /// <summary>程序化回填 Foreign 开关：同值也强制通知，保证控件从用户误选回退且不注册为用户编辑。</summary>
+    private void ForceForeignPolicy(bool value)
+    {
+        _suppressForeignPolicyWrite = true;
+        if (ReportForeignOnly == value)
+        {
+            OnPropertyChanged(nameof(ReportForeignOnly));
+        }
+        else
+        {
+            ReportForeignOnly = value;
+        }
+
+        _suppressForeignPolicyWrite = false;
     }
 
     private static GameListItem BuildGameListItem(GameDefinition game, IReadOnlyList<GamePriorityStatus> priorities)

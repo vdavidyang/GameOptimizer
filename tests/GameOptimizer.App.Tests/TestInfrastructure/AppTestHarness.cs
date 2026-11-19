@@ -74,6 +74,7 @@ internal sealed class AppTestHarness
     public FakeReleaseFeed ReleaseFeed { get; } = new();
     public FakeUpdateCheckPreferences UpdateCheckPreferences { get; } = new();
     public FakeAffinityPolicyPreferences AffinityPolicyPreferences { get; } = new();
+    public FakeWmiForeignSubscriptionPreferences ForeignPolicyPreferences { get; } = new();
     public UpdateCheckService Updates { get; }
     public GameDiscoveryService Discovery { get; }
     public UiBusyTracker Tracker { get; } = new();
@@ -110,10 +111,11 @@ internal sealed class AppTestHarness
         RuntimeOptimization = new RuntimeOptimizationService(Processes, SystemInformation, AffinityPolicyPreferences, Hardware);
         GameAffinity = new GameAffinityService(Processes, AffinityPolicyPreferences, Hardware);
         OneClick = new OneClickOptimizationService(AntiCheatSubscriptions, GameAffinitySubscriptions, Priorities, PowerPlans, RuntimeOptimization, Baseline);
-        AffinityRefresher = new GameAffinitySubscriptionRefresher(WmiManager, Baseline);
-        AntiCheatRefresher = new AntiCheatSubscriptionRefresher(WmiManager, Baseline);
-        GameExitRefresher = new GameExitSubscriptionRefresher(WmiManager, Baseline);
-        GameLaunchRefresher = new GameLaunchSubscriptionRefresher(WmiManager, Baseline);
+        // FEAT-21：Foreign 处置策略端口接入四条核对 Refresher（与组合根同形态，共享同一假件）。
+        AffinityRefresher = new GameAffinitySubscriptionRefresher(WmiManager, Baseline, ForeignPolicyPreferences);
+        AntiCheatRefresher = new AntiCheatSubscriptionRefresher(WmiManager, Baseline, ForeignPolicyPreferences);
+        GameExitRefresher = new GameExitSubscriptionRefresher(WmiManager, Baseline, ForeignPolicyPreferences);
+        GameLaunchRefresher = new GameLaunchSubscriptionRefresher(WmiManager, Baseline, ForeignPolicyPreferences);
         Worker = new WorkerInstallation(WorkerExePath);
         // RECON-01：配置变更后的订阅核对协调器（对齐组合根 —— 与四条 Refresher 同一批假件）。
         Reconciler = new SubscriptionReconciliationCoordinator(
@@ -151,7 +153,7 @@ internal sealed class AppTestHarness
     }
 
     public StatusViewModel CreateStatusViewModel() =>
-        new(StatusService, AffinityPolicyPreferences, Tracker, NullLogger<StatusViewModel>.Instance);
+        new(StatusService, AffinityPolicyPreferences, ForeignPolicyPreferences, Tracker, NullLogger<StatusViewModel>.Instance);
 
     public AutoOptimizeViewModel CreateAutoOptimizeViewModel() =>
         new(StatusService, SettingsService, AntiCheatSubscriptions, GameAffinitySubscriptions, GameExitSubscriptions,

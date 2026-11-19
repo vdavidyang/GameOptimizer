@@ -145,18 +145,23 @@ internal sealed class DescriptorSubscriptionRefresher<TTarget>
     private readonly IWmiSubscriptionManager _manager;
     private readonly BaselineSnapshotGuard? _baselineGuard;
     private readonly SubscriptionDescriptor<TTarget> _descriptor;
+    private readonly IWmiForeignSubscriptionPreferences? _foreignPolicy;
 
     public DescriptorSubscriptionRefresher(
         IWmiSubscriptionManager manager,
         BaselineSnapshotGuard? baselineGuard,
-        SubscriptionDescriptor<TTarget> descriptor) =>
-        (_manager, _baselineGuard, _descriptor) = (manager, baselineGuard, descriptor);
+        SubscriptionDescriptor<TTarget> descriptor,
+        IWmiForeignSubscriptionPreferences? foreignPolicy = null) =>
+        (_manager, _baselineGuard, _descriptor, _foreignPolicy) = (manager, baselineGuard, descriptor, foreignPolicy);
 
     /// <summary>
     /// 以加载结果驱动核对（CFG-01）：只有 <see cref="SettingsLoadResult.CanApplyToSystem"/> 为真时才按列表比对；
     /// 配置存在但读不到 / 损坏时如实失败并保持现网订阅原样 —— 改用内置默认列表重建会静默改写 WQL。
+    /// <paramref name="respectForeignPolicy"/>（FEAT-21，默认真）：核对路径尊重"Foreign 只报告"策略；
+    /// 手工修复（FEAT-05，用户逐项确认）显式传 false 旁路策略位。
     /// </summary>
-    public WmiSubscriptionRefreshResult RefreshIfEnabled(SettingsLoadResult load, WorkerCallbackCommand callback)
+    public WmiSubscriptionRefreshResult RefreshIfEnabled(
+        SettingsLoadResult load, WorkerCallbackCommand callback, bool respectForeignPolicy = true)
     {
         if (!load.CanApplyToSystem)
         {
@@ -164,7 +169,7 @@ internal sealed class DescriptorSubscriptionRefresher<TTarget>
                 $"配置不可作为系统写入依据（{load.Outcome.Describe()}：{load.FallbackReason}），订阅保持原样");
         }
 
-        return RefreshIfEnabled(_descriptor.SelectList(load.Settings), callback);
+        return RefreshIfEnabled(_descriptor.SelectList(load.Settings), callback, respectForeignPolicy);
     }
 
     /// <summary>
@@ -172,7 +177,8 @@ internal sealed class DescriptorSubscriptionRefresher<TTarget>
     /// 未开启时保持现状（没有订阅可刷新）；查询失败时如实报告失败。
     /// 调用方传入的列表必须是权威配置（保存 / 导入后的内存列表，或可应用的系统配置读取结果）。
     /// </summary>
-    public WmiSubscriptionRefreshResult RefreshIfEnabled(IReadOnlyList<TTarget> targets, WorkerCallbackCommand callback)
+    public WmiSubscriptionRefreshResult RefreshIfEnabled(
+        IReadOnlyList<TTarget> targets, WorkerCallbackCommand callback, bool respectForeignPolicy = true)
     {
         var state = _manager.Inspect(_descriptor.FilterName, _descriptor.ConsumerName);
         if (!state.QuerySucceeded)
@@ -189,6 +195,8 @@ internal sealed class DescriptorSubscriptionRefresher<TTarget>
             callback.CommandLine,
             _descriptor.Subject,
             enable: () => service.Enable(targets, callback),
-            disable: service.Disable);
+            disable: service.Disable,
+            // FEAT-21：策略位只门 Foreign 分支；读取失败按默认关（保守方向），每次核对读一次。
+            reportForeignOnly: respectForeignPolicy && _foreignPolicy?.GetReportForeignOnly() == true);
     }
 }

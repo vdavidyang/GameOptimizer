@@ -215,6 +215,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Opt-in "report-only" policy for foreign subscriptions (engineering
+  review FEAT-21)**: WMI-02 rebuilds a complete subscription whose WQL /
+  callback command line diverge from the current configuration (Foreign).
+  When the user suspects such a subscription belongs to another management
+  tool or enterprise policy, a machine-level opt-in setting
+  (`HKLM\SOFTWARE\GameOptimizer\SubscriptionPolicy\ReportForeignOnly`,
+  default off) now folds the Foreign verdict into a structured report-only
+  skip (`ForeignReported` outcome: zero writes, `Succeeded` true /
+  `ChangedSystem` false, wording states that turning the switch off
+  converges on the next reconcile). The policy gates only the Foreign
+  verdict — Partial repair, the empty-target disable, and the query-failure
+  zero-write rules are never gated; manual repair (FEAT-05) explicitly
+  bypasses it (user-confirmed per item, so the policy is not even read);
+  uninstall cleanup (INS-01) removes all four subscriptions regardless of
+  the policy. The default-off behavior is byte-identical to the frozen
+  WMI-02 semantics. The conditional relaxation is registered first in
+  dev-spec's decision index and AGENTS.md constraints 3 / 4. The status
+  page gains a "Foreign subscription handling" card that persists the
+  toggle through the exclusive operation runner (backfill never registers
+  as a user edit; a failed HKLM write reverts the toggle and explains it).
+  Core +8 / App +4 tests; existing WMI-02 / MIG-01 / FEAT-05 / INS-01
+  matrices pass zero-modification.
+
 - **"Restore to pre-one-click baseline" entry on the Auto-Optimize page
   (engineering review FEAT-20)**: the one-click result panel gains a second,
   full-state restore entry beside the existing "undo applied steps" (OC-01)

@@ -303,7 +303,7 @@ public sealed class StatusViewModelTests
     [Fact]
     public async Task Refresh_StatusServiceThrows_AllItemsErrorAndBusyReleased()
     {
-        var vm = new StatusViewModel(new ThrowingStatusService(), new FakeAffinityPolicyPreferences(), new UiBusyTracker(), NullLogger<StatusViewModel>.Instance);
+        var vm = new StatusViewModel(new ThrowingStatusService(), new FakeAffinityPolicyPreferences(), new FakeWmiForeignSubscriptionPreferences(), new UiBusyTracker(), NullLogger<StatusViewModel>.Instance);
 
         await vm.RefreshCommand.ExecuteAsync(null);
 
@@ -529,5 +529,93 @@ public sealed class StatusViewModelTests
 
         Assert.Equal(0, harness.AffinityPolicyPreferences.SaveCalls);
         Assert.Equal(0, vm.SelectedAffinityPolicyIndex);
+    }
+
+    // ---- Foreign 订阅处置策略（FEAT-21）：开关回填、保存与失败回退 ----
+
+    /// <summary>刷新回填已存策略（程序化回填不写回）；默认假件为关。</summary>
+    [Fact]
+    public async Task Refresh_ForeignPolicyBackfilledWithoutWrite()
+    {
+        var harness = new AppTestHarness();
+        harness.ForeignPolicyPreferences.ReportForeignOnly = true;
+        var vm = harness.CreateStatusViewModel();
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.True(vm.ReportForeignOnly);
+        Assert.True(vm.ForeignPolicyEnabled);
+        Assert.Equal(0, harness.ForeignPolicyPreferences.SaveCalls);
+    }
+
+    /// <summary>开关即选即存：经独占执行器（HKLM 写入在途登记关闭保护），开启文案明示"可能暂时不一致"的代价。</summary>
+    [Fact]
+    public async Task ForeignPolicy_UserChoice_PersistsAndExplainsCost()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateStatusViewModel();
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        vm.ApplyForeignPolicyToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "Foreign 策略保存收敛");
+
+        Assert.Equal(1, harness.ForeignPolicyPreferences.SaveCalls);
+        Assert.Equal([true], harness.ForeignPolicyPreferences.Saved);
+        Assert.True(vm.ReportForeignOnly);
+        Assert.Contains("只报告", vm.ForeignPolicyNoteText);
+        Assert.Contains("可能与配置暂时不一致", vm.ForeignPolicyNoteText);
+        Assert.Contains("下次核对", vm.ForeignPolicyNoteText);
+        Assert.False(vm.IsBusy);
+        Assert.False(harness.Tracker.IsBusy);
+    }
+
+    /// <summary>保存失败回退开关并如实提示（偏好未落盘）；在途计数归零。</summary>
+    [Fact]
+    public async Task ForeignPolicy_SaveFailure_RevertsAndExplains()
+    {
+        var harness = new AppTestHarness();
+        harness.ForeignPolicyPreferences.ThrowOnSave = true;
+        var vm = harness.CreateStatusViewModel();
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        vm.ApplyForeignPolicyToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "Foreign 策略保存失败收敛");
+
+        Assert.Equal(1, harness.ForeignPolicyPreferences.SaveCalls);
+        Assert.Empty(harness.ForeignPolicyPreferences.Saved);
+        Assert.False(vm.ReportForeignOnly);
+        Assert.Contains("保存失败", vm.ForeignPolicyNoteText);
+        Assert.Contains("已恢复为原状态", vm.ForeignPolicyNoteText);
+        Assert.False(harness.Tracker.IsBusy);
+    }
+
+    /// <summary>同值转发 / 忙碌期间的转发不触发写回（回退显示）。</summary>
+    [Fact]
+    public async Task ForeignPolicy_SameValueOrBusyForward_NoWrite()
+    {
+        var harness = new AppTestHarness();
+        harness.SettingsStore.LoadGate = new ManualResetEventSlim(false);
+        var vm = harness.CreateStatusViewModel();
+
+        var refresh = vm.RefreshCommand.ExecuteAsync(null);
+        try
+        {
+            Assert.True(vm.IsBusy);
+            vm.ApplyForeignPolicyToggle(true);
+        }
+        finally
+        {
+            harness.SettingsStore.LoadGate!.Set();
+        }
+
+        await refresh;
+
+        // 忙碌期间被拒（零写回）且刷新后按假件默认值（关）回填。
+        Assert.Equal(0, harness.ForeignPolicyPreferences.SaveCalls);
+        Assert.False(vm.ReportForeignOnly);
+
+        // 同值转发零写回。
+        vm.ApplyForeignPolicyToggle(false);
+        Assert.Equal(0, harness.ForeignPolicyPreferences.SaveCalls);
     }
 }

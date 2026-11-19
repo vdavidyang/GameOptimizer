@@ -132,9 +132,10 @@ public sealed class HealthRepairService
             return item.Kind switch
             {
                 SystemChangeKind.RepairAntiCheatSubscription =>
-                    RepairSubscription(item, load => _antiCheatRefresher.RefreshIfEnabled(load, _antiCheatCallback)),
+                    // FEAT-21：手工修复是用户逐项确认的显式重建，显式旁路"Foreign 只报告"策略位。
+                    RepairSubscription(item, load => _antiCheatRefresher.RefreshIfEnabled(load, _antiCheatCallback, respectForeignPolicy: false)),
                 SystemChangeKind.RepairGameAffinitySubscription =>
-                    RepairSubscription(item, load => _gameAffinityRefresher.RefreshIfEnabled(load, _gameAffinityCallback)),
+                    RepairSubscription(item, load => _gameAffinityRefresher.RefreshIfEnabled(load, _gameAffinityCallback, respectForeignPolicy: false)),
                 SystemChangeKind.RepairDataDirectoryAcl => RepairDataDirectoryAcl(item),
                 _ => SystemRepairItemResult.Fail(item.Id, item.Kind, "未知的修复项类型，未执行"),
             };

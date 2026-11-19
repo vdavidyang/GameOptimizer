@@ -410,18 +410,57 @@ public sealed class HealthRepairServiceTests
         Assert.Empty(manager.CreateCalls);
     }
 
+    /// <summary>
+    /// FEAT-21：手工修复是用户逐项确认的显式重建 —— 即使"Foreign 只报告"策略已开启，
+    /// 修复仍按当前配置重建 Foreign 订阅（修复路径显式旁路策略位）。
+    /// </summary>
+    [Fact]
+    public void Execute_ForeignPolicyOn_AntiCheatRepairStillRebuildsForeign()
+    {
+        var manager = new FakeManager();
+        manager.Seed(ReportParts.CompleteAntiCheat("现网已漂移的 WQL", AntiCheatCallback().CommandLine));
+        var policy = new FakeForeignPolicy { ReportForeignOnly = true };
+        var service = CreateService(manager, foreignPolicy: policy);
+        var plan = service.BuildPlan(Report(ReportParts.CompleteAntiCheat("现网已漂移的 WQL", AntiCheatCallback().CommandLine)));
+
+        var result = service.Execute(plan, [HealthRepairService.AntiCheatWmiItemId]);
+
+        var item = Assert.Single(result.Items);
+        Assert.True(item.Succeeded, item.Message);
+        Assert.Single(manager.CreateCalls);
+        // 显式旁路连策略读取都不发生（&& 短路）：修复路径不依赖偏好状态。
+        Assert.Equal(0, policy.ReadCalls);
+    }
+
+    /// <summary>FEAT-21 策略端口内存假件：开关回填与读取计数（读取失败降级在 Windows 适配器注释口径内）。</summary>
+    private sealed class FakeForeignPolicy : IWmiForeignSubscriptionPreferences
+    {
+        public bool ReportForeignOnly { get; set; }
+
+        public int ReadCalls { get; private set; }
+
+        public bool GetReportForeignOnly()
+        {
+            ReadCalls++;
+            return ReportForeignOnly;
+        }
+
+        public void SaveReportForeignOnly(bool reportForeignOnly) => ReportForeignOnly = reportForeignOnly;
+    }
+
     private static HealthRepairService CreateService(
         FakeManager? manager = null,
         FakeAclRepairer? aclRepairer = null,
         OptimizerSettings? settings = null,
-        FakeStore? settingsStore = null)
+        FakeStore? settingsStore = null,
+        IWmiForeignSubscriptionPreferences? foreignPolicy = null)
     {
         var store = settingsStore ?? new FakeStore(SettingsLoadOutcome.Ok, settings ?? Config);
         return new HealthRepairService(
             store,
             new WorkerInstallation(WorkerPath),
-            new AntiCheatSubscriptionRefresher(manager ?? new FakeManager()),
-            new GameAffinitySubscriptionRefresher(manager ?? new FakeManager()),
+            new AntiCheatSubscriptionRefresher(manager ?? new FakeManager(), null, foreignPolicy),
+            new GameAffinitySubscriptionRefresher(manager ?? new FakeManager(), null, foreignPolicy),
             aclRepairer ?? new FakeAclRepairer(),
             new FakeLocations());
     }

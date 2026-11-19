@@ -1047,6 +1047,32 @@ internal sealed class FakeAffinityPolicyPreferences : IAffinityPolicyPreferences
     }
 }
 
+/// <summary>内存版 Foreign 订阅处置策略偏好（FEAT-21）：开关回填 / 保存与失败注入，与 FEAT-15 假件同形态。</summary>
+internal sealed class FakeWmiForeignSubscriptionPreferences : IWmiForeignSubscriptionPreferences
+{
+    public bool ReportForeignOnly { get; set; }
+
+    public bool ThrowOnSave { get; set; }
+
+    public int SaveCalls { get; private set; }
+
+    public List<bool> Saved { get; } = [];
+
+    public bool GetReportForeignOnly() => ReportForeignOnly;
+
+    public void SaveReportForeignOnly(bool reportForeignOnly)
+    {
+        SaveCalls++;
+        if (ThrowOnSave)
+        {
+            throw new UnauthorizedAccessException("对注册表项 GameOptimizer 的访问被拒绝");
+        }
+
+        ReportForeignOnly = reportForeignOnly;
+        Saved.Add(reportForeignOnly);
+    }
+}
+
 /// <summary>
 /// 内存版场景配置档存储（FEAT-11）：目录整体读写、结局可控（模拟损坏 / 读取失败）、保存可注入失败。
 /// 不落盘：切换用例的"写前备份 games.json"由 <see cref="FakeSettingsStore.FilePath"/> 指向的临时文件决定。

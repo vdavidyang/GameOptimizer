@@ -20,21 +20,28 @@ public sealed class AntiCheatSubscriptionRefresher
 {
     private readonly DescriptorSubscriptionRefresher<AntiCheatDefinition> _core;
 
-    public AntiCheatSubscriptionRefresher(IWmiSubscriptionManager manager, BaselineSnapshotGuard? baselineGuard = null) =>
-        _core = new(manager, baselineGuard, AntiCheatSubscriptionService.Descriptor);
+    public AntiCheatSubscriptionRefresher(
+        IWmiSubscriptionManager manager,
+        BaselineSnapshotGuard? baselineGuard = null,
+        IWmiForeignSubscriptionPreferences? foreignPolicy = null) =>
+        _core = new(manager, baselineGuard, AntiCheatSubscriptionService.Descriptor, foreignPolicy);
 
     /// <summary>
     /// 以加载结果驱动核对（CFG-01）：只有 <see cref="SettingsLoadResult.CanApplyToSystem"/> 为真时才按列表比对；
     /// 配置存在但读不到 / 损坏时如实失败并保持现网订阅原样 —— 改用内置默认列表重建会静默改写 WQL。
+    /// <paramref name="respectForeignPolicy"/>（FEAT-21，默认真）：核对尊重"Foreign 只报告"策略；
+    /// 手工修复（FEAT-05）显式传 false 旁路。
     /// </summary>
-    public WmiSubscriptionRefreshResult RefreshIfEnabled(SettingsLoadResult load, WorkerCallbackCommand callback) =>
-        _core.RefreshIfEnabled(load, callback);
+    public WmiSubscriptionRefreshResult RefreshIfEnabled(
+        SettingsLoadResult load, WorkerCallbackCommand callback, bool respectForeignPolicy = true) =>
+        _core.RefreshIfEnabled(load, callback, respectForeignPolicy);
 
     /// <summary>
     /// 订阅开启时与当前反作弊列表核对：一致零写入、结构不完整补齐、内容漂移重建、列表为空禁用；
     /// 未开启时保持现状；查询失败时如实报告失败。
     /// 调用方传入的列表必须是权威配置（保存 / 导入后的内存列表，或可应用的系统配置读取结果）。
     /// </summary>
-    public WmiSubscriptionRefreshResult RefreshIfEnabled(IReadOnlyList<Domain.AntiCheatDefinition> targets, WorkerCallbackCommand callback) =>
-        _core.RefreshIfEnabled(targets, callback);
+    public WmiSubscriptionRefreshResult RefreshIfEnabled(
+        IReadOnlyList<Domain.AntiCheatDefinition> targets, WorkerCallbackCommand callback, bool respectForeignPolicy = true) =>
+        _core.RefreshIfEnabled(targets, callback, respectForeignPolicy);
 }
