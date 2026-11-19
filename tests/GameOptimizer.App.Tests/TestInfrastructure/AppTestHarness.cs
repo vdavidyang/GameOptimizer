@@ -75,6 +75,7 @@ internal sealed class AppTestHarness
     public FakeUpdateCheckPreferences UpdateCheckPreferences { get; } = new();
     public FakeAffinityPolicyPreferences AffinityPolicyPreferences { get; } = new();
     public FakeWmiForeignSubscriptionPreferences ForeignPolicyPreferences { get; } = new();
+    public FakeHealthReminderPreferences HealthReminderPreferences { get; } = new();
     public UpdateCheckService Updates { get; }
     public GameDiscoveryService Discovery { get; }
     public UiBusyTracker Tracker { get; } = new();
@@ -121,7 +122,7 @@ internal sealed class AppTestHarness
         Reconciler = new SubscriptionReconciliationCoordinator(
             AntiCheatRefresher, AffinityRefresher, GameExitRefresher, GameLaunchRefresher, Worker);
         Transfer = new SettingsTransferService(SettingsStore, Reconciler);
-        StatusService = new OptimizerStatusService(WmiManager, PowerPlanInspector, PriorityStore, Hardware, SettingsStore);
+        StatusService = new OptimizerStatusService(WmiManager, PowerPlanInspector, PriorityStore, Hardware, SettingsStore, AclInspector, Locations, Worker);
         CrossCleaner = new CrossCacheService(Prober, Scanner);
         // FEAT-11：场景配置档（档案目录为内存假件；写前备份目标是设置存储声明的临时 games.json）。
         ScenarioProfiles = new ScenarioProfileService(
@@ -153,7 +154,7 @@ internal sealed class AppTestHarness
     }
 
     public StatusViewModel CreateStatusViewModel() =>
-        new(StatusService, AffinityPolicyPreferences, ForeignPolicyPreferences, Tracker, NullLogger<StatusViewModel>.Instance);
+        new(StatusService, AffinityPolicyPreferences, ForeignPolicyPreferences, HealthReminderPreferences, Tracker, NullLogger<StatusViewModel>.Instance);
 
     public AutoOptimizeViewModel CreateAutoOptimizeViewModel() =>
         new(StatusService, SettingsService, AntiCheatSubscriptions, GameAffinitySubscriptions, GameExitSubscriptions,

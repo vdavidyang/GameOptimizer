@@ -1,4 +1,7 @@
+using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.IO;
+using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
 using Xunit;
@@ -103,7 +106,7 @@ public sealed class OptimizerStatusServiceTests
             BindingExists = true,
         };
 
-        var service = new OptimizerStatusService(
+        var service = CreateService(
             new FakeWmiInspector(Complete),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = true, Guid = "0b7ba5e7-0000-0000-0000-000000000000", IsActive = true }),
             new FakePriorityInspector(p => OwnedFacts(p, CpuPriority.High, IoPriority.High)),
@@ -123,7 +126,7 @@ public sealed class OptimizerStatusServiceTests
     [Fact]
     public void GetStatus_HardwareSections_SurfacePowerSupplyAndTopology()
     {
-        var service = new OptimizerStatusService(
+        var service = CreateService(
             new FakeWmiInspector((f, c) => new WmiSubscriptionState { FilterName = f, ConsumerName = c }),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = false }),
             new FakePriorityInspector(AbsentFacts),
@@ -153,7 +156,7 @@ public sealed class OptimizerStatusServiceTests
     [Fact]
     public void GetStatus_HardwareQueryFailure_IsolatesSections()
     {
-        var service = new OptimizerStatusService(
+        var service = CreateService(
             new FakeWmiInspector((f, c) => new WmiSubscriptionState { FilterName = f, ConsumerName = c }),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = false }),
             new FakePriorityInspector(AbsentFacts),
@@ -177,7 +180,7 @@ public sealed class OptimizerStatusServiceTests
     {
         static WmiSubscriptionState Throwing(string f, string c) => throw new InvalidOperationException("WMI 爆炸");
 
-        var service = new OptimizerStatusService(
+        var service = CreateService(
             new FakeWmiInspector(Throwing),
             new FakePowerPlanInspector(() => throw new InvalidOperationException("powercfg 失败")),
             new FakePriorityInspector(AbsentFacts),
@@ -209,7 +212,7 @@ public sealed class OptimizerStatusServiceTests
             BindingExists = false,
         };
 
-        var service = new OptimizerStatusService(
+        var service = CreateService(
             new FakeWmiInspector(NoBinding),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = false }),
             new FakePriorityInspector(AbsentFacts),
@@ -225,7 +228,7 @@ public sealed class OptimizerStatusServiceTests
     [Fact]
     public void GetStatus_GamePriorities_MatchedPerProcess()
     {
-        var service = new OptimizerStatusService(
+        var service = CreateService(
             new FakeWmiInspector((f, c) => new WmiSubscriptionState { FilterName = f, ConsumerName = c }),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = false }),
             new FakePriorityInspector(p => p == "game1.exe"
@@ -243,7 +246,7 @@ public sealed class OptimizerStatusServiceTests
     [Fact]
     public void GetStatus_SettingsFallback_ReasonSurfaced()
     {
-        var service = new OptimizerStatusService(
+        var service = CreateService(
             new FakeWmiInspector((f, c) => new WmiSubscriptionState { FilterName = f, ConsumerName = c }),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = false }),
             new FakePriorityInspector(AbsentFacts),
@@ -287,7 +290,7 @@ public sealed class OptimizerStatusServiceTests
     [Fact]
     public void GetStatus_GamePriorities_ClassifiedAgainstCurrentConfig()
     {
-        var service = new OptimizerStatusService(
+        var service = CreateService(
             new FakeWmiInspector((f, c) => new WmiSubscriptionState { FilterName = f, ConsumerName = c }),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = false }),
             new FakePriorityInspector(p => p switch
@@ -311,7 +314,7 @@ public sealed class OptimizerStatusServiceTests
     [Fact]
     public void GetStatus_GamePriorities_ForeignValuesNeverCountAsOwned()
     {
-        var service = new OptimizerStatusService(
+        var service = CreateService(
             new FakeWmiInspector((f, c) => new WmiSubscriptionState { FilterName = f, ConsumerName = c }),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = false }),
             new FakePriorityInspector(p => ForeignFacts(p, CpuPriority.High, IoPriority.High)),
@@ -325,5 +328,265 @@ public sealed class OptimizerStatusServiceTests
             Assert.Equal(IfeoPriorityOwnership.Foreign, p.Ownership);
             Assert.False(p.On);
         });
+    }
+
+    // ---- FEAT-24 健康提醒判定：与健康修复计划同向的可修复项面 ----
+
+    private const string WorkerPath = @"C:\Program Files\GameOptimizer\GameOptimizer.Worker.exe";
+
+    /// <summary>反作弊订阅的当前配置期望（WQL + 回调命令行，SEC-05 同口径）。</summary>
+    private static (string Query, string CommandLine) ExpectedAntiCheat()
+    {
+        var query = AntiCheatSubscriptionService.BuildExpectedQuery(TestSettings.AntiCheat);
+        var command = WorkerCallbackCommand.Create(WorkerPath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat).CommandLine;
+        return (query, command);
+    }
+
+    /// <summary>游戏相关性订阅的当前配置期望（WQL + 回调命令行）。</summary>
+    private static (string Query, string CommandLine) ExpectedAffinity()
+    {
+        var query = GameAffinitySubscriptionService.BuildExpectedQuery(TestSettings.Games);
+        var command = WorkerCallbackCommand.Create(WorkerPath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity).CommandLine;
+        return (query, command);
+    }
+
+    private static WmiSubscriptionState CompleteWith(
+        string filterName, string consumerName, string query, string commandLine) => new()
+    {
+        FilterName = filterName,
+        ConsumerName = consumerName,
+        FilterExists = true,
+        ConsumerExists = true,
+        BindingExists = true,
+        FilterQuery = query,
+        ConsumerCommandLine = commandLine,
+    };
+
+    private static WmiSubscriptionState CompleteDrifted(string filterName, string consumerName) => new()
+    {
+        FilterName = filterName,
+        ConsumerName = consumerName,
+        FilterExists = true,
+        ConsumerExists = true,
+        BindingExists = true,
+        FilterQuery = "SELECT * FROM MSFT_OtherTool",
+        ConsumerCommandLine = @"C:\other\tool.exe watch",
+    };
+
+    [Fact]
+    public void GetStatus_HealthySystem_HealthAttentionHasNoSubjects()
+    {
+        var antiCheat = ExpectedAntiCheat();
+        var affinity = ExpectedAffinity();
+        var service = CreateService(
+            new FakeWmiInspector((filter, consumer) => filter == KnownIdentifiers.AntiCheatWmiFilterName
+                ? CompleteWith(filter, consumer, antiCheat.Query, antiCheat.CommandLine)
+                : CompleteWith(filter, consumer, affinity.Query, affinity.CommandLine)),
+            new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = true }),
+            new FakePriorityInspector(p => OwnedFacts(p, CpuPriority.High, IoPriority.High)),
+            new FakeHardwareInspector(),
+            new FixedStore(TestSettings),
+            worker: new WorkerInstallation(WorkerPath));
+
+        var attention = service.GetStatus(StatusRequest.Default).HealthAttention;
+
+        Assert.True(attention.JudgmentAvailable);
+        Assert.False(attention.HasRepairableItems);
+        Assert.Empty(attention.Subjects);
+    }
+
+    [Fact]
+    public void GetStatus_PartialSubscription_SurfaceHealthAttentionSubject()
+    {
+        var antiCheat = ExpectedAntiCheat();
+        var affinity = ExpectedAffinity();
+        var service = CreateService(
+            new FakeWmiInspector((filter, consumer) => filter == KnownIdentifiers.AntiCheatWmiFilterName
+                ? new WmiSubscriptionState
+                {
+                    FilterName = filter,
+                    ConsumerName = consumer,
+                    FilterExists = true,
+                    FilterQuery = antiCheat.Query,
+                }
+                : CompleteWith(filter, consumer, affinity.Query, affinity.CommandLine)),
+            new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = true }),
+            new FakePriorityInspector(p => OwnedFacts(p, CpuPriority.High, IoPriority.High)),
+            new FakeHardwareInspector(),
+            new FixedStore(TestSettings),
+            worker: new WorkerInstallation(WorkerPath));
+
+        var attention = service.GetStatus(StatusRequest.Default).HealthAttention;
+
+        Assert.True(attention.HasRepairableItems);
+        Assert.Equal(["反作弊自动优化订阅"], attention.Subjects);
+    }
+
+    [Fact]
+    public void GetStatus_ForeignSubscriptionContent_SurfaceHealthAttentionSubject()
+    {
+        var affinity = ExpectedAffinity();
+        var service = CreateService(
+            new FakeWmiInspector((filter, consumer) => filter == KnownIdentifiers.AntiCheatWmiFilterName
+                ? CompleteDrifted(filter, consumer)
+                : CompleteWith(filter, consumer, affinity.Query, affinity.CommandLine)),
+            new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = true }),
+            new FakePriorityInspector(p => OwnedFacts(p, CpuPriority.High, IoPriority.High)),
+            new FakeHardwareInspector(),
+            new FixedStore(TestSettings),
+            worker: new WorkerInstallation(WorkerPath));
+
+        var attention = service.GetStatus(StatusRequest.Default).HealthAttention;
+
+        Assert.Equal(["反作弊自动优化订阅"], attention.Subjects);
+    }
+
+    [Fact]
+    public void GetStatus_EmptyTargetList_ShouldDisable_IsNotAHealthAttentionSubject()
+    {
+        // 空列表的"应禁用"由启动核对自动收敛（WMI-02），不需要用户感知 —— 提醒面刻意不含它。
+        var emptySettings = new OptimizerSettings();
+        var service = CreateService(
+            new FakeWmiInspector((filter, consumer) => CompleteDrifted(filter, consumer)),
+            new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = true }),
+            new FakePriorityInspector(p => OwnedFacts(p, CpuPriority.High, IoPriority.High)),
+            new FakeHardwareInspector(),
+            new FixedStore(emptySettings),
+            worker: new WorkerInstallation(WorkerPath));
+
+        var attention = service.GetStatus(StatusRequest.Default).HealthAttention;
+
+        Assert.True(attention.JudgmentAvailable);
+        Assert.False(attention.HasRepairableItems);
+    }
+
+    [Fact]
+    public void GetStatus_AclDrift_SurfaceHealthAttentionSubject()
+    {
+        var antiCheat = ExpectedAntiCheat();
+        var affinity = ExpectedAffinity();
+        var service = CreateService(
+            new FakeWmiInspector((filter, consumer) => filter == KnownIdentifiers.AntiCheatWmiFilterName
+                ? CompleteWith(filter, consumer, antiCheat.Query, antiCheat.CommandLine)
+                : CompleteWith(filter, consumer, affinity.Query, affinity.CommandLine)),
+            new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = true }),
+            new FakePriorityInspector(p => OwnedFacts(p, CpuPriority.High, IoPriority.High)),
+            new FakeHardwareInspector(),
+            new FixedStore(TestSettings),
+            aclInspector: new HealthyAclInspector
+            {
+                Status = new DataDirectoryAclStatus { DirectoryExists = true, UsersReadOnly = false },
+            },
+            worker: new WorkerInstallation(WorkerPath));
+
+        var attention = service.GetStatus(StatusRequest.Default).HealthAttention;
+
+        Assert.Equal(["数据目录 ACL"], attention.Subjects);
+    }
+
+    [Fact]
+    public void GetStatus_CorruptConfig_HealthAttentionUnavailable()
+    {
+        var service = CreateService(
+            new FakeWmiInspector((filter, consumer) => CompleteDrifted(filter, consumer)),
+            new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = true }),
+            new FakePriorityInspector(p => OwnedFacts(p, CpuPriority.High, IoPriority.High)),
+            new FakeHardwareInspector(),
+            new FixedStore(TestSettings, outcome: SettingsLoadOutcome.Corrupt),
+            worker: new WorkerInstallation(WorkerPath));
+
+        var attention = service.GetStatus(StatusRequest.Default).HealthAttention;
+
+        // CFG-01：配置不可作为判定依据 —— 不出卡（不猜）。
+        Assert.False(attention.JudgmentAvailable);
+        Assert.False(attention.HasRepairableItems);
+    }
+
+    [Fact]
+    public void GetStatus_SubscriptionQueryFailed_HealthAttentionUnavailable()
+    {
+        var service = CreateService(
+            new FakeWmiInspector((filter, consumer) => WmiSubscriptionState.Failed(filter, consumer, "拒绝访问")),
+            new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = true }),
+            new FakePriorityInspector(p => OwnedFacts(p, CpuPriority.High, IoPriority.High)),
+            new FakeHardwareInspector(),
+            new FixedStore(TestSettings),
+            worker: new WorkerInstallation(WorkerPath));
+
+        var attention = service.GetStatus(StatusRequest.Default).HealthAttention;
+
+        Assert.False(attention.JudgmentAvailable);
+    }
+
+    [Fact]
+    public void GetStatus_AclQueryFailed_HealthAttentionUnavailable()
+    {
+        var antiCheat = ExpectedAntiCheat();
+        var service = CreateService(
+            new FakeWmiInspector((filter, consumer) => CompleteWith(filter, consumer, antiCheat.Query, antiCheat.CommandLine)),
+            new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = true }),
+            new FakePriorityInspector(p => OwnedFacts(p, CpuPriority.High, IoPriority.High)),
+            new FakeHardwareInspector(),
+            new FixedStore(TestSettings),
+            aclInspector: new HealthyAclInspector { Status = DataDirectoryAclStatus.Failed("拒绝访问") },
+            worker: new WorkerInstallation(WorkerPath));
+
+        var attention = service.GetStatus(StatusRequest.Default).HealthAttention;
+
+        // ACL 查询失败 = 无法确认"没有可修复项"：保守折算为不出卡。
+        Assert.False(attention.JudgmentAvailable);
+    }
+
+    /// <summary>布景装配（FEAT-24）：原五参构造点统一走本助手，健康提醒判定所需的 ACL / 位置 / Worker
+    /// 缺省为健康现场（既有用例零断言改动即可全绿）。</summary>
+    private static OptimizerStatusService CreateService(
+        IWmiSubscriptionInspector wmiInspector,
+        IPowerPlanInspector powerPlanInspector,
+        IProcessPriorityInspector priorityInspector,
+        ISystemHardwareInspector hardwareInspector,
+        IGameSettingsStore settingsStore,
+        IDataDirectoryAclInspector? aclInspector = null,
+        IGameDataLocations? locations = null,
+        WorkerInstallation? worker = null) => new(
+            wmiInspector,
+            powerPlanInspector,
+            priorityInspector,
+            hardwareInspector,
+            settingsStore,
+            aclInspector ?? new HealthyAclInspector(),
+            locations ?? new FixedLocations(),
+            worker ?? new WorkerInstallation(@"C:\Program Files\GameOptimizer\GameOptimizer.Worker.exe"));
+
+    /// <summary>缺省 ACL 假件：已加固、查询成功（健康提醒无 ACL 主题）。</summary>
+    private sealed class HealthyAclInspector : IDataDirectoryAclInspector
+    {
+        public DataDirectoryAclStatus Status { get; set; } = new()
+        {
+            DirectoryExists = true,
+            InheritanceDisabled = true,
+            SystemFullControl = true,
+            AdministratorsFullControl = true,
+            UsersReadOnly = true,
+        };
+
+        public DataDirectoryAclStatus Inspect(IGameDataLocations locations) => Status;
+    }
+
+    /// <summary>固定位置假件（路径不参与断言，仅满足接口）。</summary>
+    private sealed class FixedLocations : IGameDataLocations
+    {
+        public string DataDirectory => @"C:\GameOptimizer";
+
+        public string GamesJsonPath => @"C:\GameOptimizer\games.json";
+
+        public string ProfilesJsonPath => @"C:\GameOptimizer\profiles.json";
+
+        public string LogsDirectory => @"C:\GameOptimizer\logs";
+
+        public string GuiLogPath => @"C:\GameOptimizer\logs\gui.log";
+
+        public string WorkerLogPath => @"C:\GameOptimizer\logs\worker.log";
+
+        public string OptimizationEventsPath => @"C:\GameOptimizer\logs\optimize-events.jsonl";
     }
 }

@@ -303,7 +303,7 @@ public sealed class StatusViewModelTests
     [Fact]
     public async Task Refresh_StatusServiceThrows_AllItemsErrorAndBusyReleased()
     {
-        var vm = new StatusViewModel(new ThrowingStatusService(), new FakeAffinityPolicyPreferences(), new FakeWmiForeignSubscriptionPreferences(), new UiBusyTracker(), NullLogger<StatusViewModel>.Instance);
+        var vm = new StatusViewModel(new ThrowingStatusService(), new FakeAffinityPolicyPreferences(), new FakeWmiForeignSubscriptionPreferences(), new FakeHealthReminderPreferences(), new UiBusyTracker(), NullLogger<StatusViewModel>.Instance);
 
         await vm.RefreshCommand.ExecuteAsync(null);
 
@@ -618,4 +618,117 @@ public sealed class StatusViewModelTests
         vm.ApplyForeignPolicyToggle(false);
         Assert.Equal(0, harness.ForeignPolicyPreferences.SaveCalls);
     }
+
+    // ---- 健康提醒卡（FEAT-24）：判定随状态刷新呈现，关闭标记只对同一主题集生效 ----
+
+    /// <summary>让状态用例产出"存在可修复项"：播种一条只存在 filter 的 Partial 反作弊订阅。</summary>
+    private static void SeedPartialAntiCheatSubscription(AppTestHarness harness)
+    {
+        harness.WmiManager.Seed(new WmiSubscriptionState
+        {
+            FilterName = KnownIdentifiers.AntiCheatWmiFilterName,
+            ConsumerName = KnownIdentifiers.AntiCheatWmiConsumerName,
+            FilterExists = true,
+        });
+    }
+
+    [Fact]
+    public async Task Refresh_HealthAttentionVisible_WithSubjectListAndGuidance()
+    {
+        var harness = new AppTestHarness();
+        SeedPartialAntiCheatSubscription(harness);
+        var vm = harness.CreateStatusViewModel();
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.True(vm.HasHealthAttention);
+        Assert.Contains("反作弊自动优化订阅", vm.HealthAttentionText);
+        Assert.Contains("健康中心", vm.HealthAttentionText);
+        Assert.Contains("不会自动执行任何修复", vm.HealthAttentionText);
+        // 隐私口径：主题名是稳定标签，文案不含路径 / 用户名（假件位置路径不出现在正文里）。
+        Assert.DoesNotContain(harness.Locations.DataDirectory, vm.HealthAttentionText);
+        Assert.Equal(0, harness.HealthReminderPreferences.SaveCalls);
+    }
+
+    [Fact]
+    public async Task Refresh_HealthAttentionHidden_WhenDismissedSameSubjects()
+    {
+        var harness = new AppTestHarness();
+        SeedPartialAntiCheatSubscription(harness);
+        harness.HealthReminderPreferences.Dismissed = true;
+        harness.HealthReminderPreferences.DismissedSubjects = "反作弊自动优化订阅";
+        var vm = harness.CreateStatusViewModel();
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.False(vm.HasHealthAttention);
+    }
+
+    [Fact]
+    public async Task Refresh_HealthAttentionReturns_WhenNewSubjectAppears()
+    {
+        var harness = new AppTestHarness();
+        SeedPartialAntiCheatSubscription(harness);
+        // 关闭记录是"另一组主题"：出现新的可修复主题时提醒回归。
+        harness.HealthReminderPreferences.Dismissed = true;
+        harness.HealthReminderPreferences.DismissedSubjects = "数据目录 ACL";
+        var vm = harness.CreateStatusViewModel();
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.True(vm.HasHealthAttention);
+    }
+
+    [Fact]
+    public async Task Refresh_CorruptConfig_HealthAttentionHidden()
+    {
+        var harness = new AppTestHarness();
+        SeedPartialAntiCheatSubscription(harness);
+        harness.SettingsStore.Outcome = SettingsLoadOutcome.Corrupt;
+        harness.SettingsStore.FallbackReason = "配置损坏";
+        var vm = harness.CreateStatusViewModel();
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        // CFG-01：配置不可作为判定依据 —— 不出卡（状态卡照常显示暂停口径）。
+        Assert.False(vm.HasHealthAttention);
+    }
+
+    [Fact]
+    public async Task DismissCommand_PersistsMarkerAndHidesCard()
+    {
+        var harness = new AppTestHarness();
+        SeedPartialAntiCheatSubscription(harness);
+        var vm = harness.CreateStatusViewModel();
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        await vm.DismissHealthAttentionCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, harness.HealthReminderPreferences.SaveCalls);
+        Assert.Equal([(true, "反作弊自动优化订阅")], harness.HealthReminderPreferences.Saved);
+        Assert.False(vm.HasHealthAttention);
+    }
+
+    [Fact]
+    public async Task DismissCommand_SaveFailure_CardStaysVisibleWithRetryNote()
+    {
+        var harness = new AppTestHarness();
+        SeedPartialAntiCheatSubscription(harness);
+        harness.HealthReminderPreferences.ThrowOnSave = true;
+        var vm = harness.CreateStatusViewModel();
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        await vm.DismissHealthAttentionCommand.ExecuteAsync(null);
+
+        // 关闭失败折算到本卡（不改写状态卡）：卡片保持可见并可重试。
+        Assert.Equal(1, harness.HealthReminderPreferences.SaveCalls);
+        Assert.True(vm.HasHealthAttention);
+        Assert.Contains("关闭未成功", vm.HealthAttentionText);
+        Assert.Contains("管理员权限", vm.HealthAttentionText);
+        // 状态卡不被关闭失败改写（LIFECYCLE-02：操作体内折算）。
+        var antiCheatCard = Assert.Single(vm.Items, item => item.Title == "反作弊进程自动优化");
+        Assert.NotEqual("查询失败", antiCheatCard.StateText);
+        Assert.NotEqual("Error", antiCheatCard.StateLevel);
+    }
 }
+

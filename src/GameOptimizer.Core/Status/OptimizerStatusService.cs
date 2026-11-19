@@ -1,4 +1,7 @@
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Diagnostics;
+using GameOptimizer.Core.IO;
+using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Settings;
 
 namespace GameOptimizer.Core.Status;
@@ -7,6 +10,9 @@ namespace GameOptimizer.Core.Status;
 /// 只读状态查询用例（P2 纵向链路的 Core 一环）：编排设置存储与系统检查器接口，
 /// 汇总为结构化 <see cref="OptimizerStatus"/>。Core 不直接触碰 WMI/注册表/powercfg。
 /// 任一检查器失败只影响对应分节（QuerySucceeded=false + Error），不影响其余分节。
+/// FEAT-24：健康提醒判定与状态查询合并为同一次编排（不新增第二诊断入口）——
+/// 订阅状态本就是本用例的查询产物，额外补一次只读 ACL 检查与 Worker 回调期望值，
+/// 由 <see cref="EvaluateHealthAttention"/> 推导"健康中心会提供修复项"的主题清单。
 /// </summary>
 public sealed class OptimizerStatusService : IOptimizerStatusService
 {
@@ -15,19 +21,28 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
     private readonly IProcessPriorityInspector _priorityInspector;
     private readonly ISystemHardwareInspector _hardwareInspector;
     private readonly IGameSettingsStore _settingsStore;
+    private readonly IDataDirectoryAclInspector _aclInspector;
+    private readonly IGameDataLocations _locations;
+    private readonly WorkerInstallation _worker;
 
     public OptimizerStatusService(
         IWmiSubscriptionInspector wmiInspector,
         IPowerPlanInspector powerPlanInspector,
         IProcessPriorityInspector priorityInspector,
         ISystemHardwareInspector hardwareInspector,
-        IGameSettingsStore settingsStore)
+        IGameSettingsStore settingsStore,
+        IDataDirectoryAclInspector aclInspector,
+        IGameDataLocations locations,
+        WorkerInstallation worker)
     {
         _wmiInspector = wmiInspector;
         _powerPlanInspector = powerPlanInspector;
         _priorityInspector = priorityInspector;
         _hardwareInspector = hardwareInspector;
         _settingsStore = settingsStore;
+        _aclInspector = aclInspector;
+        _locations = locations;
+        _worker = worker;
     }
 
     public OptimizerStatus GetStatus(StatusRequest request)
@@ -41,6 +56,7 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
         var powerPlan = InspectPowerPlan();
         var powerSupply = InspectPowerSupply();
         var topology = InspectTopology();
+        var healthAttention = EvaluateHealthAttention(settingsResult, antiCheatWmi, gameAffinityWmi);
 
         var priorities = new List<GamePriorityStatus>();
         if (request.IncludeGamePriorities)
@@ -66,6 +82,7 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
             SettingsFallbackReason = settingsResult.FallbackReason,
             SettingsWarnings = settingsResult.Warnings,
             GamePriorities = priorities,
+            HealthAttention = healthAttention,
         };
     }
 
@@ -131,6 +148,83 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
         catch (Exception ex)
         {
             return new GamePriorityStatus { Process = game.Process, QuerySucceeded = false, Error = ex.Message };
+        }
+    }
+
+    /// <summary>
+    /// 健康提醒判定（FEAT-24）：与健康修复计划（FEAT-05）的"可修复项"同向 —— 订阅 Partial 补齐、
+    /// 内容漂移（齐全但 WQL / 回调与当前配置期望不一致）重建、数据目录 ACL 漂移修复。
+    /// 与修复计划的两处刻意差异：查询失败与配置不可用折算为 <see cref="HealthAttentionStatus.Unavailable"/>
+    /// （修复计划会把查询失败记为 finding，提醒卡宁缺勿滥 —— 状态卡已如实显示失败）；空列表"应禁用"
+    /// 不进提醒面（启动核对自动收敛，不需要用户感知）。SEC-05：期望查询与目标计数按可监控目标计算，
+    /// 与 <see cref="HealthRepairService.BuildPlan"/> 同一口径。
+    /// </summary>
+    private HealthAttentionStatus EvaluateHealthAttention(
+        SettingsLoadResult load, WmiSubscriptionState antiCheatWmi, WmiSubscriptionState gameAffinityWmi)
+    {
+        // CFG-01：配置不可作为健康判定依据（核对 / 修复都需要按当前配置生成的期望内容）—— 不出卡。
+        if (!load.CanApplyToSystem)
+        {
+            return HealthAttentionStatus.Unavailable;
+        }
+
+        var acl = InspectAcl();
+        // 任一相关查询失败 → 无法确认"没有可修复项"：保守折算为不出卡（不猜、不误报）。
+        if (!antiCheatWmi.QuerySucceeded || !gameAffinityWmi.QuerySucceeded || !acl.QuerySucceeded)
+        {
+            return HealthAttentionStatus.Unavailable;
+        }
+
+        var subjects = new List<string>();
+        CollectAttentionSubject(
+            subjects, antiCheatWmi, "反作弊自动优化订阅",
+            AntiCheatSubscriptionService.SelectTargets(load.Settings.AntiCheat).Count,
+            AntiCheatSubscriptionService.BuildExpectedQuery(load.Settings.AntiCheat),
+            WorkerCallbackCommand.Create(_worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat).CommandLine);
+        CollectAttentionSubject(
+            subjects, gameAffinityWmi, "游戏相关性自动优化订阅",
+            GameAffinitySubscriptionService.SelectTargets(load.Settings.Games).Count,
+            GameAffinitySubscriptionService.BuildExpectedQuery(load.Settings.Games),
+            WorkerCallbackCommand.Create(_worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity).CommandLine);
+        if (!acl.Hardened)
+        {
+            subjects.Add("数据目录 ACL");
+        }
+
+        return new HealthAttentionStatus(true, subjects.Count > 0, subjects);
+    }
+
+    private static void CollectAttentionSubject(
+        List<string> subjects, WmiSubscriptionState state, string subject,
+        int targetCount, string expectedQuery, string expectedCommandLine)
+    {
+        switch (state.Completeness)
+        {
+            case WmiSubscriptionCompleteness.Partial:
+                subjects.Add(subject);
+                return;
+            case WmiSubscriptionCompleteness.Complete:
+                // 齐全但内容与当前配置期望不一致 = 内容漂移（旧版本 / 其他工具）；
+                // 空列表触发的"应禁用"不提醒（启动核对自动收敛）。
+                if (targetCount > 0
+                    && state.Classify(expectedQuery, expectedCommandLine) != WmiSubscriptionCompleteness.Complete)
+                {
+                    subjects.Add(subject);
+                }
+
+                return;
+        }
+    }
+
+    private DataDirectoryAclStatus InspectAcl()
+    {
+        try
+        {
+            return _aclInspector.Inspect(_locations);
+        }
+        catch (Exception ex)
+        {
+            return DataDirectoryAclStatus.Failed(ex.Message);
         }
     }
 }

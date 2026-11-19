@@ -1073,6 +1073,37 @@ internal sealed class FakeWmiForeignSubscriptionPreferences : IWmiForeignSubscri
     }
 }
 
+/// <summary>内存版健康提醒关闭标记（FEAT-24）：关闭记录 / 保存与失败注入，与 FEAT-21 假件同形态。</summary>
+internal sealed class FakeHealthReminderPreferences : IHealthReminderPreferences
+{
+    public bool Dismissed { get; set; }
+
+    public string DismissedSubjects { get; set; } = string.Empty;
+
+    public bool ThrowOnSave { get; set; }
+
+    public int SaveCalls { get; private set; }
+
+    public List<(bool Dismissed, string Subjects)> Saved { get; } = [];
+
+    public bool GetDismissed() => Dismissed;
+
+    public string GetDismissedSubjects() => DismissedSubjects;
+
+    public void SaveDismissal(bool dismissed, string dismissedSubjects)
+    {
+        SaveCalls++;
+        if (ThrowOnSave)
+        {
+            throw new UnauthorizedAccessException("对注册表项 GameOptimizer 的访问被拒绝");
+        }
+
+        Dismissed = dismissed;
+        DismissedSubjects = dismissedSubjects;
+        Saved.Add((dismissed, dismissedSubjects));
+    }
+}
+
 /// <summary>
 /// 内存版场景配置档存储（FEAT-11）：目录整体读写、结局可控（模拟损坏 / 读取失败）、保存可注入失败。
 /// 不落盘：切换用例的"写前备份 games.json"由 <see cref="FakeSettingsStore.FilePath"/> 指向的临时文件决定。

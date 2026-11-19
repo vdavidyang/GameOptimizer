@@ -458,6 +458,9 @@ public partial class App : Application
         // FEAT-21：Foreign 订阅"只报告不接管"策略（机器级 HKLM 偏好，默认关）—— 四条核对 Refresher
         // 经可选构造参数自动获得同一端口，手工修复路径显式旁路（见 HealthRepairService）。
         services.AddSingleton<IWmiForeignSubscriptionPreferences, RegistryWmiForeignSubscriptionPreferences>();
+        // FEAT-24：健康提醒卡的机器级关闭标记（HKLM\SOFTWARE\GameOptimizer\HealthReminder，
+        // UpdateCheck 先例 —— 提醒推导零写入，写入只发生在用户显式点击关闭时）。
+        services.AddSingleton<IHealthReminderPreferences, RegistryHealthReminderPreferences>();
         // P5 页面与 ViewModel（页面单例：页面状态在导航间保留；系统访问全部经 Core 用例）。
         services.AddSingleton<StatusViewModel>();
         services.AddSingleton<AutoOptimizeViewModel>();

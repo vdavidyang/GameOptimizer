@@ -23,6 +23,29 @@
 
             <TextBlock Text="{x:Bind ViewModel.SettingsSummary, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
 
+            <!-- FEAT-24：健康提醒卡（判定随状态查询在 Core 产出，无第二诊断入口）。存在可修复项
+                 （订阅 Partial / 内容漂移、数据目录 ACL 漂移）时置顶提醒；只读、零自动修复，
+                 可跳转工具页健康中心逐项确认修复，可关闭（同一主题集不再提醒，新主题回归）。 -->
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="14,10" Margin="0,0,0,8"
+                    AutomationProperties.AutomationId="StatusHealthAttentionCard"
+                    AutomationProperties.Name="健康提醒"
+                    Visibility="{x:Bind ToVisibility(ViewModel.HasHealthAttention), Mode=OneWay}">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="健康提醒" Style="{StaticResource AppCardTitleStyle}"
+                               AutomationProperties.AutomationId="StatusHealthAttentionTitle" />
+                    <TextBlock Text="{x:Bind ViewModel.HealthAttentionText, Mode=OneWay}"
+                               Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Button Content="转到健康中心" Click="OnHealthCenterNavigationClick"
+                                AutomationProperties.AutomationId="StatusHealthAttentionGoButton"
+                                AutomationProperties.Name="转到健康中心" />
+                        <Button Content="关闭提醒" Command="{x:Bind ViewModel.DismissHealthAttentionCommand}"
+                                AutomationProperties.AutomationId="StatusHealthAttentionDismissButton"
+                                AutomationProperties.Name="关闭健康提醒" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <ItemsControl ItemsSource="{x:Bind ViewModel.Items}"
                           AutomationProperties.AutomationId="StatusItemsList"
                           AutomationProperties.Name="系统状态卡片">
