@@ -51,6 +51,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **File I/O retry pipeline converged into one shared implementation (engineering
+  review MAINT-07)**: the bounded-retry read, atomic replace, sharing-conflict
+  classification, own-temp-file cleanup and product-version resolution each
+  existed as private byte-identical copies across six files
+  (`JsonGameSettingsStore`, `JsonScenarioProfileStore`, `AtomicTextFileWriter`,
+  `ReliableFileAppender`, `DiagnosticsService`, `StateSnapshotCapture`). They
+  now delegate to the shared `RetryableFile` (Core, `GameOptimizer.Core.IO`)
+  and `ProductVersion.Resolve` (Core root). Retry windows, the conflict
+  classification (Win32 sharing / lock violations via the low 16 bits of
+  `HResult`) and failure semantics are unchanged — locked by the untouched
+  SET-03 / FILE-01 / LOG-01 / LOG-02 contract matrices, including the
+  three-process race test. `games.json.lock`, rotation / backup / `.Invalid`
+  naming contracts stay untouched; no generic "file transaction framework" is
+  introduced. The shared piece gained 13 direct tests (retry-window bounds,
+  non-conflict failures never retried, source- vs target-held direction
+  verified with a Win32 probe, self-cleanup).
+
 - **CI action versions unified (engineering review CI-05)**: `build-release.yml`,
   `coverage.yml` and `ui-smoke.yml` moved to `checkout@v7` / `setup-dotnet@v6` /
   `cache@v6`, the same generation `quality.yml` / `codeql.yml` already use —

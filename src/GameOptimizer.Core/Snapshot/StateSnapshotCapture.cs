@@ -1,4 +1,3 @@
-using System.Reflection;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.PowerPlan;
@@ -39,7 +38,7 @@ public sealed class StateSnapshotCapture
         return new StateSnapshot
         {
             CreatedAt = DateTimeOffset.Now,
-            ToolVersion = ResolveVersion(),
+            ToolVersion = ProductVersion.Resolve(),
             Settings = section,
             Ifeo = CaptureIfeo(load),
             WmiSubscriptions = CaptureWmi(),
@@ -203,9 +202,4 @@ public sealed class StateSnapshotCapture
             ? status.Classify(configured.Cpu, configured.Io).Ownership
             : null,
     };
-
-    private static string ResolveVersion() =>
-        Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3)
-        ?? typeof(StateSnapshotCapture).Assembly.GetName().Version?.ToString(3)
-        ?? "0.0.0";
 }

@@ -144,6 +144,8 @@ sequenceDiagram
 | `src/GameOptimizer.Core/Events/JsonOptimizationEventLog.cs` | 优化事件记录的格式、追加与尾部读取（FEAT-01；`logs\optimize-events.jsonl`）；追加走共享的 `ReliableFileAppender`（LOG-01） |
 | `src/GameOptimizer.Core/Logging/ReliableFileAppender.cs` | 共享的高可靠文件追加单元（LOG-01）：按路径门闩、整批写入（`FileShare.Read`）、轮转与追加同临界区、仅共享 / 锁定冲突的有界重试、失败计数；LOG-02 后"大小核查 → 轮转 → 追加"整体在跨进程锁文件临界区内执行（与 SET-03 的 `games.json.lock` 同型，从不与 `SystemState` 嵌套），多进程追加不再因并发轮转丢行；统一日志（`FileLoggerProvider`）与优化事件记录共用 |
 | `src/GameOptimizer.Core/IO/AtomicTextFileWriter.cs` | 外部文本导出的原子写入单元（FILE-01）：诊断报告与配置导出共用——内容先写进程 ID + GUID 唯一同目录临时文件，关闭后才原子替换目标（仅共享 / 锁定冲突有界重试，失败时既有目标逐字节不变、自有临时文件必被清理）；确认覆盖语义与 UTF-8 无 BOM 编码不变 |
+| `src/GameOptimizer.Core/IO/RetryableFile.cs` | 共享文件 I/O 重试管道（MAINT-07）：有界重试读（`ReadTextWithRetry` + `IsRetryable`）、原子替换（`MoveWithRetry`，仅 ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION 有界重试）、冲突判定（`IsSharingConflict`，HResult 低 16 位 32 / 33）与自有临时文件清理的唯一实现；`games.json` / `profiles.json` 存储、`AtomicTextFileWriter` 导出与 `ReliableFileAppender` 追加共用一份（重试窗口与失败语义由 SET-03 / FILE-01 / LOG-01 / LOG-02 契约矩阵零修改锁定；刻意不合并 `games.json.lock` 与其他锁） |
+| `src/GameOptimizer.Core/ProductVersion.cs` | 产品版本解析单源（MAINT-07）：入口程序集版本（Worker / App 各自的版本），无法解析时回退 Core 程序集版本，再不可得 `0.0.0`；诊断报告（FEAT-04）与快照 `ToolVersion`（FEAT-06）共用 |
 | `src/GameOptimizer.Core/Events/OptimizationEventSessions.cs` | 事件记录的消费侧会话分组（FEAT-09）：纯函数、规则版本化；按空闲窗口切段并在会话内按目标聚类，只对已读尾部生效 |
 | `src/GameOptimizer.App/ViewModels/EventsViewModel.cs` | 优化事件面板：会话卡片映射、会话 / 行排序、PID 脱敏与只读刷新门控 |
 | `src/GameOptimizer.Core/Updates/UpdateCheckService.cs` | 只读更新检查用例（FEAT-10 / NET-01）：异步消费 `IReleaseFeed` 的结构化结果并比较版本，六种结局不抛异常（取消与超时分列）；`ReleaseVersion.TryParseTag` 与适配器共用标签解析口径 |
