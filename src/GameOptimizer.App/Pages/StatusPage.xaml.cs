@@ -16,6 +16,9 @@ public sealed partial class StatusPage : AppPageBase
 
     public StatusViewModel ViewModel { get; }
 
+    /// <summary>FEAT-24：健康提醒卡"转到健康中心"的导航请求（宿主窗口订阅后切换到工具页）。</summary>
+    public event EventHandler? HealthCenterNavigationRequested;
+
     public StatusPage(StatusViewModel viewModel, ILogger<StatusPage> logger)
     {
         InitializeComponent();
@@ -43,4 +46,8 @@ public sealed partial class StatusPage : AppPageBase
     /// <summary>FEAT-21：Foreign 订阅"只报告"开关的用户操作转发（程序化回填在 ViewModel 内有守卫，不触发写回）。</summary>
     private void OnForeignPolicyToggleChanged(object sender, RoutedEventArgs e) =>
         ViewModel.ApplyForeignPolicyToggle(ForeignPolicyToggle.IsChecked == true);
+
+    /// <summary>FEAT-24：健康提醒卡"转到健康中心"按钮（导航是宿主职责，页面不触碰导航壳）。</summary>
+    private void OnHealthCenterNavigationClick(object sender, RoutedEventArgs e) =>
+        HealthCenterNavigationRequested?.Invoke(this, EventArgs.Empty);
 }

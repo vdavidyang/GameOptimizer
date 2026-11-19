@@ -119,6 +119,11 @@ public sealed class XamlAccessibilityContractTests
         // FEAT-22：优化效果摘要卡（说明文本探测点 —— 冒烟断言统计行不裁切依赖稳定 ID）。
         "EventsStatsCard",
         "EventsStatsCardTitle",
+        // FEAT-24：健康提醒卡（可关闭提醒 + 跳转健康中心）。
+        "StatusHealthAttentionCard",
+        "StatusHealthAttentionTitle",
+        "StatusHealthAttentionGoButton",
+        "StatusHealthAttentionDismissButton",
     };
 
     private static readonly Lazy<IReadOnlyList<XamlFile>> XamlFiles = new(LoadXamlFiles);

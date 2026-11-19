@@ -215,6 +215,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Dismissible health-attention reminder card on the status page (engineering
+  review FEAT-24)**: when the status refresh finds repairable health items
+  (subscription Partial / content drift, data-directory ACL drift), a
+  reminder card appears at the top of the status page naming the subjects
+  (stable labels only — no paths, user names or PIDs) and pointing to the
+  health center on the Tools page; it never executes a repair itself. The
+  judgment is produced inside the existing status orchestration
+  (`OptimizerStatusService`) — no second diagnostic entry: one extra read-only
+  ACL check plus Worker callback expectations; the full diagnostics report is
+  not re-run. Conditions mirror `HealthRepairService.BuildPlan` with two
+  deliberate differences (query failure / unusable configuration folds to
+  "unavailable, no card"; the empty-list "should be disabled" case is
+  excluded — startup reconciliation converges it). Dismissal writes
+  `HKLM\SOFTWARE\GameOptimizer\HealthReminder` (Dismissed flag + dismissed
+  subject set — a new subject re-reminds; machine-level preference key,
+  removed by the uninstaller's whole-key delete) and happens only on the
+  explicit dismiss click through the exclusive-operation runner with
+  close-deferral protection; a failed dismiss keeps the card visible and
+  retryable. Core +8 / App +6 tests; the FEAT-05 / FEAT-07 presentation
+  matrices are untouched.
+
 - **Battle.net and GOG scan sources (engineering review FEAT-23)**: the
   local game scanner (FEAT-16) gains two sources — candidates appear in
   the same confirm dialog with their source label and flow through the

@@ -54,4 +54,28 @@ public sealed class OptimizerStatus
 
     /// <summary>逐游戏 IFEO 优先级状态（未请求时为空列表）。</summary>
     public IReadOnlyList<GamePriorityStatus> GamePriorities { get; init; } = [];
+
+    /// <summary>
+    /// 健康提醒判定（FEAT-24，只读）：由同一次查询的状态推导"健康中心会提供修复项"的主题清单。
+    /// 未生成判定时为 <see cref="HealthAttentionStatus.Unavailable"/>（不出提醒卡）。
+    /// </summary>
+    public HealthAttentionStatus HealthAttention { get; init; } = HealthAttentionStatus.Unavailable;
+}
+
+/// <summary>
+/// 状态页健康提醒卡的判定（FEAT-24）：条件与健康修复计划（FEAT-05）的"可修复项"同向 ——
+/// 反作弊 / 游戏相关性订阅 Partial 补齐、内容漂移（齐全但 WQL / 回调与当前配置不一致）重建、
+/// 数据目录 ACL 漂移修复。<see cref="Subjects"/> 只携带稳定主题名（不含路径 / 用户名 / PID），
+/// 呈现层可直接截图。判定不可用（配置不可作为依据、任一相关查询失败）不猜、不误报 —— 不出卡。
+/// </summary>
+/// <param name="JudgmentAvailable">判定是否可信（false = 查询或配置不可用，提醒卡必须隐藏）。</param>
+/// <param name="HasRepairableItems">是否存在可修复项。</param>
+/// <param name="Subjects">可修复项的主题名（固定顺序：反作弊订阅 → 游戏相关性订阅 → 数据目录 ACL）。</param>
+public sealed record HealthAttentionStatus(
+    bool JudgmentAvailable,
+    bool HasRepairableItems,
+    IReadOnlyList<string> Subjects)
+{
+    /// <summary>未生成判定的缺省形态（不出卡）。</summary>
+    public static HealthAttentionStatus Unavailable { get; } = new(false, false, []);
 }

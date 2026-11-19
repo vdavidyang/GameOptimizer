@@ -55,21 +55,26 @@ public partial class StatusViewModel : ObservableObject
     private readonly IOptimizerStatusService _statusService;
     private readonly IAffinityPolicyPreferences _affinityPolicyPreferences;
     private readonly IWmiForeignSubscriptionPreferences _foreignPolicyPreferences;
+    private readonly IHealthReminderPreferences _healthReminderPreferences;
     private readonly ILogger<StatusViewModel> _logger;
     private readonly ExclusiveOperationRunner _runner;
     private bool _suppressPolicySelectionWrite;
     private bool _suppressForeignPolicyWrite;
+    private IReadOnlyList<string> _healthAttentionSubjects = [];
+    private string _healthAttentionBaseText = string.Empty;
 
     public StatusViewModel(
         IOptimizerStatusService statusService,
         IAffinityPolicyPreferences affinityPolicyPreferences,
         IWmiForeignSubscriptionPreferences foreignPolicyPreferences,
+        IHealthReminderPreferences healthReminderPreferences,
         UiBusyTracker tracker,
         ILogger<StatusViewModel> logger)
     {
         _statusService = statusService;
         _affinityPolicyPreferences = affinityPolicyPreferences;
         _foreignPolicyPreferences = foreignPolicyPreferences;
+        _healthReminderPreferences = healthReminderPreferences;
         _logger = logger;
         // 刷新失败折算到六张状态卡（既有呈现面）；策略保存失败在操作体内折算到策略说明文字，
         // 不会走到该回调（保存失败不得改写状态卡）。
@@ -140,6 +145,16 @@ public partial class StatusViewModel : ObservableObject
     /// <summary>开关仅在无在途操作时可交互。</summary>
     public bool ForeignPolicyEnabled => !IsBusy;
 
+    // ---- 健康提醒卡（FEAT-24：存在可修复项时的可关闭提醒，不自动修复）----
+
+    /// <summary>提醒卡是否可见：判定可用且存在可修复项，且用户未关闭过同一主题集（新主题出现时提醒回归）。</summary>
+    [ObservableProperty]
+    public partial bool HasHealthAttention { get; set; }
+
+    /// <summary>提醒卡正文：主题清单（稳定名，不含路径 / 用户名，截图友好）+ 去健康中心的指引。</summary>
+    [ObservableProperty]
+    public partial string HealthAttentionText { get; set; } = string.Empty;
+
     [RelayCommand(CanExecute = nameof(CanRefresh))]
     private Task RefreshAsync() =>
         _runner.RunAsync(
@@ -152,8 +167,12 @@ public partial class StatusViewModel : ObservableObject
                 var storedPolicy = await Task.Run(_affinityPolicyPreferences.GetPolicy);
                 // FEAT-21：Foreign 处置策略与状态同批读取，刷新后回填开关（回填不注册为用户编辑，不触发写回）。
                 var reportForeignOnly = await Task.Run(_foreignPolicyPreferences.GetReportForeignOnly);
+                // FEAT-24：健康提醒判定随状态查询产出；关闭标记与主题集同批读取（回填不触发写回）。
+                var dismissed = await Task.Run(_healthReminderPreferences.GetDismissed);
+                var dismissedSubjects = await Task.Run(_healthReminderPreferences.GetDismissedSubjects);
                 ApplyStatus(status, storedPolicy);
                 ForceForeignPolicy(reportForeignOnly);
+                ApplyHealthAttention(status.HealthAttention, dismissed, dismissedSubjects);
                 _logger.LogInformation("状态刷新完成：反作弊订阅 {AntiCheat}，相关性订阅 {Affinity}，启动激活订阅 {GameLaunch}，电源计划 {PowerPlan}，游戏 {Games} 项",
                     status.AntiCheatWmi.IsComplete, status.GameAffinityWmi.IsComplete, status.GameLaunchWmi.IsComplete, status.PowerPlan.Exists, status.GameListCount);
                 return null;
@@ -407,6 +426,58 @@ public partial class StatusViewModel : ObservableObject
 
         _suppressForeignPolicyWrite = false;
     }
+
+    /// <summary>
+    /// 健康提醒卡回填（FEAT-24）：判定由状态用例随查询产出（Core 内完成，无第二诊断入口）。
+    /// 用户关闭过"同一主题集"时不再提醒（机器级标记，UpdateCheck 先例）；出现新的可修复主题时提醒回归。
+    /// 文案只含稳定主题名 —— 诊断全程只读、提醒卡零系统写入、不自动修复（FEAT-05 冻结边界）。
+    /// </summary>
+    private void ApplyHealthAttention(HealthAttentionStatus attention, bool dismissed, string dismissedSubjects)
+    {
+        _healthAttentionSubjects = attention.Subjects;
+        HasHealthAttention = attention.JudgmentAvailable
+            && attention.HasRepairableItems
+            && !(dismissed && SameSubjectSet(attention.Subjects, dismissedSubjects));
+        _healthAttentionBaseText = HasHealthAttention
+            ? $"健康检查发现 {attention.Subjects.Count} 项可修复问题：{string.Join("、", attention.Subjects)}。"
+                + "可到「其他工具」页的健康中心逐项确认修复；本提醒不会自动执行任何修复。"
+            : string.Empty;
+        HealthAttentionText = _healthAttentionBaseText;
+    }
+
+    /// <summary>主题集一致判定（顺序无关）：关闭只对"同一组问题"生效，新主题加入即提醒回归。</summary>
+    private static bool SameSubjectSet(IReadOnlyList<string> subjects, string dismissedSubjects)
+    {
+        var stored = dismissedSubjects.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return subjects.Count == stored.Length && !subjects.Except(stored, StringComparer.Ordinal).Any();
+    }
+
+    /// <summary>
+    /// 关闭提醒（用户显式动作才写机器级标记；经独占执行器执行，LIFECYCLE-02）。
+    /// 关闭失败折算到本卡（不改写状态卡）：卡片保持可见并在正文后缀失败说明，可重试。
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanRefresh))]
+    private Task DismissHealthAttentionAsync() =>
+        _runner.RunAsync(
+            "关闭健康提醒",
+            async () =>
+            {
+                try
+                {
+                    var subjects = string.Join(";", _healthAttentionSubjects);
+                    await Task.Run(() => _healthReminderPreferences.SaveDismissal(true, subjects));
+                    HasHealthAttention = false;
+                    _logger.LogInformation("健康提醒已关闭：{Subjects}", subjects);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "关闭健康提醒失败");
+                    HasHealthAttention = true;
+                    HealthAttentionText = $"{_healthAttentionBaseText}（关闭未成功：写入机器级设置需要管理员权限，可重试）";
+                }
+
+                return null;
+            });
 
     private static GameListItem BuildGameListItem(GameDefinition game, IReadOnlyList<GamePriorityStatus> priorities)
     {

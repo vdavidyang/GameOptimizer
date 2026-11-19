@@ -59,6 +59,17 @@ public sealed partial class MainWindow : Window
 
         ApplyWindowIcon(logger);
 
+        // FEAT-24：健康提醒卡"转到健康中心" → 选中工具页导航项（选中变更处理器负责换页）。
+        statusPage.HealthCenterNavigationRequested += (_, _) =>
+        {
+            var toolsItem = Nav.MenuItems.OfType<NavigationViewItem>()
+                .FirstOrDefault(item => item.Tag as string == "tools");
+            if (toolsItem is not null)
+            {
+                Nav.SelectedItem = toolsItem;
+            }
+        };
+
         Nav.SelectedItem = Nav.MenuItems[0];
         ContentFrame.Content = statusPage;
 
