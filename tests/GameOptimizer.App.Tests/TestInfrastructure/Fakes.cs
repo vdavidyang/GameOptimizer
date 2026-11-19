@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using GameOptimizer.App.EventNotifications;
 using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Discovery;
@@ -1102,6 +1103,69 @@ internal sealed class FakeHealthReminderPreferences : IHealthReminderPreferences
         DismissedSubjects = dismissedSubjects;
         Saved.Add((dismissed, dismissedSubjects));
     }
+}
+
+/// <summary>内存版新会话通知偏好（FEAT-25）：默认关，保存记录最近写入、可注入失败。</summary>
+internal sealed class FakeEventNotificationPreferences : IEventNotificationPreferences
+{
+    public bool Enabled { get; set; }
+
+    public bool ThrowOnSave { get; set; }
+
+    public int SaveCalls { get; private set; }
+
+    public List<bool> Saved { get; } = [];
+
+    public bool GetEnabled() => Enabled;
+
+    public void Save(bool enabled)
+    {
+        SaveCalls++;
+        if (ThrowOnSave)
+        {
+            throw new UnauthorizedAccessException("对注册表项 GameOptimizer 的访问被拒绝");
+        }
+
+        Enabled = enabled;
+        Saved.Add(enabled);
+    }
+}
+
+/// <summary>内存版新会话通知监视器（FEAT-25）：记录启停调用与调用顺序，可注入 Start 失败；
+/// 测试可用 <see cref="RaiseNewSessions"/> 模拟检测回调。</summary>
+internal sealed class FakeEventNotificationWatcher : IEventNotificationWatcher
+{
+    public bool Running { get; private set; }
+
+    public bool IsRunning => Running;
+
+    public bool ThrowOnStart { get; set; }
+
+    public int StartCalls { get; private set; }
+
+    public int StopCalls { get; private set; }
+
+    public event EventHandler<IReadOnlyList<OptimizationEventSession>>? NewSessionsDetected;
+
+    public void Start()
+    {
+        StartCalls++;
+        if (ThrowOnStart)
+        {
+            throw new IOException("监视目录不可用");
+        }
+
+        Running = true;
+    }
+
+    public void Stop()
+    {
+        StopCalls++;
+        Running = false;
+    }
+
+    public void RaiseNewSessions(IReadOnlyList<OptimizationEventSession> sessions) =>
+        NewSessionsDetected?.Invoke(this, sessions);
 }
 
 /// <summary>

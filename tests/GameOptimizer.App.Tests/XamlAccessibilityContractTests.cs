@@ -124,6 +124,10 @@ public sealed class XamlAccessibilityContractTests
         "StatusHealthAttentionTitle",
         "StatusHealthAttentionGoButton",
         "StatusHealthAttentionDismissButton",
+        // FEAT-25：新会话通知（事件页开关 + 主窗口通知条与跳转按钮）。
+        "EventsNotificationToggle",
+        "EventsNotificationBar",
+        "EventsNotificationBarButton",
     };
 
     private static readonly Lazy<IReadOnlyList<XamlFile>> XamlFiles = new(LoadXamlFiles);
