@@ -51,6 +51,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Coverage ratchet now judges branch coverage (engineering review CI-06)**:
+  the pipeline collected `branchRate` into the baseline but only judged
+  `lineRate`, so branch regression was invisible. Three back-to-back runs on
+  one commit tree measured the real jitter: Core branch coverage swings
+  ±0.14 pp (1741↔1744 of 2105) because race-dependent tests (LOG-02
+  three-process append, SET-03 concurrent saves, LIFECYCLE-01 lock timing)
+  decide whether individual branch arms execute — line coverage has no such
+  jitter. Enforced layers (Core / Worker) are now judged on **both** metrics:
+  line tolerance stays 0.1 pp, branch tolerance is set to the measured value
+  0.25 pp (~1.8× the observed spread). The baseline was re-recorded via an
+  explicit `-UpdateBaseline` (Core rose on both metrics; Worker's line rose
+  and its branch floor was manually kept at the recorded 81.02 so no enforced
+  value was lowered). Red-path drills verified exit 1 with distinct
+  line / branch messages; the collector and merge algorithm are untouched.
+  Windows admission was evaluated and declined for now — jitter is zero and
+  its suite runs by default, but its current line/branch rates sit below the
+  recorded 2026-11-07 values (the layer grew 22%), so enforcement would
+  require a baseline downshift; revisit when it recovers. App stays
+  recorded-only (XAML-generated code denominator unchanged).
+
 - **GamePriorityPage's every-navigation reload is now a pinned decision
   (engineering review UI-04)**: the game-priority page re-queries the full
   status (six status cards plus per-game IFEO facts) on every navigation,

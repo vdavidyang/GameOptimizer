@@ -45,18 +45,28 @@
 
 | 层 | 程序集 | 行覆盖 | 已覆盖 / 有效行 | 分支覆盖 | ratchet |
 | --- | --- | --- | --- | --- | --- |
-| Core | `GameOptimizer.Core` | 92.21% | 4191 / 4545 | 80.31% | **强制**：只允许持平或上升 |
-| Windows | `GameOptimizer.Windows` | 63.75% | 1092 / 1713 | 61.80% | 仅记录：门控集成检查默认 skipped，先观察 |
-| App | `GameOptimizer.App` | 21.58% | 1845 / 8550 | 17.85% | 仅记录：XAML 生成代码与页面代码隐藏不在确定性覆盖内，先观察 |
-| Worker | `GameOptimizer.Worker` | 83.83% | 425 / 507 | 81.02% | **强制**：只允许持平或上升 |
+| Core | `GameOptimizer.Core` | 93.32% | 4737 / 5076 | 82.85% | **强制**：行与分支都只允许持平或上升 |
+| Windows | `GameOptimizer.Windows` | 62.57% | 1309 / 2092 | 60.11% | 仅记录：纳入评估见 CI-06（当前低于 2026-11-07 记录值，待回升后再评估） |
+| App | `GameOptimizer.App` | 22.03% | 2040 / 9259 | 18.27% | 仅记录：XAML 生成代码与页面代码隐藏不在确定性覆盖内，先观察 |
+| Worker | `GameOptimizer.Worker` | 85.64% | 477 / 557 | 81.02% | **强制**：行与分支都只允许持平或上升（分支下限维持 2026-11-07 记录值，当前 80.95% 以分支容差通过） |
 
 首轮基线 2026-11-07（TEST-05，本机 Release 实测；既有 1191 通过 + 10 skipped 计数与断言零修改）；
 Windows 行随 ERR-04 门禁刷新（2026-11-07：+5 例失败注入测试、移除吞错 catch 后分母 1720 → 1713，
 行覆盖 63.08% → 63.75%，强制层 Core / Worker 逐字节未动）。
-容差 0.1 百分点，只为吸收并发 / 时钟相关用例造成的覆盖面抖动，不得用于掩盖真实下降；强制层下降超过
+容差：行覆盖 0.1 百分点、分支覆盖 0.25 百分点（CI-06 实测定值：同一提交树连续采集 Core 分支存在
+±0.14 百分点抖动——竞态类用例（LOG-02 / SET-03 / LIFECYCLE-01）的走向决定个别分支臂是否命中，
+行覆盖无此现象；0.25 ≈ 实测抖动 1.8 倍裕量），只为吸收并发 / 时钟相关用例造成的覆盖面抖动，不得用于掩盖真实下降；强制层下降超过
 容差时 `.github/workflows/coverage.yml` 变红。基线只能经 `-UpdateBaseline` 显式下调，理由写在提交说明与
 任务档案里。首轮低覆盖区（App 页面代码隐藏、Windows 门控集成分支、分支覆盖的跨组抖动）已登记为
 [开放风险登记表条目 44](development/open-risks.md)，补测试另行立项。
+
+2026-11-20（CI-06 收口，`-UpdateBaseline` 显式重录）：ratchet 扩展为行 + 分支双口径判定（分支容差 0.25，
+行容差不变）；强制层 Core / Worker 仍是唯一强制层（Windows 纳入评估结论 = 暂不：其当前行 62.57% /
+分支 60.11% 已低于 2026-11-07 记录值 63.75% / 61.80%——分母因 FEAT-16 / FEAT-18 增长 22%，纳入需显式下调
+已记录基线，与任务边界"不降低任何既有基线数值"冲突，待覆盖率回升后重新评估；分支抖动实测为零，噪声假设不成立）。
+重录后强制层下限 Core 行 93.32% / 分支 82.85%（均较原记录上升）、Worker 行 85.64%（上升）/ 分支维持原下限 81.02%
+（-UpdateBaseline 重录值为 80.95，按边界人工还原，当前 80.95% 以 0.18 百分点裕量通过）。注入演练取证：
+行与分支各一次人为下探均使工作流变红（退出码 1，消息区分行 / 分支与各自容差）。
 
 2026-11-08（FEAT-15 收口门禁）实测 Core 92.61% / Worker 85.53%，高于上表基线但未重录——强制层只升不降，ratchet 不受影响；下一次 `-UpdateBaseline` 时以新值为准。见 [FEAT-15 任务档案](development/review-tasks/2026-11-07/FEAT-15.md)。
 
@@ -128,6 +138,7 @@ Windows 行随 ERR-04 门禁刷新（2026-11-07：+5 例失败注入测试、移
 | GUI 快照库只复用既有恢复语义且两阶段确认（FEAT-12，2026-11-01） | 快照卡片的创建 / 列表 / 详情 / 核对 / 预览 / 确认 / 删除收敛为 Core `StateSnapshotLibraryService`，只委托冻结的 `StateSnapshotService` 与文件库——**不调用 Worker 进程、不新增第三种恢复语义**；恢复仍只经 `StateSnapshotRestorer` 的既有四条写回路径（IFEO / WMI-01 事务 / PWR-01 / SET-03 配置写入单元），回调命令行始终按当前 Worker 安装生成。界面恢复 / 删除都是两阶段：预览（`DryRun`）零写入，只有"确认恢复"/"确认删除"才写；切换快照或修改"包含外部写入"会使待确认预览作废，外部 IFEO 值默认跳过；启动不自动恢复，一键 / 导入 / 配置档切换前不自动捕获。文件库只管理托管目录：列表只列 `state-*.json`、删除只接受直接子文件、同秒默认名追加序号、临时文件 GUID 唯一、"最近 10 份"保留策略永不删除本次刚写入文件，删除路径与删除失败原因返回并留痕。真实恢复序列与快照 ACL 继承待隔离 VM（开放风险条目 29），交互式完整路径待补（开放风险条目 43） | [FEAT-12 任务档案](development/review-tasks/2026-10-31/FEAT-12.md)、[AGENTS.md 约束 14](../AGENTS.md)、[数据与迁移 · 状态快照](data-and-migrations.md#全量状态快照feat-06--feat-12)、[开放风险登记表条目 29 / 43](development/open-risks.md) |
 | 隔离 VM 验收第二批（VM-02，2026-11-08） | 开发机替代一次性隔离 VM 复用 VM-01 先例（用户授权）：确定性门禁 + `GAMEOPTIMIZER_ITEST=1` 门控检查 + 4 个批次脚本 + 8 组定向取证，23 条 VM 触发开放风险闭环 3 / 部分取证 13 / 未覆盖 7（逐条注明原因登记），全部写入收尾还原 | [VM-02 任务档案](development/review-tasks/2026-11-07/VM-02.md)、[开放风险登记表](development/open-risks.md) |
 | 覆盖率门禁机控（TEST-05，2026-11-07） | 覆盖率采集与 ratchet 由 `scripts/coverage.ps1` / `.github/workflows/coverage.yml` 机控：四组确定性测试的 cobertura 分层并集，强制层 Core / Worker 行覆盖只允许持平或上升（容差 0.1 百分点只吸收抖动），机器判据 `coverage-baseline.json`；Windows / App 先记录不强治 | [TEST-05 任务档案](development/review-tasks/2026-11-07/TEST-05.md)、[覆盖率基线](#覆盖率基线) |
+| 覆盖率 ratchet 分支双口径（CI-06，2026-11-20） | ratchet 扩展为行 + 分支双口径：强制层 Core / Worker 行（容差 0.1）与分支（容差 0.25，按实测抖动定值——同一提交树 Core 分支 1741↔1744 / 0.14 百分点，竞态用例走向所致，行覆盖无此现象）都只允许持平或上升；基线经 `-UpdateBaseline` 显式重录（Core 两口径均升、Worker 行升 / 分支按边界维持原下限 81.02），注入演练取证行与分支各一次下探均变红（退出码 1、消息区分口径与容差）；Windows 纳入评估结论 = 暂不（当前行 62.57% / 分支 60.11% 已低于 2026-11-07 记录值，纳入需显式下调基线，与任务边界冲突，待回升再评估；分支抖动实测为零）；App 维持仅记录（XAML 生成代码分母问题不变） | [CI-06 任务档案](development/review-tasks/2026-11-20/CI-06.md)、[覆盖率基线](#覆盖率基线) |
 | CI 安全静态分析与依赖自动化（CI-03，2026-11-07） | 新增 CodeQL（csharp、手动构建模式，告警进 Security 标签页、不作 PR 门禁）与 Dependabot（nuget 周更 minor / patch 分组 + github-actions，只提 PR、版本变更仍显式评审）；既有 `build-release.yml` / `coverage.yml` 零修改 | [CI-03 任务档案](development/review-tasks/2026-11-07/CI-03.md) |
 | 宽异常捕获审计（ERR-04，2026-11-07） | 全库 153 处 `catch (Exception)` 逐处分类（A 124 / B 26 / C 3）："never throw" 是刻意设计、不是机械缺陷；每处新增 catch 必须留痕（结构化失败 / 警告 / 日志 / 计数 / 用户提示之一），静默仅限有注释且无正确性影响的降级；C 类 3 处修复（吞错使上游警告 catch 成死代码、猜测注册表 kind 落盘） | [ERR-04 任务档案](development/review-tasks/2026-11-07/ERR-04.md)、[AGENTS.md 现行工程红线](../AGENTS.md) |
 | UI 冒烟入 CI（UI-03，2026-11-08） | 交互式冒烟扩展只读对话框路径 / 深色主题 / 说明文本不裁切探测点，经独立 `ui-smoke.yml`（手动 + 每周定时、交互式 runner）运行、不混入确定性门禁；非 100% DPI 以 `--expect-dpi-percent` 守卫顺延（开放风险条目 8） | [UI-03 任务档案](development/review-tasks/2026-11-07/UI-03.md)、[测试与 VM 验收](testing-and-vm-acceptance.md) |
