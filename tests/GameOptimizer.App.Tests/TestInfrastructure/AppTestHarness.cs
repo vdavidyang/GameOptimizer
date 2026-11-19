@@ -156,7 +156,7 @@ internal sealed class AppTestHarness
     public AutoOptimizeViewModel CreateAutoOptimizeViewModel() =>
         new(StatusService, SettingsService, AntiCheatSubscriptions, GameAffinitySubscriptions, GameExitSubscriptions,
             GameLaunchSubscriptions, PowerPlans, RuntimeOptimization, GameAffinity, OneClick, ScenarioProfiles,
-            Worker, Tracker, NullLogger<AutoOptimizeViewModel>.Instance);
+            Worker, SnapshotLibrary, Tracker, NullLogger<AutoOptimizeViewModel>.Instance);
 
     public GamePriorityViewModel CreateGamePriorityViewModel() =>
         new(StatusService, SettingsService, Priorities, Reconciler, Transfer, Discovery,

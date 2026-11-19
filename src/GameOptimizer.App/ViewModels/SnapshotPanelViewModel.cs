@@ -221,7 +221,7 @@ public partial class SnapshotPanelViewModel : ObservableObject
                     return;
                 }
 
-                ResultText = DescribeRestore(outcome.Restore, dryRun: true);
+                ResultText = ViewModelText.DescribeRestore(outcome.Restore, dryRun: true);
                 _pendingRestorePath = item.Path;
                 _pendingIncludeForeign = IncludeForeign;
                 CanConfirmRestore = true;
@@ -255,7 +255,7 @@ public partial class SnapshotPanelViewModel : ObservableObject
             }
 
             var result = outcome.Restore;
-            ResultText = DescribeRestore(result, dryRun: false);
+            ResultText = ViewModelText.DescribeRestore(result, dryRun: false);
             ClearPendingRestore();
             StatusMessage = result.Succeeded
                 ? $"恢复完成：执行 {result.ExecutedCount} 项，跳过 {result.SkippedCount} 项"
@@ -513,26 +513,4 @@ public partial class SnapshotPanelViewModel : ObservableObject
         StateVerificationStatus.LiveQueryFailed => "现网查询失败（无法核对）",
         _ => status.ToString(),
     };
-
-    private static string DescribeRestore(StateRestoreResult result, bool dryRun)
-    {
-        var text = new StringBuilder();
-        text.AppendLine(dryRun
-            ? $"恢复预览（dry-run，未写入系统）：计划 {result.PlannedCount} 项"
-            : $"恢复结果：执行 {result.ExecutedCount} 项，跳过 {result.SkippedCount} 项，失败 {result.FailedCount} 项");
-        foreach (var item in result.Items)
-        {
-            var status = item.Status switch
-            {
-                StateRestoreItemStatus.Planned => "计划",
-                StateRestoreItemStatus.Executed => "完成",
-                StateRestoreItemStatus.Skipped => "跳过",
-                StateRestoreItemStatus.Failed => "失败",
-                _ => item.Status.ToString(),
-            };
-            text.AppendLine($"[{status}] {item.Target}" + (string.IsNullOrEmpty(item.Detail) ? string.Empty : $"：{item.Detail}"));
-        }
-
-        return text.ToString().TrimEnd();
-    }
 }

@@ -243,6 +243,27 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+
+                    <!-- FEAT-20：恢复到一键前（消费 FEAT-14 基线快照）——与"撤销已应用步骤"并存，差异在文案中明示 -->
+                    <TextBlock Text="“撤销已应用步骤”只撤销本次一键真正创建的订阅 / 计划；“恢复到一键前状态”按基线快照把系统整体写回（含游戏配置），恢复目标以基线快照记录的内容为准。"
+                               FontSize="12" Opacity="0.75" TextWrapping="Wrap"
+                               Visibility="{x:Bind ToVisibility(ViewModel.BaselineRestoreAvailable), Mode=OneWay}" />
+                    <StackPanel Orientation="Horizontal" Spacing="12"
+                                Visibility="{x:Bind ToVisibility(ViewModel.BaselineRestoreAvailable), Mode=OneWay}">
+                        <Button Command="{x:Bind ViewModel.PreviewBaselineRestoreCommand}" Content="恢复到一键前状态"
+                                AutomationProperties.AutomationId="OneClickBaselineRestoreButton" />
+                        <Button Command="{x:Bind ViewModel.CancelBaselineRestoreCommand}" Content="取消预览"
+                                Visibility="{x:Bind ToVisibility(ViewModel.HasBaselineRestorePreview), Mode=OneWay}"
+                                AutomationProperties.AutomationId="OneClickBaselineCancelButton" />
+                        <Button Command="{x:Bind ViewModel.ConfirmBaselineRestoreCommand}" Content="确认恢复"
+                                Style="{ThemeResource AccentButtonStyle}"
+                                Visibility="{x:Bind ToVisibility(ViewModel.HasBaselineRestorePreview), Mode=OneWay}"
+                                AutomationProperties.AutomationId="OneClickBaselineConfirmButton" />
+                    </StackPanel>
+                    <TextBlock Text="{x:Bind ViewModel.BaselinePreviewText, Mode=OneWay}" FontSize="12" Opacity="0.85"
+                               TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                               Visibility="{x:Bind ToVisibility(ViewModel.HasBaselinePreviewText), Mode=OneWay}"
+                               AutomationProperties.AutomationId="OneClickBaselinePreviewText" />
                 </StackPanel>
             </Border>
         </StackPanel>

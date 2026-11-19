@@ -215,6 +215,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **"Restore to pre-one-click baseline" entry on the Auto-Optimize page
+  (engineering review FEAT-20)**: the one-click result panel gains a second,
+  full-state restore entry beside the existing "undo applied steps" (OC-01)
+  — it consumes the FEAT-14 baseline snapshot (`state-baseline-*.json`,
+  latest one) through the existing `StateSnapshotRestorer` paths only (IFEO
+  exact restore, WMI-01 transactional replace, PWR-01 power plan, SET-03
+  settings write unit). Core adds just two thin members on
+  `StateSnapshotLibraryService` (`FindBaselinePath`, `RestoreBaseline`) with
+  no third restore semantic. Two-stage confirmation mirrors the FEAT-12
+  snapshot card: the preview is a dry-run (itemized plan, zero system
+  writes), and the confirm is the only real write — a baseline path change
+  between preview and confirm invalidates the pending confirmation. A
+  missing or corrupt baseline is a structured failure with zero writes; the
+  entry's wording states the difference from "undo applied steps" (which
+  only reverts what this run actually created) and that the restore target
+  is whatever the baseline snapshot recorded. Existing OC-01 / FEAT-12 /
+  FEAT-14 matrices pass zero-modification (Core +4 / App +6 tests).
+
 - **Single-operation result envelope convention (engineering review
   MAINT-10)**: Core use cases return result envelopes rather than throwing,
   but 10+ shapes grew without a written rule for how warnings travel. The
