@@ -51,6 +51,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Four WMI subscriptions collapsed onto one descriptor implementation
+  (engineering review MAINT-06)**: the anti-cheat, game-affinity, game-exit
+  (FEAT-08) and game-launch (FEAT-13) subscription services exposed identical
+  Enable / Disable / Inspect / BuildQuery / BuildExpectedQuery / SelectTargets
+  shapes differing only in fixed names, query event kind, target predicate
+  (± FEAT-19 participation) and message text — and the four refreshers plus
+  ScenarioProfileService's four apply methods were line-for-line clones. All
+  variation points now live in a statically-registered `SubscriptionDescriptor`
+  per subscription, consumed by one generic
+  `DescriptorSubscriptionService` / `DescriptorSubscriptionRefresher`; the
+  four service/refresher pairs become thin façades and the four apply methods
+  one-liners over one shared toggle implementation. Public signatures and every
+  user-facing string are byte-identical — the untouched WMI-02 / FEAT-08 /
+  FEAT-13 / FEAT-19 / FEAT-14 / FEAT-11 contract matrices and App toggle cases
+  lock the equivalence, and a fake-subscription smoke suite (8 cases) proves a
+  fifth subscription needs only a descriptor registration plus a façade. No
+  runtime-dynamic registration, no config data, no FEAT-21 policy bits.
+
 - **games.json codec extracted from the settings store (engineering review
   MAINT-08)**: `JsonGameSettingsStore` was Core's only god-class candidate
   (856 lines at review time). The pure codec face — schemaVersion reading,
