@@ -11,7 +11,7 @@ namespace GameOptimizer.Windows.Tests;
 /// </summary>
 public sealed class PowerPlanInspectorTests
 {
-    private static readonly string GameGuid = KnownIdentifiers.GamePowerPlanGuid;
+    private const string GameGuid = KnownIdentifiers.GamePowerPlanGuid;
     private const string GameName = KnownIdentifiers.PowerPlanName;
     private const string ForeignGuid = "11111111-2222-3333-4444-555555555555";
     private const string BalancedGuid = "381b4222-f694-41f0-9685-ff5bb260df2e";

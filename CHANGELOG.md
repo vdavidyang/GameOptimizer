@@ -19,6 +19,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   passing and root-level setup artifacts that would force a rewrite of the local
   script; `build-release.yml` now documents the sync responsibility explicitly.
 
+- **First analyzer rule batch enabled (engineering review CI-07)**: 27 curated
+  CA18xx performance/correctness rules are elevated to warnings in
+  `.editorconfig` and therefore flow into the CI `-warnaserror` gate —
+  analyzer diagnostics are now machine-enforced, not only compiler warnings.
+  Batch 1 contains only rules whose fix is behavior-equivalent in every
+  context (const-ification, `Array.Empty`, property-instead-of-LINQ-count,
+  char overloads, `TryGetValue`, …); non-equivalent fixes (CA1822 conflicts
+  with the x:Bind instance-method red line, CA1848 logger restructuring,
+  CA1851/1852/1859, CA1862 culture semantics) are deliberately left for
+  later batches. The stray `java` file-extension entry in `.editorconfig`
+  was removed. No warning-suppression allow-list entries exist.
+
 ### Added
 
 - **Per-game policy inheritance and override (engineering review FEAT-19)**:

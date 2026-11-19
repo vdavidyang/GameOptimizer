@@ -8,7 +8,7 @@ indent_style = space
 indent_size = 4
 trim_trailing_whitespace = true
 
-[*.{csproj,props,targets,json,yml,yaml,md,js,java}]
+[*.{csproj,props,targets,json,yml,yaml,md,js}]
 indent_size = 2
 
 [*.cs]
@@ -16,3 +16,38 @@ dotnet_sort_system_directives_first = true
 csharp_style_namespace_declarations = file_scoped:warning
 csharp_style_var_when_type_is_apparent = true:suggestion
 dotnet_style_require_accessibility_modifiers = always:warning
+
+# CI-07 分析器规则逐批硬化（批次 1，2026-11-20）：CA18xx 性能与正确性族的低噪声、
+# 等价修复子集。启用的规则必须先清零存量告警再进机控（CI -warnaserror 把警告折算为
+# 错误）；后续批次在上一批清零后追加——刻意不整体启用类别（Performance 全开会把
+# CA1822 / CA1848 / CA1851 等高噪声规则一并拉入，促成豁免白名单，违反 CI-01 定案）。
+# 批次 1 选取口径：修复方式在所有语境下行为等价（常量化 / Array.Empty / 属性替代
+# LINQ 计数 / char 重载 / TryGetValue 等），不触碰 x:Bind 实例方法红线（不含 CA1822），
+# 不要求改文化语义（不含 CA1862，其修复需逐点核对比较语义）。
+dotnet_diagnostic.CA1802.severity = warning  # Use literals where appropriate
+dotnet_diagnostic.CA1805.severity = warning  # Do not initialize unnecessarily
+dotnet_diagnostic.CA1820.severity = warning  # Test for empty strings using string length
+dotnet_diagnostic.CA1821.severity = warning  # Remove empty finalizers
+dotnet_diagnostic.CA1825.severity = warning  # Avoid zero-length array allocations
+dotnet_diagnostic.CA1826.severity = warning  # Do not use Enumerable method on indexable collection
+dotnet_diagnostic.CA1827.severity = warning  # Do not use Count/LongCount when Any can be used
+dotnet_diagnostic.CA1828.severity = warning  # Do not use CountAsync/LongCountAsync when AnyAsync can be used
+dotnet_diagnostic.CA1829.severity = warning  # Use Length/Count property instead of Count()
+dotnet_diagnostic.CA1830.severity = warning  # Prefer strongly-typed StringBuilder.Append/Insert
+dotnet_diagnostic.CA1834.severity = warning  # Use StringBuilder.Append(char, int) for repeated units
+dotnet_diagnostic.CA1836.severity = warning  # Prefer IsEmpty over Count when available
+dotnet_diagnostic.CA1837.severity = warning  # Use Environment.ProcessId instead of Process.GetCurrentProcess().Id
+dotnet_diagnostic.CA1841.severity = warning  # Prefer Dictionary.Contains methods
+dotnet_diagnostic.CA1842.severity = warning  # Do not use WhenAll with a single task
+dotnet_diagnostic.CA1843.severity = warning  # Do not use WaitAll with a single task
+dotnet_diagnostic.CA1845.severity = warning  # Use span-based string.Concat
+dotnet_diagnostic.CA1847.severity = warning  # Use string.Contains(char) for single-char needles
+dotnet_diagnostic.CA1850.severity = warning  # Prefer static HashData method over ComputeHash
+dotnet_diagnostic.CA1853.severity = warning  # Use Dictionary.ContainsKey(key) instead of TryGetValue discard
+dotnet_diagnostic.CA1854.severity = warning  # Prefer TryGetValue over indexer read
+dotnet_diagnostic.CA1858.severity = warning  # Use StartsWith instead of Substring
+dotnet_diagnostic.CA1860.severity = warning  # Prefer comparing Length/Count to 0 rather than Any
+dotnet_diagnostic.CA1864.severity = warning  # Prefer string.Remove over Replace(empty)
+dotnet_diagnostic.CA1865.severity = warning  # Use string/char overload of StartsWith (Ordinal)
+dotnet_diagnostic.CA1866.severity = warning  # Use string/char overload of EndsWith (Ordinal)
+dotnet_diagnostic.CA1868.severity = warning  # Use Contains for set lookups
