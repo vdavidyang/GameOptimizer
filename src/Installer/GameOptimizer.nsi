@@ -420,7 +420,9 @@ Section "Uninstall"
   SendMessage ${MY_HWND_BROADCAST} ${MY_WM_WININICHANGE} 0 "STR:Environment" /TIMEOUT=5000
 
   ; 用户数据（%ProgramData%\GameOptimizer 的配置与日志）默认保留；由用户选择是否删除。
-  MessageBox MB_YESNO|MB_DEFBUTTON2 "是否同时删除用户配置与日志？$\r$\n$\r$\n$DataDir\GameOptimizer$\r$\n$\r$\n选「否」保留数据（推荐：重装时可沿用游戏列表配置）。" IDYES deleteData
+  ; /SD IDNO 固化静默语义（VM-03）：静默卸载（/S）取「否」保留数据，与交互默认按钮（MB_DEFBUTTON2）
+  ; 及推荐文案一致；交互模式不受 /SD 影响，删除仍需用户显式选「是」（batch6g 场景复核）。
+  MessageBox MB_YESNO|MB_DEFBUTTON2 "是否同时删除用户配置与日志？$\r$\n$\r$\n$DataDir\GameOptimizer$\r$\n$\r$\n选「否」保留数据（推荐：重装时可沿用游戏列表配置）。" /SD IDNO IDYES deleteData
   Goto afterData
 deleteData:
   RMDir /r "$DataDir\GameOptimizer"

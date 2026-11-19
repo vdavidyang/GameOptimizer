@@ -178,6 +178,7 @@ App 启动时，程序在窗口显示前导入旧用户设置（仅当机器级�
 - **清理失败不删 Worker**：`Worker.exe uninstall` 退出码非 0 时，安装器**保留全部程序文件（含 Worker）、卸载注册表项与快捷方式**，给出日志路径、常见原因与重跑说明后以退出码 `1` 中止。理由：删掉 Worker 会让残留订阅的回调永久断链，用户失去自动优化且没有修复入口（App 已不在）。清理步骤幂等，修好原因后重跑卸载即可；确认要放弃残留订阅的修复能力时才用 `Uninstall.exe /FORCE`（此时如实说明后果）。静默模式不弹窗，只留日志与退出码。
 - **注册表视图统一为 64 位**：`InstallDir` 与卸载项写在 `HKLM\SOFTWARE\GameOptimizer` / `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer` 的 64 位视图，与 App / Worker 写的 `PerfOptionsBackup` / `PowerPlan` / `UpdateCheck` / `AffinityPolicy` 同一处（`UpdateCheck` 仅存"启动时自动检查更新"开关，默认关；`AffinityPolicy` 仅存混合架构亲和性策略选择（FEAT-15），默认现行规则——两者都是本工具机器级偏好，不参与系统调度写入，随卸载的整键删除一并清理）。覆盖升级仍兼容旧版 32 位安装器：`.onInit` 先读 64 位视图、再读 `WOW6432Node`，安装成功后按精确名清理旧键（`DeleteRegValue` + `DeleteRegKey /ifempty`），卸载时两个视图各清一次，因此 32 / 64 位都不会留下空壳（开放风险 5 由此关闭）。
 - **不依赖 PowerShell**：安装器只用系统自带命令（`icacls` / `tasklist` / `findstr` / `taskkill`）与 Worker 的退出码，WMI 相关判断全部留在 Worker 侧。
+- **用户数据保留语义（VM-03 显式化）**：卸载末尾的"是否同时删除用户配置与日志"对话框交互模式默认「否」（`MB_DEFBUTTON2`，文案推荐保留以便重装沿用游戏列表），删除必须由用户显式选「是」；`/SD IDNO` 把**静默卸载（`/S`）**的取值显式固定为「否」——静默路径永远保留用户数据（`%ProgramData%\GameOptimizer` 的配置与日志），与交互默认一致，且不再依赖按钮顺序这一隐式事实。`/FORCE` 只作用于"清理失败仍要删除程序文件"（见上条），不改变用户数据对话框的取值。
 
 ## Cross 缓存清理
 
