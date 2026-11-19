@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.IO;
 
 namespace GameOptimizer.Core.Settings;
 
@@ -127,39 +128,12 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
     }
 
     /// <summary>
-    /// 读取文件并做有限重试：杀软扫描、并发原子替换、临时锁都可能让一次读取瞬时失败，
-    /// 重试能跨过这些窗口而不必把结果降级成"不可用"。文件在重试期间消失由调用方按缺失处理。
+    /// 读取文件并做有限重试（MAINT-07：共享实现见 <see cref="RetryableFile.ReadTextWithRetry"/>）：
+    /// 杀软扫描、并发原子替换、临时锁都可能让一次读取瞬时失败，重试能跨过这些窗口而不必把结果
+    /// 降级成"不可用"。文件在重试期间消失由调用方按缺失处理。
     /// </summary>
-    private (string? Text, string? Error) ReadWithRetry()
-    {
-        string? lastError = null;
-        for (var attempt = 1; attempt <= ReadAttempts; attempt++)
-        {
-            try
-            {
-                return (File.ReadAllText(_filePath), null);
-            }
-            catch (Exception ex) when (IsRetryable(ex))
-            {
-                lastError = ex.Message;
-                if (attempt < ReadAttempts && _readRetryDelay > TimeSpan.Zero)
-                {
-                    Thread.Sleep(_readRetryDelay);
-                }
-            }
-            catch (Exception ex)
-            {
-                lastError = ex.Message;
-                break;
-            }
-        }
-
-        return (null, lastError);
-    }
-
-    /// <summary>可重试的读取异常：共享冲突 / 文件系统抖动 / 瞬时权限（其余异常直接定性为读取失败）。</summary>
-    private static bool IsRetryable(Exception ex) =>
-        ex is IOException or UnauthorizedAccessException or System.Security.SecurityException;
+    private (string? Text, string? Error) ReadWithRetry() =>
+        RetryableFile.ReadTextWithRetry(_filePath, ReadAttempts, _readRetryDelay);
 
     /// <summary>
     /// 根对象格式解析：schemaVersion 兼容性警告 + games / antiCheat 两段逐条映射（无效条目跳过并警告），
@@ -363,51 +337,17 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         }
         finally
         {
-            DeleteOwnTempFile(tempPath);
+            RetryableFile.DeleteOwnTempFile(tempPath);
         }
     }
 
     /// <summary>
-    /// 原子替换：只对共享 / 锁定冲突做有界重试（读者以 FileShare.Read 打开目标时替换会被拒，瞬时窗口通常
-    /// 在一次重试内结束）；磁盘满、权限拒绝等确定性失败立即向上抛出，不反复等待。
+    /// 原子替换：只对共享 / 锁定冲突做有界重试（MAINT-07：共享实现见
+    /// <see cref="RetryableFile.MoveWithRetry"/>；读者以 FileShare.Read 打开目标时替换会被拒，
+    /// 瞬时窗口通常在一次重试内结束）；磁盘满、权限拒绝等确定性失败立即向上抛出，不反复等待。
     /// </summary>
-    private void ReplaceWithRetry(string tempPath)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                File.Move(tempPath, _filePath, overwrite: true);
-                return;
-            }
-            catch (IOException ex) when (IsSharingConflict(ex) && attempt < ReplaceAttempts)
-            {
-                if (_writeRetryDelay > TimeSpan.Zero)
-                {
-                    Thread.Sleep(_writeRetryDelay);
-                }
-            }
-        }
-    }
-
-    /// <summary>共享冲突（ERROR_SHARING_VIOLATION = 32）/ 锁定冲突（ERROR_LOCK_VIOLATION = 33）。</summary>
-    private static bool IsSharingConflict(IOException ex) => (ex.HResult & 0xFFFF) is 32 or 33;
-
-    /// <summary>清理本次写入自己的临时文件；清理失败只留下一个唯一命名文件，不改变本次写入的结局。</summary>
-    private static void DeleteOwnTempFile(string tempPath)
-    {
-        try
-        {
-            if (File.Exists(tempPath))
-            {
-                File.Delete(tempPath);
-            }
-        }
-        catch (Exception)
-        {
-            // 唯一命名（进程 ID + GUID）不会阻塞下一次写入；清理失败不覆盖主流程结果。
-        }
-    }
+    private void ReplaceWithRetry(string tempPath) =>
+        RetryableFile.MoveWithRetry(tempPath, _filePath, ReplaceAttempts, _writeRetryDelay);
 
     /// <summary>旧数组格式的迁移路径：解析 → 无有效条目回退默认；否则备份原文件并原子写入新根对象格式（写入失败仅警告，本次内存生效）。</summary>
     private SettingsLoadResult LoadLegacyArray(JsonElement root)

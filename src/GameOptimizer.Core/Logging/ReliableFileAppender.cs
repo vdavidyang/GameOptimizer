@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
+using GameOptimizer.Core.IO;
 
 namespace GameOptimizer.Core.Logging;
 
@@ -172,7 +173,7 @@ public sealed class ReliableFileAppender
             }
 
             lastError = error;
-            if (!IsSharingViolation(error) || attempt == _appendAttempts)
+            if (!RetryableFile.IsSharingConflict(error) || attempt == _appendAttempts)
             {
                 break;
             }
@@ -220,7 +221,7 @@ public sealed class ReliableFileAppender
             {
                 return (new FileStream(_filePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None), null);
             }
-            catch (Exception ex) when (IsSharingViolation(ex))
+            catch (Exception ex) when (RetryableFile.IsSharingConflict(ex))
             {
                 var remaining = budget - elapsed.Elapsed;
                 if (remaining <= TimeSpan.Zero || _appendRetryDelay <= TimeSpan.Zero)
@@ -305,10 +306,4 @@ public sealed class ReliableFileAppender
         Interlocked.Exchange(ref _lastFailureAtUtcTicks, DateTimeOffset.UtcNow.Ticks);
     }
 
-    /// <summary>
-    /// 只有共享冲突（ERROR_SHARING_VIOLATION 32 / ERROR_LOCK_VIOLATION 33）才值得重试：
-    /// 那是"另一个进程正在写"，等一会儿就轮到我们；其余失败（路径不可写、磁盘满）重试也无用。
-    /// </summary>
-    private static bool IsSharingViolation(Exception error) =>
-        error is IOException && (error.HResult & 0xFFFF) is 32 or 33;
 }

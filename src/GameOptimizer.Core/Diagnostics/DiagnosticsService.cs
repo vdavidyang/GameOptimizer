@@ -1,4 +1,3 @@
-using System.Reflection;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Optimization;
@@ -73,7 +72,7 @@ public sealed class DiagnosticsService : IDiagnosticsService
 
         return new()
         {
-            Version = ResolveVersion(),
+            Version = ProductVersion.Resolve(),
             GeneratedAt = DateTimeOffset.Now,
             UserName = Environment.UserName,
             IsElevated = Environment.IsPrivilegedProcess,
@@ -115,12 +114,6 @@ public sealed class DiagnosticsService : IDiagnosticsService
         load is { CanApplyToSystem: true } && targets is not null
             ? buildExpectedQuery(targets)
             : null;
-
-    /// <summary>入口程序集版本（Worker / App 各自的版本），无法解析时回退 Core 程序集版本。</summary>
-    private static string ResolveVersion() =>
-        Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3)
-        ?? typeof(DiagnosticsService).Assembly.GetName().Version?.ToString(3)
-        ?? "0.0.0";
 
     private DiagnosticsSection<SystemCapabilities> InspectSystem()
     {

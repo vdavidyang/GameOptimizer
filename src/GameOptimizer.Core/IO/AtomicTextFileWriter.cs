@@ -16,7 +16,8 @@ namespace GameOptimizer.Core.IO;
 /// </list>
 /// 编码由调用方传入（两个调用方都是 UTF-8 无 BOM）。异常原样上抛，由调用方折算为用户提示；
 /// "取消操作不进入本单元"的既有语义由调用方保证。不与 <c>games.json</c> 的 SET-03 配置写入工作单元
-/// 共享代码路径（那是机器级配置的锁 + 备份语义），也不与任何系统状态锁嵌套。
+/// 共享代码路径（那是机器级配置的锁 + 备份语义），也不与任何系统状态锁嵌套；仅重试 / 清理原语
+/// （<see cref="RetryableFile"/>）与各文件写入者共用一份实现（MAINT-07）。
 /// </summary>
 public sealed class AtomicTextFileWriter
 {
@@ -51,50 +52,12 @@ public sealed class AtomicTextFileWriter
                 writer.Write(content);
             }
 
-            ReplaceWithRetry(tempPath, targetPath);
+            RetryableFile.MoveWithRetry(tempPath, targetPath, ReplaceAttempts, _replaceRetryDelay);
         }
         finally
         {
-            DeleteOwnTempFile(tempPath);
+            RetryableFile.DeleteOwnTempFile(tempPath);
         }
     }
 
-    /// <summary>原子替换：只对共享 / 锁定冲突做有界重试（目标正被读者打开时替换会被拒，瞬时窗口通常一次重试内结束）。</summary>
-    private void ReplaceWithRetry(string tempPath, string targetPath)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                File.Move(tempPath, targetPath, overwrite: true);
-                return;
-            }
-            catch (IOException ex) when (IsSharingConflict(ex) && attempt < ReplaceAttempts)
-            {
-                if (_replaceRetryDelay > TimeSpan.Zero)
-                {
-                    Thread.Sleep(_replaceRetryDelay);
-                }
-            }
-        }
-    }
-
-    /// <summary>共享冲突（ERROR_SHARING_VIOLATION = 32）/ 锁定冲突（ERROR_LOCK_VIOLATION = 33）。</summary>
-    private static bool IsSharingConflict(IOException ex) => (ex.HResult & 0xFFFF) is 32 or 33;
-
-    /// <summary>清理本次写入自己的临时文件；清理失败只留下一个唯一命名文件，不掩盖主流程结果。</summary>
-    private static void DeleteOwnTempFile(string tempPath)
-    {
-        try
-        {
-            if (File.Exists(tempPath))
-            {
-                File.Delete(tempPath);
-            }
-        }
-        catch (Exception)
-        {
-            // 唯一命名（进程 ID + GUID）不会阻塞下一次写入；清理失败不改变本次写入的结局。
-        }
-    }
 }

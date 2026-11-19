@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Settings;
 
 namespace GameOptimizer.Core.Profiles;
@@ -117,24 +118,8 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
         }
         finally
         {
-            DeleteOwnTempFile(tempPath);
-        }
-    }
-
-    /// <summary>清理本次写入自己的临时文件；唯一命名不会阻塞下一次写入，清理失败不改变本次写入的结局。</summary>
-    private static void DeleteOwnTempFile(string tempPath)
-    {
-        try
-        {
-            if (File.Exists(tempPath))
-            {
-                File.Delete(tempPath);
-            }
-        }
-        catch (Exception)
-        {
-            // 唯一命名（进程 ID + GUID）下残留不阻塞后续写入；该降级无正确性影响（与
-            // AtomicTextFileWriter.DeleteOwnTempFile 同语义，MAINT-07 收敛后共用一份实现）。
+            // 清理本次写入自己的临时文件（SET-04 / MAINT-07：共享实现，唯一命名不阻塞下一次写入）。
+            RetryableFile.DeleteOwnTempFile(tempPath);
         }
     }
 
@@ -384,36 +369,10 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
         }
     }
 
-    /// <summary>读取文件并做有限重试；文件在重试期间消失由调用方按缺失处理。</summary>
-    private (string? Text, string? Error) ReadWithRetry()
-    {
-        string? lastError = null;
-        for (var attempt = 1; attempt <= ReadAttempts; attempt++)
-        {
-            try
-            {
-                return (File.ReadAllText(_filePath), null);
-            }
-            catch (Exception ex) when (IsRetryable(ex))
-            {
-                lastError = ex.Message;
-                if (attempt < ReadAttempts && _readRetryDelay > TimeSpan.Zero)
-                {
-                    Thread.Sleep(_readRetryDelay);
-                }
-            }
-            catch (Exception ex)
-            {
-                lastError = ex.Message;
-                break;
-            }
-        }
-
-        return (null, lastError);
-    }
-
-    private static bool IsRetryable(Exception ex) =>
-        ex is IOException or UnauthorizedAccessException or System.Security.SecurityException;
+    /// <summary>读取文件并做有限重试（MAINT-07：共享实现见 <see cref="RetryableFile.ReadTextWithRetry"/>）；
+    /// 文件在重试期间消失由调用方按缺失处理。</summary>
+    private (string? Text, string? Error) ReadWithRetry() =>
+        RetryableFile.ReadTextWithRetry(_filePath, ReadAttempts, _readRetryDelay);
 
     private static ScenarioProfileLoadResult Missing() => new()
     {
