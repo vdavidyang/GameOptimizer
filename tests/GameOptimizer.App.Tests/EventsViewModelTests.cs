@@ -323,4 +323,88 @@ public sealed class EventsViewModelTests
         // 边界：只读展示 —— 面板没有任何写事件记录（即写系统状态）的入口。
         Assert.Equal(0, events.AppendCalls);
     }
+
+    // ---- FEAT-22 优化效果摘要卡：与既有会话卡片同源（同一批已读尾部），统计行只含计数与命令名 ----
+
+    /// <summary>统计窗口以"现在"为基准，用相对时刻构造事件（Entry 的固定 Base 已落在 30 天窗口外）。</summary>
+    private static OptimizationEvent RecentEntry(
+        string operation,
+        string target,
+        int processId,
+        OperationStatus status,
+        TimeSpan beforeNow) =>
+        new(DateTimeOffset.Now - beforeNow, operation, target, processId, status);
+
+    [Fact]
+    public async Task Refresh_StatsCardSummarizesWindowsAndLastSession_WithoutTargetsOrPids()
+    {
+        var harness = new AppTestHarness();
+        var events = new FakeOptimizationEventLog();
+        // 记录顺序（旧→新）：一条 20 天前的退出还原 + 近 7 天的四条（30 秒内同属一次会话）。
+        events.Events.AddRange(
+        [
+            RecentEntry("restore-power-plan", string.Empty, 0, OperationStatus.Succeeded, TimeSpan.FromDays(20)),
+            RecentEntry("optimize-anticheat", "SGuard", 4242, OperationStatus.Succeeded, TimeSpan.FromSeconds(30)),
+            RecentEntry("optimize-anticheat", "反作弊", 0, OperationStatus.EnumerationFailed, TimeSpan.FromSeconds(20)),
+            RecentEntry("optimize-game-affinity", "英雄联盟", 0, OperationStatus.Skipped, TimeSpan.FromSeconds(10)),
+            RecentEntry("optimize-anticheat", "SGuard", 0, OperationStatus.Succeeded, TimeSpan.Zero),
+        ]);
+        var vm = harness.CreateEventsViewModel(events, new FakeGameDataLocations());
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.True(vm.HasStats);
+        Assert.Equal(4, vm.StatsLines.Count);
+        // 近 7 天：枚举失败计入失败（ERR-02），命令按首次出现顺序分列，命令名用本页既有映射。
+        Assert.Equal("近 7 天：事件 4 · 成功 2 · 跳过 1 · 失败 1（反作弊优化 3（成功 2 · 失败 1） · 游戏相关性 1（跳过 1））", vm.StatsLines[0]);
+        Assert.Equal("近 30 天：事件 5 · 成功 3 · 跳过 1 · 失败 1（游戏退出还原 1（成功 1） · 反作弊优化 3（成功 2 · 失败 1） · 游戏相关性 1（跳过 1））", vm.StatsLines[1]);
+        // 最近一次会话是近 7 天的四条（20 天前那条是更早的独立会话）；只有计数，不列目标。
+        Assert.Matches("^最近一次会话：.+ · 事件 4 条 · 成功 2 · 跳过 1 · 失败 1$", vm.StatsLines[2]);
+        Assert.Contains("统计口径：基于最近 5 条事件（读取上限 200 条）", vm.StatsLines[3]);
+        // 隐私口径：统计卡不含 PID 与目标名明细（保留在会话卡片层）。
+        Assert.DoesNotContain(vm.StatsLines, line => line.Contains("4242") || line.Contains("SGuard") || line.Contains("英雄联盟"));
+        // 会话卡片层照旧携带明细（"数字与既有会话卡片同源"的另一面）。
+        Assert.Contains(vm.Sessions.Select(card => card.Summary), summary => summary.Contains("SGuard"));
+    }
+
+    [Fact]
+    public async Task Refresh_EmptyRecord_ShowsStatsEmptyState()
+    {
+        var harness = new AppTestHarness();
+        // 文件缺失与空文件按"尚无事件记录"折算（IOptimizationEventLog 契约），统计卡如实呈现空态。
+        var vm = harness.CreateEventsViewModel(new FakeOptimizationEventLog(), new FakeGameDataLocations());
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.True(vm.HasStats);
+        Assert.Equal(["尚无事件记录：近 7 天 / 30 天暂无统计数据"], vm.StatsLines);
+    }
+
+    [Fact]
+    public async Task Refresh_ReadFailure_StatsCardStaysHidden()
+    {
+        var harness = new AppTestHarness();
+        // "读不到"不能折算成"没有事件"（ERR-01 同口径）：读取失败时统计卡不出现。
+        var events = new FakeOptimizationEventLog { FailWith = new UnauthorizedAccessException("拒绝访问") };
+        var vm = harness.CreateEventsViewModel(events, new FakeGameDataLocations());
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.False(vm.HasStats);
+        Assert.Empty(vm.StatsLines);
+        Assert.Equal("读取优化事件失败：拒绝访问", vm.LastMessage);
+    }
+
+    [Fact]
+    public async Task MaskToggle_BeforeFirstRefresh_StatsCardStaysHidden()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateEventsViewModel(new FakeOptimizationEventLog(), new FakeGameDataLocations());
+
+        // 切脱敏触发重画，但尚未成功读取过 —— 统计卡不因重画而凭空出现。
+        vm.MaskSensitiveInfo = true;
+
+        Assert.False(vm.HasStats);
+        Assert.Empty(vm.StatsLines);
+    }
 }

@@ -44,6 +44,7 @@
 - 该文件属"配置与日志"目录内容，卸载时随 `%ProgramData%\GameOptimizer` 整体保留或删除（安装器询问用户，默认保留），`UninstallCleanupService` 不逐文件处理。
 - 格式由 `GameOptimizer.Core.Events.JsonOptimizationEventLog` 拥有（与 `JsonGameSettingsStore` 同一形态：Core 掌握格式与文件读写，路径来自 `IGameDataLocations`）。字段名是机器级数据契约，改名即改格式。
 - **读侧会话分组不改文件（FEAT-09）**：`OptimizationEventSessions` 只对调用方传入的已读尾部事件做纯函数分组，规则版本为 `GroupingRulesVersion = 1`，空闲窗口 120 秒。规则是"时间窗切段 + 会话内目标聚类"：相邻事件间隔超过窗口即新会话，会话内按目标首次出现顺序聚类；回调整体行（目标为空）归入它落入的会话。分组不解析消息文本、不推断"游戏结束"、不回填历史，界面如实标注"约"与规则版本。文件格式与写入路径零变化。
+- **读侧时间窗统计不改文件（FEAT-22）**：`OptimizationEventStatistics.Summarize` 对同一批已读尾部事件做纯函数聚合（近 7 / 30 天按回调命令分列的结局计数 + 复用 FEAT-09 分组取"最近一次会话"），失败计数沿用 `IsFailure` 口径（ERR-02）。统计只覆盖传入尾部（不回填历史），窗口边界含端点；呈现层（优化效果摘要卡）只含计数与命令名，PID 与目标明细保留在会话卡片层。文件格式与写入路径零变化、不新增文件或字段。
 
 ## 当前 `games.json` 格式
 
