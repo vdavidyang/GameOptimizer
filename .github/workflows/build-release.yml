@@ -6,6 +6,17 @@ name: Build Release
 # 三段数字版本；非法输入在构建前失败），随后以同一 -p:Version 传给构建与发布，
 # 使程序集版本、文件版本与安装器版本同源；打包后经 verify-release-version.ps1
 # 断言 App / Worker / 安装器 / Worker --version 全部一致。
+#
+# CI-05（发布链单源化评估结论，2026-11-20）：本工作流的构建 / 测试 / 发布 / 打包 / 校验
+# 命令序列与本地 scripts/build-winui.ps1 同构，评估后刻意维持两处独立维护、不改为 CI
+# 调用本地脚本——CI 需要本地脚本没有的能力（逐项目 trx 命名与失败时上传、-warnaserror
+# 机控、版本经步骤输出在步骤间传递、Setup.exe 留在工作区根目录供上传），承载这些分叉
+# 需要把 build-winui.ps1 参数化到只剩"调用方式不同"的程度，属半途而废的抽象。
+# **同步责任**：修改任何一侧的构建 / 测试 / 发布 / 打包 / 校验序列时，必须同步检查另一侧
+# （build-winui.ps1 的 [1/5]~[5/5] 步骤与本工作流的对应步骤）。覆盖率流水线不在此约束内：
+# coverage.yml 已委托 scripts/coverage.ps1 单源执行。action 版本已统一（checkout@v7 /
+# setup-dotnet@v6 / cache@v6，与 quality.yml / codeql.yml 同代），后续升级由 Dependabot
+# 周更收敛。
 on:
   push:
     tags:
@@ -27,7 +38,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # REL-01：单一版本入口。tag push 取 tag 名，手动触发取显式输入；
       # 只接受 vX.Y.Z 三段数字版本，不合法时此步骤失败（构建尚未开始）。
@@ -39,14 +50,14 @@ jobs:
           ./scripts/resolve-release-version.ps1 -Candidate "$candidate" -RequireExplicit
 
       - name: 安装 .NET SDK（global.json 固定版本）
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
       # NuGet 包缓存：键含 SDK 钉版与应用包版本的哈希；还原失败或缓存损坏时
       # NuGet 会退化为全量还原，正确性不受影响（CI-02）。
       - name: 缓存 NuGet 包（~/.nuget/packages）
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', 'Directory.Packages.props') }}

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **CI action versions unified (engineering review CI-05)**: `build-release.yml`,
+  `coverage.yml` and `ui-smoke.yml` moved to `checkout@v7` / `setup-dotnet@v6` /
+  `cache@v6`, the same generation `quality.yml` / `codeql.yml` already use —
+  the two-generation drift inside one repository is gone. `upload-artifact@v4`
+  stays (it is the only version used anywhere, no drift). The release-chain
+  command sequence stays maintained side by side with `build-winui.ps1` by
+  decision: CI needs per-project trx naming, warn-as-error, step-output version
+  passing and root-level setup artifacts that would force a rewrite of the local
+  script; `build-release.yml` now documents the sync responsibility explicitly.
+
 ### Added
 
 - **Per-game policy inheritance and override (engineering review FEAT-19)**:
