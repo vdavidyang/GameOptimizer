@@ -128,6 +128,11 @@ public sealed class XamlAccessibilityContractTests
         "EventsNotificationToggle",
         "EventsNotificationBar",
         "EventsNotificationBarButton",
+        // FEAT-26：日志页级别 / 关键字过滤与复制筛选结果。
+        "LogLevelSelector",
+        "LogKeywordBox",
+        "LogCopyFilteredButton",
+        "LogFilterSummary",
     };
 
     private static readonly Lazy<IReadOnlyList<XamlFile>> XamlFiles = new(LoadXamlFiles);

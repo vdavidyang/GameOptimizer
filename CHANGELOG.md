@@ -215,6 +215,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Log-page level and keyword filtering (engineering review FEAT-26)**: the
+  log page gains a minimum-level selector (all levels / [INFO] and above /
+  [WARN] and above / [ERROR] and above), a case-insensitive whole-line
+  keyword filter and a "copy filtered results" button. Filtering is a pure
+  client-side redraw over the already-read tail (Core pure function
+  `LogLineFilter`; the level tag is parsed from the line header's second
+  bracket segment per the unified file-logger line format, and continuation
+  lines such as exception stacks belong to their header block so a level
+  filter never cuts an ERROR line's stack off). Switching filters never
+  re-reads the file and never touches the log format, rotation or read path;
+  the filter state line reports "showing N / M lines" with the active
+  conditions honestly. The sentinel lines for a missing or empty file bypass
+  the filter and stay visible. Copy feedback uses the same presentation-layer
+  clipboard pattern as the tools page. Core +11 / App +4 tests.
+
 - **Optimization-event session notifications (engineering review FEAT-25)**:
   an opt-in toggle (default off, machine-level
   `HKLM\SOFTWARE\GameOptimizer\EventNotification`, reads degrade to off =

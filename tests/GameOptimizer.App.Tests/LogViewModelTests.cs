@@ -80,6 +80,100 @@ public sealed class LogViewModelTests : IDisposable
         Assert.False(vm.IsBusy);
         Assert.False(harness.Tracker.IsBusy);
         Assert.True(vm.LoadSelectedCommand.CanExecute(null));
+
+        // FEAT-26：读取失败清空已读尾部，筛选状态行归零（不把失败文本伪装成筛选结果）。
+        vm.KeywordFilter = "任意";
+        Assert.Equal(string.Empty, vm.FilterSummaryText);
+    }
+
+    // ---- FEAT-26 级别 / 关键字过滤：纯客户端重画（不重读文件），哨兵单行不过滤 ----
+
+    /// <summary>混合级别的行尾（WARN 块带异常堆栈延续行）：级别阈值重画即时完成（无 IO、无忙碌）。</summary>
+    [Fact]
+    public async Task LevelFilter_RedrawsImmediatelyFromTheLoadedTail_KeepingKeptBlocksStacks()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateLogViewModel(_locations);
+        Directory.CreateDirectory(_locations.LogsDirectory);
+        var info = "[2026-11-20 14:30:00.000] [INFO] [GameOptimizer.Test] 常规";
+        var warn = "[2026-11-20 14:30:01.000] [WARN] [GameOptimizer.Test] 轮转失败";
+        var stack = "   at GameOptimizer.Core.Logging.FileLogger.Write()";
+        var error = "[2026-11-20 14:30:02.000] [ERROR] [GameOptimizer.Test] 写入失败";
+        File.WriteAllLines(_locations.GuiLogPath, [info, warn, stack, error]);
+
+        vm.SelectedLogIndex = 0;
+        await TestWait.UntilAsync(() => !vm.IsBusy && vm.LogContent.Contains("常规", StringComparison.Ordinal), "GUI 日志尾部");
+
+        vm.SelectedLevelIndex = 2; // [WARN] 及以上
+
+        // 过滤是已读尾部上的纯重画：无 await、无忙碌、内容已变。
+        Assert.False(vm.IsBusy);
+        Assert.False(harness.Tracker.IsBusy);
+        Assert.Equal($"{warn}{Environment.NewLine}{stack}{Environment.NewLine}{error}", vm.LogContent);
+        Assert.Contains("已显示 3 / 4 行（[WARN] 及以上）", vm.FilterSummaryText, StringComparison.Ordinal);
+        Assert.DoesNotContain(info, vm.LogContent, StringComparison.Ordinal);
+    }
+
+    /// <summary>关键字过滤：大小写不敏感的整行匹配；组合条件需要同时满足。</summary>
+    [Fact]
+    public async Task KeywordFilter_CaseInsensitive_WithSummaryShowingBothConditions()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateLogViewModel(_locations);
+        Directory.CreateDirectory(_locations.LogsDirectory);
+        var first = "[2026-11-20 14:30:00.000] [INFO] [GameOptimizer.Test] 订阅核对完成";
+        var second = "[2026-11-20 14:30:01.000] [ERROR] [GameOptimizer.Test] SUBSCRIPTION reconciled";
+        File.WriteAllLines(_locations.WorkerLogPath, [first, second]);
+
+        vm.SelectedLogIndex = 1;
+        await TestWait.UntilAsync(() => !vm.IsBusy && vm.LogContent.Contains("SUBSCRIPTION", StringComparison.Ordinal), "Worker 日志尾部");
+
+        vm.KeywordFilter = "subscription";
+
+        Assert.Equal(second, vm.LogContent);
+        Assert.Contains("已显示 1 / 2 行", vm.FilterSummaryText, StringComparison.Ordinal);
+        Assert.Contains("关键字 \"subscription\"", vm.FilterSummaryText, StringComparison.Ordinal);
+
+        vm.SelectedLevelIndex = 1; // [INFO] 及以上 + 关键字（组合条件）
+        Assert.Contains("已显示 1 / 2 行（[INFO] 及以上 · 关键字 \"subscription\"）", vm.FilterSummaryText, StringComparison.Ordinal);
+        Assert.Equal(second, vm.LogContent);
+    }
+
+    /// <summary>清除关键字回到显示全部；无条件时状态行说明"显示全部"。</summary>
+    [Fact]
+    public async Task ClearingFilters_RestoresTheFullTailWithAnAllShownSummary()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateLogViewModel(_locations);
+        Directory.CreateDirectory(_locations.LogsDirectory);
+        var info = "[2026-11-20 14:30:00.000] [INFO] [GameOptimizer.Test] 常规";
+        File.WriteAllLines(_locations.GuiLogPath, [info]);
+
+        vm.SelectedLogIndex = 0;
+        await TestWait.UntilAsync(() => !vm.IsBusy && vm.LogContent.Contains("常规", StringComparison.Ordinal), "GUI 日志尾部");
+        Assert.Contains("已加载 1 / 400 行（显示全部）", vm.FilterSummaryText, StringComparison.Ordinal);
+
+        vm.KeywordFilter = "不命中";
+        Assert.Empty(vm.LogContent);
+
+        vm.KeywordFilter = string.Empty;
+        Assert.Equal(info, vm.LogContent);
+        Assert.Contains("显示全部", vm.FilterSummaryText, StringComparison.Ordinal);
+    }
+
+    /// <summary>"日志文件尚不存在 / 为空"的哨兵单行不是日志行：设置了过滤也不过滤、如实呈现。</summary>
+    [Fact]
+    public async Task SentinelLines_BypassTheFilterAndStayVisible()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateLogViewModel(_locations);
+
+        vm.SelectedLogIndex = 0;
+        await TestWait.UntilAsync(() => !vm.IsBusy && vm.LogContent == "日志文件尚不存在", "GUI 日志缺失提示");
+
+        vm.SelectedLevelIndex = 3; // [ERROR] 及以上
+
+        Assert.Equal("日志文件尚不存在", vm.LogContent);
     }
 
     public void Dispose()
