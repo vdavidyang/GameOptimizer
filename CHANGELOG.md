@@ -51,6 +51,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **games.json codec extracted from the settings store (engineering review
+  MAINT-08)**: `JsonGameSettingsStore` was Core's only god-class candidate
+  (856 lines at review time). The pure codec face — schemaVersion reading,
+  entry mapping/validation, legacy-array parsing and serialization — now lives
+  in the internal `GameSettingsJsonCodec`; the store keeps only the SET-03
+  write unit (lock / backup / replace), migration orchestration and
+  load-outcome folding. Method bodies moved verbatim with signatures unchanged
+  (only internal visibility widened where the store still calls in), and every
+  caller keeps referencing `JsonGameSettingsStore`'s unchanged members through
+  thin forwarders — FEAT-03 export/import, FEAT-11 embedded profiles and
+  FEAT-12 snapshots see no difference, locked by the unmodified
+  `JsonGameSettingsStoreTests` and all reuse-face matrices.
+
 - **File I/O retry pipeline converged into one shared implementation (engineering
   review MAINT-07)**: the bounded-retry read, atomic replace, sharing-conflict
   classification, own-temp-file cleanup and product-version resolution each

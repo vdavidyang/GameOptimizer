@@ -155,6 +155,7 @@ sequenceDiagram
 | `src/GameOptimizer.App/ViewModels/ScenarioProfileViewModel.cs` | 自动优化页的档位区块（FEAT-11）：档案列表 / 当前档标记 / 保存当前 / 切换 / 重试 / 删除与三种如实口径（未执行 / 已切换 / 半切换），复用页面 `ExclusiveOperationRunner` 做互斥门控 |
 | `src/GameOptimizer.Core/Settings/GamePresetCatalog.cs` | 内置游戏 / 反作弊预设候选（FEAT-02；与 `DefaultSettings` 兜底列表互不为来源，只作为"添加预设"的数据） |
 | `src/GameOptimizer.Core/Settings/SettingsTransferService.cs` | 配置导出 / 导入用例（FEAT-03）：导出用与存储同一写入器序列化后写用户选定路径、导入按进程名合并（写前必备份、备份失败即取消）、写入后按新列表核对四类订阅 |
+| `src/GameOptimizer.Core/Settings/GameSettingsJsonCodec.cs` | games.json 格式的纯编解码单点（MAINT-08 自 `JsonGameSettingsStore` 拆出）：schemaVersion 读取、根对象 / 旧数组条目映射与校验、当前格式序列化；无文件 I/O、无锁、无加载结局折算（存储侧仍全在 `JsonGameSettingsStore`）；FEAT-03 导出导入、FEAT-11 内嵌配置、FEAT-12 快照与 Load 共用同一实现（条目校验不可能漂移）；调用方经 `JsonGameSettingsStore` 同名转发，引用面不变 |
 | `src/GameOptimizer.Core/Settings/ProcessTargetPolicy.cs` | 关键系统进程与进程名形状的准入门槛（SEC-05）：旧配置导入、全部配置变更入口、订阅目标生成与 IFEO / 运行时写入共用同一判定与拒绝原因；只做进程名准入，不做路径识别或签名校验 |
 | `src/GameOptimizer.Core/Settings/ProcessIdentityPolicy.cs` | 配置条目可选安装目录约束（FEAT-18）的校验与目录边界比对：单点归一化（大小写不敏感、正斜杠归一、尾分隔符剥离、显式非法字符集）同时供保存入口校验 / 拒绝原因与运行时匹配共用；IFEO 按映像名生效的边界在此注释并要求 UI 如实呈现 |
 | `src/GameOptimizer.Core/Optimization/IProcessIdentityVerifier.cs` / `ProcessIdentityGate.cs` | 运行时身份核对端口与其门（FEAT-18）：门在逐进程优化前经端口核对映像路径——约束存在且路径读不到 / 不在约束目录内即跳过并留痕，绝不静默退化为按进程名优化；跳过文案不含路径（路径属机器数据，不得进事件记录） |
