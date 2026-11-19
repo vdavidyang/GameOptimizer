@@ -105,36 +105,17 @@ public sealed class LegacyUserSettingsImporter
             return LegacySettingsImportResult.Skipped($"机器级配置已存在（{_targetFilePath}），跳过旧配置导入");
         }
 
+        // 发现：只收实际存在的候选，修改时间最新者优先（"先者胜出"的合并规则依赖该顺序）。
         var discovered = candidates
             .Where(c => File.Exists(c.FilePath))
             .OrderByDescending(c => c.LastWriteTime)
             .ToList();
 
-        var importable = new List<LegacySettingsCandidate>();
-        var pending = new List<LegacySettingsCandidate>();
-        foreach (var candidate in discovered)
-        {
-            if (!allowOtherUserProfiles
-                && LegacySettingsImportPolicy.RequiresExplicitConfirmation(candidate.Source))
-            {
-                pending.Add(candidate);
-            }
-            else
-            {
-                importable.Add(candidate);
-            }
-        }
+        // 分流：跨用户来源需要显式确认（SEC-02）——只记元数据、不读内容，其余进入合并。
+        var (importable, pending) = SplitByTrust(discovered, allowOtherUserProfiles);
 
         var notes = new List<string>();
-        var pendingSources = pending
-            .Select(c => new LegacySettingsPendingSource(c.FilePath, c.Owner, c.LastWriteTime, c.Source))
-            .ToList();
-        foreach (var candidate in pending)
-        {
-            notes.Add(
-                $"跳过{candidate.Owner}的旧配置（{LegacySettingsImportPolicy.Describe(candidate.Source)}，"
-                + $"跨用户来源需显式确认，内容未读取）：{candidate.FilePath}");
-        }
+        var pendingSources = CollectPendingSources(pending, notes);
 
         if (importable.Count == 0)
         {
@@ -152,6 +133,99 @@ public sealed class LegacyUserSettingsImporter
             return LegacySettingsImportResult.Skipped("未发现旧版用户配置，使用内置默认列表");
         }
 
+        // 合并：逐候选加载（CFG-01：只收 Ok）并按 Process 名去重（SEC-02：逐条准入）。
+        var (merged, consumed, origins, rejected) = MergeCandidates(importable, notes);
+
+        if (merged.Games.Count == 0 && merged.AntiCheat.Count == 0)
+        {
+            var reason = rejected.Count > 0
+                ? "旧版用户配置没有可导入的条目（关键系统进程 / 无效条目已拒绝，原文件保持原样，使用内置默认列表）"
+                : "旧版用户配置均不可用（原文件保持原样，使用内置默认列表）";
+            return new LegacySettingsImportResult(false, reason, 0, 0, notes, [])
+            {
+                PendingOtherUserProfiles = pendingSources,
+                RejectedProcesses = rejected,
+            };
+        }
+
+        // 写盘：经配置写入工作单元（SET-03）；失败如实折算（旧文件保持原样）。
+        var save = _targetStore.Save(merged);
+        if (!save.Succeeded)
+        {
+            return new LegacySettingsImportResult(
+                false, $"写入机器级配置失败：{save.Error}（旧文件保持原样）", 0, 0, notes, [])
+            {
+                PendingOtherUserProfiles = pendingSources,
+                Origins = origins,
+                RejectedProcesses = rejected,
+            };
+        }
+
+        // 备份：已消费候选改名留档；失败逐条记警告，文件保留在原位。
+        var backups = BackupConsumed(consumed, notes);
+
+        return new LegacySettingsImportResult(
+            true, null, merged.Games.Count, merged.AntiCheat.Count, notes, backups)
+        {
+            PendingOtherUserProfiles = pendingSources,
+            Origins = origins,
+            RejectedProcesses = rejected,
+        };
+    }
+
+    /// <summary>分流（SEC-02）：需要显式确认的来源进 pending（只收集元数据），其余进 importable；输入顺序保持不变。</summary>
+    private static (List<LegacySettingsCandidate> Importable, List<LegacySettingsCandidate> Pending) SplitByTrust(
+        List<LegacySettingsCandidate> discovered,
+        bool allowOtherUserProfiles)
+    {
+        var importable = new List<LegacySettingsCandidate>();
+        var pending = new List<LegacySettingsCandidate>();
+        foreach (var candidate in discovered)
+        {
+            if (!allowOtherUserProfiles
+                && LegacySettingsImportPolicy.RequiresExplicitConfirmation(candidate.Source))
+            {
+                pending.Add(candidate);
+            }
+            else
+            {
+                importable.Add(candidate);
+            }
+        }
+
+        return (importable, pending);
+    }
+
+    /// <summary>pending 候选只记元数据（内容未读取），并按原顺序写"跳过跨用户来源"的说明。</summary>
+    private static List<LegacySettingsPendingSource> CollectPendingSources(
+        List<LegacySettingsCandidate> pending,
+        List<string> notes)
+    {
+        var pendingSources = pending
+            .Select(c => new LegacySettingsPendingSource(c.FilePath, c.Owner, c.LastWriteTime, c.Source))
+            .ToList();
+        foreach (var candidate in pending)
+        {
+            notes.Add(
+                $"跳过{candidate.Owner}的旧配置（{LegacySettingsImportPolicy.Describe(candidate.Source)}，"
+                + $"跨用户来源需显式确认，内容未读取）：{candidate.FilePath}");
+        }
+
+        return pendingSources;
+    }
+
+    /// <summary>
+    /// 合并阶段：逐候选加载并按 Process 名去重合并。consumed 是内容真正被采用的候选（供改名备份）；
+    /// gameOwners / antiCheatOwners 去重表只在合并期间使用。
+    /// </summary>
+    private static (
+        OptimizerSettings Merged,
+        List<LegacySettingsCandidate> Consumed,
+        List<LegacySettingsEntryOrigin> Origins,
+        List<string> Rejected) MergeCandidates(
+        List<LegacySettingsCandidate> importable,
+        List<string> notes)
+    {
         var merged = new OptimizerSettings();
         var gameOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var antiCheatOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -177,30 +251,14 @@ public sealed class LegacyUserSettingsImporter
             consumed.Add(candidate);
         }
 
-        if (merged.Games.Count == 0 && merged.AntiCheat.Count == 0)
-        {
-            var reason = rejected.Count > 0
-                ? "旧版用户配置没有可导入的条目（关键系统进程 / 无效条目已拒绝，原文件保持原样，使用内置默认列表）"
-                : "旧版用户配置均不可用（原文件保持原样，使用内置默认列表）";
-            return new LegacySettingsImportResult(false, reason, 0, 0, notes, [])
-            {
-                PendingOtherUserProfiles = pendingSources,
-                RejectedProcesses = rejected,
-            };
-        }
+        return (merged, consumed, origins, rejected);
+    }
 
-        var save = _targetStore.Save(merged);
-        if (!save.Succeeded)
-        {
-            return new LegacySettingsImportResult(
-                false, $"写入机器级配置失败：{save.Error}（旧文件保持原样）", 0, 0, notes, [])
-            {
-                PendingOtherUserProfiles = pendingSources,
-                Origins = origins,
-                RejectedProcesses = rejected,
-            };
-        }
-
+    /// <summary>备份阶段：已消费候选改名为 <c>.migrated-&lt;owner&gt;-&lt;时间戳&gt;.bak</c>；失败逐条记警告（文件保留在原位）。</summary>
+    private static List<string> BackupConsumed(
+        List<LegacySettingsCandidate> consumed,
+        List<string> notes)
+    {
         var backups = new List<string>();
         foreach (var candidate in consumed)
         {
@@ -216,13 +274,7 @@ public sealed class LegacyUserSettingsImporter
             }
         }
 
-        return new LegacySettingsImportResult(
-            true, null, merged.Games.Count, merged.AntiCheat.Count, notes, backups)
-        {
-            PendingOtherUserProfiles = pendingSources,
-            Origins = origins,
-            RejectedProcesses = rejected,
-        };
+        return backups;
     }
 
     /// <summary>

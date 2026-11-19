@@ -89,6 +89,37 @@ public sealed class GameExitPowerPlanService
                     : "配置里的游戏都不参与游戏退出还原（已按条目排除）：订阅不应存在，未做任何写入");
         }
 
+        var notAllExited = ConfirmAllGamesExited(participating);
+        if (notAllExited is not null)
+        {
+            return notAllExited;
+        }
+
+        var active = _powerPlans.GetActiveScheme();
+        if (!active.Succeeded || string.IsNullOrEmpty(active.Guid))
+        {
+            // 无法确认当前方案时不做任何写入：盲切可能把用户手动选择的方案替换掉。
+            return new(
+                GameExitPowerPlanOutcome.Failed,
+                $"无法确认当前活动电源方案：{active.Error ?? "输出中没有方案 GUID"}；保持现状，未做任何写入");
+        }
+
+        if (!string.Equals(active.Guid, KnownIdentifiers.GamePowerPlanGuid, StringComparison.OrdinalIgnoreCase))
+        {
+            return new(
+                GameExitPowerPlanOutcome.SkippedPlanNotActive,
+                $"当前活动方案不是游戏专用电源计划（{active.Guid}）；无需还原");
+        }
+
+        return RestorePreviousSchemeOrFallback();
+    }
+
+    /// <summary>
+    /// 逐个确认**参与**游戏都已退出；任一进程仍在运行（跳过）或进程枚举失败（失败，ERR-01：
+    /// 枚举失败不能折算成"已退出"）时返回已折算的结果并保持现状、零写入，全部已退出返回 null。
+    /// </summary>
+    private GameExitPowerPlanResult? ConfirmAllGamesExited(List<GameDefinition> participating)
+    {
         foreach (var game in participating)
         {
             var processName = RuntimeOptimizationService.StripExeSuffix(game.Process);
@@ -113,26 +144,19 @@ public sealed class GameExitPowerPlanService
             }
         }
 
-        var active = _powerPlans.GetActiveScheme();
-        if (!active.Succeeded || string.IsNullOrEmpty(active.Guid))
-        {
-            // 无法确认当前方案时不做任何写入：盲切可能把用户手动选择的方案替换掉。
-            return new(
-                GameExitPowerPlanOutcome.Failed,
-                $"无法确认当前活动电源方案：{active.Error ?? "输出中没有方案 GUID"}；保持现状，未做任何写入");
-        }
+        return null;
+    }
 
-        if (!string.Equals(active.Guid, KnownIdentifiers.GamePowerPlanGuid, StringComparison.OrdinalIgnoreCase))
-        {
-            return new(
-                GameExitPowerPlanOutcome.SkippedPlanNotActive,
-                $"当前活动方案不是游戏专用电源计划（{active.Guid}）；无需还原");
-        }
-
+    /// <summary>
+    /// 还原记录的原活动方案（FEAT-08）：先枚举方案 —— 无法验证记录的原方案是否还存在时不做任何写入，
+    /// 宁可留在游戏方案（FEAT-08 定案）；原方案记录读取失败降级为警告并回退内置"平衡"方案；
+    /// 记录有效且还原失败同样回退"平衡"，回退也失败如实报失败并保持现状。
+    /// </summary>
+    private GameExitPowerPlanResult RestorePreviousSchemeOrFallback()
+    {
         var schemes = _powerPlans.ListSchemes();
         if (!schemes.Succeeded)
         {
-            // 无法验证记录的原方案是否还存在：不做任何写入，宁可留在游戏方案（FEAT-08 定案）。
             return new(
                 GameExitPowerPlanOutcome.Failed,
                 $"枚举电源方案失败：{schemes.Error}；保持现状，未做任何写入");

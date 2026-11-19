@@ -64,49 +64,16 @@ public sealed class GameAffinityService
                 continue;
             }
 
-            // FEAT-19：条目覆盖 → 全局默认（Inherit 时与 FEAT-19 之前逐字节一致）；覆盖只选择既有策略。
-            var requested = game.AffinityPolicyOverride switch
-            {
-                GameAffinityPolicyOverride.Standard => AffinityPolicy.Standard,
-                GameAffinityPolicyOverride.HybridAware => AffinityPolicy.HybridAware,
-                _ => globalPolicy,
-            };
-            AffinityPolicyResolution resolution;
-            if (requested == AffinityPolicy.HybridAware)
-            {
-                hybridResolution ??= AffinityPolicyResolver.Resolve(
-                    AffinityPolicy.HybridAware, _hardware?.GetProcessorTopology());
-                hybridFallbackNote ??= RuntimeOptimizationService.DescribeFallback(hybridResolution);
-                resolution = hybridResolution;
-            }
-            else
-            {
-                resolution = AffinityPolicyResolution.Standard;
-            }
-
-            if (resolution.Applied == AffinityPolicy.HybridAware)
+            var (resolution, hybridMasks) = ResolvePolicyForGame(game, globalPolicy, ref hybridResolution, ref hybridFallbackNote);
+            if (hybridMasks)
             {
                 anyHybridApplied = true;
             }
 
-            var hybridMasks = resolution.Applied == AffinityPolicy.HybridAware;
             var processName = RuntimeOptimizationService.StripExeSuffix(game.Process);
-            IReadOnlyList<RunningProcess> running;
-            try
+            var running = FindRunningProcesses(game, processName, items);
+            if (running is null)
             {
-                running = _processes.FindByName(processName);
-            }
-            catch (Exception ex)
-            {
-                // 访问失败不能折算成"进程不存在"（ERR-01，与反作弊分支同一状态语义）。
-                items.Add(new ProcessOptimizationResult(
-                    game.Name, 0, Operations.OperationStatus.EnumerationFailed, $"进程枚举失败：{ex.Message}"));
-                continue;
-            }
-
-            if (running.Count == 0)
-            {
-                items.Add(new ProcessOptimizationResult(game.Name, 0, Operations.OperationStatus.Skipped, $"未找到运行中的进程 {processName}"));
                 continue;
             }
 
@@ -119,41 +86,7 @@ public sealed class GameAffinityService
                     continue;
                 }
 
-                try
-                {
-                    var currentMask = _processes.GetAffinityMask(process.Id);
-                    long newMask;
-                    string successMessage;
-                    string emptyMessage;
-                    if (hybridMasks)
-                    {
-                        // 混合架构感知（FEAT-15）：只保留系统已授予掩码与性能核的交集（严格子集，绝不授予新核心）。
-                        newMask = currentMask & resolution.PerformanceCoreMask;
-                        emptyMessage = "当前掩码与性能核无交集，保持不变（进程可能已被限定在能效核上）";
-                        successMessage = "已限制到性能核（混合架构感知策略，保留系统已授予掩码的子集）";
-                    }
-                    else
-                    {
-                        newMask = currentMask & ~1L;
-                        emptyMessage = "当前仅绑定核心0，移除后将无可用核心";
-                        successMessage = "已取消核心0绑定（保留其余核心）";
-                    }
-
-                    if (newMask == 0)
-                    {
-                        items.Add(new ProcessOptimizationResult(
-                            game.Name, process.Id, Operations.OperationStatus.Skipped, emptyMessage));
-                        continue;
-                    }
-
-                    _processes.SetAffinityMask(process.Id, newMask);
-                    items.Add(new ProcessOptimizationResult(
-                        game.Name, process.Id, Operations.OperationStatus.Succeeded, successMessage));
-                }
-                catch (Exception ex)
-                {
-                    items.Add(new ProcessOptimizationResult(game.Name, process.Id, Operations.OperationStatus.Failed, ex.Message));
-                }
+                ApplyMaskToProcess(game, process, resolution, items);
             }
         }
 
@@ -163,5 +96,114 @@ public sealed class GameAffinityService
             items,
             anyHybridApplied ? AffinityPolicy.HybridAware : AffinityPolicy.Standard,
             hybridFallbackNote);
+    }
+
+    /// <summary>
+    /// 单游戏策略解析（FEAT-19：条目覆盖 → 全局默认，Inherit 时与 FEAT-19 之前逐字节一致；
+    /// 覆盖只选择既有策略）。混合解析的探针事实跨游戏缓存（<paramref name="hybridResolution"/> /
+    /// <paramref name="hybridFallbackNote"/> 由调用方持有，整个调用至多查询一次拓扑）。
+    /// 返回的第二值为"混合掩码路径"标记（resolution.Applied == HybridAware）。
+    /// </summary>
+    private (AffinityPolicyResolution Resolution, bool HybridMasks) ResolvePolicyForGame(
+        GameDefinition game,
+        AffinityPolicy globalPolicy,
+        ref AffinityPolicyResolution? hybridResolution,
+        ref string? hybridFallbackNote)
+    {
+        var requested = game.AffinityPolicyOverride switch
+        {
+            GameAffinityPolicyOverride.Standard => AffinityPolicy.Standard,
+            GameAffinityPolicyOverride.HybridAware => AffinityPolicy.HybridAware,
+            _ => globalPolicy,
+        };
+        AffinityPolicyResolution resolution;
+        if (requested == AffinityPolicy.HybridAware)
+        {
+            hybridResolution ??= AffinityPolicyResolver.Resolve(
+                AffinityPolicy.HybridAware, _hardware?.GetProcessorTopology());
+            hybridFallbackNote ??= RuntimeOptimizationService.DescribeFallback(hybridResolution);
+            resolution = hybridResolution;
+        }
+        else
+        {
+            resolution = AffinityPolicyResolution.Standard;
+        }
+
+        return (resolution, resolution.Applied == AffinityPolicy.HybridAware);
+    }
+
+    /// <summary>
+    /// 进程枚举：访问失败不能折算成"进程不存在"（ERR-01，与反作弊分支同一状态语义），
+    /// 空结果按跳过记录 —— 两种情形都已记入 <paramref name="items"/> 并返回 null（调用方直接跳过该游戏）。
+    /// </summary>
+    private IReadOnlyList<RunningProcess>? FindRunningProcesses(
+        GameDefinition game,
+        string processName,
+        List<ProcessOptimizationResult> items)
+    {
+        IReadOnlyList<RunningProcess> running;
+        try
+        {
+            running = _processes.FindByName(processName);
+        }
+        catch (Exception ex)
+        {
+            items.Add(new ProcessOptimizationResult(
+                game.Name, 0, Operations.OperationStatus.EnumerationFailed, $"进程枚举失败：{ex.Message}"));
+            return null;
+        }
+
+        if (running.Count == 0)
+        {
+            items.Add(new ProcessOptimizationResult(game.Name, 0, Operations.OperationStatus.Skipped, $"未找到运行中的进程 {processName}"));
+            return null;
+        }
+
+        return running;
+    }
+
+    /// <summary>对单个运行中进程应用亲和性掩码（混合策略取"已授予掩码 ∩ 性能核"，标准策略清核心 0 位）；逐进程异常折算为失败项。</summary>
+    private void ApplyMaskToProcess(
+        GameDefinition game,
+        RunningProcess process,
+        AffinityPolicyResolution resolution,
+        List<ProcessOptimizationResult> items)
+    {
+        var hybridMasks = resolution.Applied == AffinityPolicy.HybridAware;
+        try
+        {
+            var currentMask = _processes.GetAffinityMask(process.Id);
+            long newMask;
+            string successMessage;
+            string emptyMessage;
+            if (hybridMasks)
+            {
+                // 混合架构感知（FEAT-15）：只保留系统已授予掩码与性能核的交集（严格子集，绝不授予新核心）。
+                newMask = currentMask & resolution.PerformanceCoreMask;
+                emptyMessage = "当前掩码与性能核无交集，保持不变（进程可能已被限定在能效核上）";
+                successMessage = "已限制到性能核（混合架构感知策略，保留系统已授予掩码的子集）";
+            }
+            else
+            {
+                newMask = currentMask & ~1L;
+                emptyMessage = "当前仅绑定核心0，移除后将无可用核心";
+                successMessage = "已取消核心0绑定（保留其余核心）";
+            }
+
+            if (newMask == 0)
+            {
+                items.Add(new ProcessOptimizationResult(
+                    game.Name, process.Id, Operations.OperationStatus.Skipped, emptyMessage));
+                return;
+            }
+
+            _processes.SetAffinityMask(process.Id, newMask);
+            items.Add(new ProcessOptimizationResult(
+                game.Name, process.Id, Operations.OperationStatus.Succeeded, successMessage));
+        }
+        catch (Exception ex)
+        {
+            items.Add(new ProcessOptimizationResult(game.Name, process.Id, Operations.OperationStatus.Failed, ex.Message));
+        }
     }
 }
