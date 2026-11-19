@@ -304,6 +304,70 @@ public sealed class ToolsViewModelTests : IDisposable
         Assert.Equal(1, diagnostics.Calls);
     }
 
+    // ---- PRIV-01：反馈页外发门（打开页面即发送查询串；默认脱敏，未脱敏需显式选择）----
+
+    [Fact]
+    public async Task PrepareFeedbackOutbound_DefaultChoiceSendsMaskedTextEvenWhenToggleOff()
+    {
+        var harness = new AppTestHarness();
+        var diagnostics = new FakeDiagnosticsService { Result = DiagnosticsReportFixtures.HealthyReport() };
+        var vm = new ToolsViewModel(
+            harness.CrossCleaner, diagnostics, harness.ReportExport, harness.HealthRepair,
+            harness.SnapshotLibrary, harness.Tracker,
+            NullLogger<ToolsViewModel>.Instance);
+        await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
+        Assert.False(vm.MaskSensitiveInfo); // 页面当前为未脱敏渲染。
+
+        var plan = vm.PrepareFeedbackOutbound(FeedbackOutboundChoice.OpenMasked);
+
+        // 默认选项发送脱敏文本：用户名与绝对路径不随 URL 外发（与页面开关无关）。
+        Assert.NotNull(plan);
+        Assert.True(plan!.Masked);
+        Assert.Contains("运行用户：（已隐藏）", plan.ReportText);
+        Assert.DoesNotContain(DiagnosticsReportFixtures.TesterName, plan.ReportText);
+        Assert.DoesNotContain(DiagnosticsReportFixtures.TesterDataDirectory, plan.ReportText);
+    }
+
+    [Fact]
+    public async Task PrepareFeedbackOutbound_UnmaskedTextRequiresExplicitChoiceAndStaysCurrent()
+    {
+        var harness = new AppTestHarness();
+        var diagnostics = new FakeDiagnosticsService { Result = DiagnosticsReportFixtures.HealthyReport() };
+        var vm = new ToolsViewModel(
+            harness.CrossCleaner, diagnostics, harness.ReportExport, harness.HealthRepair,
+            harness.SnapshotLibrary, harness.Tracker,
+            NullLogger<ToolsViewModel>.Instance);
+        await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
+
+        // 未脱敏渲染下的显式选择：按当前文本原样发送（Masked=false）。
+        var unmasked = vm.PrepareFeedbackOutbound(FeedbackOutboundChoice.OpenUnmasked);
+        Assert.NotNull(unmasked);
+        Assert.False(unmasked!.Masked);
+        Assert.Equal(vm.ReportText, unmasked.ReportText);
+        Assert.Contains(DiagnosticsReportFixtures.TesterName, unmasked.ReportText);
+
+        // 开关切回脱敏后到达的过期未脱敏选择：折算为取消，绝不把脱敏文本标成"未脱敏"发送。
+        vm.MaskSensitiveInfo = true;
+        Assert.Null(vm.PrepareFeedbackOutbound(FeedbackOutboundChoice.OpenUnmasked));
+    }
+
+    [Fact]
+    public async Task PrepareFeedbackOutbound_CancelOrMissingReport_ZeroOutbound()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateToolsViewModel();
+
+        // 无报告：任何选择都不产生外发计划。
+        Assert.Null(vm.PrepareFeedbackOutbound(FeedbackOutboundChoice.OpenMasked));
+        Assert.Null(vm.PrepareFeedbackOutbound(FeedbackOutboundChoice.OpenUnmasked));
+
+        await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
+        Assert.NotEmpty(vm.ReportText);
+
+        // 有报告但用户取消：零外发（页面契约：null → 不启动浏览器、不写剪贴板）。
+        Assert.Null(vm.PrepareFeedbackOutbound(FeedbackOutboundChoice.Cancel));
+    }
+
     [Fact]
     public async Task GenerateDiagnostics_WhileBusy_SecondCommandRejected()
     {

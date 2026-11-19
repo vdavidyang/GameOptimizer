@@ -111,27 +111,69 @@ public sealed partial class ToolsPage : Page
     }
 
     /// <summary>
-    /// 打开预填标题 / 正文的 GitHub Issue 页（FEAT-17）：仅启动浏览器跳转，正文是页面当前
-    /// 渲染的报告（脱敏状态与页面一致）；是否提交、提交前如何修改都由用户在浏览器内完成，
-    /// 工具本身不发任何请求。跳转失败只提示，不重试。
+    /// 打开预填标题 / 正文的 GitHub Issue 页（FEAT-17 / PRIV-01）：先经确认对话框说明
+    /// "打开页面即发送查询串"（浏览器导航时标题与正文已随 URL 发送给 GitHub，无需等到
+    /// 用户在页面上点提交），默认以脱敏文本预填；页面当前为未脱敏渲染时才额外提供
+    /// "以未脱敏文本打开"的显式选项。取消或过期选择经 <see cref="ToolsViewModel.PrepareFeedbackOutbound"/>
+    /// 折算为 null —— 零外发（不启动浏览器、不写剪贴板）。跳转失败只提示，不重试。
     /// </summary>
-    private void OpenFeedback_Click(object sender, RoutedEventArgs e)
+    private async void OpenFeedback_Click(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrEmpty(ViewModel.ReportText))
         {
             return;
         }
 
+        var choice = await ShowFeedbackOutboundDialogAsync();
+        var plan = ViewModel.PrepareFeedbackOutbound(choice);
+        if (plan is null)
+        {
+            ViewModel.LastMessage = "已取消：未打开反馈页面，未发送任何内容";
+            return;
+        }
+
         try
         {
             var version = typeof(ToolsPage).Assembly.GetName().Version?.ToString(3) ?? "未知";
-            var url = DiagnosticsFeedbackLink.BuildIssueUrl(ViewModel.ReportText, version);
+            var url = DiagnosticsFeedbackLink.BuildIssueUrl(plan.ReportText, version);
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
-            ViewModel.LastMessage = "已在浏览器打开 GitHub 反馈页面：请确认预填内容后再提交（工具不会自动发送）";
+            ViewModel.LastMessage = plan.Masked
+                ? "已在浏览器打开 GitHub 反馈页面：查询串（脱敏文本）已在打开时发送给 GitHub，请确认预填内容后再提交"
+                : "已在浏览器打开 GitHub 反馈页面：查询串（未脱敏文本，你已显式确认）已在打开时发送给 GitHub，请确认预填内容后再提交";
         }
         catch (Exception ex)
         {
             ViewModel.LastMessage = $"打开反馈页面失败：{ex.Message}";
         }
     }
+
+    /// <summary>
+    /// 外发确认对话框（PRIV-01）：主按钮永远是脱敏文本（默认推荐），未脱敏渲染时才出现
+    /// "以未脱敏文本打开"的次按钮（显式选择，不设为默认），关闭 = 取消 = 零外发。
+    /// </summary>
+    private async Task<FeedbackOutboundChoice> ShowFeedbackOutboundDialogAsync()
+    {
+        var dialog = new ContentDialog
+        {
+            Title = "打开 GitHub 反馈页面",
+            Content = BuildFeedbackOutboundDialogText(),
+            PrimaryButtonText = "打开（发送脱敏文本）",
+            SecondaryButtonText = ViewModel.MaskSensitiveInfo ? string.Empty : "以未脱敏文本打开",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot,
+        };
+        return await dialog.ShowAsync() switch
+        {
+            ContentDialogResult.Primary => FeedbackOutboundChoice.OpenMasked,
+            ContentDialogResult.Secondary => FeedbackOutboundChoice.OpenUnmasked,
+            _ => FeedbackOutboundChoice.Cancel,
+        };
+    }
+
+    private string BuildFeedbackOutboundDialogText() =>
+        DiagnosticsFeedbackLink.OutboundNotice + (ViewModel.MaskSensitiveInfo
+            ? "\n\n当前报告已脱敏（用户名与绝对路径已隐藏），将以脱敏文本预填标题与正文。"
+            : "\n\n当前报告未脱敏，可能包含用户名与绝对路径。默认以脱敏文本预填；"
+            + "如确需按当前文本预填，请显式选择“以未脱敏文本打开”。");
 }

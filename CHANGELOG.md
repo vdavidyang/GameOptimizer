@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Feedback page outbound disclosure (engineering review PRIV-01, carried over
+  from the 2026-11-17 round)**: opening the prefilled GitHub issue page used to
+  silently send the diagnostic report as a URL query string the moment the
+  browser navigated — before the user commits anything. The Tools page now
+  shows a confirmation dialog first that states this explicitly ("opening the
+  page sends the title and body to GitHub as a URL query string, possibly into
+  browser history, without waiting for your submission"). The default choice
+  always sends the masked report text regardless of the on-page mask toggle;
+  the explicit "open with unmasked text" option appears only while the page is
+  currently rendered unmasked. Cancel (or a stale choice after the toggle
+  changed) sends nothing — no browser launch, no clipboard writes. The URL
+  builder's encoding, truncation and length-cap semantics are byte-identical;
+  the user guide and the Tools card copy now describe the outbound-at-open
+  semantics instead of only "the tool itself sends no requests".
+
 ### Changed
 
 - **CI action versions unified (engineering review CI-05)**: `build-release.yml`,

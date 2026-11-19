@@ -57,4 +57,16 @@ public sealed class DiagnosticsFeedbackLinkTests
             Assert.True(url.Length <= DiagnosticsFeedbackLink.MaxUrlLength);
         }
     }
+
+    /// <summary>
+    /// PRIV-01：外发说明固定句必须如实说明"打开页面即发送查询串"——确认对话框与使用指南
+    /// 共用该句，不再只写"工具本身不发请求"。
+    /// </summary>
+    [Fact]
+    public void OutboundNotice_StatesQueryStringOutboundExplicitly()
+    {
+        Assert.Contains("打开反馈页面即视为同意外发", DiagnosticsFeedbackLink.OutboundNotice);
+        Assert.Contains("URL 查询串发送给 GitHub", DiagnosticsFeedbackLink.OutboundNotice);
+        Assert.Contains("无需等到你在 GitHub 上点击提交", DiagnosticsFeedbackLink.OutboundNotice);
+    }
 }

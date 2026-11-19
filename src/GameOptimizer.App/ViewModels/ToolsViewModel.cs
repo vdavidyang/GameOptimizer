@@ -98,6 +98,35 @@ public partial class ToolsViewModel : ObservableObject
     [ObservableProperty]
     public partial bool MaskSensitiveInfo { get; set; }
 
+    /// <summary>反馈外发计划（PRIV-01）：确认后实际要随 URL 查询串发送的报告文本及其脱敏状态。</summary>
+    public sealed record FeedbackOutboundPlan(string ReportText, bool Masked);
+
+    /// <summary>
+    /// 反馈页外发门（PRIV-01）：把确认对话框的用户选择折算成实际要发送的报告文本。
+    /// 取消 / 无报告 / 与当前脱敏状态矛盾的过期选择一律返回 null —— 页面对 null 的契约是
+    /// "零外发"（不启动浏览器、不写剪贴板）。默认路径是脱敏文本：即使页面开关当前关闭，
+    /// <see cref="FeedbackOutboundChoice.OpenMasked"/> 也发送按最后一份报告重画的脱敏文本；
+    /// 只有页面当前渲染为未脱敏时对话框才提供 <see cref="FeedbackOutboundChoice.OpenUnmasked"/>，
+    /// 开关变化后到达的过期未脱敏选择同样折算为取消（绝不把脱敏文本标成"未脱敏"发送，
+    /// 也绝不静默发送未脱敏文本）。
+    /// </summary>
+    public FeedbackOutboundPlan? PrepareFeedbackOutbound(FeedbackOutboundChoice choice)
+    {
+        if (_lastReport is null || ReportText.Length == 0)
+        {
+            return null;
+        }
+
+        return choice switch
+        {
+            FeedbackOutboundChoice.OpenMasked =>
+                new(DiagnosticsReportText.Build(_lastReport, mask: true), Masked: true),
+            FeedbackOutboundChoice.OpenUnmasked when !MaskSensitiveInfo =>
+                new(ReportText, Masked: false),
+            _ => null,
+        };
+    }
+
     /// <summary>修复计划里可勾选的修复项（FEAT-05）；没有待确认计划时为空。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasRepairPlan))]
