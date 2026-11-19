@@ -215,6 +215,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Optimization-event session notifications (engineering review FEAT-25)**:
+  an opt-in toggle (default off, machine-level
+  `HKLM\SOFTWARE\GameOptimizer\EventNotification`, reads degrade to off =
+  zero watching) on the events page. When enabled, the App shows a shell-level
+  notice bar whenever the event record gains a new session while the App runs
+  — the in-app form was chosen at the start-of-work review over a system
+  toast, because unpackaged-app toasts need an application-identity (AUMID)
+  registration that conflicts with the task's zero-system-write acceptance
+  line and silently fails when unregistered. The watcher (App layer)
+  coalesces file changes with a debounce and reuses the existing tail read +
+  session grouping + a pure Core watermark tracker (session identity =
+  StartedAt; the baseline read raises the watermark without notifying; the
+  same session's later appends never re-notify; rotated / truncated history
+  is not replayed). Notification text carries operation / outcome granularity
+  only (command-name mapping single-sourced in Core; no PIDs or targets) and
+  the bar never executes any repair. The watcher is deliberately not
+  registered with `UiBusyTracker` (NET-01 precedent), read failures skip a
+  round with a trace, and a watcher error stops watching silently with a
+  trace. Worker, WMI subscriptions and the event-record format are untouched
+  — no third write semantic. Core +12 / App +6 tests.
+
 - **Dismissible health-attention reminder card on the status page (engineering
   review FEAT-24)**: when the status refresh finds repairable health items
   (subscription Partial / content drift, data-directory ACL drift), a

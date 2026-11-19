@@ -59,6 +59,7 @@
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
             <InfoBar Grid.Row="0"
@@ -70,7 +71,24 @@
                      Title="操作进行中"
                      Message="当前操作尚未完成，窗口将在其结束后自动关闭；进行中的系统写入不会被中断。"
                      Margin="12,8,12,0" />
-            <Frame Grid.Row="1" x:Name="ContentFrame" AutomationProperties.AutomationId="PageHost" />
+            <!-- FEAT-25：新会话通知条（App 内通知条形态，开工评审定案 —— 不走系统 toast）。
+                 Message 由监视器回调在运行时填充；"查看事件页"跳转导航，关闭按钮只收起本条。 -->
+            <InfoBar Grid.Row="1"
+                     x:Name="EventsNotificationBar"
+                     AutomationProperties.AutomationId="EventsNotificationBar"
+                     AutomationProperties.Name="新会话通知"
+                     IsOpen="False"
+                     Severity="Informational"
+                     Title="检测到新的优化会话"
+                     Margin="12,8,12,0"
+                     CloseButtonClick="OnEventsNotificationClosed">
+                <InfoBar.ActionButton>
+                    <Button Content="查看事件页"
+                            AutomationProperties.AutomationId="EventsNotificationBarButton"
+                            Click="OnEventsNotificationGoToEvents" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+            <Frame Grid.Row="2" x:Name="ContentFrame" AutomationProperties.AutomationId="PageHost" />
         </Grid>
     </NavigationView>
 </Window>

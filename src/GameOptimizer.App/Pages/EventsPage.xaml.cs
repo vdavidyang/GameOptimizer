@@ -7,6 +7,7 @@ namespace GameOptimizer.App;
 /// <summary>
 /// 优化事件页（FEAT-01）：读取与脱敏呈现全部经 <see cref="EventsViewModel"/>，
 /// 代码后置只负责"页面可见即刷新一次"，不触碰文件系统与系统状态。
+/// FEAT-25：新会话通知开关的切换经事件转发给 ViewModel（回填与保存全部在 VM 内）。
 /// </summary>
 public sealed partial class EventsPage : AppPageBase
 {
@@ -20,4 +21,7 @@ public sealed partial class EventsPage : AppPageBase
         // 面板只在用户查看时读取）。
         ((FrameworkElement)Content).Loaded += (_, _) => ViewModel.RefreshCommand.Execute(null);
     }
+
+    private void OnEventNotificationToggled(object sender, RoutedEventArgs e) =>
+        ViewModel.ApplyEventNotificationToggle(((ToggleSwitch)sender).IsOn);
 }

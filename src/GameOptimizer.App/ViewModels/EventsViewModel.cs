@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using GameOptimizer.App.EventNotifications;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.IO;
@@ -40,17 +41,30 @@ public partial class EventsViewModel : ObservableObject
     public const string CallbackWideTarget = "本次回调整体";
 
     private readonly IOptimizationEventLog _eventLog;
+    private readonly IEventNotificationPreferences _eventNotificationPreferences;
+    private readonly IEventNotificationWatcher _eventNotificationWatcher;
     private readonly ExclusiveOperationRunner _runner;
+    private readonly ILogger<EventsViewModel> _logger;
     private readonly string _sourcePrefix;
+    private bool _suppressEventNotificationWrite;
     private IReadOnlyList<OptimizationEvent> _loaded = [];
     private IReadOnlyList<OptimizationEventSession> _sessions = [];
     private OptimizationEventStatisticsSummary? _stats;
 
-    public EventsViewModel(IOptimizationEventLog eventLog, IGameDataLocations locations, UiBusyTracker tracker, ILogger<EventsViewModel> logger)
+    public EventsViewModel(
+        IOptimizationEventLog eventLog,
+        IGameDataLocations locations,
+        UiBusyTracker tracker,
+        IEventNotificationPreferences eventNotificationPreferences,
+        IEventNotificationWatcher eventNotificationWatcher,
+        ILogger<EventsViewModel> logger)
     {
         _eventLog = eventLog;
+        _eventNotificationPreferences = eventNotificationPreferences;
+        _eventNotificationWatcher = eventNotificationWatcher;
         _sourcePrefix = $"记录文件：{locations.OptimizationEventsPath}";
         EventSourceText = _sourcePrefix;
+        _logger = logger;
         _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LastMessage = message);
     }
 
@@ -81,6 +95,10 @@ public partial class EventsViewModel : ObservableObject
     /// <summary>切换脱敏不重新读文件，只按已加载的事件重画。</summary>
     partial void OnMaskSensitiveInfoChanged(bool value) => Render();
 
+    /// <summary>新会话通知开关（FEAT-25，opt-in 默认关）：程序化回填经 <see cref="ForceEventNotificationToggle"/>，不注册为用户编辑。</summary>
+    [ObservableProperty]
+    public partial bool EventNotificationsEnabled { get; set; }
+
     [RelayCommand]
     private async Task RefreshAsync()
     {
@@ -89,9 +107,91 @@ public partial class EventsViewModel : ObservableObject
             _loaded = await Task.Run(() => _eventLog.ReadRecent(MaxEvents));
             _stats = OptimizationEventStatistics.Summarize(_loaded, DateTimeOffset.Now);
             _sessions = OptimizationEventSessions.Group(_loaded);
+            // 通知开关随刷新回填真实偏好（FEAT-15 / FEAT-21 同型）：读取失败按关折算（默认关）。
+            var notificationEnabled = await Task.Run(_eventNotificationPreferences.GetEnabled);
+            ForceEventNotificationToggle(notificationEnabled);
             Render();
             return null;
         }, failureMessage: message => $"读取优化事件失败：{message}");
+    }
+
+    /// <summary>
+    /// 页面通知开关事件转发（FEAT-25）：程序化回填 / 忙碌期间不触发写回；偏好即选即存
+    /// （机器级 HKLM 写入，需管理员权限）经独占执行器执行，失败回退开关并在页头消息如实提示；
+    /// 监视器的启停与偏好写入是两个失败域 —— 保存成功后监视器启停失败只留痕（通知静默停用，
+    /// 偏好保持新状态，下次启动重试）。
+    /// </summary>
+    public void ApplyEventNotificationToggle(bool enabled)
+    {
+        if (_suppressEventNotificationWrite)
+        {
+            return;
+        }
+
+        if (enabled == EventNotificationsEnabled || IsBusy)
+        {
+            ForceEventNotificationToggle(EventNotificationsEnabled);
+            return;
+        }
+
+        _ = SaveEventNotificationAsync(enabled);
+    }
+
+    private Task SaveEventNotificationAsync(bool enabled) =>
+        _runner.RunAsync(
+            "保存新会话通知偏好",
+            async () =>
+            {
+                try
+                {
+                    await Task.Run(() => _eventNotificationPreferences.Save(enabled));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "保存新会话通知偏好失败");
+                    ForceEventNotificationToggle(!enabled);
+                    LastMessage = $"新会话通知保存失败（写入机器级设置需要管理员权限），已恢复为{(enabled ? "关闭" : "开启")}：{ex.Message}";
+                    return null;
+                }
+
+                try
+                {
+                    if (enabled)
+                    {
+                        _eventNotificationWatcher.Start();
+                    }
+                    else
+                    {
+                        _eventNotificationWatcher.Stop();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "新会话通知监视器启停失败（偏好已保存，下次启动重试）");
+                }
+
+                ForceEventNotificationToggle(enabled);
+                LastMessage = enabled
+                    ? "已开启新会话通知：本应用运行期间检测到新的优化会话时，将在窗口顶部提醒（同一会话不重复提醒；应用未运行时不会有通知）。"
+                    : "已关闭新会话通知。";
+                _logger.LogInformation("新会话通知偏好已保存：{Enabled}", enabled);
+                return null;
+            });
+
+    /// <summary>程序化回填通知开关：同值也强制通知，保证控件从用户误选回退且不注册为用户编辑。</summary>
+    private void ForceEventNotificationToggle(bool value)
+    {
+        _suppressEventNotificationWrite = true;
+        if (EventNotificationsEnabled == value)
+        {
+            OnPropertyChanged(nameof(EventNotificationsEnabled));
+        }
+        else
+        {
+            EventNotificationsEnabled = value;
+        }
+
+        _suppressEventNotificationWrite = false;
     }
 
     private void Render()
@@ -234,14 +334,8 @@ public partial class EventsViewModel : ObservableObject
     private static string DescribeIdleWindow() =>
         OptimizationEventSessions.IdleWindow.TotalMinutes.ToString("0.#", CultureInfo.InvariantCulture);
 
-    private static string DescribeOperation(string operation) => operation switch
-    {
-        KnownIdentifiers.WorkerCommandOptimizeAntiCheat => "反作弊优化",
-        KnownIdentifiers.WorkerCommandOptimizeGameAffinity => "游戏相关性",
-        KnownIdentifiers.WorkerCommandRestorePowerPlan => "游戏退出还原",
-        KnownIdentifiers.WorkerCommandActivatePowerPlan => "游戏启动激活",
-        _ => operation,
-    };
+    private static string DescribeOperation(string operation) =>
+        OptimizationEventNotification.DescribeOperation(operation);
 
     /// <summary>退出还原的"成功"是"已还原电源方案"，与优化回调的"已应用"分开呈现（FEAT-08）；
     /// 启动激活的"成功"同形呈现为"已激活"（FEAT-13）。</summary>

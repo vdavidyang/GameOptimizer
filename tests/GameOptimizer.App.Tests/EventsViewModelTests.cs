@@ -407,4 +407,119 @@ public sealed class EventsViewModelTests
         Assert.False(vm.HasStats);
         Assert.Empty(vm.StatsLines);
     }
+
+    // ---- FEAT-25 新会话通知：opt-in 默认关（零监视），开关即选即存经独占执行器 ----
+
+    /// <summary>开关随刷新回填真实偏好（默认关）；刷新自身零监视启停（启停只由组合根与用户切换控制）。</summary>
+    [Fact]
+    public async Task Refresh_BackfillsNotificationToggleFromPreference_WithoutTouchingWatcher()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateEventsViewModel(new FakeOptimizationEventLog(), new FakeGameDataLocations());
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Assert.False(vm.EventNotificationsEnabled);
+
+        harness.EventNotificationPreferences.Enabled = true;
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.True(vm.EventNotificationsEnabled);
+        Assert.Equal(0, harness.EventNotificationWatcher.StartCalls);
+        Assert.Equal(0, harness.EventNotificationWatcher.StopCalls);
+    }
+
+    /// <summary>开关即选即存：偏好写入 + 监视器启动，开启文案明示"应用未运行时不会有通知"。</summary>
+    [Fact]
+    public async Task EventNotification_UserChoiceOn_PersistsAndStartsWatcher()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateEventsViewModel(new FakeOptimizationEventLog(), new FakeGameDataLocations());
+
+        vm.ApplyEventNotificationToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "新会话通知开启收敛");
+
+        Assert.Equal(1, harness.EventNotificationPreferences.SaveCalls);
+        Assert.Equal([true], harness.EventNotificationPreferences.Saved);
+        Assert.Equal(1, harness.EventNotificationWatcher.StartCalls);
+        Assert.True(harness.EventNotificationWatcher.IsRunning);
+        Assert.True(vm.EventNotificationsEnabled);
+        Assert.Contains("已开启", vm.LastMessage);
+        Assert.Contains("应用未运行时不会有通知", vm.LastMessage);
+        Assert.False(vm.IsBusy);
+        Assert.False(harness.Tracker.IsBusy);
+    }
+
+    /// <summary>关闭即存即停：偏好写入 + 监视器停止。</summary>
+    [Fact]
+    public async Task EventNotification_UserChoiceOff_PersistsAndStopsWatcher()
+    {
+        var harness = new AppTestHarness();
+        harness.EventNotificationPreferences.Enabled = true;
+        harness.EventNotificationWatcher.Start();
+        var vm = harness.CreateEventsViewModel(new FakeOptimizationEventLog(), new FakeGameDataLocations());
+        // 刷新把开关回填到"开"（真实偏好），再模拟用户关闭。
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Assert.True(vm.EventNotificationsEnabled);
+
+        vm.ApplyEventNotificationToggle(false);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "新会话通知关闭收敛");
+
+        Assert.Equal(1, harness.EventNotificationPreferences.SaveCalls);
+        Assert.Equal([false], harness.EventNotificationPreferences.Saved);
+        Assert.Equal(1, harness.EventNotificationWatcher.StopCalls);
+        Assert.False(harness.EventNotificationWatcher.IsRunning);
+        Assert.False(vm.EventNotificationsEnabled);
+        Assert.Contains("已关闭", vm.LastMessage);
+    }
+
+    /// <summary>保存失败回退开关并如实提示（偏好未落盘、监视器未启动）；在途计数归零。</summary>
+    [Fact]
+    public async Task EventNotification_SaveFailure_RevertsAndExplains()
+    {
+        var harness = new AppTestHarness();
+        harness.EventNotificationPreferences.ThrowOnSave = true;
+        var vm = harness.CreateEventsViewModel(new FakeOptimizationEventLog(), new FakeGameDataLocations());
+
+        vm.ApplyEventNotificationToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "新会话通知保存失败收敛");
+
+        Assert.Equal(1, harness.EventNotificationPreferences.SaveCalls);
+        Assert.Empty(harness.EventNotificationPreferences.Saved);
+        Assert.Equal(0, harness.EventNotificationWatcher.StartCalls);
+        Assert.False(vm.EventNotificationsEnabled);
+        Assert.Contains("保存失败", vm.LastMessage);
+        Assert.Contains("管理员权限", vm.LastMessage);
+        Assert.False(harness.Tracker.IsBusy);
+    }
+
+    /// <summary>偏好保存成功后监视器启动失败只留痕：开关保持新状态（通知静默停用，下次启动重试）。</summary>
+    [Fact]
+    public async Task EventNotification_WatcherStartFailure_PreferenceStillSaved()
+    {
+        var harness = new AppTestHarness();
+        harness.EventNotificationWatcher.ThrowOnStart = true;
+        var vm = harness.CreateEventsViewModel(new FakeOptimizationEventLog(), new FakeGameDataLocations());
+
+        vm.ApplyEventNotificationToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "监视器启动失败收敛");
+
+        Assert.Equal(1, harness.EventNotificationPreferences.SaveCalls);
+        Assert.Equal([true], harness.EventNotificationPreferences.Saved);
+        Assert.True(vm.EventNotificationsEnabled);
+        Assert.Contains("已开启", vm.LastMessage);
+    }
+
+    /// <summary>同值转发零写回（回填强制通知不注册为用户编辑的另一半）。</summary>
+    [Fact]
+    public void EventNotification_SameValueForward_NoWrite()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateEventsViewModel(new FakeOptimizationEventLog(), new FakeGameDataLocations());
+
+        vm.ApplyEventNotificationToggle(false);
+        vm.ApplyEventNotificationToggle(vm.EventNotificationsEnabled);
+
+        Assert.Equal(0, harness.EventNotificationPreferences.SaveCalls);
+        Assert.Equal(0, harness.EventNotificationWatcher.StartCalls);
+    }
 }

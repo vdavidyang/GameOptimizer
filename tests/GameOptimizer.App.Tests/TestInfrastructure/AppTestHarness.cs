@@ -76,6 +76,8 @@ internal sealed class AppTestHarness
     public FakeAffinityPolicyPreferences AffinityPolicyPreferences { get; } = new();
     public FakeWmiForeignSubscriptionPreferences ForeignPolicyPreferences { get; } = new();
     public FakeHealthReminderPreferences HealthReminderPreferences { get; } = new();
+    public FakeEventNotificationPreferences EventNotificationPreferences { get; } = new();
+    public FakeEventNotificationWatcher EventNotificationWatcher { get; } = new();
     public UpdateCheckService Updates { get; }
     public GameDiscoveryService Discovery { get; }
     public UiBusyTracker Tracker { get; } = new();
@@ -173,7 +175,7 @@ internal sealed class AppTestHarness
         new(locations, Tracker, NullLogger<LogViewModel>.Instance);
 
     public EventsViewModel CreateEventsViewModel(IOptimizationEventLog events, IGameDataLocations locations) =>
-        new(events, locations, Tracker, NullLogger<EventsViewModel>.Instance);
+        new(events, locations, Tracker, EventNotificationPreferences, EventNotificationWatcher, NullLogger<EventsViewModel>.Instance);
 
     public AboutViewModel CreateAboutViewModel() =>
         new(Updates, UpdateCheckPreferences, NullLogger<AboutViewModel>.Instance);

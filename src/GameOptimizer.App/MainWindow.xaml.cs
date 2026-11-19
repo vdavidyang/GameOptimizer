@@ -1,3 +1,5 @@
+using GameOptimizer.App.EventNotifications;
+using GameOptimizer.Core.Events;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -30,6 +32,7 @@ public sealed partial class MainWindow : Window
         LogPage logPage,
         AboutPage aboutPage,
         UiBusyTracker tracker,
+        EventNotificationWatcher eventNotificationWatcher,
         ILogger<MainWindow> logger)
     {
         InitializeComponent();
@@ -70,6 +73,11 @@ public sealed partial class MainWindow : Window
             }
         };
 
+        // FEAT-25：新会话通知（opt-in）—— 检测回调在监视器的防抖定时器线程触发，
+        // 文案在后台拼好，UI 更新经队列调度；监视器不注册 UiBusyTracker（NET-01 先例：
+        // 后台通知不得延迟关窗），因此"通知在途"从不阻塞窗口关闭。
+        eventNotificationWatcher.NewSessionsDetected += OnNewSessionsDetected;
+
         Nav.SelectedItem = Nav.MenuItems[0];
         ContentFrame.Content = statusPage;
 
@@ -109,6 +117,31 @@ public sealed partial class MainWindow : Window
         {
             ContentFrame.Content = page;
         }
+    }
+
+    /// <summary>FEAT-25：新会话检测回调 —— 正文在后台拼好，UI 更新经队列调度到 UI 线程。</summary>
+    private void OnNewSessionsDetected(object? sender, IReadOnlyList<OptimizationEventSession> sessions)
+    {
+        var message = OptimizationEventNotification.DescribeSessions(sessions);
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            EventsNotificationBar.Message = message;
+            EventsNotificationBar.IsOpen = true;
+        });
+    }
+
+    private void OnEventsNotificationClosed(InfoBar sender, object args) => sender.IsOpen = false;
+
+    private void OnEventsNotificationGoToEvents(object sender, RoutedEventArgs e)
+    {
+        var eventsItem = Nav.MenuItems.OfType<NavigationViewItem>()
+            .FirstOrDefault(item => item.Tag as string == "events");
+        if (eventsItem is not null)
+        {
+            Nav.SelectedItem = eventsItem;
+        }
+
+        EventsNotificationBar.IsOpen = false;
     }
 
     /// <summary>

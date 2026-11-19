@@ -97,6 +97,10 @@ public partial class App : Application
         // 不登记 UiBusyTracker（网络检查不得阻塞关窗），调用方也不等待结果。
         _ = Services.GetRequiredService<AboutViewModel>().RunStartupCheckIfEnabledAsync();
 
+        // FEAT-25：新会话通知（偏好默认关）—— 开启时后台启动监视（NET-01 先例：不登记在途、
+        // 不延迟关窗；失败只留痕，通知静默停用，不影响其他功能）。
+        StartEventNotificationWatcherIfEnabled(Services, logger);
+
         // 窗口关闭即进程退出（RES-01）：释放 DI 容器（连带其中已解析的 ILoggerFactory →
         // FileLoggerProvider），退出路径不再只靠进程终结回收托管资源。窗口关闭由
         // UiBusyTracker 门控，Closed 触发时启动维护与页面操作都已在途归零。
@@ -116,6 +120,31 @@ public partial class App : Application
     {
         _servicesDisposed = true;
         (Services as IDisposable)?.Dispose();
+    }
+
+    /// <summary>
+    /// FEAT-25：按偏好后台启动新会话通知监视（默认关 = 零监视，FEAT-25 验收面）。
+    /// NET-01 先例：后台通知不登记 UiBusyTracker、不延迟关窗；启动失败只留痕。
+    /// </summary>
+    private static void StartEventNotificationWatcherIfEnabled(IServiceProvider services, ILogger? logger)
+    {
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var preferences = services.GetRequiredService<Core.Events.IEventNotificationPreferences>();
+                if (!preferences.GetEnabled())
+                {
+                    return;
+                }
+
+                services.GetRequiredService<EventNotifications.IEventNotificationWatcher>().Start();
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning(ex, "新会话通知监视启动失败（通知静默停用，不影响其他功能）");
+            }
+        });
     }
 
     /// <summary>
@@ -461,6 +490,12 @@ public partial class App : Application
         // FEAT-24：健康提醒卡的机器级关闭标记（HKLM\SOFTWARE\GameOptimizer\HealthReminder，
         // UpdateCheck 先例 —— 提醒推导零写入，写入只发生在用户显式点击关闭时）。
         services.AddSingleton<IHealthReminderPreferences, RegistryHealthReminderPreferences>();
+        // FEAT-25：新会话通知（opt-in 默认关）—— 偏好存 HKLM 机器级键；App 内通知条形态
+        //（开工评审定案，不走系统 toast：unpackaged 应用通知需要身份注册，与零系统写入验收面冲突）。
+        // 监视器为单例，主窗口与事件页开关共用；不注册 UiBusyTracker（NET-01 先例）。
+        services.AddSingleton<Core.Events.IEventNotificationPreferences, Windows.IO.RegistryEventNotificationPreferences>();
+        services.AddSingleton<EventNotifications.EventNotificationWatcher>();
+        services.AddSingleton<EventNotifications.IEventNotificationWatcher>(sp => sp.GetRequiredService<EventNotifications.EventNotificationWatcher>());
         // P5 页面与 ViewModel（页面单例：页面状态在导航间保留；系统访问全部经 Core 用例）。
         services.AddSingleton<StatusViewModel>();
         services.AddSingleton<AutoOptimizeViewModel>();
