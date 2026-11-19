@@ -1,7 +1,8 @@
-<Page
+<pages:AppPageBase
     x:Class="GameOptimizer.App.ToolsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:pages="using:GameOptimizer.App"
     xmlns:vm="using:GameOptimizer.App.ViewModels">
 
     <!-- 其他工具页（P5）：Cross 清理 + 一键自检诊断报告（FEAT-04）+ 健康中心一键修复（FEAT-05）
@@ -212,4 +213,4 @@
                      AutomationProperties.Name="操作结果提示" />
         </StackPanel>
     </ScrollViewer>
-</Page>
+</pages:AppPageBase>

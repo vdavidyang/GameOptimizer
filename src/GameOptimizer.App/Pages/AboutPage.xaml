@@ -1,7 +1,8 @@
-<Page
+<pages:AppPageBase
     x:Class="GameOptimizer.App.AboutPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:pages="using:GameOptimizer.App">
 
     <!-- 关于页（P5 + FEAT-10）：产品信息、许可与只读更新检查。
          检查更新只查询公开版本号与发布页地址，不下载、不安装、不触碰系统调度状态；
@@ -57,4 +58,4 @@
                              AutomationProperties.AutomationId="AboutOpenSiteLink" />
         </StackPanel>
     </ScrollViewer>
-</Page>
+</pages:AppPageBase>

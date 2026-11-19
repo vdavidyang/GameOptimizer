@@ -8,7 +8,7 @@ namespace GameOptimizer.App;
 /// 自动优化页：开关的 Toggled 事件转发给 ViewModel（回填由 ViewModel 比对已知状态后忽略，
 /// 不会触发系统修改）。代码后置不直接触碰系统 API；FEAT-11 的档位选择 / 删除确认同样只转发意图。
 /// </summary>
-public sealed partial class AutoOptimizePage : Page
+public sealed partial class AutoOptimizePage : AppPageBase
 {
     public AutoOptimizeViewModel ViewModel { get; }
 
@@ -96,7 +96,4 @@ public sealed partial class AutoOptimizePage : Page
             await ViewModel.Profiles.DeleteSelectedAsync();
         }
     }
-
-    private Visibility ToVisibility(bool value) =>
-        value ? Visibility.Visible : Visibility.Collapsed;
 }

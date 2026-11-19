@@ -1,7 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Settings;
-using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace GameOptimizer.App;
@@ -31,7 +30,7 @@ public sealed partial class PresetItem : ObservableObject
 /// 客户端校验"至少勾选一项"；服务端（用例层）逐条校验与去重，失败/跳过原因经
 /// <see cref="SubmitValidator"/> 回传——有失败时对话框保持打开并展示逐条原因，便于调整后重试。
 /// </summary>
-public sealed partial class GamePresetDialog : ContentDialog
+public sealed partial class GamePresetDialog : AppDialogBase
 {
     /// <summary>服务端提交委托：返回错误消息（null = 已添加，可关闭）；在保存点击后、对话框关闭前执行。</summary>
     public Func<IReadOnlyList<GameDefinition>, IReadOnlyList<AntiCheatDefinition>, Task<string?>>? SubmitValidator { get; set; }
@@ -55,6 +54,7 @@ public sealed partial class GamePresetDialog : ContentDialog
     public GamePresetDialog()
     {
         InitializeComponent();
+        AttachErrorText(ErrorText);
         PrimaryButtonClick += OnPrimaryButtonClick;
     }
 
@@ -90,11 +90,5 @@ public sealed partial class GamePresetDialog : ContentDialog
         {
             deferral.Complete();
         }
-    }
-
-    private void ShowError(string message)
-    {
-        ErrorText.Text = message;
-        ErrorText.Visibility = Visibility.Visible;
     }
 }

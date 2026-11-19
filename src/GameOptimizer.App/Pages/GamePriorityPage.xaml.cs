@@ -13,7 +13,7 @@ namespace GameOptimizer.App;
 /// 预设库勾选批量添加、扫描本机游戏勾选批量添加（FEAT-16）、配置导出 / 导入（FEAT-03；文件位置选择由本页的 WinUI 选择器完成）、
 /// 删除需确认；开关事件转发 ViewModel（回填由比对忽略）。
 /// 代码后置不触碰系统 API —— 导出内容与导入写入全部经 Core 用例。</summary>
-public sealed partial class GamePriorityPage : Page
+public sealed partial class GamePriorityPage : AppPageBase
 {
     /// <summary>FEAT-03 的导出 / 导入文件类型（与 games.json 同 schema）。</summary>
     private const string ConfigFileExtension = ".json";

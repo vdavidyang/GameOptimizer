@@ -1,7 +1,8 @@
-<Page
+<pages:AppPageBase
     x:Class="GameOptimizer.App.AutoOptimizePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:pages="using:GameOptimizer.App"
     xmlns:vm="using:GameOptimizer.App.ViewModels">
 
     <!-- 自动优化页（P5）：开关展示从系统读取的真实状态；加载中禁用，
@@ -246,4 +247,4 @@
             </Border>
         </StackPanel>
     </ScrollViewer>
-</Page>
+</pages:AppPageBase>

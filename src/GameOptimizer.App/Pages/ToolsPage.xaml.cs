@@ -8,7 +8,7 @@ using Windows.ApplicationModel.DataTransfer;
 namespace GameOptimizer.App;
 
 /// <summary>其他工具页：系统操作全部经由 ToolsViewModel → Core 用例。</summary>
-public sealed partial class ToolsPage : Page
+public sealed partial class ToolsPage : AppPageBase
 {
     public ToolsViewModel ViewModel { get; }
 
@@ -46,9 +46,6 @@ public sealed partial class ToolsPage : Page
 
     private bool HasMessage(string message) =>
         !string.IsNullOrEmpty(message);
-
-    private Visibility ToVisibility(bool value) =>
-        value ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>
     /// 把报告复制到剪贴板（FEAT-04）：纯呈现层动作 —— 诊断用例全程只读，
