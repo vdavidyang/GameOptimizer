@@ -303,7 +303,7 @@ public sealed class StatusViewModelTests
     [Fact]
     public async Task Refresh_StatusServiceThrows_AllItemsErrorAndBusyReleased()
     {
-        var vm = new StatusViewModel(new ThrowingStatusService(), new FakeAffinityPolicyPreferences(), NullLogger<StatusViewModel>.Instance);
+        var vm = new StatusViewModel(new ThrowingStatusService(), new FakeAffinityPolicyPreferences(), new UiBusyTracker(), NullLogger<StatusViewModel>.Instance);
 
         await vm.RefreshCommand.ExecuteAsync(null);
 
@@ -338,6 +338,76 @@ public sealed class StatusViewModelTests
         await refresh;
         Assert.False(vm.IsBusy);
         Assert.True(vm.RefreshCommand.CanExecute(null));
+    }
+
+    /// <summary>LIFECYCLE-02：刷新经独占执行器执行——在途登记让窗口关闭被延迟，结束归零。</summary>
+    [Fact]
+    public async Task Refresh_RegistersInFlightWithTrackerUntilCompletion()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateStatusViewModel();
+        harness.SettingsStore.LoadGate = new ManualResetEventSlim(false);
+
+        var refresh = vm.RefreshCommand.ExecuteAsync(null);
+        try
+        {
+            Assert.True(vm.IsBusy);
+            Assert.True(harness.Tracker.IsBusy);
+        }
+        finally
+        {
+            harness.SettingsStore.LoadGate!.Set();
+        }
+
+        await refresh;
+        Assert.False(vm.IsBusy);
+        Assert.False(harness.Tracker.IsBusy);
+    }
+
+    /// <summary>LIFECYCLE-02：策略保存（HKLM 写入）同样经独占执行器——结束后在途计数归零。</summary>
+    [Fact]
+    public async Task PolicySave_ReleasesTrackerAfterCompletion()
+    {
+        var harness = new AppTestHarness();
+        harness.Hardware.Topology = HybridTopology();
+        var vm = harness.CreateStatusViewModel();
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        vm.ApplyAffinityPolicySelection(1);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "亲和性策略保存收敛");
+
+        Assert.Equal(1, harness.AffinityPolicyPreferences.SaveCalls);
+        Assert.False(vm.IsBusy);
+        Assert.False(harness.Tracker.IsBusy);
+    }
+
+    /// <summary>LIFECYCLE-02：刷新在途时策略选择被忙碌拒绝（回退显示、零写回），刷新完成后正常回填。</summary>
+    [Fact]
+    public async Task SelectPolicy_WhileRefreshInFlight_NoWrite()
+    {
+        var harness = new AppTestHarness();
+        harness.Hardware.Topology = HybridTopology();
+        harness.AffinityPolicyPreferences.Policy = AffinityPolicy.HybridAware;
+        var vm = harness.CreateStatusViewModel();
+        harness.SettingsStore.LoadGate = new ManualResetEventSlim(false);
+
+        var refresh = vm.RefreshCommand.ExecuteAsync(null);
+        try
+        {
+            Assert.True(vm.IsBusy);
+            vm.ApplyAffinityPolicySelection(0);
+        }
+        finally
+        {
+            harness.SettingsStore.LoadGate!.Set();
+        }
+
+        await refresh;
+
+        Assert.Equal(0, harness.AffinityPolicyPreferences.SaveCalls);
+        // 刷新完成后按已存偏好回填（程序化回填不写回）。
+        Assert.Equal(1, vm.SelectedAffinityPolicyIndex);
+        Assert.False(harness.Tracker.IsBusy);
     }
 
     private sealed class ThrowingStatusService : IOptimizerStatusService

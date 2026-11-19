@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Status page now flows through the shared exclusive-operation runner
+  (engineering review LIFECYCLE-02)**: `StatusViewModel` was the last ViewModel
+  with hand-written `IsBusy` try/finally boilerplate, and its affinity-policy
+  save (an HKLM registry write) was not registered with `UiBusyTracker`, so a
+  window close during the write was not deferred. Refresh and policy save both
+  run through `ExclusiveOperationRunner` now: busy rejection, in-flight
+  registration (window close deferral) and exception folding work exactly as
+  on every other page; the backfill anti-echo semantics
+  (`_suppressPolicySelectionWrite` + forced INPC notification) are untouched
+  and refresh failure still lands on the six status cards while save failure
+  still lands on the policy card note. `ExclusiveOperationRunner` itself and
+  the page's query semantics are unchanged.
+
 - **Feedback page outbound disclosure (engineering review PRIV-01, carried over
   from the 2026-11-17 round)**: opening the prefilled GitHub issue page used to
   silently send the diagnostic report as a URL query string the moment the

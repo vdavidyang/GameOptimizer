@@ -45,8 +45,9 @@ public sealed partial class GameListItem : ObservableObject
 
 /// <summary>
 /// 状态页 ViewModel：只通过 <see cref="IOptimizerStatusService"/>（Core 用例）读取系统状态，
-/// 不触碰注册表/WMI。刷新为异步命令，忙碌期间禁止重入。
-/// 注意：XAML 代码后置类（MainWindow/App）必须位于根命名空间 GameOptimizer.App，
+/// 不触碰注册表/WMI。刷新与亲和性策略保存（HKLM 写入）都经共享的 <see cref="ExclusiveOperationRunner"/>
+/// 执行（LIFECYCLE-02：忙碌拒绝 + 在途登记延迟关窗的同一单点机制；异常折算到卡片 Error 态
+/// 或策略说明文字）。注意：XAML 代码后置类（MainWindow/App）必须位于根命名空间 GameOptimizer.App，
 /// 嵌套子命名空间（如 .Views）会触发 WinAppSDK 2.5.1 XAML 编译器 pass1 静默失败（见 P2 报告）。
 /// </summary>
 public partial class StatusViewModel : ObservableObject
@@ -54,13 +55,23 @@ public partial class StatusViewModel : ObservableObject
     private readonly IOptimizerStatusService _statusService;
     private readonly IAffinityPolicyPreferences _affinityPolicyPreferences;
     private readonly ILogger<StatusViewModel> _logger;
+    private readonly ExclusiveOperationRunner _runner;
     private bool _suppressPolicySelectionWrite;
 
-    public StatusViewModel(IOptimizerStatusService statusService, IAffinityPolicyPreferences affinityPolicyPreferences, ILogger<StatusViewModel> logger)
+    public StatusViewModel(
+        IOptimizerStatusService statusService,
+        IAffinityPolicyPreferences affinityPolicyPreferences,
+        UiBusyTracker tracker,
+        ILogger<StatusViewModel> logger)
     {
         _statusService = statusService;
         _affinityPolicyPreferences = affinityPolicyPreferences;
         _logger = logger;
+        // 刷新失败折算到六张状态卡（既有呈现面）；策略保存失败在操作体内折算到策略说明文字，
+        // 不会走到该回调（保存失败不得改写状态卡）。
+        _runner = new ExclusiveOperationRunner(
+            tracker, logger, () => IsBusy, value => IsBusy = value,
+            message => SetAllStates("查询失败", message, "Error"));
     }
 
     public ObservableCollection<StatusItem> Items { get; } =
@@ -112,29 +123,22 @@ public partial class StatusViewModel : ObservableObject
     public bool AffinityPolicyEnabled => AffinityPolicyApplicable && !IsBusy;
 
     [RelayCommand(CanExecute = nameof(CanRefresh))]
-    private async Task RefreshAsync()
-    {
-        IsBusy = true;
-        try
-        {
-            // 系统查询是同步调用，放到线程池避免阻塞 UI 线程。
-            var status = await Task.Run(() => _statusService.GetStatus(new StatusRequest { IncludeGamePriorities = true }));
-            // FEAT-15：策略偏好与拓扑同批读取，刷新后回填下拉（回填不注册为用户编辑，不触发写回）。
-            var storedPolicy = await Task.Run(_affinityPolicyPreferences.GetPolicy);
-            ApplyStatus(status, storedPolicy);
-            _logger.LogInformation("状态刷新完成：反作弊订阅 {AntiCheat}，相关性订阅 {Affinity}，启动激活订阅 {GameLaunch}，电源计划 {PowerPlan}，游戏 {Games} 项",
-                status.AntiCheatWmi.IsComplete, status.GameAffinityWmi.IsComplete, status.GameLaunchWmi.IsComplete, status.PowerPlan.Exists, status.GameListCount);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "状态刷新失败");
-            SetAllStates("查询失败", ex.Message, "Error");
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
+    private Task RefreshAsync() =>
+        _runner.RunAsync(
+            "刷新状态",
+            async () =>
+            {
+                // 系统查询是同步调用，放到线程池避免阻塞 UI 线程。
+                var status = await Task.Run(() => _statusService.GetStatus(new StatusRequest { IncludeGamePriorities = true }));
+                // FEAT-15：策略偏好与拓扑同批读取，刷新后回填下拉（回填不注册为用户编辑，不触发写回）。
+                var storedPolicy = await Task.Run(_affinityPolicyPreferences.GetPolicy);
+                ApplyStatus(status, storedPolicy);
+                _logger.LogInformation("状态刷新完成：反作弊订阅 {AntiCheat}，相关性订阅 {Affinity}，启动激活订阅 {GameLaunch}，电源计划 {PowerPlan}，游戏 {Games} 项",
+                    status.AntiCheatWmi.IsComplete, status.GameAffinityWmi.IsComplete, status.GameLaunchWmi.IsComplete, status.PowerPlan.Exists, status.GameListCount);
+                return null;
+            },
+            // 异常消息原样折算给状态卡（构造时的 setFailureMessage 回调），不再套"操作失败：…"前缀。
+            failureMessage: static message => message);
 
     private bool CanRefresh() => !IsBusy;
 
@@ -274,30 +278,36 @@ public partial class StatusViewModel : ObservableObject
         _ = SavePolicyAsync(AffinityPolicyOptions[index].Value, index);
     }
 
-    /// <summary>偏好即选即存（机器级设置，需管理员权限）；失败回退选择并如实提示，成功后记录确认文案。</summary>
-    private async Task SavePolicyAsync(AffinityPolicy policy, int index)
-    {
-        IsBusy = true;
-        try
-        {
-            await Task.Run(() => _affinityPolicyPreferences.SavePolicy(policy));
-            ForcePolicySelection(index);
-            AffinityPolicyNoteText = policy == AffinityPolicy.HybridAware
-                ? "已选择混合架构感知策略：游戏限至性能核、反作弊限至能效核（对之后的所有“立即优化”与自动回调生效）。"
-                : "已选择现行冻结规则：游戏只取消首核绑定，反作弊绑定末核（超过 64 逻辑处理器保守拒绝）。";
-            _logger.LogInformation("亲和性策略偏好已保存：{Policy}", policy);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "保存亲和性策略偏好失败");
-            ForcePolicySelection(SelectedAffinityPolicyIndex);
-            AffinityPolicyNoteText = $"亲和性策略保存失败（需要管理员权限），已恢复为原选择：{ex.Message}";
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
+    /// <summary>
+    /// 偏好即选即存（机器级 HKLM 写入，需管理员权限）：经独占执行器执行（LIFECYCLE-02），
+    /// 写入在途时窗口关闭被 <see cref="UiBusyTracker"/> 延迟；失败回退选择并如实提示。
+    /// 失败呈现是策略卡自己的说明文字（不改写状态卡），因此在操作体内折算后正常返回，
+    /// 不走构造时的状态卡回调。
+    /// </summary>
+    private Task SavePolicyAsync(AffinityPolicy policy, int index) =>
+        _runner.RunAsync(
+            "保存亲和性策略偏好",
+            async () =>
+            {
+                try
+                {
+                    await Task.Run(() => _affinityPolicyPreferences.SavePolicy(policy));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "保存亲和性策略偏好失败");
+                    ForcePolicySelection(SelectedAffinityPolicyIndex);
+                    AffinityPolicyNoteText = $"亲和性策略保存失败（需要管理员权限），已恢复为原选择：{ex.Message}";
+                    return null;
+                }
+
+                ForcePolicySelection(index);
+                AffinityPolicyNoteText = policy == AffinityPolicy.HybridAware
+                    ? "已选择混合架构感知策略：游戏限至性能核、反作弊限至能效核（对之后的所有“立即优化”与自动回调生效）。"
+                    : "已选择现行冻结规则：游戏只取消首核绑定，反作弊绑定末核（超过 64 逻辑处理器保守拒绝）。";
+                _logger.LogInformation("亲和性策略偏好已保存：{Policy}", policy);
+                return null;
+            });
 
     /// <summary>程序化回填下拉选中项：同值也强制通知，保证控件从用户误选回退且不注册为用户编辑。</summary>
     private void ForcePolicySelection(int index)
