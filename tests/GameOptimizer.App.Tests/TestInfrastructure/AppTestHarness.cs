@@ -151,7 +151,7 @@ internal sealed class AppTestHarness
     }
 
     public StatusViewModel CreateStatusViewModel() =>
-        new(StatusService, AffinityPolicyPreferences, NullLogger<StatusViewModel>.Instance);
+        new(StatusService, AffinityPolicyPreferences, Tracker, NullLogger<StatusViewModel>.Instance);
 
     public AutoOptimizeViewModel CreateAutoOptimizeViewModel() =>
         new(StatusService, SettingsService, AntiCheatSubscriptions, GameAffinitySubscriptions, GameExitSubscriptions,
