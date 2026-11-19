@@ -140,83 +140,23 @@ public sealed class OneClickOptimizationService
         var baseline = cancellation.IsCancellationRequested ? null : _baselineGuard?.Ensure();
         var steps = new List<OneClickStepResult>();
 
-        steps.Add(RunStep(OneClickStepIds.AntiCheatSubscription, StepName(OneClickStepIds.AntiCheatSubscription), cancellation, () =>
-        {
-            var preState = _antiCheatSubscriptions.Inspect();
-            var result = _antiCheatSubscriptions.Enable(request.AntiCheat, request.AntiCheatCallback);
-            return new StepOutcome(
-                ToStepItem(OneClickStepIds.AntiCheatSubscription, result),
-                ClassifySubscriptionChange(preState));
-        }));
+        steps.Add(RunStep(OneClickStepIds.AntiCheatSubscription, StepName(OneClickStepIds.AntiCheatSubscription), cancellation,
+            () => RunAntiCheatSubscriptionStep(request)));
         progress?.Report(steps[^1]);
 
-        steps.Add(RunStep(OneClickStepIds.AntiCheatImmediate, StepName(OneClickStepIds.AntiCheatImmediate), cancellation, () =>
-        {
-            var result = _runtimeOptimization.OptimizeAntiCheat(request.AntiCheat);
-            if (!result.EnvironmentSupported)
-            {
-                return new StepOutcome(OperationItemResult.Failure(OneClickStepIds.AntiCheatImmediate, result.UnsupportedReason ?? "环境不支持"));
-            }
-
-            if (result.AppliedCount > 0)
-            {
-                return new StepOutcome(OperationItemResult.Success(OneClickStepIds.AntiCheatImmediate, $"已优化 {result.AppliedCount} 个进程"));
-            }
-
-            var enumerationErrors = result.Items
-                .Where(i => i.Status == OperationStatus.EnumerationFailed)
-                .Select(i => i.Message)
-                .ToList();
-            if (enumerationErrors.Count > 0)
-            {
-                // 枚举失败时"无运行中的反作弊进程"无从判定，不能折算为跳过（ERR-01）。
-                return new StepOutcome(OperationItemResult.Failure(OneClickStepIds.AntiCheatImmediate,
-                    $"进程枚举失败 {enumerationErrors.Count} 项，无法判定是否在运行：{string.Join("；", enumerationErrors)}"));
-            }
-
-            return new StepOutcome(OperationItemResult.Skipped(OneClickStepIds.AntiCheatImmediate, "当前无运行中的反作弊进程"));
-        }));
+        steps.Add(RunStep(OneClickStepIds.AntiCheatImmediate, StepName(OneClickStepIds.AntiCheatImmediate), cancellation,
+            () => RunAntiCheatImmediateStep(request)));
         progress?.Report(steps[^1]);
 
-        steps.Add(RunStep(OneClickStepIds.GamePriority, StepName(OneClickStepIds.GamePriority), cancellation, () =>
-        {
-            if (request.Games.Count == 0)
-            {
-                return new StepOutcome(OperationItemResult.Skipped(OneClickStepIds.GamePriority, "游戏列表为空"));
-            }
-
-            var batch = _gamePriorities.SetAll(request.Games);
-            return !batch.HasFailures
-                ? new StepOutcome(
-                    OperationItemResult.Success(OneClickStepIds.GamePriority, $"已写入 {batch.SucceededCount} 项"),
-                    OneClickStepChange.Changed)
-                : new StepOutcome(OperationItemResult.Failure(
-                    OneClickStepIds.GamePriority,
-                    // 明细与 FailedCount 同一口径（ERR-02）：枚举失败同样计入"失败 N 项"并列出。
-                    $"成功 {batch.SucceededCount} 项，失败 {batch.FailedCount} 项：{string.Join("；", batch.Items.Where(i => i.Status.IsFailure()).Select(i => $"{i.Target}：{i.Message}"))}"));
-        }));
+        steps.Add(RunStep(OneClickStepIds.GamePriority, StepName(OneClickStepIds.GamePriority), cancellation,
+            () => RunGamePriorityStep(request)));
         progress?.Report(steps[^1]);
 
-        steps.Add(RunStep(OneClickStepIds.GameAffinitySubscription, StepName(OneClickStepIds.GameAffinitySubscription), cancellation, () =>
-        {
-            var preState = _gameAffinitySubscriptions.Inspect();
-            var result = _gameAffinitySubscriptions.Enable(request.Games, request.GameAffinityCallback);
-            return new StepOutcome(
-                ToStepItem(OneClickStepIds.GameAffinitySubscription, result),
-                ClassifySubscriptionChange(preState));
-        }));
+        steps.Add(RunStep(OneClickStepIds.GameAffinitySubscription, StepName(OneClickStepIds.GameAffinitySubscription), cancellation,
+            () => RunGameAffinitySubscriptionStep(request)));
         progress?.Report(steps[^1]);
 
-        steps.Add(RunStep(OneClickStepIds.PowerPlan, StepName(OneClickStepIds.PowerPlan), cancellation, () =>
-        {
-            var existedBefore = _powerPlans.GamePlanExists();
-            var result = _powerPlans.CreateOrUpdate();
-            return result.Succeeded
-                ? new StepOutcome(
-                    OperationItemResult.Success(OneClickStepIds.PowerPlan, result.Message),
-                    existedBefore ? OneClickStepChange.AlreadyApplied : OneClickStepChange.Changed)
-                : new StepOutcome(OperationItemResult.Failure(OneClickStepIds.PowerPlan, result.Error ?? "电源计划操作失败"));
-        }));
+        steps.Add(RunStep(OneClickStepIds.PowerPlan, StepName(OneClickStepIds.PowerPlan), cancellation, RunPowerPlanStep));
         progress?.Report(steps[^1]);
 
         var revertableSteps = steps
@@ -229,6 +169,85 @@ public sealed class OneClickOptimizationService
             RevertPlan = revertableSteps.Count > 0 ? new OneClickRevertPlan(revertableSteps, request.Games.ToList()) : null,
             Baseline = baseline,
         };
+    }
+
+    /// <summary>步骤一：开启反作弊订阅（pre-state 保留，OC-01：一键前已开启的不进撤销集）。</summary>
+    private StepOutcome RunAntiCheatSubscriptionStep(OneClickRequest request)
+    {
+        var preState = _antiCheatSubscriptions.Inspect();
+        var result = _antiCheatSubscriptions.Enable(request.AntiCheat, request.AntiCheatCallback);
+        return new StepOutcome(
+            ToStepItem(OneClickStepIds.AntiCheatSubscription, result),
+            ClassifySubscriptionChange(preState));
+    }
+
+    /// <summary>步骤二：立即优化运行中的反作弊进程（环境 / 枚举失败 / 空运行集的折算，ERR-01 口径）。</summary>
+    private StepOutcome RunAntiCheatImmediateStep(OneClickRequest request)
+    {
+        var result = _runtimeOptimization.OptimizeAntiCheat(request.AntiCheat);
+        if (!result.EnvironmentSupported)
+        {
+            return new StepOutcome(OperationItemResult.Failure(OneClickStepIds.AntiCheatImmediate, result.UnsupportedReason ?? "环境不支持"));
+        }
+
+        if (result.AppliedCount > 0)
+        {
+            return new StepOutcome(OperationItemResult.Success(OneClickStepIds.AntiCheatImmediate, $"已优化 {result.AppliedCount} 个进程"));
+        }
+
+        var enumerationErrors = result.Items
+            .Where(i => i.Status == OperationStatus.EnumerationFailed)
+            .Select(i => i.Message)
+            .ToList();
+        if (enumerationErrors.Count > 0)
+        {
+            // 枚举失败时"无运行中的反作弊进程"无从判定，不能折算为跳过（ERR-01）。
+            return new StepOutcome(OperationItemResult.Failure(OneClickStepIds.AntiCheatImmediate,
+                $"进程枚举失败 {enumerationErrors.Count} 项，无法判定是否在运行：{string.Join("；", enumerationErrors)}"));
+        }
+
+        return new StepOutcome(OperationItemResult.Skipped(OneClickStepIds.AntiCheatImmediate, "当前无运行中的反作弊进程"));
+    }
+
+    /// <summary>步骤三：写入全部游戏 IFEO 优先级（空列表跳过；失败明细与 FailedCount 同口径，ERR-02）。</summary>
+    private StepOutcome RunGamePriorityStep(OneClickRequest request)
+    {
+        if (request.Games.Count == 0)
+        {
+            return new StepOutcome(OperationItemResult.Skipped(OneClickStepIds.GamePriority, "游戏列表为空"));
+        }
+
+        var batch = _gamePriorities.SetAll(request.Games);
+        return !batch.HasFailures
+            ? new StepOutcome(
+                OperationItemResult.Success(OneClickStepIds.GamePriority, $"已写入 {batch.SucceededCount} 项"),
+                OneClickStepChange.Changed)
+            : new StepOutcome(OperationItemResult.Failure(
+                OneClickStepIds.GamePriority,
+                // 明细与 FailedCount 同一口径（ERR-02）：枚举失败同样计入"失败 N 项"并列出。
+                $"成功 {batch.SucceededCount} 项，失败 {batch.FailedCount} 项：{string.Join("；", batch.Items.Where(i => i.Status.IsFailure()).Select(i => $"{i.Target}：{i.Message}"))}"));
+    }
+
+    /// <summary>步骤四：开启游戏相关性订阅（pre-state 保留，OC-01）。</summary>
+    private StepOutcome RunGameAffinitySubscriptionStep(OneClickRequest request)
+    {
+        var preState = _gameAffinitySubscriptions.Inspect();
+        var result = _gameAffinitySubscriptions.Enable(request.Games, request.GameAffinityCallback);
+        return new StepOutcome(
+            ToStepItem(OneClickStepIds.GameAffinitySubscription, result),
+            ClassifySubscriptionChange(preState));
+    }
+
+    /// <summary>步骤五：创建 / 激活游戏专用电源计划（一键前已存在归类为已应用，OC-01：不进撤销集）。</summary>
+    private StepOutcome RunPowerPlanStep()
+    {
+        var existedBefore = _powerPlans.GamePlanExists();
+        var result = _powerPlans.CreateOrUpdate();
+        return result.Succeeded
+            ? new StepOutcome(
+                OperationItemResult.Success(OneClickStepIds.PowerPlan, result.Message),
+                existedBefore ? OneClickStepChange.AlreadyApplied : OneClickStepChange.Changed)
+            : new StepOutcome(OperationItemResult.Failure(OneClickStepIds.PowerPlan, result.Error ?? "电源计划操作失败"));
     }
 
     /// <summary>

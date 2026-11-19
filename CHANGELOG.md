@@ -51,6 +51,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Five overlong methods split stepwise into private methods (engineering
+  review MAINT-09)**: five Core methods of 97–128 lines each mixed several
+  responsibilities in one body — the legacy-settings import pipeline (discover
+  → trust-split → merge → save → backup), the running-game affinity
+  orchestration (per-game policy resolution interleaved with per-process mask
+  writes), the scenario-profile switch (a ten-step orchestration with three
+  repeated result constructions), the game-exit power-plan restore and the
+  one-click optimization (five step closures inlined). Each is now an
+  orchestration body plus verbatim-moved private methods (import:
+  `SplitByTrust` / `CollectPendingSources` / `MergeCandidates` / `BackupConsumed`;
+  affinity: `ResolvePolicyForGame` / `FindRunningProcesses` / `ApplyMaskToProcess`;
+  switch: `SavePreviousSlot` plus a `SwitchOutcome` factory; exit restore:
+  `ConfirmAllGamesExited` / `RestorePreviousSchemeOrFallback`; one-click: five
+  step methods). Shared accumulators pass as parameters (the hybrid-resolution
+  cache by `ref`), "already reported and skipped" is expressed as a null-return
+  sentinel, and no judgment order, warning text or return semantics changed —
+  the untouched SEC-02 / FEAT-15 / FEAT-19 / FEAT-11 / FEAT-08 / OC-01 contract
+  matrices lock the equivalence. No new types, no public-API change; the
+  SET-03 / WMI-01 / PWR-01 call sites stay in the orchestration layers.
+
 - **Four WMI subscriptions collapsed onto one descriptor implementation
   (engineering review MAINT-06)**: the anti-cheat, game-affinity, game-exit
   (FEAT-08) and game-launch (FEAT-13) subscription services exposed identical

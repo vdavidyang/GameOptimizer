@@ -188,30 +188,12 @@ public sealed class ScenarioProfileService
         }
 
         var steps = new List<OperationItemResult>();
-        var catalogAfterPrevious = catalog;
-        ScenarioProfile? previous = null;
-        if (target.IsPrevious)
-        {
-            // 目标就是"上一档"：不能把它自己覆盖成当前状态，否则切回的那一份就丢了。
-            steps.Add(OperationItemResult.Skipped(StepPrevious, "目标就是上一档，未覆盖它"));
-        }
-        else
-        {
-            previous = new ScenarioProfile
-            {
-                Id = ScenarioProfile.PreviousProfileId,
-                Name = ScenarioProfile.PreviousProfileName,
-                Switches = capture.Switches!,
-                Settings = capture.Settings!,
-            };
-            catalogAfterPrevious = catalog.With(Upsert(catalog.Profiles, previous), catalog.ActiveProfileId);
-            var savedPrevious = _store.Save(catalogAfterPrevious);
-            if (!savedPrevious.Succeeded)
-            {
-                return ScenarioProfileSwitchResult.Fail($"保存上一档失败，未切换：{savedPrevious.Error}");
-            }
 
-            steps.Add(OperationItemResult.Success(StepPrevious, "已保存切换前的配置与开关，可随时切回"));
+        // 第一步：保存"上一档"槽（目标就是"上一档"时不能把它自己覆盖成当前状态，否则切回的那一份就丢了）。
+        var (catalogAfterPrevious, previous, previousFailure) = SavePreviousSlot(catalog, target, capture, steps);
+        if (previousFailure is not null)
+        {
+            return previousFailure;
         }
 
         // SET-03：写前备份由配置写入工作单元在锁内完成；备份失败即取消切换（系统未被按档案改动）。
@@ -220,28 +202,15 @@ public sealed class ScenarioProfileService
             new SettingsWriteOptions { BackupReason = SwitchBackupReason });
         if (saveSettings.BackupFailed)
         {
-            return new ScenarioProfileSwitchResult
-            {
-                Error = $"切换前备份 games.json 失败，未切换：{saveSettings.Error}",
-                Steps = steps,
-                PreviousProfile = previous,
-                TargetProfileId = target.Id,
-                TargetProfileName = target.Name,
-            };
+            return SwitchOutcome(steps, previous, target, settingsBackupPath: null,
+                $"切换前备份 games.json 失败，未切换：{saveSettings.Error}");
         }
 
         if (!saveSettings.Succeeded)
         {
             steps.Add(OperationItemResult.Failure(StepSettings, saveSettings.Error ?? "保存失败"));
-            return new ScenarioProfileSwitchResult
-            {
-                Error = $"写入机器级配置失败，未应用其余步骤：{saveSettings.Error}",
-                Steps = steps,
-                PreviousProfile = previous,
-                TargetProfileId = target.Id,
-                TargetProfileName = target.Name,
-                SettingsBackupPath = saveSettings.BackupPath,
-            };
+            return SwitchOutcome(steps, previous, target, saveSettings.BackupPath,
+                $"写入机器级配置失败，未应用其余步骤：{saveSettings.Error}");
         }
 
         var rejectedNote = rejected.Count > 0 ? $"；{rejected.Count} 个不得写入的条目已过滤：{string.Join("、", rejected)}" : string.Empty;
@@ -263,15 +232,62 @@ public sealed class ScenarioProfileService
                 : OperationItemResult.Failure(StepActiveProfile, $"系统已按配置档切换，但记录当前档失败：{savedActive.Error}"));
         }
 
-        return new ScenarioProfileSwitchResult
-        {
-            Steps = steps,
-            PreviousProfile = previous,
-            TargetProfileId = target.Id,
-            TargetProfileName = target.Name,
-            SettingsBackupPath = saveSettings.BackupPath,
-        };
+        return SwitchOutcome(steps, previous, target, saveSettings.BackupPath);
     }
+
+    /// <summary>
+    /// 上一档槽步骤：目标不是"上一档"时捕获当前状态写入内置槽（写入失败即取消切换，
+    /// 系统未被按档案改动）；目标是"上一档"时跳过不覆盖。返回切换后的目录、构造的上一档
+    /// （未构造为 null）与失败结局（成功为 null）。
+    /// </summary>
+    private (ScenarioProfileCatalog CatalogAfterPrevious, ScenarioProfile? Previous, ScenarioProfileSwitchResult? Failure) SavePreviousSlot(
+        ScenarioProfileCatalog catalog,
+        ScenarioProfile target,
+        CaptureResult capture,
+        List<OperationItemResult> steps)
+    {
+        if (target.IsPrevious)
+        {
+            steps.Add(OperationItemResult.Skipped(StepPrevious, "目标就是上一档，未覆盖它"));
+            return (catalog, null, null);
+        }
+
+        var previous = new ScenarioProfile
+        {
+            Id = ScenarioProfile.PreviousProfileId,
+            Name = ScenarioProfile.PreviousProfileName,
+            Switches = capture.Switches!,
+            Settings = capture.Settings!,
+        };
+        var catalogAfterPrevious = catalog.With(Upsert(catalog.Profiles, previous), catalog.ActiveProfileId);
+        var savedPrevious = _store.Save(catalogAfterPrevious);
+        if (!savedPrevious.Succeeded)
+        {
+            return (catalogAfterPrevious, previous, ScenarioProfileSwitchResult.Fail($"保存上一档失败，未切换：{savedPrevious.Error}"));
+        }
+
+        steps.Add(OperationItemResult.Success(StepPrevious, "已保存切换前的配置与开关，可随时切回"));
+        return (catalogAfterPrevious, previous, null);
+    }
+
+    /// <summary>
+    /// 切换结局的统一构造（MAINT-09 收敛原三处逐行重复的对象初始化器）：
+    /// Error 为 null 表示切换已按档案完成（可能含如实上报的失败步骤，"半切换"由调用方呈现）。
+    /// </summary>
+    private static ScenarioProfileSwitchResult SwitchOutcome(
+        List<OperationItemResult> steps,
+        ScenarioProfile? previous,
+        ScenarioProfile target,
+        string? settingsBackupPath,
+        string? error = null) => new()
+    {
+        Error = error,
+        Steps = steps,
+        PreviousProfile = previous,
+        TargetProfileId = target.Id,
+        TargetProfileName = target.Name,
+        SettingsBackupPath = settingsBackupPath,
+    };
 
     /// <summary>档案名校验（唯一实现）：非空、长度上限、不得占用内置"上一档"的保留名称。</summary>
     public static string? ValidateName(string name)
