@@ -83,6 +83,13 @@ public enum WmiSubscriptionRefreshOutcome
     /// <summary>三要素齐全但内容非当前配置（<see cref="Status.WmiSubscriptionCompleteness.Foreign"/>）：已按当前配置重建。</summary>
     Rebuilt,
 
+    /// <summary>
+    /// 三要素齐全但内容非当前配置（<see cref="Status.WmiSubscriptionCompleteness.Foreign"/>），
+    /// 且用户开启了 FEAT-21"Foreign 只报告"策略：只报告未重建（零写入）。关闭开关后下次核对
+    /// 按当前配置收敛（<see cref="Rebuilt"/>）。
+    /// </summary>
+    ForeignReported,
+
     /// <summary>目标列表为空：订阅已禁用，不再监控任何进程。</summary>
     Disabled,
 
@@ -117,6 +124,10 @@ public sealed record WmiSubscriptionRefreshResult(WmiSubscriptionRefreshOutcome 
 
     public static WmiSubscriptionRefreshResult Rebuilt(string message) =>
         new(WmiSubscriptionRefreshOutcome.Rebuilt, message);
+
+    /// <summary>FEAT-21：Foreign 判定在"只报告"策略下的报告跳过结局（跳过是成功信封，零写入）。</summary>
+    public static WmiSubscriptionRefreshResult ForeignReported(string message) =>
+        new(WmiSubscriptionRefreshOutcome.ForeignReported, message);
 
     public static WmiSubscriptionRefreshResult Disabled(string message) =>
         new(WmiSubscriptionRefreshOutcome.Disabled, message);

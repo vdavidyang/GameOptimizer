@@ -75,6 +75,31 @@
                 </Grid>
             </Border>
 
+            <!-- FEAT-21：Foreign 订阅处置策略（机器级 opt-in，默认关）。默认 = 核对时按当前配置重建（冻结口径）；
+                 开启后核对对 Foreign 只报告不重建（零写入），开启即明示"监控名单可能与配置暂时不一致"的代价。 -->
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="14,10" Margin="0,0,0,8"
+                    AutomationProperties.AutomationId="StatusForeignPolicyCard"
+                    AutomationProperties.Name="Foreign 订阅处置策略">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="2">
+                        <TextBlock Text="Foreign 订阅处置" Style="{StaticResource AppCardTitleStyle}" />
+                        <TextBlock Text="{x:Bind ViewModel.ForeignPolicyNoteText, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <CheckBox Grid.Column="1" x:Name="ForeignPolicyToggle" VerticalAlignment="Top" MinWidth="150"
+                              Content="Foreign 只报告（默认关）"
+                              IsChecked="{x:Bind ViewModel.ReportForeignOnly, Mode=OneWay}"
+                              IsEnabled="{x:Bind ViewModel.ForeignPolicyEnabled, Mode=OneWay}"
+                              Checked="OnForeignPolicyToggleChanged"
+                              Unchecked="OnForeignPolicyToggleChanged"
+                              AutomationProperties.AutomationId="StatusForeignPolicyToggle"
+                              AutomationProperties.Name="Foreign 订阅只报告开关" />
+                </Grid>
+            </Border>
+
             <TextBlock Text="游戏优先级" Style="{StaticResource AppCardTitleStyle}" Margin="0,8,0,0" />
             <ListView ItemsSource="{x:Bind ViewModel.Games}" SelectionMode="None"
                       AutomationProperties.AutomationId="StatusGamesList"

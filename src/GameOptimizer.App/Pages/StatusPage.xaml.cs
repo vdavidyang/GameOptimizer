@@ -39,4 +39,8 @@ public sealed partial class StatusPage : AppPageBase
     /// <summary>FEAT-15：亲和性策略下拉的用户选择转发（程序化回填在 ViewModel 内有守卫，不触发写回）。</summary>
     private void OnAffinityPolicySelectionChanged(object sender, SelectionChangedEventArgs e) =>
         ViewModel.ApplyAffinityPolicySelection(AffinityPolicySelector.SelectedIndex);
+
+    /// <summary>FEAT-21：Foreign 订阅"只报告"开关的用户操作转发（程序化回填在 ViewModel 内有守卫，不触发写回）。</summary>
+    private void OnForeignPolicyToggleChanged(object sender, RoutedEventArgs e) =>
+        ViewModel.ApplyForeignPolicyToggle(ForeignPolicyToggle.IsChecked == true);
 }

@@ -38,6 +38,11 @@ Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造�
   `Classify` 再与当前配置生成的期望值比对，齐全但 WQL 或回调命令行不一致记为 `Foreign`（旧版本 / 旧脚本 / 其他工具写入）。
   核对按此分派：`Absent` 零写入（核对不负责启用）、`Complete` 零写入、**`Partial` 按当前配置补齐并报告缺失项**、
   `Foreign` 按 MIG-01 重建；任一步失败如实报失败，不把"没做修改"报成"已修复"。
+  **FEAT-21 条件化放宽（默认不变）**：机器级 opt-in 设置 `HKLM\SOFTWARE\GameOptimizer\SubscriptionPolicy\ReportForeignOnly`
+  （DWORD，默认关，读取失败 / 未知值按关折算）开启时，核对路径对 `Foreign` 折算为结构化"报告跳过"
+  （`WmiSubscriptionRefreshOutcome.ForeignReported`，零写入、明示关闭开关后下次核对收敛），不再自动接管；
+  策略位只门 `Foreign` —— `Partial` 补齐、空列表禁用与查询失败零写入三条规则不被门禁；手工修复（FEAT-05）
+  显式旁路策略位（用户逐项确认）；卸载清理（INS-01）仍无条件移除四条订阅；默认关 = 冻结口径逐字节一致。
 - **目标列表为空时订阅必须被禁用（WMI-02 定案）**：空列表拼不出合法 WQL（`WmiQueryBuilder` 对空集合直接抛异常，
   不再生成永不触发的 `AND ()`），因此 `Enable` 对空列表返回结构化的"应禁用"结局（`DisableRequired`，**不写系统**），
   由调用方改走禁用：核对路径在列表为空且现网仍有对象时精确移除订阅并报告"已禁用"，本来就没有订阅时零写入；

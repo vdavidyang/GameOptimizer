@@ -21,6 +21,9 @@ internal static class WmiSubscriptionReconciler
     /// <summary>
     /// 计算一次核对应做的动作并执行。<paramref name="expectedQuery"/> 在
     /// <paramref name="targetCount"/> 为 0 时不参与判定（空列表没有合法查询）。
+    /// <paramref name="reportForeignOnly"/>（FEAT-21，默认关）只改 Foreign 分支的处置：
+    /// 开启时 Foreign 折算为结构化报告跳过（零写入），Partial 补齐 / 空列表禁用 /
+    /// 查询失败零写入三条现行规则不受影响；关闭（默认）时行为与本文件冻结口径逐字节一致。
     /// </summary>
     public static WmiSubscriptionRefreshResult Reconcile(
         WmiSubscriptionState state,
@@ -29,7 +32,8 @@ internal static class WmiSubscriptionReconciler
         string expectedCommandLine,
         string subject,
         Func<WmiSubscriptionEnableResult> enable,
-        Func<WmiOperationResult> disable)
+        Func<WmiOperationResult> disable,
+        bool reportForeignOnly = false)
     {
         if (targetCount == 0)
         {
@@ -54,6 +58,15 @@ internal static class WmiSubscriptionReconciler
                         repaired.RestoreOutcome));
 
             case WmiSubscriptionCompleteness.Foreign:
+                if (reportForeignOnly)
+                {
+                    // FEAT-21：用户选择先观察（可能来自其他管理工具或企业策略）——只报告不接管，零写入；
+                    // 关闭开关后下次核对走下方重建分支，收敛性保留。
+                    return WmiSubscriptionRefreshResult.ForeignReported(
+                        $"{subject}订阅内容与当前配置不一致（可能来自其他工具或旧版本），已按“只报告”策略保留原样未重建；"
+                        + "关闭该开关后下次核对会按当前配置重建");
+                }
+
                 var rebuilt = enable();
                 return WithBaseline(rebuilt, rebuilt.Succeeded
                     ? WmiSubscriptionRefreshResult.Rebuilt(

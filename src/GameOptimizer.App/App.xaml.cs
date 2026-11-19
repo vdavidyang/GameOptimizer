@@ -316,6 +316,7 @@ public partial class App : Application
             WmiSubscriptionRefreshOutcome.Unchanged => "完成（未修改）",
             WmiSubscriptionRefreshOutcome.Repaired => "完成（已修复不完整订阅）",
             WmiSubscriptionRefreshOutcome.Rebuilt => "完成（已按当前配置重建）",
+            WmiSubscriptionRefreshOutcome.ForeignReported => "完成（Foreign 订阅按“只报告”策略未重建）",
             WmiSubscriptionRefreshOutcome.Disabled => "完成（列表为空，已禁用）",
             _ => "失败",
         };
@@ -454,6 +455,9 @@ public partial class App : Application
         // FEAT-15：亲和性策略偏好（HKLM\SOFTWARE\GameOptimizer\AffinityPolicy，默认现行冻结规则）。
         // 只影响即时优化的掩码选择逻辑，不参与 IFEO / WMI / 电源计划等系统调度写入。
         services.AddSingleton<IAffinityPolicyPreferences, RegistryAffinityPolicyPreferences>();
+        // FEAT-21：Foreign 订阅"只报告不接管"策略（机器级 HKLM 偏好，默认关）—— 四条核对 Refresher
+        // 经可选构造参数自动获得同一端口，手工修复路径显式旁路（见 HealthRepairService）。
+        services.AddSingleton<IWmiForeignSubscriptionPreferences, RegistryWmiForeignSubscriptionPreferences>();
         // P5 页面与 ViewModel（页面单例：页面状态在导航间保留；系统访问全部经 Core 用例）。
         services.AddSingleton<StatusViewModel>();
         services.AddSingleton<AutoOptimizeViewModel>();

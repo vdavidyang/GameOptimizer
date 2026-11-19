@@ -311,6 +311,154 @@ public sealed class GameAffinitySubscriptionRefresherTests
         Assert.Contains("League of Legends.exe", manager.LastRequest!.Query);
     }
 
+    // ---------- FEAT-21：Foreign 订阅"只报告"策略（策略位只门 Foreign 分支） ----------
+
+    /// <summary>FEAT-21 策略端口内存假件：开关回填与读取计数（每次核对恰好读一次）。</summary>
+    private sealed class FakeForeignPolicy : IWmiForeignSubscriptionPreferences
+    {
+        public bool ReportForeignOnly { get; set; }
+
+        public int ReadCalls { get; private set; }
+
+        public bool GetReportForeignOnly()
+        {
+            ReadCalls++;
+            return ReportForeignOnly;
+        }
+
+        public void SaveReportForeignOnly(bool reportForeignOnly) => ReportForeignOnly = reportForeignOnly;
+    }
+
+    /// <summary>策略开启：Foreign 判定折算为结构化报告跳过 —— 零写入、不是失败、明示关闭后收敛路径。</summary>
+    [Fact]
+    public void RefreshIfEnabled_ForeignPolicyOn_ForeignIsReportedWithoutRebuild()
+    {
+        var manager = new FakeManager { InspectResult = CompleteState("OLD-QUERY", Callback().CommandLine) };
+        var policy = new FakeForeignPolicy { ReportForeignOnly = true };
+        var service = new GameAffinitySubscriptionRefresher(manager, null, policy);
+
+        var result = service.RefreshIfEnabled(Games, Callback());
+
+        Assert.Equal(WmiSubscriptionRefreshOutcome.ForeignReported, result.Outcome);
+        Assert.True(result.Succeeded);
+        Assert.False(result.ChangedSystem);
+        Assert.Equal(0, manager.CreateCalls);
+        Assert.Empty(manager.RemoveCalls);
+        Assert.Contains("只报告", result.Message);
+        Assert.Contains("保留原样未重建", result.Message);
+        Assert.Contains("关闭该开关后下次核对", result.Message);
+        Assert.Equal(1, policy.ReadCalls);
+    }
+
+    /// <summary>策略关闭（默认）：Foreign 仍按当前配置重建 —— 冻结口径逐字节一致。</summary>
+    [Fact]
+    public void RefreshIfEnabled_ForeignPolicyOff_ForeignStillRebuilds()
+    {
+        var manager = new FakeManager { InspectResult = CompleteState("OLD-QUERY", Callback().CommandLine) };
+        var service = new GameAffinitySubscriptionRefresher(manager, null, new FakeForeignPolicy { ReportForeignOnly = false });
+
+        var result = service.RefreshIfEnabled(Games, Callback());
+
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Rebuilt, result.Outcome);
+        Assert.True(result.ChangedSystem);
+        Assert.Equal(1, manager.CreateCalls);
+        Assert.Contains("已按当前配置重建", result.Message);
+    }
+
+    /// <summary>策略位只门 Foreign：Partial 补齐不被策略拦下（链路完整性优先于观察偏好）。</summary>
+    [Fact]
+    public void RefreshIfEnabled_ForeignPolicyOn_PartialStillRepairs()
+    {
+        var manager = new FakeManager
+        {
+            InspectResult = new WmiSubscriptionState
+            {
+                FilterName = KnownIdentifiers.GameAffinityWmiFilterName,
+                ConsumerName = KnownIdentifiers.GameAffinityWmiConsumerName,
+                FilterExists = true,
+                FilterQuery = ExpectedQuery,
+            },
+        };
+        var service = new GameAffinitySubscriptionRefresher(manager, null, new FakeForeignPolicy { ReportForeignOnly = true });
+
+        var result = service.RefreshIfEnabled(Games, Callback());
+
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Repaired, result.Outcome);
+        Assert.True(result.ChangedSystem);
+        Assert.Equal(1, manager.CreateCalls);
+    }
+
+    /// <summary>策略位只门 Foreign：空列表禁用不被策略拦下（空列表拼不出合法查询，订阅不应存在）。</summary>
+    [Fact]
+    public void RefreshIfEnabled_ForeignPolicyOn_EmptyTargetsStillDisables()
+    {
+        var manager = new FakeManager { InspectResult = CompleteState(ExpectedQuery, Callback().CommandLine) };
+        var service = new GameAffinitySubscriptionRefresher(manager, null, new FakeForeignPolicy { ReportForeignOnly = true });
+
+        var result = service.RefreshIfEnabled([], Callback());
+
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Disabled, result.Outcome);
+        Assert.Single(manager.RemoveCalls);
+        Assert.Equal(0, manager.CreateCalls);
+    }
+
+    /// <summary>策略开启不改变一致 / 未开启的零写入口径。</summary>
+    [Fact]
+    public void RefreshIfEnabled_ForeignPolicyOn_CompleteAndAbsentStayUnchanged()
+    {
+        var policy = new FakeForeignPolicy { ReportForeignOnly = true };
+
+        var completeManager = new FakeManager { InspectResult = CompleteState(ExpectedQuery, Callback().CommandLine) };
+        var completeResult = new GameAffinitySubscriptionRefresher(completeManager, null, policy)
+            .RefreshIfEnabled(Games, Callback());
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Unchanged, completeResult.Outcome);
+        Assert.Equal(0, completeManager.CreateCalls);
+
+        var absentManager = new FakeManager();
+        var absentResult = new GameAffinitySubscriptionRefresher(absentManager, null, policy)
+            .RefreshIfEnabled(Games, Callback());
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Unchanged, absentResult.Outcome);
+        Assert.Equal(0, absentManager.CreateCalls);
+    }
+
+    /// <summary>CFG-01 门禁优先于策略位：配置不可作为写入依据时连订阅状态都不查，策略读取不发生。</summary>
+    [Fact]
+    public void RefreshIfEnabled_ForeignPolicyOn_Cfg01GateStillWins()
+    {
+        var manager = new FakeManager { InspectResult = CompleteState("OLD-QUERY", Callback().CommandLine) };
+        var policy = new FakeForeignPolicy { ReportForeignOnly = true };
+        var service = new GameAffinitySubscriptionRefresher(manager, null, policy);
+        var load = new SettingsLoadResult
+        {
+            Settings = DefaultSettings.Create(),
+            Source = SettingsSource.Defaults,
+            Outcome = SettingsLoadOutcome.Corrupt,
+            FallbackReason = "注入的读取失败",
+        };
+
+        var result = service.RefreshIfEnabled(load, Callback());
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("配置不可作为系统写入依据", result.Error);
+        Assert.Equal(0, manager.InspectCalls);
+        Assert.Equal(0, manager.CreateCalls);
+        Assert.Equal(0, policy.ReadCalls);
+    }
+
+    /// <summary>显式旁路（FEAT-05 手工修复的传参形态）：策略开启时 respectForeignPolicy=false 仍按当前配置重建。</summary>
+    [Fact]
+    public void RefreshIfEnabled_ForeignPolicyOn_ExplicitBypassStillRebuilds()
+    {
+        var manager = new FakeManager { InspectResult = CompleteState("OLD-QUERY", Callback().CommandLine) };
+        var service = new GameAffinitySubscriptionRefresher(manager, null, new FakeForeignPolicy { ReportForeignOnly = true });
+
+        var result = service.RefreshIfEnabled(Games, Callback(), respectForeignPolicy: false);
+
+        Assert.Equal(WmiSubscriptionRefreshOutcome.Rebuilt, result.Outcome);
+        Assert.Equal(1, manager.CreateCalls);
+        Assert.Equal(ExpectedQuery, manager.LastRequest!.Query);
+    }
+
     private static WmiSubscriptionState CompleteState(string? query = null, string? commandLine = null) => new()
     {
         FilterName = KnownIdentifiers.GameAffinityWmiFilterName,
