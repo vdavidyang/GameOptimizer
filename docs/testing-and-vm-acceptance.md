@@ -56,7 +56,7 @@ pwsh scripts/check-repo-hygiene.ps1
 pwsh scripts/check-doc-links.ps1
 ```
 
-该门禁同时校验页内与跨文件锚点（按 GitHub slug 规则：小写、去标点与 emoji、空格转 `-`）、HTML `id` / `name` 显式锚点、代码围栏配平、每份文档唯一 H1 与标题层级不跳级；`{#id}` 不是 GitHub 锚点语法，会被判为断链。脚本还会扫描尚未 `git add` 的新文档，并对 README / 使用指南 / 故障排查三份用户文档点查易漂移计数短语（如"四个开关 / 三张系统状态卡"）——这三份文档只描述当前形态，出现即失败。
+该门禁同时校验页内与跨文件锚点（按 GitHub slug 规则：小写、去标点与 emoji、空格转 `-`）、HTML `id` / `name` 显式锚点、代码围栏配平、每份文档唯一 H1 与标题层级不跳级；`{#id}` 不是 GitHub 锚点语法，会被判为断链。脚本还会扫描尚未 `git add` 的新文档，并对 README / 使用指南 / 故障排查三份用户文档点查易漂移计数短语（如"四个开关 / 三张系统状态卡"）——这三份文档只描述当前形态，出现即失败。2026-11-20 起，门禁还会校验表格分隔行（表头后直接跟数据行会失败）、每轮 `review-tasks/<轮次>/INDEX.md` 是否在 [docs/README.md](README.md) 登记、已收口计划是否移入 `archive/`，以及任务编号是否跨轮重复（历史重号 `MAINT-06` / `UI-03` 已在[任务档案总索引](development/review-tasks/README.md)登记，新增重号失败）。
 
 `scripts/build-winui.ps1` 会构建、运行四个测试项目、自包含发布 App 和 Worker 的 `win-x64` 目录，并在未跳过时调用 NSIS。CI 也会执行构建、测试、发布和安装包打包。门禁规则见 [AGENTS.md](../AGENTS.md)，开发流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 

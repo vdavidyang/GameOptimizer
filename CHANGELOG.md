@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+> 本节按时间顺序追加；同一版本内 `Changed` / `Fixed` 可能因多次收口重复出现，发布时按 Keep a Changelog 合并为单一小节。
+
 ### Fixed
 
 - **profiles.json writes use a unique temp file (engineering review SET-04)**:
@@ -212,6 +214,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CA1851/1852/1859, CA1862 culture semantics) are deliberately left for
   later batches. The stray `java` file-extension entry in `.editorconfig`
   was removed. No warning-suppression allow-list entries exist.
+
+- **Documentation index and doc-gate governance tightened (docs maintenance)**:
+  the two closed review-round plans moved to `docs/archive/`, and
+  `docs/README.md` now presents three grouped tables (current documents / task
+  records / history and archive). The duplicate document map in `AGENTS.md`
+  was removed in favour of a single pointer, and its ACL line now reads
+  `Users read + execute (no write)`. `dev-spec`'s test-baseline table regained
+  its missing separator row and the 11-K-character single line became per-suite
+  counts plus a total; the coverage columns now state they are ratchet floors,
+  not measured values. Cross-round duplicate task identifiers (`MAINT-06`,
+  `UI-03`) are registered in the task-record index with a per-file note instead
+  of renaming closed records. The Defender guidance lives once in the user
+  guide (README keeps a summary and a link). `check-doc-links.ps1` additionally
+  fails on a table header without a separator row, a review round whose
+  `INDEX.md` is not listed in `docs/README.md`, a closed plan left in `docs/`,
+  and any new cross-round identifier reuse. No product code, configuration or
+  system behavior changed.
 
 ### Added
 
