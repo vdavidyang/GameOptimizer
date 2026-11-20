@@ -7,230 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-> 本节按时间顺序追加；同一版本内 `Changed` / `Fixed` 可能因多次收口重复出现，发布时按 Keep a Changelog 合并为单一小节。
-
-### Fixed
-
-- **profiles.json writes use a unique temp file (engineering review SET-04)**:
-  `JsonScenarioProfileStore.Save` used the fixed name `profiles.json.tmp` —
-  the last machine-level data writer outside the SET-03 unique-temp-file
-  convention. The temp file is now `profiles.json.<pid>-<guid>.tmp` (same
-  shape as `games.json`, exports and snapshots), the writer's own temp file
-  is cleaned up on every outcome, and a held legacy `profiles.json.tmp` no
-  longer affects a concurrent save (clock-independent discriminating test
-  following the SET-03 template; exclusive-held target fails honestly with
-  byte-identical original and zero temp residue). No schema, timing or lock
-  semantics changed — profiles.json still has no cross-process lock by
-  design.
-
-- **Status page now flows through the shared exclusive-operation runner
-  (engineering review LIFECYCLE-02)**: `StatusViewModel` was the last ViewModel
-  with hand-written `IsBusy` try/finally boilerplate, and its affinity-policy
-  save (an HKLM registry write) was not registered with `UiBusyTracker`, so a
-  window close during the write was not deferred. Refresh and policy save both
-  run through `ExclusiveOperationRunner` now: busy rejection, in-flight
-  registration (window close deferral) and exception folding work exactly as
-  on every other page; the backfill anti-echo semantics
-  (`_suppressPolicySelectionWrite` + forced INPC notification) are untouched
-  and refresh failure still lands on the six status cards while save failure
-  still lands on the policy card note. `ExclusiveOperationRunner` itself and
-  the page's query semantics are unchanged.
-
-- **Feedback page outbound disclosure (engineering review PRIV-01, carried over
-  from the 2026-11-17 round)**: opening the prefilled GitHub issue page used to
-  silently send the diagnostic report as a URL query string the moment the
-  browser navigated — before the user commits anything. The Tools page now
-  shows a confirmation dialog first that states this explicitly ("opening the
-  page sends the title and body to GitHub as a URL query string, possibly into
-  browser history, without waiting for your submission"). The default choice
-  always sends the masked report text regardless of the on-page mask toggle;
-  the explicit "open with unmasked text" option appears only while the page is
-  currently rendered unmasked. Cancel (or a stale choice after the toggle
-  changed) sends nothing — no browser launch, no clipboard writes. The URL
-  builder's encoding, truncation and length-cap semantics are byte-identical;
-  the user guide and the Tools card copy now describe the outbound-at-open
-  semantics instead of only "the tool itself sends no requests".
-
-### Changed
-
-- **The uninstaller's keep-data silent semantics are now explicit (engineering
-  review VM-03)**: the uninstaller's final "also delete user configuration
-  and logs?" dialog had no `/SD` switch, so silent uninstallation (`/S`)
-  implicitly answered "No" through the `MB_DEFBUTTON2` button order — the
-  semantics depended on a button-position detail that a future re-ordering
-  could silently flip. The dialog now carries `/SD IDNO`: silent uninstall
-  always keeps user data (`%ProgramData%\GameOptimizer`), matching the
-  interactive default and the copy's recommendation; interactive mode is
-  unaffected (deletion still requires an explicit "Yes") and `/FORCE` still
-  only overrides the failed-cleanup file retention. The installer compiles
-  with the same warnings as before (compile-verified against HEAD). The
-  batch1 §7 / batch6g scenario re-verification runs with the next isolated-VM
-  acceptance round (destructive batches stay off the dev machine — open-risk
-  entry 54), and the CI-runner evaluation is on record: batch1 (silent
-  install → selfcheck → silent uninstall) is runner-feasible pending a
-  first remote run, batch5/7's WMI-service-stop injection stays manual for
-  now (runner-agent reporting risk), and runner batches would never substitute
-  for the isolated-VM snapshot acceptance.
-
-- **Coverage ratchet now judges branch coverage (engineering review CI-06)**:
-  the pipeline collected `branchRate` into the baseline but only judged
-  `lineRate`, so branch regression was invisible. Three back-to-back runs on
-  one commit tree measured the real jitter: Core branch coverage swings
-  ±0.14 pp (1741↔1744 of 2105) because race-dependent tests (LOG-02
-  three-process append, SET-03 concurrent saves, LIFECYCLE-01 lock timing)
-  decide whether individual branch arms execute — line coverage has no such
-  jitter. Enforced layers (Core / Worker) are now judged on **both** metrics:
-  line tolerance stays 0.1 pp, branch tolerance is set to the measured value
-  0.25 pp (~1.8× the observed spread). The baseline was re-recorded via an
-  explicit `-UpdateBaseline` (Core rose on both metrics; Worker's line rose
-  and its branch floor was manually kept at the recorded 81.02 so no enforced
-  value was lowered). Red-path drills verified exit 1 with distinct
-  line / branch messages; the collector and merge algorithm are untouched.
-  Windows admission was evaluated and declined for now — jitter is zero and
-  its suite runs by default, but its current line/branch rates sit below the
-  recorded 2026-11-07 values (the layer grew 22%), so enforcement would
-  require a baseline downshift; revisit when it recovers. App stays
-  recorded-only (XAML-generated code denominator unchanged).
-
-- **GamePriorityPage's every-navigation reload is now a pinned decision
-  (engineering review UI-04)**: the game-priority page re-queries the full
-  status (six status cards plus per-game IFEO facts) on every navigation,
-  while the status and tools pages deliberately refresh only on first load.
-  The divergence was undocumented; the decision is now explicit — the
-  priority page's reload stays, because external drift (IFEO values,
-  subscriptions and power plans can be changed by games, other tools or the
-  user) is exactly what the page exists to reflect, and the reload serializes
-  through the ViewModel's exclusive-operation runner so there is no
-  concurrency risk. A three-line intent comment documents this at the Loaded
-  wiring, and a source-contract test (2 cases, same evidence style as the
-  XAML accessibility contract) locks both sides: the priority page without a
-  guard and with the pinned intent, the other two pages keeping their guard.
-  No query semantics changed.
-
-- **Page and dialog presentation boilerplate converged onto base classes
-  (engineering review UI-03)**: `ToVisibility` existed as three byte-identical
-  private copies across pages and `ShowError` as four same-shaped copies
-  across dialogs (each setting the dialog's ErrorText). All seven pages now
-  inherit `AppPageBase` and all five dialogs inherit `AppDialogBase`: the
-  boolean-to-visibility fold lives once as a protected instance member (an
-  x:Bind function binding requires an instance method), and `ShowError` lives
-  once while each dialog wires its XAML-generated private ErrorText field to
-  the base with a one-line `AttachErrorText(ErrorText)` call (an unattached
-  dialog fails loudly with a descriptive exception instead of a null
-  reference). Two mechanical constraints are pinned in the base-class docs
-  and the task record: the XAML root element must be the base type itself
-  (otherwise the generated `.g.i.cs` base clause conflicts, CS0263), and the
-  base classes stay in the root `GameOptimizer.App` namespace (P2 red line).
-  No binding behavior, copy or layout changed — App.Tests pass
-  zero-modification (267) and the interactive ui-smoke passed all four
-  scenario groups (exit 0, dialog paths included).
-
-- **Five overlong methods split stepwise into private methods (engineering
-  review MAINT-09)**: five Core methods of 97–128 lines each mixed several
-  responsibilities in one body — the legacy-settings import pipeline (discover
-  → trust-split → merge → save → backup), the running-game affinity
-  orchestration (per-game policy resolution interleaved with per-process mask
-  writes), the scenario-profile switch (a ten-step orchestration with three
-  repeated result constructions), the game-exit power-plan restore and the
-  one-click optimization (five step closures inlined). Each is now an
-  orchestration body plus verbatim-moved private methods (import:
-  `SplitByTrust` / `CollectPendingSources` / `MergeCandidates` / `BackupConsumed`;
-  affinity: `ResolvePolicyForGame` / `FindRunningProcesses` / `ApplyMaskToProcess`;
-  switch: `SavePreviousSlot` plus a `SwitchOutcome` factory; exit restore:
-  `ConfirmAllGamesExited` / `RestorePreviousSchemeOrFallback`; one-click: five
-  step methods). Shared accumulators pass as parameters (the hybrid-resolution
-  cache by `ref`), "already reported and skipped" is expressed as a null-return
-  sentinel, and no judgment order, warning text or return semantics changed —
-  the untouched SEC-02 / FEAT-15 / FEAT-19 / FEAT-11 / FEAT-08 / OC-01 contract
-  matrices lock the equivalence. No new types, no public-API change; the
-  SET-03 / WMI-01 / PWR-01 call sites stay in the orchestration layers.
-
-- **Four WMI subscriptions collapsed onto one descriptor implementation
-  (engineering review MAINT-06)**: the anti-cheat, game-affinity, game-exit
-  (FEAT-08) and game-launch (FEAT-13) subscription services exposed identical
-  Enable / Disable / Inspect / BuildQuery / BuildExpectedQuery / SelectTargets
-  shapes differing only in fixed names, query event kind, target predicate
-  (± FEAT-19 participation) and message text — and the four refreshers plus
-  ScenarioProfileService's four apply methods were line-for-line clones. All
-  variation points now live in a statically-registered `SubscriptionDescriptor`
-  per subscription, consumed by one generic
-  `DescriptorSubscriptionService` / `DescriptorSubscriptionRefresher`; the
-  four service/refresher pairs become thin façades and the four apply methods
-  one-liners over one shared toggle implementation. Public signatures and every
-  user-facing string are byte-identical — the untouched WMI-02 / FEAT-08 /
-  FEAT-13 / FEAT-19 / FEAT-14 / FEAT-11 contract matrices and App toggle cases
-  lock the equivalence, and a fake-subscription smoke suite (8 cases) proves a
-  fifth subscription needs only a descriptor registration plus a façade. No
-  runtime-dynamic registration, no config data, no FEAT-21 policy bits.
-
-- **games.json codec extracted from the settings store (engineering review
-  MAINT-08)**: `JsonGameSettingsStore` was Core's only god-class candidate
-  (856 lines at review time). The pure codec face — schemaVersion reading,
-  entry mapping/validation, legacy-array parsing and serialization — now lives
-  in the internal `GameSettingsJsonCodec`; the store keeps only the SET-03
-  write unit (lock / backup / replace), migration orchestration and
-  load-outcome folding. Method bodies moved verbatim with signatures unchanged
-  (only internal visibility widened where the store still calls in), and every
-  caller keeps referencing `JsonGameSettingsStore`'s unchanged members through
-  thin forwarders — FEAT-03 export/import, FEAT-11 embedded profiles and
-  FEAT-12 snapshots see no difference, locked by the unmodified
-  `JsonGameSettingsStoreTests` and all reuse-face matrices.
-
-- **File I/O retry pipeline converged into one shared implementation (engineering
-  review MAINT-07)**: the bounded-retry read, atomic replace, sharing-conflict
-  classification, own-temp-file cleanup and product-version resolution each
-  existed as private byte-identical copies across six files
-  (`JsonGameSettingsStore`, `JsonScenarioProfileStore`, `AtomicTextFileWriter`,
-  `ReliableFileAppender`, `DiagnosticsService`, `StateSnapshotCapture`). They
-  now delegate to the shared `RetryableFile` (Core, `GameOptimizer.Core.IO`)
-  and `ProductVersion.Resolve` (Core root). Retry windows, the conflict
-  classification (Win32 sharing / lock violations via the low 16 bits of
-  `HResult`) and failure semantics are unchanged — locked by the untouched
-  SET-03 / FILE-01 / LOG-01 / LOG-02 contract matrices, including the
-  three-process race test. `games.json.lock`, rotation / backup / `.Invalid`
-  naming contracts stay untouched; no generic "file transaction framework" is
-  introduced. The shared piece gained 13 direct tests (retry-window bounds,
-  non-conflict failures never retried, source- vs target-held direction
-  verified with a Win32 probe, self-cleanup).
-
-- **CI action versions unified (engineering review CI-05)**: `build-release.yml`,
-  `coverage.yml` and `ui-smoke.yml` moved to `checkout@v7` / `setup-dotnet@v6` /
-  `cache@v6`, the same generation `quality.yml` / `codeql.yml` already use —
-  the two-generation drift inside one repository is gone. `upload-artifact@v4`
-  stays (it is the only version used anywhere, no drift). The release-chain
-  command sequence stays maintained side by side with `build-winui.ps1` by
-  decision: CI needs per-project trx naming, warn-as-error, step-output version
-  passing and root-level setup artifacts that would force a rewrite of the local
-  script; `build-release.yml` now documents the sync responsibility explicitly.
-
-- **First analyzer rule batch enabled (engineering review CI-07)**: 27 curated
-  CA18xx performance/correctness rules are elevated to warnings in
-  `.editorconfig` and therefore flow into the CI `-warnaserror` gate —
-  analyzer diagnostics are now machine-enforced, not only compiler warnings.
-  Batch 1 contains only rules whose fix is behavior-equivalent in every
-  context (const-ification, `Array.Empty`, property-instead-of-LINQ-count,
-  char overloads, `TryGetValue`, …); non-equivalent fixes (CA1822 conflicts
-  with the x:Bind instance-method red line, CA1848 logger restructuring,
-  CA1851/1852/1859, CA1862 culture semantics) are deliberately left for
-  later batches. The stray `java` file-extension entry in `.editorconfig`
-  was removed. No warning-suppression allow-list entries exist.
-
-- **Documentation index and doc-gate governance tightened (docs maintenance)**:
-  the two closed review-round plans moved to `docs/archive/`, and
-  `docs/README.md` now presents three grouped tables (current documents / task
-  records / history and archive). The duplicate document map in `AGENTS.md`
-  was removed in favour of a single pointer, and its ACL line now reads
-  `Users read + execute (no write)`. `dev-spec`'s test-baseline table regained
-  its missing separator row and the 11-K-character single line became per-suite
-  counts plus a total; the coverage columns now state they are ratchet floors,
-  not measured values. Cross-round duplicate task identifiers (`MAINT-06`,
-  `UI-03`) are registered in the task-record index with a per-file note instead
-  of renaming closed records. The Defender guidance lives once in the user
-  guide (README keeps a summary and a link). `check-doc-links.ps1` additionally
-  fails on a table header without a separator row, a review round whose
-  `INDEX.md` is not listed in `docs/README.md`, a closed plan left in `docs/`,
-  and any new cross-round identifier reuse. No product code, configuration or
-  system behavior changed.
+> 本节按 Keep a Changelog 维护每类单一小节（Added / Changed / Fixed / Security 等）；新条目追加到对应类型小节，不再新增重复的类型小节。
 
 ### Added
 
@@ -926,6 +703,186 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The uninstaller's keep-data silent semantics are now explicit (engineering
+  review VM-03)**: the uninstaller's final "also delete user configuration
+  and logs?" dialog had no `/SD` switch, so silent uninstallation (`/S`)
+  implicitly answered "No" through the `MB_DEFBUTTON2` button order — the
+  semantics depended on a button-position detail that a future re-ordering
+  could silently flip. The dialog now carries `/SD IDNO`: silent uninstall
+  always keeps user data (`%ProgramData%\GameOptimizer`), matching the
+  interactive default and the copy's recommendation; interactive mode is
+  unaffected (deletion still requires an explicit "Yes") and `/FORCE` still
+  only overrides the failed-cleanup file retention. The installer compiles
+  with the same warnings as before (compile-verified against HEAD). The
+  batch1 §7 / batch6g scenario re-verification runs with the next isolated-VM
+  acceptance round (destructive batches stay off the dev machine — open-risk
+  entry 54), and the CI-runner evaluation is on record: batch1 (silent
+  install → selfcheck → silent uninstall) is runner-feasible pending a
+  first remote run, batch5/7's WMI-service-stop injection stays manual for
+  now (runner-agent reporting risk), and runner batches would never substitute
+  for the isolated-VM snapshot acceptance.
+
+- **Coverage ratchet now judges branch coverage (engineering review CI-06)**:
+  the pipeline collected `branchRate` into the baseline but only judged
+  `lineRate`, so branch regression was invisible. Three back-to-back runs on
+  one commit tree measured the real jitter: Core branch coverage swings
+  ±0.14 pp (1741↔1744 of 2105) because race-dependent tests (LOG-02
+  three-process append, SET-03 concurrent saves, LIFECYCLE-01 lock timing)
+  decide whether individual branch arms execute — line coverage has no such
+  jitter. Enforced layers (Core / Worker) are now judged on **both** metrics:
+  line tolerance stays 0.1 pp, branch tolerance is set to the measured value
+  0.25 pp (~1.8× the observed spread). The baseline was re-recorded via an
+  explicit `-UpdateBaseline` (Core rose on both metrics; Worker's line rose
+  and its branch floor was manually kept at the recorded 81.02 so no enforced
+  value was lowered). Red-path drills verified exit 1 with distinct
+  line / branch messages; the collector and merge algorithm are untouched.
+  Windows admission was evaluated and declined for now — jitter is zero and
+  its suite runs by default, but its current line/branch rates sit below the
+  recorded 2026-11-07 values (the layer grew 22%), so enforcement would
+  require a baseline downshift; revisit when it recovers. App stays
+  recorded-only (XAML-generated code denominator unchanged).
+
+- **GamePriorityPage's every-navigation reload is now a pinned decision
+  (engineering review UI-04)**: the game-priority page re-queries the full
+  status (six status cards plus per-game IFEO facts) on every navigation,
+  while the status and tools pages deliberately refresh only on first load.
+  The divergence was undocumented; the decision is now explicit — the
+  priority page's reload stays, because external drift (IFEO values,
+  subscriptions and power plans can be changed by games, other tools or the
+  user) is exactly what the page exists to reflect, and the reload serializes
+  through the ViewModel's exclusive-operation runner so there is no
+  concurrency risk. A three-line intent comment documents this at the Loaded
+  wiring, and a source-contract test (2 cases, same evidence style as the
+  XAML accessibility contract) locks both sides: the priority page without a
+  guard and with the pinned intent, the other two pages keeping their guard.
+  No query semantics changed.
+
+- **Page and dialog presentation boilerplate converged onto base classes
+  (engineering review UI-03)**: `ToVisibility` existed as three byte-identical
+  private copies across pages and `ShowError` as four same-shaped copies
+  across dialogs (each setting the dialog's ErrorText). All seven pages now
+  inherit `AppPageBase` and all five dialogs inherit `AppDialogBase`: the
+  boolean-to-visibility fold lives once as a protected instance member (an
+  x:Bind function binding requires an instance method), and `ShowError` lives
+  once while each dialog wires its XAML-generated private ErrorText field to
+  the base with a one-line `AttachErrorText(ErrorText)` call (an unattached
+  dialog fails loudly with a descriptive exception instead of a null
+  reference). Two mechanical constraints are pinned in the base-class docs
+  and the task record: the XAML root element must be the base type itself
+  (otherwise the generated `.g.i.cs` base clause conflicts, CS0263), and the
+  base classes stay in the root `GameOptimizer.App` namespace (P2 red line).
+  No binding behavior, copy or layout changed — App.Tests pass
+  zero-modification (267) and the interactive ui-smoke passed all four
+  scenario groups (exit 0, dialog paths included).
+
+- **Five overlong methods split stepwise into private methods (engineering
+  review MAINT-09)**: five Core methods of 97–128 lines each mixed several
+  responsibilities in one body — the legacy-settings import pipeline (discover
+  → trust-split → merge → save → backup), the running-game affinity
+  orchestration (per-game policy resolution interleaved with per-process mask
+  writes), the scenario-profile switch (a ten-step orchestration with three
+  repeated result constructions), the game-exit power-plan restore and the
+  one-click optimization (five step closures inlined). Each is now an
+  orchestration body plus verbatim-moved private methods (import:
+  `SplitByTrust` / `CollectPendingSources` / `MergeCandidates` / `BackupConsumed`;
+  affinity: `ResolvePolicyForGame` / `FindRunningProcesses` / `ApplyMaskToProcess`;
+  switch: `SavePreviousSlot` plus a `SwitchOutcome` factory; exit restore:
+  `ConfirmAllGamesExited` / `RestorePreviousSchemeOrFallback`; one-click: five
+  step methods). Shared accumulators pass as parameters (the hybrid-resolution
+  cache by `ref`), "already reported and skipped" is expressed as a null-return
+  sentinel, and no judgment order, warning text or return semantics changed —
+  the untouched SEC-02 / FEAT-15 / FEAT-19 / FEAT-11 / FEAT-08 / OC-01 contract
+  matrices lock the equivalence. No new types, no public-API change; the
+  SET-03 / WMI-01 / PWR-01 call sites stay in the orchestration layers.
+
+- **Four WMI subscriptions collapsed onto one descriptor implementation
+  (engineering review MAINT-06)**: the anti-cheat, game-affinity, game-exit
+  (FEAT-08) and game-launch (FEAT-13) subscription services exposed identical
+  Enable / Disable / Inspect / BuildQuery / BuildExpectedQuery / SelectTargets
+  shapes differing only in fixed names, query event kind, target predicate
+  (± FEAT-19 participation) and message text — and the four refreshers plus
+  ScenarioProfileService's four apply methods were line-for-line clones. All
+  variation points now live in a statically-registered `SubscriptionDescriptor`
+  per subscription, consumed by one generic
+  `DescriptorSubscriptionService` / `DescriptorSubscriptionRefresher`; the
+  four service/refresher pairs become thin façades and the four apply methods
+  one-liners over one shared toggle implementation. Public signatures and every
+  user-facing string are byte-identical — the untouched WMI-02 / FEAT-08 /
+  FEAT-13 / FEAT-19 / FEAT-14 / FEAT-11 contract matrices and App toggle cases
+  lock the equivalence, and a fake-subscription smoke suite (8 cases) proves a
+  fifth subscription needs only a descriptor registration plus a façade. No
+  runtime-dynamic registration, no config data, no FEAT-21 policy bits.
+
+- **games.json codec extracted from the settings store (engineering review
+  MAINT-08)**: `JsonGameSettingsStore` was Core's only god-class candidate
+  (856 lines at review time). The pure codec face — schemaVersion reading,
+  entry mapping/validation, legacy-array parsing and serialization — now lives
+  in the internal `GameSettingsJsonCodec`; the store keeps only the SET-03
+  write unit (lock / backup / replace), migration orchestration and
+  load-outcome folding. Method bodies moved verbatim with signatures unchanged
+  (only internal visibility widened where the store still calls in), and every
+  caller keeps referencing `JsonGameSettingsStore`'s unchanged members through
+  thin forwarders — FEAT-03 export/import, FEAT-11 embedded profiles and
+  FEAT-12 snapshots see no difference, locked by the unmodified
+  `JsonGameSettingsStoreTests` and all reuse-face matrices.
+
+- **File I/O retry pipeline converged into one shared implementation (engineering
+  review MAINT-07)**: the bounded-retry read, atomic replace, sharing-conflict
+  classification, own-temp-file cleanup and product-version resolution each
+  existed as private byte-identical copies across six files
+  (`JsonGameSettingsStore`, `JsonScenarioProfileStore`, `AtomicTextFileWriter`,
+  `ReliableFileAppender`, `DiagnosticsService`, `StateSnapshotCapture`). They
+  now delegate to the shared `RetryableFile` (Core, `GameOptimizer.Core.IO`)
+  and `ProductVersion.Resolve` (Core root). Retry windows, the conflict
+  classification (Win32 sharing / lock violations via the low 16 bits of
+  `HResult`) and failure semantics are unchanged — locked by the untouched
+  SET-03 / FILE-01 / LOG-01 / LOG-02 contract matrices, including the
+  three-process race test. `games.json.lock`, rotation / backup / `.Invalid`
+  naming contracts stay untouched; no generic "file transaction framework" is
+  introduced. The shared piece gained 13 direct tests (retry-window bounds,
+  non-conflict failures never retried, source- vs target-held direction
+  verified with a Win32 probe, self-cleanup).
+
+- **CI action versions unified (engineering review CI-05)**: `build-release.yml`,
+  `coverage.yml` and `ui-smoke.yml` moved to `checkout@v7` / `setup-dotnet@v6` /
+  `cache@v6`, the same generation `quality.yml` / `codeql.yml` already use —
+  the two-generation drift inside one repository is gone. `upload-artifact@v4`
+  stays (it is the only version used anywhere, no drift). The release-chain
+  command sequence stays maintained side by side with `build-winui.ps1` by
+  decision: CI needs per-project trx naming, warn-as-error, step-output version
+  passing and root-level setup artifacts that would force a rewrite of the local
+  script; `build-release.yml` now documents the sync responsibility explicitly.
+
+- **First analyzer rule batch enabled (engineering review CI-07)**: 27 curated
+  CA18xx performance/correctness rules are elevated to warnings in
+  `.editorconfig` and therefore flow into the CI `-warnaserror` gate —
+  analyzer diagnostics are now machine-enforced, not only compiler warnings.
+  Batch 1 contains only rules whose fix is behavior-equivalent in every
+  context (const-ification, `Array.Empty`, property-instead-of-LINQ-count,
+  char overloads, `TryGetValue`, …); non-equivalent fixes (CA1822 conflicts
+  with the x:Bind instance-method red line, CA1848 logger restructuring,
+  CA1851/1852/1859, CA1862 culture semantics) are deliberately left for
+  later batches. The stray `java` file-extension entry in `.editorconfig`
+  was removed. No warning-suppression allow-list entries exist.
+
+- **Documentation index and doc-gate governance tightened (docs maintenance)**:
+  the two closed review-round plans moved to `docs/archive/`, and
+  `docs/README.md` now presents three grouped tables (current documents / task
+  records / history and archive). The duplicate document map in `AGENTS.md`
+  was removed in favour of a single pointer, and its ACL line now reads
+  `Users read + execute (no write)`. `dev-spec`'s test-baseline table regained
+  its missing separator row and the 11-K-character single line became per-suite
+  counts plus a total; the coverage columns now state they are ratchet floors,
+  not measured values. Cross-round duplicate task identifiers (`MAINT-06`,
+  `UI-03`) are registered in the task-record index with a per-file note instead
+  of renaming closed records. The Defender guidance lives once in the user
+  guide (README keeps a summary and a link). `check-doc-links.ps1` additionally
+  fails on a table header without a separator row, a review round whose
+  `INDEX.md` is not listed in `docs/README.md`, a closed plan left in `docs/`,
+  and any new cross-round identifier reuse. No product code, configuration or
+  system behavior changed.
+
+
 - **AGENTS.md restructured into "frozen constraints + current red lines + a specialized-doc
   index" (engineering review DOC-04)**: the file shrinks from 90,076 to 41,140 bytes
   (−54.3 %) while the 14 frozen architecture constraints, the Wide Exception Catch norm and the
@@ -1172,6 +1129,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   convergence evidence still tracked by open-risk items 15 / 16 / 18 / 22.
 
 ### Fixed
+
+- **profiles.json writes use a unique temp file (engineering review SET-04)**:
+  `JsonScenarioProfileStore.Save` used the fixed name `profiles.json.tmp` —
+  the last machine-level data writer outside the SET-03 unique-temp-file
+  convention. The temp file is now `profiles.json.<pid>-<guid>.tmp` (same
+  shape as `games.json`, exports and snapshots), the writer's own temp file
+  is cleaned up on every outcome, and a held legacy `profiles.json.tmp` no
+  longer affects a concurrent save (clock-independent discriminating test
+  following the SET-03 template; exclusive-held target fails honestly with
+  byte-identical original and zero temp residue). No schema, timing or lock
+  semantics changed — profiles.json still has no cross-process lock by
+  design.
+
+- **Status page now flows through the shared exclusive-operation runner
+  (engineering review LIFECYCLE-02)**: `StatusViewModel` was the last ViewModel
+  with hand-written `IsBusy` try/finally boilerplate, and its affinity-policy
+  save (an HKLM registry write) was not registered with `UiBusyTracker`, so a
+  window close during the write was not deferred. Refresh and policy save both
+  run through `ExclusiveOperationRunner` now: busy rejection, in-flight
+  registration (window close deferral) and exception folding work exactly as
+  on every other page; the backfill anti-echo semantics
+  (`_suppressPolicySelectionWrite` + forced INPC notification) are untouched
+  and refresh failure still lands on the six status cards while save failure
+  still lands on the policy card note. `ExclusiveOperationRunner` itself and
+  the page's query semantics are unchanged.
+
+- **Feedback page outbound disclosure (engineering review PRIV-01, carried over
+  from the 2026-11-17 round)**: opening the prefilled GitHub issue page used to
+  silently send the diagnostic report as a URL query string the moment the
+  browser navigated — before the user commits anything. The Tools page now
+  shows a confirmation dialog first that states this explicitly ("opening the
+  page sends the title and body to GitHub as a URL query string, possibly into
+  browser history, without waiting for your submission"). The default choice
+  always sends the masked report text regardless of the on-page mask toggle;
+  the explicit "open with unmasked text" option appears only while the page is
+  currently rendered unmasked. Cancel (or a stale choice after the toggle
+  changed) sends nothing — no browser launch, no clipboard writes. The URL
+  builder's encoding, truncation and length-cap semantics are byte-identical;
+  the user guide and the Tools card copy now describe the outbound-at-open
+  semantics instead of only "the tool itself sends no requests".
+
 
 - **The UI smoke script now runs the binary it actually builds**: the
   default app path pointed at `bin\x64\Release\...` while the script's own
