@@ -6,5 +6,4 @@
 
 ## 文档维护
 
-- [ ] **拆分超长表格**：`docs/development/open-risks.md` 与 `docs/development/test-baseline-history.md` 的表格列数 / 行宽过大（单行可达数 KB），按主题拆分并保留原有锚点；属大范围内容迁移，需单独提交。
 - [ ] **重排 `AGENTS.md` 的超长约束行**：6 条超过 2000 字符的冻结约束段落按子项分行；纯格式调整、diff 大，需独立提交，且不得改动任何约束语义。
