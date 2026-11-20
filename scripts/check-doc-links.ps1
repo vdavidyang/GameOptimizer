@@ -24,6 +24,11 @@
 #      updated in the same close-out (updating only one of them is exactly the
 #      drift this probe guards against). Only dev-spec is probed: other docs
 #      deliberately keep no current totals.
+#   8. review-round governance: every docs/development/review-tasks/<round>/INDEX.md
+#      has a row in docs/README.md, every closed plan has moved to docs/archive/,
+#      and task IDs are unique across rounds. The two historical cross-round
+#      collisions (MAINT-06, UI-03) are registered in review-tasks/README.md and
+#      explicitly allowed; any new collision fails.
 #
 # Anchors follow GitHub's slug rules: heading text is lowercased, inline Markdown
 # is stripped, characters other than letters / digits / spaces / '-' / '_' are
@@ -38,11 +43,12 @@
 #   pwsh -NoProfile -File scripts/check-doc-links.ps1
 #
 # Exit codes:
-#   0  all links, anchors, code fences, headings, tables, and the dev-spec
-#      baseline counts are valid
+#   0  all links, anchors, code fences, headings, tables, dev-spec baseline counts,
+#      and review-round governance checks are valid
 #   1  broken link / broken anchor / unbalanced fence / structure or table problem
 #      / stale count phrase in a live user-facing doc / dev-spec baseline prose
-#      total ≠ suite-table sum / not a git working tree
+#      total ≠ suite-table sum / missing INDEX row / unarchived closed plan /
+#      unregistered duplicate task ID / not a git working tree
 
 [CmdletBinding()]
 param()
@@ -242,6 +248,18 @@ foreach ($file in $files) {
         $end = $i - 1
 
         if ($end - $start -lt 1 -or $lines[$start + 1] -notmatch '^\s*\|(\s*:?-{3,}:?\s*\|)+\s*$') {
+            # A header row followed directly by data rows is a malformed table:
+            # without a separator Markdown renders the block as plain paragraphs.
+            # Require a block start (blank / heading before it), at least two rows,
+            # and identical cell counts so prose / ASCII art is not misreported.
+            if ($end - $start -ge 1 -and
+                $lines[$start].Trim() -match '^\|.*\|$' -and
+                $lines[$start + 1].Trim() -match '^\|.*\|$' -and
+                (Get-TableCellCount $lines[$start]) -ge 2 -and
+                (Get-TableCellCount $lines[$start]) -eq (Get-TableCellCount $lines[$start + 1]) -and
+                ($start -eq 0 -or $lines[$start - 1].Trim() -eq '' -or $lines[$start - 1] -match '^#{1,6}\s')) {
+                $tableProblems.Add("$file -> 第 $($start + 1) 行：疑似表格缺少分隔行（表头后直接是数据行，Markdown 不会渲染为表格）")
+            }
             continue # not a table (single '|' line or ASCII art without a separator)
         }
 
@@ -301,7 +319,46 @@ if ($files -contains $devSpecRel) {
     }
 }
 
-$failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count + $tableProblems.Count + $staleCounts.Count + $baselineMismatches.Count) -gt 0
+# --- pass 6: review-round governance -----------------------------------------
+# Every round INDEX must have a docs/README row; closed plans must be archived;
+# task IDs must be unique per round. The two historical cross-round collisions
+# are registered in docs/development/review-tasks/README.md and allowed here.
+$governance = [System.Collections.Generic.List[string]]::new()
+$reviewRoot = Join-Path $repoRoot 'docs/development/review-tasks'
+$knownDuplicateTaskIds = @('MAINT-06.md', 'UI-03.md')
+
+if (Test-Path -LiteralPath $reviewRoot) {
+    $taskFiles = @(Get-ChildItem -LiteralPath $reviewRoot -Recurse -Filter '*.md' -File |
+        Where-Object { $_.Name -notin @('INDEX.md', 'README.md') })
+    foreach ($dupe in ($taskFiles | Group-Object Name | Where-Object Count -gt 1)) {
+        if ($knownDuplicateTaskIds -notcontains $dupe.Name) {
+            $governance.Add("docs/development/review-tasks -> 任务编号重复：$($dupe.Name)（$($dupe.Count) 份）；新增任务不得复用已有编号（历史重号登记见 review-tasks/README.md）")
+        }
+    }
+
+    $rounds = @(Get-ChildItem -LiteralPath $reviewRoot -Directory |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'INDEX.md') })
+    $docsIndexPath = Join-Path $repoRoot 'docs/README.md'
+    if (Test-Path -LiteralPath $docsIndexPath) {
+        $docsIndexText = Get-Content -LiteralPath $docsIndexPath -Raw
+        foreach ($round in $rounds) {
+            $needle = "development/review-tasks/$($round.Name)/INDEX.md"
+            if (-not $docsIndexText.Contains($needle)) {
+                $governance.Add("docs/README.md -> 缺少任务档案行：$needle（每轮 INDEX 必须在本索引登记）")
+            }
+        }
+    }
+}
+
+$rootPlans = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'docs') -Filter 'engineering-review-execution-plan-*.md' -File)
+foreach ($plan in $rootPlans) {
+    $head = (Get-Content -LiteralPath $plan.FullName -TotalCount 6) -join "`n"
+    if ($head -match '已完成|已收口|收口') {
+        $governance.Add("docs/$($plan.Name) -> 计划已收口但仍在 docs/ 根目录；请移入 docs/archive/ 并更新索引状态")
+    }
+}
+
+$failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count + $tableProblems.Count + $staleCounts.Count + $baselineMismatches.Count + $governance.Count) -gt 0
 
 if ($brokenLinks.Count -gt 0) {
     Write-Host 'Broken relative links (fix the target or the link):' -ForegroundColor Red
@@ -331,6 +388,10 @@ if ($baselineMismatches.Count -gt 0) {
     Write-Host 'dev-spec baseline count mismatches:' -ForegroundColor Red
     $baselineMismatches | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
 }
+if ($governance.Count -gt 0) {
+    Write-Host 'Review-round governance problems:' -ForegroundColor Red
+    $governance | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+}
 
 if ($failed) {
     Write-Host ''
@@ -339,5 +400,5 @@ if ($failed) {
     exit 1
 }
 
-Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) + $tableCount table(s) across $($files.Count) Markdown file(s); dev-spec baseline prose total = suite table sum" -ForegroundColor Green
+Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) + $tableCount table(s) across $($files.Count) Markdown file(s); dev-spec baseline prose total = suite table sum; review-round governance OK" -ForegroundColor Green
 exit 0
