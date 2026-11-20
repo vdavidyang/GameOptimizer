@@ -69,12 +69,14 @@ CI 的构建步骤单独带 `-warnaserror` 把警告折算为错误并以 `$LAST
 1. 轮次计划文档的状态头（`docs/engineering-review-execution-plan-<日期>.md` 顶部引用块）——改为已收口 N / M 或归档说明
 2. 该轮 [任务档案索引](docs/development/review-tasks/README.md) 的 `INDEX.md`（逐项状态行）
 3. [任务档案](docs/development/review-tasks/README.md) 轮次行的"已建档案 N"计数
-4. [文档导航](docs/README.md) 的文档索引（该轮 INDEX 行；计划收口归档时同步"当前计划"行）
+4. [文档导航](docs/README.md) 的文档索引（该轮 INDEX 行；计划收口后把计划行状态改为"已归档"并移入 `docs/archive/`，不再维护"当前计划"行）
 5. [dev-spec](docs/dev-spec.md) 的当前测试基线段落（总数与净增）与 [测试基线历史](docs/development/test-baseline-history.md) 的追加记录——两处计数必须一致（`check-doc-links.ps1` 的基线计数一致性探针会拦截"段落总数 ≠ 套件行合计"）
+
+任务编号在轮次内唯一，新增任务不得复用已有编号；跨轮重号必须登记在[任务档案索引](docs/development/review-tasks/README.md)。`check-doc-links.ps1` 会校验 INDEX 登记、已收口计划归档与新增重号。
 
 ## 文档地图
 
-文档索引统一维护在 [docs/README.md](docs/README.md)（按目的查找 + 单张文档表，含每份文档的范围与状态）；本文不再复制文档地图，新增文档只改那一处。
+文档索引统一维护在 [docs/README.md](docs/README.md)（按目的查找 + 现行文档 / 任务档案 / 历史归档三张表，含每份文档的范围与状态）；本文不再复制文档地图，新增文档只改那一处。
 
 ## 分支规范
 
