@@ -60,6 +60,11 @@
 （如 `/SD IDNO` 语义固化 + 文档写明，或改为 Worker 卸载命令内完成交互）；当前行为与
 "默认保留（推荐）"一致，本轮不改。
 
+> 2026-11-21 批注：已由 [VM-03](development/review-tasks/2026-11-20/VM-03.md)（2026-11-20）闭环——
+> 卸载数据对话框显式固化 `/SD IDNO`，静默卸载恒保留用户数据，不再依赖 `MB_DEFBUTTON2` 按钮顺序
+> 这一隐式事实；语义见 [system-integration.md](system-integration.md)"用户数据保留语义"条目与
+> [使用指南](使用指南.md)卸载节。开放风险条目 6 已移入登记表已接受表；`/SD` 变更的批次复核随条目 54。
+
 ## 批次执行记录（对应验收矩阵）
 
 可复跑工具已收编进仓库：`scripts/vm-acceptance/`（AcceptanceHarness 驱动 CLI 与批次 1-5 / 6g

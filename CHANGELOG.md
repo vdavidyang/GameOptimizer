@@ -703,6 +703,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Risk-register housekeeping (docs maintenance)**: open-risks entry 6
+  (silent uninstall keeps user data) moved to the accepted table — closed by
+  VM-03's explicit `/SD IDNO` semantics, with its "document it" disposition
+  now complete (the user guide gains a silent-uninstall keep-data note, and
+  the acceptance record's observation 4 and the VM-03 archive are annotated);
+  entry 52's ui-smoke part is satisfied by UI-03's unlocked-session rerun
+  (exit 0, all four scenario groups, dialog paths included — FEAT-19 archive
+  annotated), leaving only the isolated-VM dual-game evidence; entry 14's
+  stale "when SET-02 starts" trigger is corrected (SET-02 closed 2026-10-24
+  without covering the unreadable-config import/save question —
+  re-evaluation now rides the next config-write-surface review); entry 33's
+  part ① records VM-02's SYSTEM-context evidence (`migrate-wmi` and the two
+  optimize callbacks exit 0 with no DLL-load exceptions), leaving the SYSTEM
+  uninstall path and `MessageBoxW` open. Docs-only.
+
 - **The uninstaller's keep-data silent semantics are now explicit (engineering
   review VM-03)**: the uninstaller's final "also delete user configuration
   and logs?" dialog had no `/SD` switch, so silent uninstallation (`/S`)
