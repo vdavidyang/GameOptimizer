@@ -52,6 +52,7 @@
 | --- | --- | --- |
 | [VM-01 全链路验收记录（2026-10-07）](vm-acceptance-2026-10-07.md) | 开发机全链路验收矩阵结果、验收期间修复的缺陷、未验收项 | 历史快照 |
 | [测试基线历史](development/test-baseline-history.md) | 各次变更后的测试计数、构建门禁与“行为不变”证据 | 历史记录 |
+| [工程评审执行计划 2026-11-22](engineering-review-execution-plan-2026-11-22.md) | 14 项问题任务（P1 1 + P2 4 + P3 9）与 2 项功能候选（FEAT-27 / FEAT-28，直接立项）的轮次骨架与执行顺序 | 当前计划 |
 | [工程评审执行计划 2026-11-20](archive/engineering-review-execution-plan-2026-11-20.md) | 14 项问题任务（P2 3 + P3 11）与 7 项功能候选（FEAT-20 ~ FEAT-26）的轮次骨架与执行顺序；21/21 收口后归档 | 已归档 |
 | [工程评审执行计划 2026-11-17](archive/engineering-review-execution-plan-2026-11-17.md) | 7 项问题任务（P1 2 + P2 5）与 2 项功能候选（FEAT-18 / FEAT-19）的轮次骨架与执行顺序；9/9 收口后归档 | 已归档 |
 | [工程评审执行计划 2026-11-07](archive/engineering-review-execution-plan-2026-11-07.md) | 7 项问题任务（P0 2 + P1 3 + P2 2）与 5 项功能候选（FEAT-13 ~ FEAT-17）的轮次骨架；执行明细见[任务档案 2026-11-07](development/review-tasks/2026-11-07/INDEX.md) | 已归档 |
