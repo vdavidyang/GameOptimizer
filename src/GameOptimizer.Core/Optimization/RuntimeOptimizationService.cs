@@ -41,7 +41,10 @@ public sealed record RuntimeOptimizationResult(
 /// </summary>
 public sealed class RuntimeOptimizationService
 {
-    /// <summary>单组掩码上限：超过 64 逻辑处理器需要处理器组支持，超出即保守拒绝（对齐 旧版实现行为）。</summary>
+    /// <summary>单组掩码上限：超过 64 逻辑处理器需要处理器组支持，超出即保守拒绝（对齐 旧版实现行为）。
+    /// 与 Windows 拓扑呈现面的 WindowsSystemHardwareInspector.MaxProcessorsPerGroup（同为 64，处理器组上限）
+    /// 数值巧合、语义独立（MAINT-13：交叉引用声明，不合并抽象 —— 冻结拒绝线与拓扑呈现各自演化，
+    /// 一方修正不得静默改动另一方）。</summary>
     public const int MaxSupportedLogicalProcessors = 64;
 
     private readonly IProcessController _processes;

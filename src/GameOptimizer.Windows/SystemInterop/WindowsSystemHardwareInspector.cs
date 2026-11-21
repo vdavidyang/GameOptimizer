@@ -17,6 +17,19 @@ namespace GameOptimizer.Windows.SystemInterop;
 /// </summary>
 public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInspector
 {
+    /// <summary>拓扑缓冲读取的测试接缝：生产走 <see cref="QueryProcessorCoreInformation"/>（真实 P/Invoke），
+    /// 测试注入失败形态（尺寸探测意外成功 / 长度为 0）或合成缓冲，不触真实 API（MAINT-13）。</summary>
+    private readonly Func<byte[]> _queryCoreInformation;
+
+    public WindowsSystemHardwareInspector()
+        : this(QueryProcessorCoreInformation)
+    {
+    }
+
+    /// <summary>测试接缝：注入拓扑缓冲读取的替身。</summary>
+    internal WindowsSystemHardwareInspector(Func<byte[]> queryCoreInformation) =>
+        _queryCoreInformation = queryCoreInformation;
+
     private const int RelationProcessorCore = 0;
     private const int ErrorInsufficientBuffer = 122;
     private const ushort AllProcessorGroups = 0xFFFF;
@@ -47,7 +60,7 @@ public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInsp
     {
         try
         {
-            var buffer = QueryProcessorCoreInformation();
+            var buffer = _queryCoreInformation();
             var (physicalCoreCount, efficiencyClasses, cores) = ParseProcessorCores(buffer);
             var logicalProcessorCount = (int)GetActiveProcessorCount(AllProcessorGroups);
             if (logicalProcessorCount <= 0)
@@ -56,9 +69,11 @@ public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInsp
             }
 
             var affinityKnown = GetProcessAffinityMask(GetCurrentProcess(), out var processMask, out _);
+            // 性能核 = 最低 EfficiencyClass（升序去重列表首项，SumCoreGroupMasks 同口径）；
+            // 计数复用解析产出的核心列表，不再对原始缓冲做第二次偏移遍历（MAINT-13）。
             var performanceCores = efficiencyClasses.Count == 0
                 ? 0
-                : CountCoresByEfficiencyClass(buffer, efficiencyClasses[0]);
+                : cores.Count(core => core.EfficiencyClass == efficiencyClasses[0]);
             var (performanceCoreMask, efficiencyCoreMask) = SumCoreGroupMasks(efficiencyClasses, cores);
 
             return new ProcessorTopology
@@ -69,6 +84,10 @@ public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInsp
                 PerformanceCoreCount = performanceCores,
                 EfficiencyCoreCount = physicalCoreCount - performanceCores,
                 ProcessorGroupCount = GetActiveProcessorGroupCount(),
+                // 每组 64 逻辑处理器（Windows 处理器组上限，拓扑呈现面）。与 Core
+                // RuntimeOptimizationService.MaxSupportedLogicalProcessors（>64 冻结拒绝线）
+                // 数值巧合、语义独立（MAINT-13：交叉引用声明，不合并抽象 —— 呈现面与拒绝线
+                // 各自演化，一方修正不得静默改动另一方）。
                 MaxProcessorsPerGroup = 64,
                 CurrentProcessAffinityMask = affinityKnown ? (long)processMask : 0,
                 CurrentAffinityKnown = affinityKnown,
@@ -194,23 +213,27 @@ public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInsp
         return (performanceMask, efficiencyMask);
     }
 
-    private static int CountCoresByEfficiencyClass(ReadOnlySpan<byte> buffer, int efficiencyClass)
+    /// <summary>
+    /// 尺寸探测结果的守卫（纯函数，可单测；MAINT-13）：返回值为 FALSE 且报告了非零长度才算
+    /// 成功取得所需长度。假想的 TRUE（null 缓冲区本应失败）意味着返回值不可信 —— 绝不带着
+    /// 陈旧 / 未知语义的长度继续，按结构化失败折算为拓扑未知（PWR-04：查询失败如实未知）。
+    /// <paramref name="lastError"/> 必须由调用方在 P/Invoke 之后立即读取传入
+    /// （<see cref="Marshal.GetLastWin32Error"/> 只在紧随调用时可靠）。
+    /// </summary>
+    internal static uint RequireProbeLength(bool probeSucceeded, uint reportedLength, int lastError)
     {
-        var count = 0;
-        var offset = 0;
-        while (offset + 8 <= buffer.Length)
+        if (probeSucceeded)
         {
-            var relationship = BitConverter.ToInt32(buffer[offset..]);
-            var size = BitConverter.ToInt32(buffer[(offset + 4)..]);
-            if (relationship == RelationProcessorCore && buffer[offset + 9] == efficiencyClass)
-            {
-                count++;
-            }
-
-            offset += size;
+            throw new InvalidOperationException(
+                "GetLogicalProcessorInformationEx 尺寸探测意外成功（无法取得可信拓扑长度）");
         }
 
-        return count;
+        if (reportedLength == 0)
+        {
+            throw new Win32Exception(lastError, "GetLogicalProcessorInformationEx 未返回拓扑长度");
+        }
+
+        return reportedLength;
     }
 
     /// <summary>
@@ -220,12 +243,8 @@ public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInsp
     private static unsafe byte[] QueryProcessorCoreInformation()
     {
         uint length = 0;
-        GetLogicalProcessorInformationEx(RelationProcessorCore, null, ref length);
-        if (length == 0)
-        {
-            throw new Win32Exception(
-                Marshal.GetLastWin32Error(), "GetLogicalProcessorInformationEx 未返回拓扑长度");
-        }
+        var probed = GetLogicalProcessorInformationEx(RelationProcessorCore, null, ref length);
+        length = RequireProbeLength(probed, length, Marshal.GetLastWin32Error());
 
         for (var attempt = 0; attempt < 3; attempt++)
         {
