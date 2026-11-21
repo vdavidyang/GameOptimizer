@@ -1169,6 +1169,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The consolidated VM acceptance batch is ready and its environment
+  boundary recorded (engineering review VM-04, partial)**: no virtualization
+  platform and a non-elevated session (the VM-02 precedent) — the destructive
+  install/uninstall batches stay excluded by the plan boundary and the
+  elevated batches are deferred with an explicit run checklist. Delivered:
+  all seven batch scripts parse clean (including the new INS-02 failure
+  injection and INS-03 SID assertions), the acceptance harness builds, the
+  `GAMEOPTIMIZER_ITEST=1` gated run executes 375 checks with only the two
+  elevation-gated real-WMI-write checks failing (documented access-denied
+  environment behavior, not regressions), and the machine state is pre-tuned
+  and archived read-only (active power-scheme GUID; the live foreign
+  `SGuard*` subscription chain as the real third-party baseline). No VM-risk
+  register entries were closed by this partial run.
 - **The release pipeline's remote first run (engineering review REL-02
   rehearsal)**: temporary test tags exercised `build-release.yml` on the real
   GitHub runners — an illegal tag failed red at the version-parse step with
