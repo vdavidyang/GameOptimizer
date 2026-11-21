@@ -1169,6 +1169,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The release pipeline's remote first run (engineering review REL-02
+  rehearsal)**: temporary test tags exercised `build-release.yml` on the real
+  GitHub runners — an illegal tag failed red at the version-parse step with
+  the build never starting, a full green run (5m03s) carried one `-p:Version`
+  through build/publish/NSIS with the consistency assertions passing before
+  the SHA-256 manifest and Release creation, and the released `SHA256SUMS.txt`
+  verified byte-for-byte against a downloaded installer (the README's
+  verification guidance matches the real pipeline end to end). The rehearsal
+  exposed and fixed two scheduling-dependent Core tests on loaded runners
+  (retry-conflict release starved past its budget; a log-race child hitting
+  the default 500 ms lock-wait bound during a Defender-slowed rotation chain)
+  plus two same-shaped release fixtures — dedicated-thread releases and
+  wider budgets, product defaults untouched. actionlint 1.7.12 now passes all
+  five workflows. The rehearsal release and tags were revoked after
+  evidence collection; the first official `vX.Y.Z` tag awaits the remote-main
+  divergence decision (the rewritten local history has no common ancestor
+  with the legacy remote history). Test-only changes; no product behavior.
 - **The published Worker is ReadyToRun-compiled (engineering review
   PERF-02)**: every WMI callback cold-starts a self-contained .NET process
   exactly at game-launch time, and the Worker publish step did not precompile
