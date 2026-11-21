@@ -51,7 +51,7 @@ public sealed class EventNotificationWatcherTests
     /// 剩余信号与释放交错；重复执行无崩溃、终态为已停止，停止后再并发触发同样安全。
     /// </summary>
     [Fact]
-    public void Stop_ConcurrentChangeSignals_NeverCrashesAndConvergesToStopped()
+    public async Task Stop_ConcurrentChangeSignals_NeverCrashesAndConvergesToStopped()
     {
         var locations = new FakeGameDataLocations();
         var watcher = CreateWatcher(locations, new FakeOptimizationEventLog());
@@ -74,7 +74,7 @@ public sealed class EventNotificationWatcherTests
             "并发信号未开始处理（测试布景异常）");
 
         watcher.Stop();
-        Task.WaitAll(signalTasks);
+        await Task.WhenAll(signalTasks);
         Assert.False(watcher.IsRunning);
 
         // 停止后再并发触发同样安全（Dispose 后信号零处理）。
