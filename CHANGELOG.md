@@ -703,6 +703,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The installer's /FORCE uninstall now warns about the IFEO takeover
+  backup (engineering review INS-03)**: both the silent DetailPrint trail and
+  the interactive cleanup-failure MessageBox now state that
+  `HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup` is destroyed along with the
+  registry key, so externally owned IFEO values (including their original
+  types) can no longer be restored. The two-step data-directory hardening
+  keeps its shape with the provisioner-convergence rationale documented at the
+  site (NSIS has no create-directory-with-descriptor primitive and the
+  installer window has no concurrent writer), and the NSIS SID literals are
+  pinned against the `DataDirectoryAclBaseline` single source via a new
+  constant-comparison assertion in the batch1 acceptance script (executed with
+  VM-04). Text/comment-only change; makensis compiles clean.
 - **Startup maintenance orchestration extracted to a testable service
   (engineering review MAINT-11)**: the ~130 lines of import/migrate/reconcile
   folding that lived as private static methods on the `Application` class moved

@@ -107,6 +107,20 @@ Check 'HKLM(64)\Software\GameOptimizer\InstallDir 记录安装目录' ($k4?.GetV
 # "程序和功能"出现两条记录。
 Check '32 位视图无本工具键（旧版残留已清理）' ($null -eq (Get-Reg32 'SOFTWARE\GameOptimizer')) 'HKLM\SOFTWARE\WOW6432Node\GameOptimizer'
 Check '32 位视图无卸载项（旧版残留已清理）' ($null -eq (Get-Reg32 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer')) 'HKLM\SOFTWARE\WOW6432Node\...\Uninstall\GameOptimizer'
+# INS-03：NSIS 侧 icacls 的 SID 字面量与 Core 侧唯一基线 DataDirectoryAclBaseline（SYSTEM /
+# Administrators / Users + (OI)(CI)，WellKnownSidType 展开即这三个 SID）做常量文本比对 ——
+# 两侧各自演化时本断言翻红；不解析 C# 源码、不引入构建期联动（比对的是 .nsi 文本与既定常量）。
+$nsiText = Get-Content "$repo\src\Installer\GameOptimizer.nsi" -Raw
+$nsiSids = [regex]::Matches($nsiText, '\*S-1-5-\d+(?:-\d+)*:\(OI\)\(CI\)(F|RX)') |
+    ForEach-Object { $_.Value } | Select-Object -Unique
+$expectedBaselineSids = @(
+    '*S-1-5-18:(OI)(CI)F',      # LocalSystemSid      → SYSTEM 完全控制
+    '*S-1-5-32-544:(OI)(CI)F',  # BuiltinAdministratorsSid → Administrators 完全控制
+    '*S-1-5-32-545:(OI)(CI)RX'  # BuiltinUsersSid     → Users 只读 / 执行
+)
+$missing = $expectedBaselineSids | Where-Object { $_ -notin $nsiSids }
+$extra = $nsiSids | Where-Object { $_ -notin $expectedBaselineSids }
+Check 'NSIS ACL 字面量与 DataDirectoryAclBaseline 基线一致（INS-03 常量比对）' (-not $missing -and -not $extra) "缺失：[$($missing -join ', ')] 多出：[$($extra -join ', ')]"
 Check '开始菜单快捷方式 GameOptimizer.lnk（当前用户）' (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\GameOptimizer\GameOptimizer.lnk")
 Check '开始菜单快捷方式 卸载 GameOptimizer.lnk（当前用户）' (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\GameOptimizer\卸载 GameOptimizer.lnk")
 Check '桌面快捷方式 GameOptimizer.lnk（当前用户）' (Test-Path "$env:USERPROFILE\Desktop\GameOptimizer.lnk")
