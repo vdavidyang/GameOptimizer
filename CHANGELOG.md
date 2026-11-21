@@ -1169,6 +1169,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The uninstall-registry enumeration in the game scanner is single-sourced
+  (engineering review MAINT-12)**: the preset-name source and the FEAT-23
+  Battle.net / GOG publisher-marked source each carried their own ~90-line copy
+  of the three-view enumeration (64-bit view + both WOW6432Node Uninstall
+  roots), per-entry value reads and view/entry failure isolation — a second
+  copy left by FEAT-23 that would drift independently. Both sources now consume
+  one private `EnumerateUninstallEntries` yielding a four-value record
+  (DisplayName / InstallLocation / DisplayIcon / Publisher); each source keeps
+  its own gate predicate (preset-name check vs publisher mark) and no
+  source-plug-in abstraction was added. One registered read-surface difference:
+  the preset source now also reads the `Publisher` value per entry without
+  consuming it (candidate output byte-identical). FEAT-16 / FEAT-23 scanner
+  matrices (93 tests) pass zero-modification.
 - **Corrected two comments that contradicted the implementation (engineering
   review DOC-05, comment-only)**: `MainWindow.OnTrackerChanged` claimed the
   busy-tracker `Changed` event fires on the UI thread, but startup maintenance
