@@ -701,6 +701,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   + 10 skipped. Real-partial-subscription and real-ACL-drift end-to-end
   sequences are pending isolated-VM evidence (open-risks entry 28).
 
+- **Session coverage duration on the optimization-events page (engineering
+  review FEAT-28)**: session cards and the statistics card's last-session
+  line now show "覆盖约 N 分钟" — the honest "callback coverage window"
+  (first-to-last event time delta of the session; FEAT-08's "no exact session
+  tracking" boundary extends here: this is never presented as play time).
+  Core exposes the delta as the read-only derived fact
+  `OptimizationEventSession.CoverageDuration` (grouping sorts by timestamp so
+  the value is structurally non-negative — clock rollback needs no negative
+  handling); minutes are floored (never overstated), spans under a minute say
+  "覆盖不足 1 分钟", and single-event sessions show nothing (kickoff decision:
+  a lone callback carries no window information, so no misleading "约 0 分钟").
+  Grouping rules are unchanged, so the FEAT-09 rules version stays 1. The
+  event record, its writer and the file format are untouched — read-only
+  presentation over the already-read tail. Core +3 / App +2 tests.
+
 ### Changed
 
 - **The installer's /FORCE uninstall now warns about the IFEO takeover

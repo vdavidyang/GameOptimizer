@@ -237,7 +237,9 @@ public partial class EventsViewModel : ObservableObject
         };
         if (stats.LastSession is { } session)
         {
-            lines.Add($"最近一次会话：{DescribeTimeRange(session)} · {DescribeOutcomeCounts(session.Events.ToList())}");
+            var coverage = DescribeCoverage(session);
+            lines.Add($"最近一次会话：{DescribeTimeRange(session)} · {DescribeOutcomeCounts(session.Events.ToList())}"
+                + (coverage is null ? string.Empty : $" · {coverage}"));
         }
 
         // 隐私口径（FEAT-22）：统计卡只含计数与命令名，PID 与目标明细保留在下方的会话卡片层。
@@ -328,7 +330,26 @@ public partial class EventsViewModel : ObservableObject
         var targets = string.Join(
             " · ",
             session.TargetGroups.Select(group => string.IsNullOrEmpty(group.Target) ? CallbackWideTarget : group.Target));
-        return $"{targets} · {DescribeOutcomeCounts(session.Events.ToList())}";
+        var summary = $"{targets} · {DescribeOutcomeCounts(session.Events.ToList())}";
+        var coverage = DescribeCoverage(session);
+        return coverage is null ? summary : $"{summary} · {coverage}";
+    }
+
+    /// <summary>
+    /// 会话覆盖时长文案（FEAT-28）：多事件会话显示"覆盖约 N 分钟"（分钟数向下取整，不夸大），
+    /// 不足 1 分钟显示"覆盖不足 1 分钟"；单事件会话没有覆盖窗口可言，不显示
+    ///（开工定案：宁可不显示，不出"约 0 分钟"的误导）。
+    /// 分组按事件时刻排序（时钟回拨的乱序输入也被排序），时长非负，负差不存在崩溃面。
+    /// </summary>
+    private static string? DescribeCoverage(OptimizationEventSession session)
+    {
+        if (session.Events.Count() == 1)
+        {
+            return null;
+        }
+
+        var minutes = (int)session.CoverageDuration.TotalMinutes;
+        return minutes >= 1 ? $"覆盖约 {minutes} 分钟" : "覆盖不足 1 分钟";
     }
 
     private static string DescribeIdleWindow() =>

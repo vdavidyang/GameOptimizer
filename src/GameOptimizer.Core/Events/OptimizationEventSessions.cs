@@ -19,6 +19,14 @@ public sealed record OptimizationEventSession(
 {
     /// <summary>会话内的全部事件（按目标聚类顺序展开，各组内保持时间先后）。</summary>
     public IEnumerable<OptimizationEvent> Events => TargetGroups.SelectMany(group => group.Events);
+
+    /// <summary>
+    /// 会话覆盖时长（FEAT-28）＝ 会话内首末事件的时间差 —— 这是"回调覆盖窗口"，
+    /// 不是精确游玩时长（会话由事件驱动切分，FEAT-08"不做精确会话跟踪"的边界延伸）。
+    /// 分组按事件时刻排序，首末必然有序，因此非负；单事件会话为 0
+    /// （呈现层不展示，避免"约 0 分钟"的误导）。
+    /// </summary>
+    public TimeSpan CoverageDuration => EndedAt - StartedAt;
 }
 
 /// <summary>

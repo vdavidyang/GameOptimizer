@@ -111,6 +111,44 @@ public sealed class OptimizationEventSessionsTests
         Assert.Equal(string.Empty, sessions[1].TargetGroups.Single().Target);
     }
 
+    // ---- FEAT-28：会话覆盖时长（首末事件时间差）----
+
+    [Fact]
+    public void CoverageDuration_MultiEventSession_IsTheFirstLastDelta()
+    {
+        var session = Assert.Single(OptimizationEventSessions.Group([
+            Entry("游戏一", 0, "optimize-game-affinity"),
+            Entry("SGuard", 90),
+        ]));
+
+        Assert.Equal(TimeSpan.FromSeconds(90), session.CoverageDuration);
+    }
+
+    [Fact]
+    public void CoverageDuration_SingleEvent_IsZero()
+    {
+        var session = Assert.Single(OptimizationEventSessions.Group([Entry("游戏一", 0)]));
+
+        Assert.Equal(TimeSpan.Zero, session.CoverageDuration);
+    }
+
+    [Fact]
+    public void Group_ClockRollback_SessionsAreInternallySortedAndDurationsStayNonNegative()
+    {
+        // 时钟回拨（回拨事件在写入顺序上最后、时刻上最早）：分组先按时刻排序，不崩溃；
+        // 每个会话的首末有序，覆盖时长非负（呈现层不需要负差处理）。
+        var sessions = OptimizationEventSessions.Group([
+            Entry("游戏一", 200),
+            Entry("游戏一", 210),
+            Entry("游戏一", 0, status: OperationStatus.Skipped),
+        ]);
+
+        Assert.Equal(2, sessions.Count);
+        Assert.All(sessions, session => Assert.True(session.CoverageDuration >= TimeSpan.Zero));
+        Assert.Equal(TimeSpan.FromSeconds(0), sessions[0].CoverageDuration);
+        Assert.Equal(TimeSpan.FromSeconds(10), sessions[1].CoverageDuration);
+    }
+
     private static int OffsetSeconds(OptimizationEvent entry) =>
         (int)(entry.Timestamp - Base).TotalSeconds;
 }
