@@ -88,6 +88,13 @@ public sealed class EventNotificationWatcher : IEventNotificationWatcher, IDispo
             }
 
             _running = false;
+            // LIFECYCLE-03：先停事件投递再 Dispose —— 之后到达的 Changed / Created 不再触发处理器；
+            // 已在投递途中的处理器会在 _gate 上等待，进锁后读到 _running=false 直接返回。
+            if (_watcher is not null)
+            {
+                _watcher.EnableRaisingEvents = false;
+            }
+
             _debounceTimer?.Dispose();
             _debounceTimer = null;
             _watcher?.Dispose();
@@ -100,11 +107,33 @@ public sealed class EventNotificationWatcher : IEventNotificationWatcher, IDispo
 
     public void Dispose() => Stop();
 
-    /// <summary>文件变更 → 重置 one-shot 防抖定时器（连续变更合并为一次尾读）。</summary>
-    private void OnEventsFileChanged(object sender, FileSystemEventArgs args)
+    /// <summary>
+    /// 文件变更 → 重置 one-shot 防抖定时器（连续变更合并为一次尾读）。
+    /// LIFECYCLE-03：读取与 <see cref="Timer.Change"/> 全程取 <see cref="_gate"/> —— 与 <see cref="Stop"/>
+    /// 的"停投递 → 释放定时器"序列同锁互斥，消除"处理器捕获到 Dispose 前引用、随后 Change 抛
+    /// <see cref="ObjectDisposedException"/> 且无人接住 → 整进程崩溃"的 TOCTOU；internal 供并发判别用例
+    /// 手动触发（不依赖真实文件系统竞态）。
+    /// </summary>
+    internal void OnEventsFileChanged(object sender, FileSystemEventArgs args)
     {
-        var timer = _debounceTimer;
-        timer?.Change(Debounce, Timeout.InfiniteTimeSpan);
+        lock (_gate)
+        {
+            if (!_running)
+            {
+                return;
+            }
+
+            try
+            {
+                _debounceTimer?.Change(Debounce, Timeout.InfiniteTimeSpan);
+            }
+            catch (ObjectDisposedException ex)
+            {
+                // 防御（理论不可达 —— Change 与 Dispose 同锁互斥）：本轮变更忽略并留痕，
+                // 合并进下一次文件事件的防抖窗口（ERR-04：每个 catch 必须留痕）。
+                _logger.LogDebug(ex, "防抖定时器已被释放，本轮文件变更忽略");
+            }
+        }
     }
 
     /// <summary>监视器自身出错：停止监视并留痕（通知静默停用；偏好不变，下次启动重新尝试）。</summary>
