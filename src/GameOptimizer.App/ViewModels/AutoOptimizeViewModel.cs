@@ -32,6 +32,8 @@ public sealed partial class OneClickStepItem : ObservableObject
 /// FEAT-08：「游戏退出还原」独立于其余开关（默认关，只在订阅存在时才生效），
 /// 其状态直接取自订阅三要素 —— 它没有"创建电源计划"的前置条件。
 /// FEAT-13：「游戏启动自动激活」同一形态（默认关），状态取自状态聚合的同一套订阅检查。
+/// CFG-02：页面消费完整 <see cref="SettingsLoadResult"/> 并遵守 CFG-01 门禁 —— 配置损坏 /
+/// 读取失败时开关与一键禁用、提示与状态页同口径，绝不按内置默认列表重建现网 WQL 或写入系统。
 /// 系统访问全部经由 Core 用例，不触碰注册表/WMI。
 /// </summary>
 public partial class AutoOptimizeViewModel : ObservableObject
@@ -108,6 +110,15 @@ public partial class AutoOptimizeViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanToggle))]
     public partial bool StatesKnown { get; set; }
 
+    /// <summary>
+    /// CFG-01 / CFG-02：当前配置能否驱动系统写入（仅 Ok / Missing 为真）。false 时开关、
+    /// 立即优化与一键全开全部禁用（"自动优化已暂停"），直到下一次状态刷新读到可用的配置。
+    /// 初始为 true（首次刷新前状态未知，不提前拒绝）。
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanToggle))]
+    public partial bool SettingsApplicable { get; set; } = true;
+
     [ObservableProperty]
     public partial bool AntiCheatOn { get; set; }
 
@@ -129,8 +140,8 @@ public partial class AutoOptimizeViewModel : ObservableObject
     [ObservableProperty]
     public partial string LastMessage { get; set; } = string.Empty;
 
-    /// <summary>开关仅在"状态已知且当前无在途操作"时可操作（回填期间禁用，防误触发）。</summary>
-    public bool CanToggle => StatesKnown && !IsBusy;
+    /// <summary>开关仅在"状态已知、配置可驱动系统写入且当前无在途操作"时可操作（CFG-02 门禁；回填期间禁用，防误触发）。</summary>
+    public bool CanToggle => StatesKnown && SettingsApplicable && !IsBusy;
 
     /// <summary>忙碌状态同步给档位区块：切换与开关 / 一键全开共用同一个门控。</summary>
     partial void OnIsBusyChanged(bool value) => Profiles?.NotifyBusyChanged(value);
@@ -164,6 +175,15 @@ public partial class AutoOptimizeViewModel : ObservableObject
         var status = await Task.Run(() => _statusService.GetStatus(new StatusRequest { IncludeGamePriorities = false }));
         // FEAT-08 的订阅不在状态聚合内（默认关、独立生命周期），直接读它的三要素；只读，零写入。
         var gameExit = await Task.Run(() => _gameExitSubscriptions.Inspect());
+
+        // CFG-02：页面持有完整加载结果并据此门禁（Corrupt / Transient 时开关与一键禁用）。
+        var load = await Task.Run(() => _settingsService.Load());
+        SettingsApplicable = load.CanApplyToSystem;
+        if (!load.CanApplyToSystem)
+        {
+            LastMessage = ViewModelText.ConfigGatePaused(load.Outcome, load.FallbackReason);
+            _logger.LogWarning("自动优化页暂停：{Message}", LastMessage);
+        }
 
         AntiCheatOn = status.AntiCheatWmi.IsComplete;
         GameAffinityOn = status.GameAffinityWmi.IsComplete;
@@ -225,8 +245,14 @@ public partial class AutoOptimizeViewModel : ObservableObject
             return;
         }
 
+        var load = await Task.Run(() => _settingsService.Load());
+        if (!CheckConfigGate(load, "开启反作弊自动优化订阅"))
+        {
+            return;
+        }
+
         var result = await Task.Run(() => _antiCheatSubscriptions.Enable(
-            LoadSettings().AntiCheat, BuildCallback(KnownIdentifiers.WorkerCommandOptimizeAntiCheat)));
+            load.Settings.AntiCheat, BuildCallback(KnownIdentifiers.WorkerCommandOptimizeAntiCheat)));
         if (result.RequiresDisable)
         {
             await DisableEmptyTargetSubscriptionAsync("反作弊自动优化订阅", result, () => _antiCheatSubscriptions.Disable());
@@ -245,8 +271,14 @@ public partial class AutoOptimizeViewModel : ObservableObject
             return;
         }
 
+        var load = await Task.Run(() => _settingsService.Load());
+        if (!CheckConfigGate(load, "开启游戏相关性自动优化订阅"))
+        {
+            return;
+        }
+
         var result = await Task.Run(() => _gameAffinitySubscriptions.Enable(
-            LoadSettings().Games, BuildCallback(KnownIdentifiers.WorkerCommandOptimizeGameAffinity)));
+            load.Settings.Games, BuildCallback(KnownIdentifiers.WorkerCommandOptimizeGameAffinity)));
         if (result.RequiresDisable)
         {
             await DisableEmptyTargetSubscriptionAsync("游戏相关性自动优化订阅", result, () => _gameAffinitySubscriptions.Disable());
@@ -269,8 +301,14 @@ public partial class AutoOptimizeViewModel : ObservableObject
             return;
         }
 
+        var load = await Task.Run(() => _settingsService.Load());
+        if (!CheckConfigGate(load, "开启游戏退出还原电源计划"))
+        {
+            return;
+        }
+
         var result = await Task.Run(() => _gameExitSubscriptions.Enable(
-            LoadSettings().Games, BuildCallback(KnownIdentifiers.WorkerCommandRestorePowerPlan)));
+            load.Settings.Games, BuildCallback(KnownIdentifiers.WorkerCommandRestorePowerPlan)));
         if (result.RequiresDisable)
         {
             await DisableEmptyTargetSubscriptionAsync("游戏退出还原电源计划", result, () => _gameExitSubscriptions.Disable());
@@ -293,8 +331,14 @@ public partial class AutoOptimizeViewModel : ObservableObject
             return;
         }
 
+        var load = await Task.Run(() => _settingsService.Load());
+        if (!CheckConfigGate(load, "开启游戏启动自动激活电源计划"))
+        {
+            return;
+        }
+
         var result = await Task.Run(() => _gameLaunchSubscriptions.Enable(
-            LoadSettings().Games, BuildCallback(KnownIdentifiers.WorkerCommandActivatePowerPlan)));
+            load.Settings.Games, BuildCallback(KnownIdentifiers.WorkerCommandActivatePowerPlan)));
         if (result.RequiresDisable)
         {
             await DisableEmptyTargetSubscriptionAsync("游戏启动自动激活电源计划", result, () => _gameLaunchSubscriptions.Disable());
@@ -321,6 +365,13 @@ public partial class AutoOptimizeViewModel : ObservableObject
 
     private async Task TogglePowerPlanCoreAsync(bool enable)
     {
+        // 电源计划内容不消费游戏列表，但约束 7 的门禁字面覆盖电源计划写入 —— 配置不可读时一并暂停。
+        var load = await Task.Run(() => _settingsService.Load());
+        if (!CheckConfigGate(load, enable ? "创建游戏专用电源计划" : "删除游戏专用电源计划"))
+        {
+            return;
+        }
+
         var result = enable
             ? await Task.Run(() => _powerPlans.CreateOrUpdate())
             : await Task.Run(() => _powerPlans.Remove());
@@ -335,8 +386,14 @@ public partial class AutoOptimizeViewModel : ObservableObject
     {
         await RunExclusiveAsync("立即优化反作弊进程", async () =>
         {
-            var targets = LoadSettings().AntiCheat;
-            var result = await Task.Run(() => _runtimeOptimization.OptimizeAntiCheat(targets));
+            // CFG-02 定案：立即优化按配置列表写进程优先级 / 亲和性，属"把配置变成系统状态"，纳入同一门禁。
+            var load = await Task.Run(() => _settingsService.Load());
+            if (!CheckConfigGate(load, "立即优化反作弊进程"))
+            {
+                return;
+            }
+
+            var result = await Task.Run(() => _runtimeOptimization.OptimizeAntiCheat(load.Settings.AntiCheat));
             LastMessage = DescribeRuntime("反作弊进程", result);
             _logger.LogInformation("立即优化反作弊进程完成：{Message}", LastMessage);
         }, refreshAfter: false);
@@ -347,14 +404,20 @@ public partial class AutoOptimizeViewModel : ObservableObject
     {
         await RunExclusiveAsync("立即优化游戏相关性", async () =>
         {
-            var games = LoadSettings().Games;
-            var result = await Task.Run(() => _gameAffinity.OptimizeRunningGames(games));
+            // CFG-02 定案：同上，立即优化纳入 CFG-01 门禁。
+            var load = await Task.Run(() => _settingsService.Load());
+            if (!CheckConfigGate(load, "立即优化游戏相关性"))
+            {
+                return;
+            }
+
+            var result = await Task.Run(() => _gameAffinity.OptimizeRunningGames(load.Settings.Games));
             LastMessage = DescribeRuntime("游戏进程 CPU 相关性", result);
             _logger.LogInformation("立即优化游戏相关性完成：{Message}", LastMessage);
         }, refreshAfter: false);
     }
 
-    private bool CanRunImmediate() => !IsBusy;
+    private bool CanRunImmediate() => !IsBusy && SettingsApplicable;
 
     // ---- 一键全开（步骤进度 + 取消 + 撤销） ----
 
@@ -366,13 +429,11 @@ public partial class AutoOptimizeViewModel : ObservableObject
             return;
         }
 
-        var request = BuildOneClickRequest(LoadSettings());
-
         _lastOneClick = null;
         HasRevertableSteps = false;
         OneClickRunning = true;
         _oneClickCancellation = new CancellationTokenSource();
-        NotifyOneClickCommands();
+        NotifyOperationCommands();
         ResetOneClickSteps();
 
         // Progress<T> 在 UI 线程回调；Enable 在线程池执行，逐步上报。
@@ -382,18 +443,26 @@ public partial class AutoOptimizeViewModel : ObservableObject
         {
             await _runner.RunAsync("一键全开", async () =>
             {
-                var result = await Task.Run(() => _oneClick.Enable(request, cancellation, progress));
+                // CFG-02：一键全开的首步就是按当前列表重建两条订阅 —— 门禁拒绝时整个流程不执行
+                // 任何步骤（UI 状态已进入运行态并随后立即收敛，提示条给出暂停原因）。
+                var load = await Task.Run(() => _settingsService.Load());
+                if (!CheckConfigGate(load, "一键全开"))
+                {
+                    return null;
+                }
+
+                var result = await Task.Run(() => _oneClick.Enable(BuildOneClickRequest(load.Settings), cancellation, progress));
                 _lastOneClick = result;
                 RenderOneClickOutcome(result);
                 return null;
-            }, NotifyOneClickCommands, failureMessage: message => $"一键全开执行异常：{message}");
+            }, NotifyOperationCommands, failureMessage: message => $"一键全开执行异常：{message}");
         }
         finally
         {
             OneClickRunning = false;
             _oneClickCancellation?.Dispose();
             _oneClickCancellation = null;
-            NotifyOneClickCommands();
+            NotifyOperationCommands();
         }
     }
 
@@ -462,12 +531,15 @@ public partial class AutoOptimizeViewModel : ObservableObject
         });
     }
 
-    private bool CanStartOneClick() => !IsBusy && !OneClickRunning;
+    private bool CanStartOneClick() => !IsBusy && !OneClickRunning && SettingsApplicable;
     private bool CanCancelOneClick() => OneClickRunning;
     private bool CanRevertOneClick() => !IsBusy && HasRevertableSteps;
 
-    private void NotifyOneClickCommands()
+    /// <summary>刷新全部受门控 / 门禁影响的命令可用性（一键、取消、撤销、基线恢复与两个立即优化）。</summary>
+    private void NotifyOperationCommands()
     {
+        OptimizeAntiCheatNowCommand.NotifyCanExecuteChanged();
+        OptimizeGameAffinityNowCommand.NotifyCanExecuteChanged();
         RunOneClickCommand.NotifyCanExecuteChanged();
         CancelOneClickCommand.NotifyCanExecuteChanged();
         RevertOneClickCommand.NotifyCanExecuteChanged();
@@ -612,9 +684,26 @@ public partial class AutoOptimizeViewModel : ObservableObject
             }
 
             return null;
-        }, NotifyOneClickCommands);
+        }, NotifyOperationCommands);
 
-    private OptimizerSettings LoadSettings() => _settingsService.Load().Settings;
+    /// <summary>读取完整加载结果（CFG-02）：系统写入消费方必须先过 <see cref="CheckConfigGate"/>，不得直接取 <see cref="SettingsLoadResult.Settings"/>。</summary>
+    private SettingsLoadResult LoadSettings() => _settingsService.Load();
+
+    /// <summary>
+    /// CFG-01 / CFG-02 门禁：配置损坏或读取失败时拒绝系统写入并提示（与状态页"配置不可读，自动优化已暂停"同口径）。
+    /// 返回 false；调用方必须就此返回，不得改用内置默认列表继续写入。
+    /// </summary>
+    private bool CheckConfigGate(SettingsLoadResult load, string operation)
+    {
+        if (load.CanApplyToSystem)
+        {
+            return true;
+        }
+
+        LastMessage = ViewModelText.ConfigGatePaused(load.Outcome, load.FallbackReason);
+        _logger.LogWarning("{Operation}被配置门禁拒绝：{Message}", operation, LastMessage);
+        return false;
+    }
 
     private WorkerCallbackCommand BuildCallback(string command) =>
         WorkerCallbackCommand.Create(_worker.ExePath, command);

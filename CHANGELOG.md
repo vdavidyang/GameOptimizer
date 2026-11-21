@@ -1145,6 +1145,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+### Fixed
+
+- **Auto-optimize page now honors the CFG-01 configuration gate (engineering
+  review CFG-02)**: the page consumed the raw settings list and discarded the
+  load outcome, so with a corrupt or unreadable `games.json` any subscription
+  toggle, one-click run or immediate optimization would rebuild live WMI
+  subscriptions / apply optimizations from the built-in default list — the
+  exact shape constraint 7 forbids. The page now holds the full
+  `SettingsLoadResult`: toggles, immediate optimization and one-click are
+  disabled while the configuration is unreadable (with the status-page wording
+  "配置不可读，自动优化已暂停" plus the actual outcome and fallback reason), and
+  every write path re-checks the gate at operation time so no write can slip
+  through between a refresh and a click. Kickoff decision registered: immediate
+  optimization is inside the gate (constraint 7's general clause already covers
+  it) and the power-plan toggle joins too (the constraint names power-plan
+  writes literally). `Ok` / `Missing` behavior is byte-identical to before.
+  App +6 tests.
 - **profiles.json writes use a unique temp file (engineering review SET-04)**:
   `JsonScenarioProfileStore.Save` used the fixed name `profiles.json.tmp` —
   the last machine-level data writer outside the SET-03 unique-temp-file

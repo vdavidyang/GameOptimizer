@@ -3,6 +3,7 @@ using GameOptimizer.App.ViewModels;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
+using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
 using Xunit;
@@ -768,5 +769,109 @@ public sealed class AutoOptimizeViewModelTests
 
         Assert.DoesNotContain("later-game.exe", harness.PriorityStore.RemoveCalls);
         Assert.Equal(["game1.exe", "game2.exe"], harness.PriorityStore.RemoveCalls);
+    }
+
+    // ---- CFG-02：自动优化页遵守 CFG-01 配置门禁（Corrupt / Transient 禁用写入路径，Ok / Missing 行为零变化） ----
+
+    /// <summary>CFG-02：配置损坏 / 读取失败时刷新后开关与一键、立即优化全部禁用，提示与状态页 CFG-01 文案同口径。</summary>
+    [Theory]
+    [InlineData(SettingsLoadOutcome.Corrupt)]
+    [InlineData(SettingsLoadOutcome.Transient)]
+    public async Task ConfigGate_Unreadable_DisablesTogglesAndCommandsWithStatusPageWording(SettingsLoadOutcome outcome)
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.SettingsStore.Outcome = outcome;
+        harness.SettingsStore.FallbackReason = "games.json 读取失败（注入）";
+
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        Assert.True(vm.StatesKnown);
+        Assert.False(vm.SettingsApplicable);
+        Assert.False(vm.CanToggle);
+        Assert.False(vm.OptimizeAntiCheatNowCommand.CanExecute(null));
+        Assert.False(vm.OptimizeGameAffinityNowCommand.CanExecute(null));
+        Assert.False(vm.RunOneClickCommand.CanExecute(null));
+        Assert.Equal("配置不可读，自动优化已暂停：games.json 读取失败（注入）", vm.LastMessage);
+    }
+
+    /// <summary>CFG-02：门禁拒绝期间拨动开关不产生任何系统写入，控件回弹到与系统一致的显示。</summary>
+    [Fact]
+    public async Task ConfigGate_Corrupt_ToggleRefusedWithoutSystemWrite()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.SettingsStore.Outcome = SettingsLoadOutcome.Corrupt;
+        harness.SettingsStore.FallbackReason = "games.json 解析失败（注入）";
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        vm.ApplyAntiCheatToggle(true);
+        vm.ApplyGameAffinityToggle(true);
+        vm.ApplyGameExitToggle(true);
+        vm.ApplyGameLaunchToggle(true);
+        vm.ApplyPowerPlanToggle(true);
+
+        Assert.Empty(harness.WmiManager.CreateCalls);
+        Assert.Empty(harness.PowerPlanAdapter.DuplicateCalls);
+        Assert.False(vm.AntiCheatOn);
+        Assert.StartsWith("配置不可读，自动优化已暂停：", vm.LastMessage);
+    }
+
+    /// <summary>CFG-02 定案：立即优化纳入门禁 —— 直接执行命令（绕过 CanExecute 的运行时门禁）同样拒绝，零系统写入。</summary>
+    [Fact]
+    public async Task ConfigGate_Corrupt_ImmediateOptimizationRefusedAtRuntime()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        var process = new FakeProcessController.FakeProcess(42, "sguard") { AffinityMask = 0xFF };
+        harness.Processes.Processes.Add(process);
+        harness.SettingsStore.Outcome = SettingsLoadOutcome.Corrupt;
+        harness.SettingsStore.FallbackReason = "games.json 解析失败（注入）";
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        await vm.OptimizeAntiCheatNowCommand.ExecuteAsync(null);
+        await vm.OptimizeGameAffinityNowCommand.ExecuteAsync(null);
+
+        Assert.Equal(System.Diagnostics.ProcessPriorityClass.Normal, process.Priority);
+        Assert.Equal(0xFF, process.AffinityMask);
+        Assert.StartsWith("配置不可读，自动优化已暂停：", vm.LastMessage);
+    }
+
+    /// <summary>CFG-02：一键全开在门禁拒绝时不进入流程（无 WMI 写入、不进入运行态）。</summary>
+    [Fact]
+    public async Task ConfigGate_Corrupt_OneClickRefusedWithoutSystemWrite()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.SettingsStore.Outcome = SettingsLoadOutcome.Corrupt;
+        harness.SettingsStore.FallbackReason = "games.json 解析失败（注入）";
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        await vm.RunOneClickCommand.ExecuteAsync(null);
+
+        Assert.Empty(harness.WmiManager.CreateCalls);
+        Assert.False(vm.OneClickRunning);
+        Assert.StartsWith("配置不可读，自动优化已暂停：", vm.LastMessage);
+    }
+
+    /// <summary>CFG-02：Missing（尚未创建配置）是合法基线 —— 门禁放行，开关与一键照常工作（行为零变化）。</summary>
+    [Fact]
+    public async Task ConfigGate_Missing_BehaviorUnchanged()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        harness.SettingsStore.Outcome = SettingsLoadOutcome.Missing;
+        harness.SettingsStore.Source = SettingsSource.Defaults;
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        Assert.True(vm.SettingsApplicable);
+        Assert.True(vm.CanToggle);
+        Assert.True(vm.OptimizeAntiCheatNowCommand.CanExecute(null));
+        Assert.True(vm.RunOneClickCommand.CanExecute(null));
+
+        vm.ApplyAntiCheatToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "门禁放行后开关收敛");
+
+        Assert.Contains(harness.WmiManager.CreateCalls, r => r.FilterName == KnownIdentifiers.AntiCheatWmiFilterName);
     }
 }
