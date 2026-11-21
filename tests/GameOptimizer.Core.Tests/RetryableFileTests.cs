@@ -170,9 +170,11 @@ public sealed class RetryableFileTests : IDisposable
     [Fact]
     public void MoveWithRetry_ConflictClearsWithinWindow_SucceedsOnRetry()
     {
-        // 冲突（源被占用）在窗口内解除（80 ms 后释放）→ 后续尝试成功；
-        // attempts × delay 预算（10 × 60 = 540 ms）≈ 释放时刻的 6 倍裕量，
-        // 并行套件负载下的调度抖动不改变结论（全量门禁 60 ms / 200 ms 组合翻车一次后加宽）。
+        // 冲突（源被占用）在窗口内解除（80 ms 后释放）→ 后续尝试成功。
+        // 释放经专用线程执行（REL-02 远端 runner 取证：并行套件占满线程池时，Task.Delay 的
+        // 续体会被饿到重试预算之外才释放 —— 540 ms 预算在 CI runner 上翻车一次；专用线程不依赖
+        // 池线程调度），预算加宽到 10 × 150 = 1500 ms（释放时刻约 19 倍裕量）。
+        // 语义不变：窗口内解除冲突 → 同一次调用重试成功。
         var source = Path.Combine(_directory, "a.tmp");
         var target = Path.Combine(_directory, "target.json");
         File.WriteAllText(source, "新内容");
@@ -181,13 +183,17 @@ public sealed class RetryableFileTests : IDisposable
         var reader = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read);
         try
         {
-            Task.Run(async () =>
+            var releaser = new Thread(() =>
             {
-                await Task.Delay(80);
-                await reader.DisposeAsync();
-            });
+                Thread.Sleep(80);
+                reader.Dispose();
+            })
+            {
+                IsBackground = true,
+            };
+            releaser.Start();
 
-            RetryableFile.MoveWithRetry(source, target, attempts: 10, TimeSpan.FromMilliseconds(60));
+            RetryableFile.MoveWithRetry(source, target, attempts: 10, TimeSpan.FromMilliseconds(150));
         }
         finally
         {
