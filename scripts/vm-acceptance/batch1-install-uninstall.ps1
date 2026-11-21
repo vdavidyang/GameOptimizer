@@ -65,6 +65,24 @@ if ($existing) {
 }
 Check '清理后无安装残留' ($null -eq (Get-InstalledDir))
 
+Section '0.7 INS-02 复制失败注入（全新安装路径）：占位锁定 Worker exe → 安装器退出码 2 且不写卸载注册'
+$instDefault = "$env:ProgramFiles\GameOptimizer"
+New-Item -ItemType Directory -Force -Path "$instDefault\Worker" | Out-Null
+Set-Content -Path "$instDefault\Worker\GameOptimizer.Worker.exe" -Value 'placeholder'
+$lock = [System.IO.File]::Open("$instDefault\Worker\GameOptimizer.Worker.exe", 'Open', 'Read', 'None')
+try {
+    $setupProbe = Get-ChildItem "$repo\dist\GameOptimizer-*-Setup.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $p0 = Start-Process $setupProbe.FullName -ArgumentList '/S' -Wait -PassThru
+    Check '复制失败注入：安装器退出码 = 2（EXIT_COPY_FAILED，不再以 0 接受混合目录）' ($p0.ExitCode -eq 2) "ExitCode=$($p0.ExitCode)"
+    Check '复制失败注入：未写入卸载注册表项（安装中止于复制段）' ($null -eq (Get-Reg64 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer'))
+    Check '复制失败注入：占位文件未被覆盖（仍为本注入写入的内容）' ((Get-Content "$instDefault\Worker\GameOptimizer.Worker.exe" -Raw).Trim() -eq 'placeholder')
+    Check '复制失败注入：未安装出 Uninstall.exe（正常段未执行）' (-not (Test-Path "$instDefault\Uninstall.exe"))
+} finally {
+    $lock.Close()
+    Remove-Item -Recurse -Force $instDefault -ErrorAction SilentlyContinue
+}
+Write-Output '注入现场已清理（解锁并删除占位目录）'
+
 Section '1. 全新安装（Setup.exe /S）'
 $setup = Get-ChildItem "$repo\dist\GameOptimizer-*-Setup.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 Write-Output "安装包：$($setup.FullName)  大小：$([math]::Round($setup.Length/1MB,1)) MB  版本：1.0.0"
