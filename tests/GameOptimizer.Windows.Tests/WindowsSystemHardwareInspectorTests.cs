@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using GameOptimizer.Core.Status;
 using GameOptimizer.Windows.SystemInterop;
 using Xunit;
@@ -145,6 +146,47 @@ public sealed class WindowsSystemHardwareInspectorTests
 
         Assert.Equal(0, performanceMask);
         Assert.Equal(0, efficiencyMask);
+    }
+
+    // ---- 尺寸探测守卫与失败折算（MAINT-13） ----
+
+    /// <summary>尺寸探测守卫（纯函数）：假想的 TRUE（null 缓冲区本应失败）按结构化失败拒绝，绝不带陈旧长度继续。</summary>
+    [Fact]
+    public void RequireProbeLength_UnexpectedSuccess_Throws()
+    {
+        Assert.Throws<InvalidOperationException>(
+            () => WindowsSystemHardwareInspector.RequireProbeLength(
+                probeSucceeded: true, reportedLength: 128, lastError: 0));
+    }
+
+    /// <summary>尺寸探测失败且未报告长度：按 Win32 失败折算，不得以长度 0 继续。</summary>
+    [Fact]
+    public void RequireProbeLength_ZeroReportedLength_Throws()
+    {
+        Assert.Throws<Win32Exception>(
+            () => WindowsSystemHardwareInspector.RequireProbeLength(
+                probeSucceeded: false, reportedLength: 0, lastError: 122));
+    }
+
+    /// <summary>FALSE + 非零长度是唯一成功形态：原样放行所需长度。</summary>
+    [Fact]
+    public void RequireProbeLength_FalseWithReportedLength_ReturnsLength()
+    {
+        Assert.Equal(128u, WindowsSystemHardwareInspector.RequireProbeLength(
+            probeSucceeded: false, reportedLength: 128, lastError: 122));
+    }
+
+    /// <summary>尺寸探测失败 → 拓扑结构化未知（PWR-04：查询失败如实未知；经注入接缝端到端验证）。</summary>
+    [Fact]
+    public void GetProcessorTopology_SizeProbeFails_ReportsStructuredUnknown()
+    {
+        var inspector = new WindowsSystemHardwareInspector(() =>
+            throw new InvalidOperationException("尺寸探测意外成功（注入）"));
+
+        var topology = inspector.GetProcessorTopology();
+
+        Assert.False(topology.QuerySucceeded);
+        Assert.Contains("尺寸探测意外成功（注入）", topology.Error);
     }
 
     /// <summary>按 PROCESSOR_RELATIONSHIP（单组，56 字节）拼出核心记录，再附加一条 NUMA 记录验证跳过。</summary>

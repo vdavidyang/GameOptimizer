@@ -1169,6 +1169,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Hardware topology probe hardening (engineering review MAINT-13)**: the
+  performance-core count no longer re-walks the raw
+  `SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX` buffer with magic offsets — it
+  reuses the core list `ParseProcessorCores` already produced (equivalent
+  refactor; the duplicated parse logic is gone). The size-probe call now
+  guards its return value: a hypothetical `TRUE` from a null-buffer probe
+  (previously the code only checked `length == 0`) and a zero reported length
+  both throw into the structured-failure mapping, so the topology reports
+  honestly unknown instead of continuing on a stale length (PWR-04). A new
+  internal constructor seam injects the buffer query, making "probe failure →
+  structured unknown" end-to-end testable without real API calls. The two
+  independent "64" constants (the frozen >64 refusal line in Core and the
+  per-group presentation cap in the inspector) gain cross-reference comments
+  declaring them numerically coincidental and semantically independent — no
+  merged abstraction, values unchanged. PWR-04 / FEAT-15 matrices pass
+  zero-modification; Windows +4 tests.
 - **The uninstall-registry enumeration in the game scanner is single-sourced
   (engineering review MAINT-12)**: the preset-name source and the FEAT-23
   Battle.net / GOG publisher-marked source each carried their own ~90-line copy
