@@ -52,6 +52,9 @@ public sealed class DiagnosticsServiceTests
         // FEAT-13：启动激活订阅在同一份报告中呈现，内容归属与另两条同一套归类。
         Assert.True(report.GameLaunchWmi.IsComplete);
         Assert.Equal(WmiSubscriptionCompleteness.Complete, report.GameLaunchWmi.ContentCompleteness);
+        // FEAT-27：退出还原订阅纳入同一份报告，内容归属与另几条同一套归类。
+        Assert.True(report.GameExitWmi.IsComplete);
+        Assert.Equal(WmiSubscriptionCompleteness.Complete, report.GameExitWmi.ContentCompleteness);
         Assert.True(report.PowerPlan.Exists && report.PowerPlan.IsActive == true);
         Assert.True(report.IfeoBackups.QuerySucceeded);
         Assert.Equal(["game1.exe"], report.IfeoBackups.Value);
@@ -94,6 +97,34 @@ public sealed class DiagnosticsServiceTests
 
         Assert.True(report.AntiCheatWmi.IsComplete);
         Assert.Equal(WmiSubscriptionCompleteness.Foreign, report.AntiCheatWmi.ContentCompleteness);
+    }
+
+    [Fact]
+    public void Report_GameExitForeignWql_ClassifiesForeign()
+    {
+        // FEAT-27：退出还原订阅的分节与另几条同一套归类 —— 同名订阅 / 旧内容归为 Foreign。
+        var inspector = FakeWmiInspector.With(
+            (KnownIdentifiers.GameExitWmiFilterName, (FilterQuery: (string?)"SELECT * FROM SomeOtherTool", CommandLine: (string?)"other.exe")));
+
+        var report = CreateService(wmiInspector: inspector).GetReport();
+
+        Assert.True(report.GameExitWmi.IsComplete);
+        Assert.Equal(WmiSubscriptionCompleteness.Foreign, report.GameExitWmi.ContentCompleteness);
+    }
+
+    [Fact]
+    public void Report_GameExitQueryFailure_IsolatedToItsSection()
+    {
+        // 分节容错：仅退出还原分节查询失败，其余分节照常产出（FEAT-27 新分节沿用同一纪律）。
+        var inspector = new FakeWmiInspector { FailingFilter = KnownIdentifiers.GameExitWmiFilterName };
+
+        var report = CreateService(wmiInspector: inspector).GetReport();
+
+        Assert.False(report.GameExitWmi.QuerySucceeded);
+        Assert.False(string.IsNullOrEmpty(report.GameExitWmi.Error));
+        Assert.True(report.AntiCheatWmi.QuerySucceeded);
+        Assert.True(report.GameAffinityWmi.QuerySucceeded);
+        Assert.True(report.GameLaunchWmi.QuerySucceeded);
     }
 
     [Fact]
@@ -440,7 +471,7 @@ public sealed class DiagnosticsServiceTests
             return inspector;
         }
 
-        /// <summary>三条订阅的内容都与当前配置期望一致（健康现场；启动激活订阅默认关、开启时同形核对）。</summary>
+        /// <summary>四条订阅的内容都与当前配置期望一致（健康现场；两条 opt-in 订阅默认关、开启时同形核对 —— FEAT-27）。</summary>
         public static FakeWmiInspector Matching(FakeSettingsStore settings, string workerPath) => With(
             (KnownIdentifiers.AntiCheatWmiFilterName,
                 (AntiCheatSubscriptionService.BuildQuery(settings.Result.Settings.AntiCheat),
@@ -448,6 +479,9 @@ public sealed class DiagnosticsServiceTests
             (KnownIdentifiers.GameAffinityWmiFilterName,
                 (GameAffinitySubscriptionService.BuildQuery(settings.Result.Settings.Games),
                  WorkerCallbackCommand.Create(workerPath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity).CommandLine)),
+            (KnownIdentifiers.GameExitWmiFilterName,
+                (GameExitSubscriptionService.BuildQuery(settings.Result.Settings.Games),
+                 WorkerCallbackCommand.Create(workerPath, KnownIdentifiers.WorkerCommandRestorePowerPlan).CommandLine)),
             (KnownIdentifiers.GameLaunchWmiFilterName,
                 (GameLaunchSubscriptionService.BuildQuery(settings.Result.Settings.Games),
                  WorkerCallbackCommand.Create(workerPath, KnownIdentifiers.WorkerCommandActivatePowerPlan).CommandLine)));

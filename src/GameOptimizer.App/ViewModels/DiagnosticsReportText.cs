@@ -50,6 +50,9 @@ internal static class DiagnosticsReportText
         AppendSectionHeader(builder, "WMI 订阅");
         builder.AppendLine($"反作弊订阅：{T(ViewModelText.WmiSubscriptionDetail(report.AntiCheatWmi))}");
         builder.AppendLine($"相关性订阅：{T(ViewModelText.WmiSubscriptionDetail(report.GameAffinityWmi))}");
+        // FEAT-27：退出还原 / 启动激活订阅与另两条同一套呈现（未开启时按三要素明细如实显示）。
+        builder.AppendLine($"退出还原订阅：{T(ViewModelText.WmiSubscriptionDetail(report.GameExitWmi))}");
+        builder.AppendLine($"启动激活订阅：{T(ViewModelText.WmiSubscriptionDetail(report.GameLaunchWmi))}");
 
         AppendSectionHeader(builder, "电源计划");
         builder.AppendLine(T(DescribePowerPlan(report.PowerPlan)));

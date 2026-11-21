@@ -62,6 +62,8 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
         DiagnosticsSection<ProcessorTopology>? processorTopology = null,
         WmiSubscriptionState? antiCheatWmi = null,
         WmiSubscriptionState? gameAffinityWmi = null,
+        WmiSubscriptionState? gameExitWmi = null,
+        WmiSubscriptionState? gameLaunchWmi = null,
         PowerPlanStatus? powerPlan = null,
         DiagnosticsSection<IReadOnlyList<string>>? ifeoBackups = null,
         DiagnosticsSection<IfeoOwnershipDiagnostics>? ifeoOwnership = null,
@@ -107,7 +109,12 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
             ConsumerExists = true,
             BindingExists = true,
         },
-        GameLaunchWmi = new WmiSubscriptionState
+        GameExitWmi = gameExitWmi ?? new WmiSubscriptionState
+        {
+            FilterName = KnownIdentifiers.GameExitWmiFilterName,
+            ConsumerName = KnownIdentifiers.GameExitWmiConsumerName,
+        },
+        GameLaunchWmi = gameLaunchWmi ?? new WmiSubscriptionState
         {
             FilterName = KnownIdentifiers.GameLaunchWmiFilterName,
             ConsumerName = KnownIdentifiers.GameLaunchWmiConsumerName,

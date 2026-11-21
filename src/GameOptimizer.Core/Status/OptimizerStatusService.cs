@@ -51,12 +51,14 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
 
         var antiCheatWmi = Inspect(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName);
         var gameAffinityWmi = Inspect(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName);
-        // FEAT-13：启动激活订阅默认关、独立生命周期，与另两条订阅同一套只读检查（查询失败只影响本分节）。
+        // FEAT-27：退出还原订阅纳入只读状态面（健康提醒判定消费）；状态页仍不呈现本订阅（FEAT-08 呈现边界不变）。
+        var gameExitWmi = Inspect(KnownIdentifiers.GameExitWmiFilterName, KnownIdentifiers.GameExitWmiConsumerName);
+        // FEAT-13：启动激活订阅默认关、独立生命周期，与另几条订阅同一套只读检查（查询失败只影响本分节）。
         var gameLaunchWmi = Inspect(KnownIdentifiers.GameLaunchWmiFilterName, KnownIdentifiers.GameLaunchWmiConsumerName);
         var powerPlan = InspectPowerPlan();
         var powerSupply = InspectPowerSupply();
         var topology = InspectTopology();
-        var healthAttention = EvaluateHealthAttention(settingsResult, antiCheatWmi, gameAffinityWmi);
+        var healthAttention = EvaluateHealthAttention(settingsResult, antiCheatWmi, gameAffinityWmi, gameExitWmi, gameLaunchWmi);
 
         var priorities = new List<GamePriorityStatus>();
         if (request.IncludeGamePriorities)
@@ -71,6 +73,7 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
         {
             AntiCheatWmi = antiCheatWmi,
             GameAffinityWmi = gameAffinityWmi,
+            GameExitWmi = gameExitWmi,
             GameLaunchWmi = gameLaunchWmi,
             PowerPlan = powerPlan,
             PowerSupply = powerSupply,
@@ -152,15 +155,20 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
     }
 
     /// <summary>
-    /// 健康提醒判定（FEAT-24）：与健康修复计划（FEAT-05）的"可修复项"同向 —— 订阅 Partial 补齐、
-    /// 内容漂移（齐全但 WQL / 回调与当前配置期望不一致）重建、数据目录 ACL 漂移修复。
+    /// 健康提醒判定（FEAT-24；FEAT-27 扩为四条订阅）：与健康修复计划（FEAT-05）的"可修复项"同向 ——
+    /// 订阅 Partial 补齐、内容漂移（齐全但 WQL / 回调与当前配置期望不一致）重建、数据目录 ACL 漂移修复。
+    /// opt-in 订阅（退出还原 / 启动激活）"未开启 + Absent"是正常态，不出主题（沿 FEAT-05 规则）。
     /// 与修复计划的两处刻意差异：查询失败与配置不可用折算为 <see cref="HealthAttentionStatus.Unavailable"/>
     /// （修复计划会把查询失败记为 finding，提醒卡宁缺勿滥 —— 状态卡已如实显示失败）；空列表"应禁用"
     /// 不进提醒面（启动核对自动收敛，不需要用户感知）。SEC-05：期望查询与目标计数按可监控目标计算，
     /// 与 <see cref="HealthRepairService.BuildPlan"/> 同一口径。
     /// </summary>
     private HealthAttentionStatus EvaluateHealthAttention(
-        SettingsLoadResult load, WmiSubscriptionState antiCheatWmi, WmiSubscriptionState gameAffinityWmi)
+        SettingsLoadResult load,
+        WmiSubscriptionState antiCheatWmi,
+        WmiSubscriptionState gameAffinityWmi,
+        WmiSubscriptionState gameExitWmi,
+        WmiSubscriptionState gameLaunchWmi)
     {
         // CFG-01：配置不可作为健康判定依据（核对 / 修复都需要按当前配置生成的期望内容）—— 不出卡。
         if (!load.CanApplyToSystem)
@@ -170,7 +178,8 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
 
         var acl = InspectAcl();
         // 任一相关查询失败 → 无法确认"没有可修复项"：保守折算为不出卡（不猜、不误报）。
-        if (!antiCheatWmi.QuerySucceeded || !gameAffinityWmi.QuerySucceeded || !acl.QuerySucceeded)
+        if (!antiCheatWmi.QuerySucceeded || !gameAffinityWmi.QuerySucceeded
+            || !gameExitWmi.QuerySucceeded || !gameLaunchWmi.QuerySucceeded || !acl.QuerySucceeded)
         {
             return HealthAttentionStatus.Unavailable;
         }
@@ -186,6 +195,16 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
             GameAffinitySubscriptionService.SelectTargets(load.Settings.Games).Count,
             GameAffinitySubscriptionService.BuildExpectedQuery(load.Settings.Games),
             WorkerCallbackCommand.Create(_worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity).CommandLine);
+        CollectAttentionSubject(
+            subjects, gameExitWmi, "游戏退出还原订阅",
+            GameExitSubscriptionService.SelectTargets(load.Settings.Games).Count,
+            GameExitSubscriptionService.BuildExpectedQuery(load.Settings.Games),
+            WorkerCallbackCommand.Create(_worker.ExePath, KnownIdentifiers.WorkerCommandRestorePowerPlan).CommandLine);
+        CollectAttentionSubject(
+            subjects, gameLaunchWmi, "游戏启动激活订阅",
+            GameLaunchSubscriptionService.SelectTargets(load.Settings.Games).Count,
+            GameLaunchSubscriptionService.BuildExpectedQuery(load.Settings.Games),
+            WorkerCallbackCommand.Create(_worker.ExePath, KnownIdentifiers.WorkerCommandActivatePowerPlan).CommandLine);
         if (!acl.Hardened)
         {
             subjects.Add("数据目录 ACL");

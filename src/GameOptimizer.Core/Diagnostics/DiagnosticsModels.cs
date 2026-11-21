@@ -37,6 +37,12 @@ public sealed class DiagnosticsReport
 
     public required WmiSubscriptionState GameAffinityWmi { get; init; }
 
+    /// <summary>
+    /// 游戏退出还原电源计划订阅（FEAT-08，默认关；FEAT-27 纳入报告）：三要素状态与按当前配置的内容归属
+    /// —— 未开启时三要素全无（正常态），归属按期望空查询落空。
+    /// </summary>
+    public required WmiSubscriptionState GameExitWmi { get; init; }
+
     /// <summary>游戏启动自动激活电源计划订阅（FEAT-13，默认关）：三要素状态与按当前配置的内容归属。</summary>
     public required WmiSubscriptionState GameLaunchWmi { get; init; }
 

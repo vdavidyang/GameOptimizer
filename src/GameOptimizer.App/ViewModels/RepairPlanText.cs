@@ -98,6 +98,8 @@ internal static class RepairPlanText
     {
         SystemChangeKind.RepairAntiCheatSubscription => "反作弊自动优化订阅（WMI 永久订阅）",
         SystemChangeKind.RepairGameAffinitySubscription => "游戏相关性自动优化订阅（WMI 永久订阅）",
+        SystemChangeKind.RepairGameExitSubscription => "游戏退出还原订阅（WMI 永久订阅）",
+        SystemChangeKind.RepairGameLaunchSubscription => "游戏启动激活订阅（WMI 永久订阅）",
         SystemChangeKind.RepairDataDirectoryAcl => "数据目录 ACL（含 games.json 继承）",
         _ => "未知目标",
     };
@@ -105,6 +107,7 @@ internal static class RepairPlanText
     private static string DescribeProblem(SystemChangeItem item) => item.Kind switch
     {
         SystemChangeKind.RepairAntiCheatSubscription or SystemChangeKind.RepairGameAffinitySubscription
+            or SystemChangeKind.RepairGameExitSubscription or SystemChangeKind.RepairGameLaunchSubscription
             => DescribeSubscriptionProblem(item),
         SystemChangeKind.RepairDataDirectoryAcl
             => item.DataDirectoryAcl is { } acl ? DiagnosticsReportText.DescribeAcl(acl) : "ACL 状态未知",
@@ -115,6 +118,8 @@ internal static class RepairPlanText
     {
         { SubscriptionCompleteness: WmiSubscriptionCompleteness.Partial } =>
             $"订阅结构不完整（{item.SubscriptionParts}），回调不会触发",
+        { TargetCount: 0, Kind: SystemChangeKind.RepairGameExitSubscription or SystemChangeKind.RepairGameLaunchSubscription } =>
+            "订阅存在，但当前配置没有任何参与对应功能的目标（列表为空或全部被条目排除），订阅应禁用",
         { TargetCount: 0 } => "当前配置列表为空，订阅仍在监控已删除的条目",
         _ => "订阅内容与当前配置不一致（WQL 或回调命令行漂移，可能指向旧版本 / 旧脚本路径）",
     };
@@ -122,6 +127,7 @@ internal static class RepairPlanText
     private static string DescribeAction(SystemChangeItem item) => item.Kind switch
     {
         SystemChangeKind.RepairAntiCheatSubscription or SystemChangeKind.RepairGameAffinitySubscription
+            or SystemChangeKind.RepairGameExitSubscription or SystemChangeKind.RepairGameLaunchSubscription
             => item.TargetCount == 0
                 ? "移除订阅三要素（filter / consumer / binding），禁用该自动优化"
                 : "按当前配置核对并收敛订阅三要素：结构不完整则补齐，内容漂移则事务化重建",
@@ -133,10 +139,16 @@ internal static class RepairPlanText
 
     private static string DescribeImpact(SystemChangeItem item) => item.Kind switch
     {
+        SystemChangeKind.RepairGameExitSubscription when item.TargetCount == 0
+            => "订阅移除后，游戏退出不再触发电源计划还原",
+        SystemChangeKind.RepairGameLaunchSubscription when item.TargetCount == 0
+            => "订阅移除后，游戏启动不再触发电源计划激活",
         SystemChangeKind.RepairAntiCheatSubscription or SystemChangeKind.RepairGameAffinitySubscription
             => item.TargetCount == 0
                 ? "订阅移除后，对应进程启动不再触发自动优化"
                 : "收敛期间订阅短暂不存在，进程恰在该窗口启动则该次不优化；完成后回调指向当前 Worker 与当前配置",
+        SystemChangeKind.RepairGameExitSubscription or SystemChangeKind.RepairGameLaunchSubscription
+            => "收敛期间订阅短暂不存在，事件恰在该窗口发生则该次不处理；完成后回调指向当前 Worker 与当前配置",
         SystemChangeKind.RepairDataDirectoryAcl
             => "基线外主体的授权会被移除（显式 Deny 规则保留）；修复前的 ACL 审计写入 gui.log",
         _ => "未知影响",
@@ -145,6 +157,7 @@ internal static class RepairPlanText
     private static string DescribeRollback(SystemChangeItem item) => item.Kind switch
     {
         SystemChangeKind.RepairAntiCheatSubscription or SystemChangeKind.RepairGameAffinitySubscription
+            or SystemChangeKind.RepairGameExitSubscription or SystemChangeKind.RepairGameLaunchSubscription
             => "失败时自动恢复修复前的三要素快照（事务化替换）；如需主动撤销，可在“自动优化”页关闭对应开关",
         SystemChangeKind.RepairDataDirectoryAcl
             => "修复失败时旧 ACL 原样保留；如需撤销，需按 gui.log 中的修复前审计记录（原始授权清单）手工恢复",
