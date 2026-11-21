@@ -28,6 +28,7 @@ public sealed class DiagnosticsService : IDiagnosticsService
     private readonly WorkerInstallation _worker;
     private readonly WorkerCallbackCommand _antiCheatCallback;
     private readonly WorkerCallbackCommand _gameAffinityCallback;
+    private readonly WorkerCallbackCommand _gameExitCallback;
     private readonly WorkerCallbackCommand _gameLaunchCallback;
 
     public DiagnosticsService(
@@ -52,6 +53,7 @@ public sealed class DiagnosticsService : IDiagnosticsService
         _worker = worker;
         _antiCheatCallback = WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat);
         _gameAffinityCallback = WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity);
+        _gameExitCallback = WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandRestorePowerPlan);
         _gameLaunchCallback = WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandActivatePowerPlan);
     }
 
@@ -90,6 +92,13 @@ public sealed class DiagnosticsService : IDiagnosticsService
                 KnownIdentifiers.GameAffinityWmiConsumerName,
                 ExpectedQuery(load, load?.Settings.Games, GameAffinitySubscriptionService.BuildExpectedQuery),
                 _gameAffinityCallback.CommandLine),
+            // FEAT-27：退出还原订阅（FEAT-08，默认关）纳入报告，与启动激活订阅同一套三要素 + 内容归属检查
+            //（未开启时三要素全无，归属按期望空查询落空）。
+            GameExitWmi = InspectWmi(
+                KnownIdentifiers.GameExitWmiFilterName,
+                KnownIdentifiers.GameExitWmiConsumerName,
+                ExpectedQuery(load, load?.Settings.Games, GameExitSubscriptionService.BuildExpectedQuery),
+                _gameExitCallback.CommandLine),
             // FEAT-13：启动激活订阅默认关，呈现同一套三要素 + 内容归属检查（未开启时三要素全无，归属按期望空查询落空）。
             GameLaunchWmi = InspectWmi(
                 KnownIdentifiers.GameLaunchWmiFilterName,

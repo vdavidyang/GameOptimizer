@@ -60,14 +60,17 @@ public sealed class ToolsViewModelHealthRepairTests
     [Fact]
     public async Task DiagnoseAndPlan_WorkerMissing_ShowsManualFindingAndNoItems()
     {
-        // 报告经假件注入：Worker 缺失分节确定，不依赖测试机的安装状态；两条订阅显式未开启，
-        // ACL 分节默认已加固 —— 计划应没有任何可执行项，只有一条手工处置建议。
+        // 报告经假件注入：Worker 缺失分节确定，不依赖测试机的安装状态；四条订阅显式未开启（FEAT-27：
+        // opt-in 订阅"未开启 + Absent"是正常态，不出修复项），ACL 分节默认已加固 ——
+        // 计划应没有任何可执行项，只有一条手工处置建议。
         var harness = new AppTestHarness();
         var diagnostics = new FakeDiagnosticsService
         {
             Result = DiagnosticsReportFixtures.Report(
                 antiCheatWmi: AbsentState(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName),
                 gameAffinityWmi: AbsentState(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName),
+                gameExitWmi: AbsentState(KnownIdentifiers.GameExitWmiFilterName, KnownIdentifiers.GameExitWmiConsumerName),
+                gameLaunchWmi: AbsentState(KnownIdentifiers.GameLaunchWmiFilterName, KnownIdentifiers.GameLaunchWmiConsumerName),
                 worker: DiagnosticsSection<WorkerDiagnostics>.Ok(
                     new WorkerDiagnostics(AppTestHarness.WorkerExePath, Exists: false))),
         };

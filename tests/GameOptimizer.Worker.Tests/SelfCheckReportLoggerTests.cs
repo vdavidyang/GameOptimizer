@@ -151,4 +151,41 @@ public sealed class SelfCheckReportLoggerTests
         Assert.True(logger.Has(LogLevel.Warning, "selfcheck[配置]：警告：注入的逐项警告"),
             string.Join(" | ", logger.Entries));
     }
+
+    // ---- FEAT-27：四条订阅统一进 selfcheck ----
+
+    [Fact]
+    public void Log_AbsentOptInSubscriptions_InformationNotWarning()
+    {
+        // opt-in 订阅"未开启 + Absent"是正常态（FEAT-27 定案）：Information 留痕，不按断链告警；
+        // 健康现场里创建订阅齐全（Information），退出还原 / 启动激活默认关（缺省即 Absent）。
+        var logger = Log(FakeWorkerUseCases.HealthySelfCheck());
+
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[退出还原订阅]：未开启（三要素均不存在，属正常状态）"),
+            string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[启动激活订阅]：未开启（三要素均不存在，属正常状态）"),
+            string.Join(" | ", logger.Entries));
+        Assert.DoesNotContain(logger.Entries,
+            entry => entry.Level == LogLevel.Warning && entry.Message.Contains("退出还原订阅", StringComparison.Ordinal));
+        Assert.DoesNotContain(logger.Entries,
+            entry => entry.Level == LogLevel.Warning && entry.Message.Contains("启动激活订阅", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Log_PartialOptInSubscription_StillWarnsAsBrokenChain()
+    {
+        // 结构不完整是断链（无论是否 opt-in）：照常 Warning 留痕；退出还原订阅齐全时 Information。
+        var logger = Log(FakeWorkerUseCases.HealthySelfCheck(gameExitWmi: new WmiSubscriptionState
+        {
+            FilterName = KnownIdentifiers.GameExitWmiFilterName,
+            ConsumerName = KnownIdentifiers.GameExitWmiConsumerName,
+            FilterExists = true,
+        }));
+
+        Assert.True(logger.Has(LogLevel.Warning,
+                "selfcheck[退出还原订阅]：三要素缺失：filter=True，consumer=False，binding=False"),
+            string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[启动激活订阅]：未开启（三要素均不存在，属正常状态）"),
+            string.Join(" | ", logger.Entries));
+    }
 }

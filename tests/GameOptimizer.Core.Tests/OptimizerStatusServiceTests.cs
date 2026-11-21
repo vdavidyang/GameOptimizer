@@ -350,6 +350,35 @@ public sealed class OptimizerStatusServiceTests
         return (query, command);
     }
 
+    /// <summary>游戏退出还原订阅的当前配置期望（WQL + 回调命令行，FEAT-27 提醒面）。</summary>
+    private static (string Query, string CommandLine) ExpectedGameExit()
+    {
+        var query = GameExitSubscriptionService.BuildExpectedQuery(TestSettings.Games);
+        var command = WorkerCallbackCommand.Create(WorkerPath, KnownIdentifiers.WorkerCommandRestorePowerPlan).CommandLine;
+        return (query, command);
+    }
+
+    /// <summary>游戏启动激活订阅的当前配置期望（WQL + 回调命令行，FEAT-27 提醒面）。</summary>
+    private static (string Query, string CommandLine) ExpectedGameLaunch()
+    {
+        var query = GameLaunchSubscriptionService.BuildExpectedQuery(TestSettings.Games);
+        var command = WorkerCallbackCommand.Create(WorkerPath, KnownIdentifiers.WorkerCommandActivatePowerPlan).CommandLine;
+        return (query, command);
+    }
+
+    /// <summary>四条订阅一律按当前配置期望返回齐全状态（健康提醒判定的健康背景，FEAT-27）。</summary>
+    private static WmiSubscriptionState CompleteExpected(string filterName, string consumerName)
+    {
+        var (query, command) = filterName switch
+        {
+            _ when filterName == KnownIdentifiers.AntiCheatWmiFilterName => ExpectedAntiCheat(),
+            _ when filterName == KnownIdentifiers.GameAffinityWmiFilterName => ExpectedAffinity(),
+            _ when filterName == KnownIdentifiers.GameExitWmiFilterName => ExpectedGameExit(),
+            _ => ExpectedGameLaunch(),
+        };
+        return CompleteWith(filterName, consumerName, query, command);
+    }
+
     private static WmiSubscriptionState CompleteWith(
         string filterName, string consumerName, string query, string commandLine) => new()
     {
@@ -376,12 +405,8 @@ public sealed class OptimizerStatusServiceTests
     [Fact]
     public void GetStatus_HealthySystem_HealthAttentionHasNoSubjects()
     {
-        var antiCheat = ExpectedAntiCheat();
-        var affinity = ExpectedAffinity();
         var service = CreateService(
-            new FakeWmiInspector((filter, consumer) => filter == KnownIdentifiers.AntiCheatWmiFilterName
-                ? CompleteWith(filter, consumer, antiCheat.Query, antiCheat.CommandLine)
-                : CompleteWith(filter, consumer, affinity.Query, affinity.CommandLine)),
+            new FakeWmiInspector(CompleteExpected),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = true }),
             new FakePriorityInspector(p => OwnedFacts(p, CpuPriority.High, IoPriority.High)),
             new FakeHardwareInspector(),
@@ -399,7 +424,6 @@ public sealed class OptimizerStatusServiceTests
     public void GetStatus_PartialSubscription_SurfaceHealthAttentionSubject()
     {
         var antiCheat = ExpectedAntiCheat();
-        var affinity = ExpectedAffinity();
         var service = CreateService(
             new FakeWmiInspector((filter, consumer) => filter == KnownIdentifiers.AntiCheatWmiFilterName
                 ? new WmiSubscriptionState
@@ -409,7 +433,7 @@ public sealed class OptimizerStatusServiceTests
                     FilterExists = true,
                     FilterQuery = antiCheat.Query,
                 }
-                : CompleteWith(filter, consumer, affinity.Query, affinity.CommandLine)),
+                : CompleteExpected(filter, consumer)),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = true }),
             new FakePriorityInspector(p => OwnedFacts(p, CpuPriority.High, IoPriority.High)),
             new FakeHardwareInspector(),
@@ -425,11 +449,10 @@ public sealed class OptimizerStatusServiceTests
     [Fact]
     public void GetStatus_ForeignSubscriptionContent_SurfaceHealthAttentionSubject()
     {
-        var affinity = ExpectedAffinity();
         var service = CreateService(
             new FakeWmiInspector((filter, consumer) => filter == KnownIdentifiers.AntiCheatWmiFilterName
                 ? CompleteDrifted(filter, consumer)
-                : CompleteWith(filter, consumer, affinity.Query, affinity.CommandLine)),
+                : CompleteExpected(filter, consumer)),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = true }),
             new FakePriorityInspector(p => OwnedFacts(p, CpuPriority.High, IoPriority.High)),
             new FakeHardwareInspector(),
@@ -439,6 +462,57 @@ public sealed class OptimizerStatusServiceTests
         var attention = service.GetStatus(StatusRequest.Default).HealthAttention;
 
         Assert.Equal(["反作弊自动优化订阅"], attention.Subjects);
+    }
+
+    [Fact]
+    public void GetStatus_PartialGameExitSubscription_SurfaceHealthAttentionSubject()
+    {
+        // FEAT-27：opt-in 订阅存在（用户已开启）但结构不完整 → 提醒主题；"未开启 + Absent"才是正常态。
+        var service = CreateService(
+            new FakeWmiInspector((filter, consumer) => filter == KnownIdentifiers.GameExitWmiFilterName
+                ? new WmiSubscriptionState
+                {
+                    FilterName = filter,
+                    ConsumerName = consumer,
+                    FilterExists = true,
+                    FilterQuery = "OLD",
+                }
+                : CompleteExpected(filter, consumer)),
+            new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = true }),
+            new FakePriorityInspector(p => OwnedFacts(p, CpuPriority.High, IoPriority.High)),
+            new FakeHardwareInspector(),
+            new FixedStore(TestSettings),
+            worker: new WorkerInstallation(WorkerPath));
+
+        var attention = service.GetStatus(StatusRequest.Default).HealthAttention;
+
+        Assert.True(attention.HasRepairableItems);
+        Assert.Equal(["游戏退出还原订阅"], attention.Subjects);
+    }
+
+    [Fact]
+    public void GetStatus_AbsentOptInSubscriptions_AreNotAttentionSubjects()
+    {
+        // FEAT-27 定案：退出还原 / 启动激活订阅未开启（Absent）是正常态 —— 提醒面不出主题；
+        // 状态模型仍携带退出还原订阅的现网事实（FEAT-24 判定的输入），状态页呈现边界不变。
+        var service = CreateService(
+            new FakeWmiInspector((filter, consumer) => filter is KnownIdentifiers.GameExitWmiFilterName
+                or KnownIdentifiers.GameLaunchWmiFilterName
+                ? new WmiSubscriptionState { FilterName = filter, ConsumerName = consumer }
+                : CompleteExpected(filter, consumer)),
+            new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = true }),
+            new FakePriorityInspector(p => OwnedFacts(p, CpuPriority.High, IoPriority.High)),
+            new FakeHardwareInspector(),
+            new FixedStore(TestSettings),
+            worker: new WorkerInstallation(WorkerPath));
+
+        var status = service.GetStatus(StatusRequest.Default);
+        var attention = status.HealthAttention;
+
+        Assert.False(status.GameExitWmi.IsComplete);
+        Assert.True(attention.JudgmentAvailable);
+        Assert.False(attention.HasRepairableItems);
+        Assert.Empty(attention.Subjects);
     }
 
     [Fact]
@@ -463,12 +537,8 @@ public sealed class OptimizerStatusServiceTests
     [Fact]
     public void GetStatus_AclDrift_SurfaceHealthAttentionSubject()
     {
-        var antiCheat = ExpectedAntiCheat();
-        var affinity = ExpectedAffinity();
         var service = CreateService(
-            new FakeWmiInspector((filter, consumer) => filter == KnownIdentifiers.AntiCheatWmiFilterName
-                ? CompleteWith(filter, consumer, antiCheat.Query, antiCheat.CommandLine)
-                : CompleteWith(filter, consumer, affinity.Query, affinity.CommandLine)),
+            new FakeWmiInspector(CompleteExpected),
             new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = true }),
             new FakePriorityInspector(p => OwnedFacts(p, CpuPriority.High, IoPriority.High)),
             new FakeHardwareInspector(),

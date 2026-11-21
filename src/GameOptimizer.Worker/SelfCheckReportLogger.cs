@@ -40,6 +40,9 @@ internal sealed class SelfCheckReportLogger
 
         LogWmiSection("反作弊订阅", report.AntiCheatWmi);
         LogWmiSection("相关性订阅", report.GameAffinityWmi);
+        // FEAT-27：四条订阅统一进 selfcheck —— opt-in 订阅未开启（Absent）是正常态，Information 留痕不告警。
+        LogWmiSection("退出还原订阅", report.GameExitWmi, optional: true);
+        LogWmiSection("启动激活订阅", report.GameLaunchWmi, optional: true);
 
         if (report.PowerPlan.QuerySucceeded)
         {
@@ -257,7 +260,11 @@ internal sealed class SelfCheckReportLogger
         }
     }
 
-    private void LogWmiSection(string section, WmiSubscriptionState state)
+    /// <summary>
+    /// 单个订阅分节。<paramref name="optional"/>（FEAT-27，opt-in 订阅传真）：三要素全无（Absent）
+    /// 是"未开启"的正常态，按 Information 留痕 —— 不按缺失告警（两条创建订阅缺失才是断链告警）。
+    /// </summary>
+    private void LogWmiSection(string section, WmiSubscriptionState state, bool optional = false)
     {
         if (!state.QuerySucceeded)
         {
@@ -275,6 +282,10 @@ internal sealed class SelfCheckReportLogger
         else if (state.IsComplete)
         {
             _logger.LogInformation("selfcheck[{Section}]：filter / consumer / binding 三要素齐全", section);
+        }
+        else if (optional && state.Completeness == WmiSubscriptionCompleteness.Absent)
+        {
+            _logger.LogInformation("selfcheck[{Section}]：未开启（三要素均不存在，属正常状态）", section);
         }
         else
         {

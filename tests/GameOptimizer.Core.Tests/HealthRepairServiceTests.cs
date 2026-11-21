@@ -30,9 +30,19 @@ public sealed class HealthRepairServiceTests
     private static WorkerCallbackCommand GameAffinityCallback() =>
         WorkerCallbackCommand.Create(WorkerPath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity);
 
+    private static WorkerCallbackCommand GameExitCallback() =>
+        WorkerCallbackCommand.Create(WorkerPath, KnownIdentifiers.WorkerCommandRestorePowerPlan);
+
+    private static WorkerCallbackCommand GameLaunchCallback() =>
+        WorkerCallbackCommand.Create(WorkerPath, KnownIdentifiers.WorkerCommandActivatePowerPlan);
+
     private static string ExpectedAntiCheatQuery => AntiCheatSubscriptionService.BuildQuery(Config.AntiCheat);
 
     private static string ExpectedGameAffinityQuery => GameAffinitySubscriptionService.BuildQuery(Config.Games);
+
+    private static string ExpectedGameExitQuery => GameExitSubscriptionService.BuildQuery(Config.Games);
+
+    private static string ExpectedGameLaunchQuery => GameLaunchSubscriptionService.BuildQuery(Config.Games);
 
     [Fact]
     public void BuildPlan_PartialSubscriptions_OffersRepairItemsWithoutTouchingSystem()
@@ -130,6 +140,135 @@ public sealed class HealthRepairServiceTests
 
         Assert.Empty(plan.Items);
         Assert.Empty(plan.Findings);
+    }
+
+    // ---- FEAT-27：退出还原 / 启动激活两条 opt-in 订阅纳入修复计划 ----
+
+    [Fact]
+    public void BuildPlan_DisabledOptInSubscriptionsAmongHealthyCreationSubs_OffersNothing()
+    {
+        // FEAT-27 定案：opt-in 订阅"未开启 + Absent"是正常态、不出修复项（修复不负责启用），
+        // 即便两条创建订阅健康运行 —— Absent 完整度不落入修复项分支。
+        var service = CreateService(new FakeManager());
+        var report = Report(
+            ReportParts.CompleteAntiCheat(ExpectedAntiCheatQuery, AntiCheatCallback().CommandLine),
+            ReportParts.CompleteGameAffinity(ExpectedGameAffinityQuery, GameAffinityCallback().CommandLine));
+
+        var plan = service.BuildPlan(report);
+
+        Assert.Empty(plan.Items);
+        Assert.Empty(plan.Findings);
+    }
+
+    [Fact]
+    public void BuildPlan_PartialGameExitSubscription_OffersRepairItem()
+    {
+        // 订阅存在（用户已开启）但结构不完整 → 与创建订阅同一规则出修复项。
+        var service = CreateService(new FakeManager());
+
+        var plan = service.BuildPlan(Report(gameExit: ReportParts.PartialGameExit()));
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(HealthRepairService.GameExitWmiItemId, item.Id);
+        Assert.Equal(SystemChangeKind.RepairGameExitSubscription, item.Kind);
+        Assert.Equal(WmiSubscriptionCompleteness.Partial, item.SubscriptionCompleteness);
+        Assert.Equal(1, item.TargetCount);
+        Assert.Empty(plan.Findings);
+    }
+
+    [Fact]
+    public void BuildPlan_DriftedGameExitSubscription_OffersContentDriftItem()
+    {
+        // 订阅存在但内容与当前配置不一致（旧 WQL / 回调指向其他程序）→ 内容漂移修复项。
+        var service = CreateService(new FakeManager());
+
+        var plan = service.BuildPlan(Report(gameExit: ReportParts.CompleteGameExit("旧 WQL", GameExitCallback().CommandLine)));
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(HealthRepairService.GameExitWmiItemId, item.Id);
+        Assert.True(item.IsContentDrift);
+        Assert.Equal(WmiSubscriptionCompleteness.Complete, item.SubscriptionCompleteness);
+        Assert.Equal(1, item.TargetCount);
+    }
+
+    [Fact]
+    public void BuildPlan_GameExitAllGamesExcluded_OffersDisableItem()
+    {
+        // FEAT-19：全部游戏被条目排除（不参与退出还原）→ 没有可监控目标，订阅应禁用
+        //（执行按空列表分派，不是内容漂移）。
+        var excluded = new OptimizerSettings
+        {
+            Games = [new()
+            {
+                Name = "游戏一",
+                Process = "game1.exe",
+                Cpu = CpuPriority.High,
+                Io = IoPriority.High,
+                ExitRestoreParticipation = GamePowerPlanParticipation.Exclude,
+            }],
+            AntiCheat = Config.AntiCheat,
+        };
+        var service = CreateService(new FakeManager(), settings: excluded);
+
+        var plan = service.BuildPlan(Report(gameExit: ReportParts.CompleteGameExit("旧 WQL", GameExitCallback().CommandLine)));
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(HealthRepairService.GameExitWmiItemId, item.Id);
+        Assert.Equal(0, item.TargetCount);
+        Assert.False(item.IsContentDrift);
+    }
+
+    [Fact]
+    public void BuildPlan_PartialGameLaunchSubscription_OffersRepairItem()
+    {
+        var service = CreateService(new FakeManager());
+
+        var plan = service.BuildPlan(Report(gameLaunch: ReportParts.PartialGameLaunch()));
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(HealthRepairService.GameLaunchWmiItemId, item.Id);
+        Assert.Equal(SystemChangeKind.RepairGameLaunchSubscription, item.Kind);
+        Assert.Equal(WmiSubscriptionCompleteness.Partial, item.SubscriptionCompleteness);
+        Assert.Equal(1, item.TargetCount);
+        Assert.Empty(plan.Findings);
+    }
+
+    [Fact]
+    public void Execute_GameExitRepair_ConvergesThroughRefresherWithRestoreCallback()
+    {
+        // 执行经退出还原 Refresher 的既有核对路径（WMI-01 / WMI-02），回调指向 restore-power-plan。
+        var manager = new FakeManager();
+        manager.Seed(ReportParts.PartialGameExit());
+        var service = CreateService(manager);
+        var plan = service.BuildPlan(Report(gameExit: ReportParts.PartialGameExit()));
+
+        var result = service.Execute(plan, [HealthRepairService.GameExitWmiItemId]);
+
+        var item = Assert.Single(result.Items);
+        Assert.True(item.Succeeded);
+        var request = Assert.Single(manager.CreateCalls);
+        Assert.Equal(KnownIdentifiers.GameExitWmiFilterName, request.FilterName);
+        Assert.Equal(ExpectedGameExitQuery, request.Query);
+        Assert.Equal(GameExitCallback().CommandLine, request.ConsumerCommandLineTemplate);
+    }
+
+    [Fact]
+    public void Execute_GameLaunchRepair_ConvergesThroughRefresherWithActivateCallback()
+    {
+        // 执行经启动激活 Refresher 的既有核对路径，回调指向 activate-power-plan。
+        var manager = new FakeManager();
+        manager.Seed(ReportParts.PartialGameLaunch());
+        var service = CreateService(manager);
+        var plan = service.BuildPlan(Report(gameLaunch: ReportParts.PartialGameLaunch()));
+
+        var result = service.Execute(plan, [HealthRepairService.GameLaunchWmiItemId]);
+
+        var item = Assert.Single(result.Items);
+        Assert.True(item.Succeeded);
+        var request = Assert.Single(manager.CreateCalls);
+        Assert.Equal(KnownIdentifiers.GameLaunchWmiFilterName, request.FilterName);
+        Assert.Equal(ExpectedGameLaunchQuery, request.Query);
+        Assert.Equal(GameLaunchCallback().CommandLine, request.ConsumerCommandLineTemplate);
     }
 
     [Fact]
@@ -461,6 +600,8 @@ public sealed class HealthRepairServiceTests
             new WorkerInstallation(WorkerPath),
             new AntiCheatSubscriptionRefresher(manager ?? new FakeManager(), null, foreignPolicy),
             new GameAffinitySubscriptionRefresher(manager ?? new FakeManager(), null, foreignPolicy),
+            new GameExitSubscriptionRefresher(manager ?? new FakeManager(), null, foreignPolicy),
+            new GameLaunchSubscriptionRefresher(manager ?? new FakeManager(), null, foreignPolicy),
             aclRepairer ?? new FakeAclRepairer(),
             new FakeLocations());
     }
@@ -469,6 +610,8 @@ public sealed class HealthRepairServiceTests
     private static DiagnosticsReport Report(
         WmiSubscriptionState? antiCheat = null,
         WmiSubscriptionState? gameAffinity = null,
+        WmiSubscriptionState? gameExit = null,
+        WmiSubscriptionState? gameLaunch = null,
         DataDirectoryAclStatus? dataDirectoryAcl = null,
         WorkerDiagnostics? worker = null,
         PowerPlanStatus? powerPlan = null)
@@ -493,7 +636,12 @@ public sealed class HealthRepairServiceTests
                 FilterName = KnownIdentifiers.GameAffinityWmiFilterName,
                 ConsumerName = KnownIdentifiers.GameAffinityWmiConsumerName,
             },
-            GameLaunchWmi = new WmiSubscriptionState
+            GameExitWmi = gameExit ?? new WmiSubscriptionState
+            {
+                FilterName = KnownIdentifiers.GameExitWmiFilterName,
+                ConsumerName = KnownIdentifiers.GameExitWmiConsumerName,
+            },
+            GameLaunchWmi = gameLaunch ?? new WmiSubscriptionState
             {
                 FilterName = KnownIdentifiers.GameLaunchWmiFilterName,
                 ConsumerName = KnownIdentifiers.GameLaunchWmiConsumerName,
@@ -547,6 +695,33 @@ public sealed class HealthRepairServiceTests
             BindingExists = true,
             FilterQuery = query,
             ConsumerCommandLine = commandLine,
+        };
+
+        public static WmiSubscriptionState PartialGameExit() => new()
+        {
+            FilterName = KnownIdentifiers.GameExitWmiFilterName,
+            ConsumerName = KnownIdentifiers.GameExitWmiConsumerName,
+            ConsumerExists = true,
+            ConsumerCommandLine = "OLD",
+        };
+
+        public static WmiSubscriptionState CompleteGameExit(string query, string commandLine) => new()
+        {
+            FilterName = KnownIdentifiers.GameExitWmiFilterName,
+            ConsumerName = KnownIdentifiers.GameExitWmiConsumerName,
+            FilterExists = true,
+            ConsumerExists = true,
+            BindingExists = true,
+            FilterQuery = query,
+            ConsumerCommandLine = commandLine,
+        };
+
+        public static WmiSubscriptionState PartialGameLaunch() => new()
+        {
+            FilterName = KnownIdentifiers.GameLaunchWmiFilterName,
+            ConsumerName = KnownIdentifiers.GameLaunchWmiConsumerName,
+            FilterExists = true,
+            FilterQuery = "OLD",
         };
 
         public static WmiSubscriptionState FailedAntiCheat(string error) =>

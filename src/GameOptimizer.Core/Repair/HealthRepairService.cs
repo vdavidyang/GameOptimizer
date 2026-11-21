@@ -10,7 +10,8 @@ namespace GameOptimizer.Core.Repair;
 /// <summary>
 /// 健康中心 / 一键修复用例（FEAT-05）：把"诊断 → 修复计划 → 用户确认 → 执行 → 复检"做成闭环。
 /// <para>计划由既有只读诊断报告（FEAT-04）推导。可自动修复的条目只复用既有修复路径 ——
-/// WMI 订阅走两条订阅 Refresher 的核对收敛（WMI-01 事务化替换 + WMI-02 完整度分派：
+/// WMI 订阅走四条订阅 Refresher 的核对收敛（FEAT-27：含退出还原 / 启动激活两条 opt-in 订阅，
+/// "未开启 + Absent"是正常态不出修复项；WMI-01 事务化替换 + WMI-02 完整度分派：
 /// 一致零写入 / 补齐 / 重建 / 空列表禁用），数据目录 ACL 走供应器的"校验 → 修复 → 复核"（ACL-01）。</para>
 /// <para>边界：不自动修复 —— 执行必须由调用方显式传入用户勾选的条目；未经诊断确认可自动修复的问题
 /// （Worker 缺失、配置不可读、同名电源计划冲突等）只进入手工处置建议（Findings），绝不写系统；
@@ -22,10 +23,14 @@ public sealed class HealthRepairService
 {
     public const string AntiCheatWmiItemId = "anticheat-wmi";
     public const string GameAffinityWmiItemId = "game-affinity-wmi";
+    public const string GameExitWmiItemId = "game-exit-wmi";
+    public const string GameLaunchWmiItemId = "game-launch-wmi";
     public const string DataDirectoryAclItemId = "data-directory-acl";
 
     private const string AntiCheatSubject = "反作弊自动优化订阅";
     private const string GameAffinitySubject = "游戏相关性自动优化订阅";
+    private const string GameExitSubject = "游戏退出还原订阅";
+    private const string GameLaunchSubject = "游戏启动激活订阅";
     private const string AclSubject = "数据目录 ACL";
     private const string WorkerSubject = "Worker";
     private const string PowerPlanSubject = "游戏电源计划";
@@ -34,26 +39,36 @@ public sealed class HealthRepairService
     private readonly IGameSettingsStore _settingsStore;
     private readonly AntiCheatSubscriptionRefresher _antiCheatRefresher;
     private readonly GameAffinitySubscriptionRefresher _gameAffinityRefresher;
+    private readonly GameExitSubscriptionRefresher _gameExitRefresher;
+    private readonly GameLaunchSubscriptionRefresher _gameLaunchRefresher;
     private readonly IDataDirectoryAclRepairer _aclRepairer;
     private readonly IGameDataLocations _locations;
     private readonly WorkerCallbackCommand _antiCheatCallback;
     private readonly WorkerCallbackCommand _gameAffinityCallback;
+    private readonly WorkerCallbackCommand _gameExitCallback;
+    private readonly WorkerCallbackCommand _gameLaunchCallback;
 
     public HealthRepairService(
         IGameSettingsStore settingsStore,
         WorkerInstallation worker,
         AntiCheatSubscriptionRefresher antiCheatRefresher,
         GameAffinitySubscriptionRefresher gameAffinityRefresher,
+        GameExitSubscriptionRefresher gameExitRefresher,
+        GameLaunchSubscriptionRefresher gameLaunchRefresher,
         IDataDirectoryAclRepairer aclRepairer,
         IGameDataLocations locations)
     {
         _settingsStore = settingsStore;
         _antiCheatRefresher = antiCheatRefresher;
         _gameAffinityRefresher = gameAffinityRefresher;
+        _gameExitRefresher = gameExitRefresher;
+        _gameLaunchRefresher = gameLaunchRefresher;
         _aclRepairer = aclRepairer;
         _locations = locations;
         _antiCheatCallback = WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat);
         _gameAffinityCallback = WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity);
+        _gameExitCallback = WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandRestorePowerPlan);
+        _gameLaunchCallback = WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandActivatePowerPlan);
     }
 
     /// <summary>
@@ -93,6 +108,21 @@ public sealed class HealthRepairService
             expectedQuery: GameAffinitySubscriptionService.BuildExpectedQuery(load.Settings.Games),
             expectedCommandLine: _gameAffinityCallback.CommandLine,
             GameAffinityWmiItemId, GameAffinitySubject, SystemChangeKind.RepairGameAffinitySubscription);
+        // FEAT-27：退出还原 / 启动激活两条 opt-in 订阅走同一 CollectSubscription 判定 ——
+        // "未开启 + Absent"是正常态（Absent 完整度不落入修复项分支，不出项）；订阅存在但
+        // 结构不完整 / 内容漂移才出项，执行经各自 Refresher 的既有核对路径收敛。
+        CollectSubscription(
+            items, findings, report.GameExitWmi, configUsable,
+            GameExitSubscriptionService.SelectTargets(load.Settings.Games).Count,
+            expectedQuery: GameExitSubscriptionService.BuildExpectedQuery(load.Settings.Games),
+            expectedCommandLine: _gameExitCallback.CommandLine,
+            GameExitWmiItemId, GameExitSubject, SystemChangeKind.RepairGameExitSubscription);
+        CollectSubscription(
+            items, findings, report.GameLaunchWmi, configUsable,
+            GameLaunchSubscriptionService.SelectTargets(load.Settings.Games).Count,
+            expectedQuery: GameLaunchSubscriptionService.BuildExpectedQuery(load.Settings.Games),
+            expectedCommandLine: _gameLaunchCallback.CommandLine,
+            GameLaunchWmiItemId, GameLaunchSubject, SystemChangeKind.RepairGameLaunchSubscription);
 
         CollectAcl(items, findings, report.DataDirectoryAcl);
         CollectWorker(findings, report.Worker);
@@ -136,6 +166,10 @@ public sealed class HealthRepairService
                     RepairSubscription(item, load => _antiCheatRefresher.RefreshIfEnabled(load, _antiCheatCallback, respectForeignPolicy: false)),
                 SystemChangeKind.RepairGameAffinitySubscription =>
                     RepairSubscription(item, load => _gameAffinityRefresher.RefreshIfEnabled(load, _gameAffinityCallback, respectForeignPolicy: false)),
+                SystemChangeKind.RepairGameExitSubscription =>
+                    RepairSubscription(item, load => _gameExitRefresher.RefreshIfEnabled(load, _gameExitCallback, respectForeignPolicy: false)),
+                SystemChangeKind.RepairGameLaunchSubscription =>
+                    RepairSubscription(item, load => _gameLaunchRefresher.RefreshIfEnabled(load, _gameLaunchCallback, respectForeignPolicy: false)),
                 SystemChangeKind.RepairDataDirectoryAcl => RepairDataDirectoryAcl(item),
                 _ => SystemRepairItemResult.Fail(item.Id, item.Kind, "未知的修复项类型，未执行"),
             };

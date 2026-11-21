@@ -142,9 +142,10 @@ internal sealed class AppTestHarness
             SettingsStore, Locations, AclInspector, Worker);
         // FEAT-17：诊断报告文件导出（真实 Core 用例，写入路径由各用例自建临时目录）。
         ReportExport = new DiagnosticsReportExporter();
-        // FEAT-05：健康修复用例（与组合根同一批用例服务；ACL 修复为内存假件）。
+        // FEAT-05：健康修复用例（与组合根同一批用例服务；ACL 修复为内存假件；FEAT-27 四条订阅）。
         HealthRepair = new HealthRepairService(
-            SettingsStore, Worker, AntiCheatRefresher, AffinityRefresher, AclRepairer, Locations);
+            SettingsStore, Worker, AntiCheatRefresher, AffinityRefresher, GameExitRefresher, GameLaunchRefresher,
+            AclRepairer, Locations);
         // FEAT-10：只读更新检查（发布源为内存假件；偏好默认关）。
         Updates = new UpdateCheckService(ReleaseFeed);
         // FEAT-16：本机游戏只读扫描（扫描源为内存假件；折算与加入列表用真实 Core 用例）。

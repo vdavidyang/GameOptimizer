@@ -1167,7 +1167,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stays untested by design (same policy as ACL-01 / WMI-02), with real-system
   convergence evidence still tracked by open-risk items 15 / 16 / 18 / 22.
 
-### Changed
 
 - **The consolidated VM acceptance batch is ready and its environment
   boundary recorded (engineering review VM-04, partial)**: no virtualization
@@ -1260,6 +1259,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only, the value stays). A stale "(30 seconds)" bound in the same class doc
   now references `GateWaitTimeout` instead of pinning seconds. Timeout values,
   lock semantics and behavior are unchanged.
+- **All four WMI subscriptions are now covered by the diagnostics report,
+  selfcheck and health repair (engineering review FEAT-27)**: a registered
+  relaxation of constraints 11 / 15 (decision registered in dev-spec before
+  implementation) — the diagnostics report gains the exit-restore subscription
+  section (three-part state + content-ownership classification, same shape as
+  the other three; the App report text and Worker selfcheck render all four
+  lines now, the selfcheck previously rendered only the two creation
+  subscriptions), and health repair converges the exit-restore and
+  launch-activation subscriptions through their existing descriptor refresher
+  paths (WMI-01 / WMI-02 semantics unchanged; the FEAT-24 health-attention
+  judgment extends from two subscription segments to four). A disabled opt-in
+  subscription with an Absent chain remains a normal state and produces no
+  repair item (FEAT-05's "Absent produces no repair item" rule holds
+  structurally); the status-page exclusion of the exit-restore subscription is
+  unchanged; the FEAT-21 report-only policy is untouched (manual repair still
+  bypasses it per item). Core +11 / Worker +2 tests; presentation matrices in
+  the FEAT-05 / 07 / 08 / 13 / 24 docs updated as the registered behavior
+  change.
+
 ### Fixed
 
 - **WMI subscription restore verification now compares the filter's event

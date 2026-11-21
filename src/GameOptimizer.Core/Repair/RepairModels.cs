@@ -13,6 +13,15 @@ public enum SystemChangeKind
     /// <summary>游戏相关性订阅与当前配置收敛（经相关性 Refresher 的核对，语义同上）。</summary>
     RepairGameAffinitySubscription,
 
+    /// <summary>
+    /// 游戏退出还原订阅与当前配置收敛（FEAT-27，经退出还原 Refresher 的核对，语义同上）：
+    /// 订阅存在（用户已开启）才可能出修复项，"未开启 + Absent"是正常态、不出项。
+    /// </summary>
+    RepairGameExitSubscription,
+
+    /// <summary>游戏启动激活订阅与当前配置收敛（FEAT-27，经启动激活 Refresher 的核对，语义同上）。</summary>
+    RepairGameLaunchSubscription,
+
     /// <summary>数据目录 ACL 加固（经数据目录供应器的"校验 → 修复 → 复核"，ACL-01）。</summary>
     RepairDataDirectoryAcl,
 }
