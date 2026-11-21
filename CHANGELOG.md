@@ -1169,6 +1169,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **WMI subscription restore verification now compares the filter's event
+  namespace and query language (engineering review WMI-05)**:
+  `WmiSubscriptionTransaction.FilterEquals` compared only the WQL text (the
+  consumer side separately compared command line / working directory), so a
+  snapshot carrying a non-standard `EventNamespace` / `QueryLanguage` was
+  judged equal to the standard-valued object written back during restore, and
+  the outcome reported `Restored` while the trigger semantics had silently
+  changed. The two fields now join the comparison — every real writer emits
+  the standard `root\cimv2` / WQL values, so ordinary paths are unchanged and
+  only the restore re-check surfaces the difference (structured
+  `VerifyMismatch` per WMI-04). The idempotency gate and the Core completeness
+  `Classify` comparison sets are deliberately unchanged (registered as a
+  boundary in the task archive). Windows +2 discriminating tests via the store
+  seam (a faithful non-standard restore still reports `Restored`; a write-back
+  that drops the namespace reports `VerifyMismatch`); the WMI-01 transaction
+  matrix passes zero-modification.
 - **The installer no longer accepts silently failed file copies (engineering
   review INS-02)**: both `File /r` copy steps (GUI publish directory, Worker
   publish directory) ran without any error check — NSIS sets the error flag and
@@ -1211,8 +1227,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   merging and the silent-disable-on-error behavior are unchanged. App +2
   injection-style discriminating tests (manual concurrent signals, no real
   filesystem flake source).
-### Fixed
-
 - **Auto-optimize page now honors the CFG-01 configuration gate (engineering
   review CFG-02)**: the page consumed the raw settings list and discarded the
   load outcome, so with a corrupt or unreadable `games.json` any subscription

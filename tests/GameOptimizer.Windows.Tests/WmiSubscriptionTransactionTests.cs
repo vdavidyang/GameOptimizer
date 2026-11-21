@@ -42,11 +42,13 @@ public sealed class WmiSubscriptionTransactionTests
         WorkingDirectory = NewWorkingDirectory,
     };
 
-    /// <summary>已有订阅（内容与 <see cref="Request"/> 不同）+ 完整三件套。</summary>
-    private static FakeStore SeededStore()
+    /// <summary>已有订阅（内容与 <see cref="Request"/> 不同）+ 完整三件套；WMI-05：可注入非标准命名空间 / 查询语言。</summary>
+    private static FakeStore SeededStore(
+        string eventNamespace = WmiSubscriptionDefaults.EventNamespace,
+        string queryLanguage = WmiSubscriptionDefaults.QueryLanguage)
     {
         var store = new FakeStore();
-        store.Seed(FilterName, ConsumerName, OldQuery, OldCommandLine, OldWorkingDirectory);
+        store.Seed(FilterName, ConsumerName, OldQuery, OldCommandLine, OldWorkingDirectory, eventNamespace, queryLanguage);
         return store;
     }
 
@@ -244,6 +246,47 @@ public sealed class WmiSubscriptionTransactionTests
         Assert.DoesNotContain((FilterName, ConsumerName), store.Bindings);
     }
 
+    /// <summary>
+    /// WMI-05 判别基线：快照携带非标准 EventNamespace / QueryLanguage 的旧筛选器按快照写回后，
+    /// 恢复复核判等必须通过 —— 恢复如实还原旧对象（含非标准值）不得被新判等误伤成"复核不一致"。
+    /// </summary>
+    [Fact]
+    public void Create_NonStandardSnapshotRestoredFaithfully_ReportsRestored()
+    {
+        var store = SeededStore(@"root\custom", "MSWQL");
+        store.FailOnly("create-binding", 1);
+
+        var result = new WmiSubscriptionTransaction(store).Create(Request());
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("旧订阅已按快照恢复", result.Error);
+        Assert.Equal(WmiSubscriptionRestoreOutcome.Restored, result.RestoreOutcome);
+        Assert.Equal(@"root\custom", store.Filters[FilterName].EventNamespace);
+        Assert.Equal("MSWQL", store.Filters[FilterName].QueryLanguage);
+    }
+
+    /// <summary>
+    /// WMI-05 判别用例：存储写回不保留非标准 EventNamespace（一律落标准值）时，恢复后的现网
+    /// 与快照在触发语义上已不一致 —— 判等必须覆盖命名空间 / 查询语言，报告 VerifyMismatch
+    /// （需人工处理），不得把"语义已变"谎报为"已按快照恢复"。修复前该用例误判为 Restored。
+    /// 取值本身是合成的非标准形态（fake 不校验 WMI 真实可接受的取值）。
+    /// </summary>
+    [Fact]
+    public void Create_NonStandardNamespaceDroppedByStore_ReportsVerifyMismatch()
+    {
+        var store = SeededStore(@"root\custom", "MSWQL");
+        store.FailOnly("create-binding", 1);
+        store.DropEventNamespaceOnCreateFilter = true;
+
+        var result = new WmiSubscriptionTransaction(store).Create(Request());
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("恢复后复核不一致", result.Error);
+        Assert.Contains("需人工处理", result.Error);
+        Assert.Equal(WmiSubscriptionRestoreOutcome.VerifyMismatch, result.RestoreOutcome);
+        Assert.Equal(WmiSubscriptionDefaults.EventNamespace, store.Filters[FilterName].EventNamespace);
+    }
+
     /// <summary>对象都建好了但组合验证不通过（绑定被吞掉）：按验证结果失败并恢复旧订阅。</summary>
     [Fact]
     public void Create_VerificationMismatch_RestoresOldSubscription()
@@ -378,10 +421,27 @@ public sealed class WmiSubscriptionTransactionTests
         /// <summary>模拟"绑定创建始终被吞掉"：调用不报错但从不产生绑定（用于恢复复核不一致分支）。</summary>
         public bool IgnoreBindingCreationAlways { get; set; }
 
-        public void Seed(string filterName, string consumerName, string query, string commandLine, string? workingDirectory)
+        /// <summary>
+        /// WMI-05 判别接缝：模拟"存储不保留 EventNamespace 属性"的写回行为 —— CreateFilter 一律
+        /// 以标准命名空间落盘（快照里的非标准命名空间在恢复写回时丢失）。
+        /// </summary>
+        public bool DropEventNamespaceOnCreateFilter { get; set; }
+
+        public void Seed(string filterName, string consumerName, string query, string commandLine, string? workingDirectory) =>
+            Seed(filterName, consumerName, query, commandLine, workingDirectory,
+                WmiSubscriptionDefaults.EventNamespace, WmiSubscriptionDefaults.QueryLanguage);
+
+        /// <summary>WMI-05：可指定非标准 EventNamespace / QueryLanguage 的种子（旧对象来自外部写入的形态）。</summary>
+        public void Seed(
+            string filterName,
+            string consumerName,
+            string query,
+            string commandLine,
+            string? workingDirectory,
+            string eventNamespace,
+            string queryLanguage)
         {
-            Filters[filterName] = new WmiFilterDefinition(
-                filterName, WmiSubscriptionDefaults.EventNamespace, WmiSubscriptionDefaults.QueryLanguage, query);
+            Filters[filterName] = new WmiFilterDefinition(filterName, eventNamespace, queryLanguage, query);
             Consumers[consumerName] = new WmiConsumerDefinition(consumerName, commandLine, workingDirectory);
             Bindings.Add((filterName, consumerName));
         }
@@ -418,7 +478,9 @@ public sealed class WmiSubscriptionTransactionTests
         public void CreateFilter(WmiFilterDefinition filter)
         {
             Observe("create-filter");
-            Filters[filter.Name] = filter;
+            Filters[filter.Name] = DropEventNamespaceOnCreateFilter
+                ? filter with { EventNamespace = WmiSubscriptionDefaults.EventNamespace }
+                : filter;
             Journal.Add($"create-filter:{filter.Name}");
         }
 
