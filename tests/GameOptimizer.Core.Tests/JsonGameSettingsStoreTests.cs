@@ -404,21 +404,28 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
 
     /// <summary>写锁在等待窗口内释放：本次写入继续进行并成功（与读取重试同一取向，不把瞬时占用降级成失败）。</summary>
     [Fact]
-    public async Task Save_WriteLockReleasedWithinTheWaitWindow_Recovers()
+    public void Save_WriteLockReleasedWithinTheWaitWindow_Recovers()
     {
+        // REL-02 远端 runner 取证：并行套件占满线程池时 Task.Delay 续体会饿过等待窗口
+        // （RetryableFile 用例 6.7 倍裕量在 CI 上翻车一次）—— 释放改专用线程（不依赖池调度），
+        // 写锁等待窗口加宽到 2 s（释放时刻约 66 倍裕量）。语义不变：窗口内释放 → 本次写入成功。
         var store = new JsonGameSettingsStore(
-            _filePath, TimeSpan.Zero, TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(10));
+            _filePath, TimeSpan.Zero, TimeSpan.FromMilliseconds(2000), TimeSpan.FromMilliseconds(10));
         var lockHandle = new FileStream(_filePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var releaser = new Thread(() =>
+        {
+            Thread.Sleep(30);
+            lockHandle.Dispose();
+        })
+        {
+            IsBackground = true,
+        };
         try
         {
-            var released = Task.Run(async () =>
-            {
-                await Task.Delay(30);
-                lockHandle.Dispose();
-            });
+            releaser.Start();
 
             var save = store.Save(DefaultSettings.Create());
-            await released;
+            releaser.Join();
 
             Assert.True(save.Succeeded, save.Error);
         }
@@ -756,18 +763,23 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
         File.WriteAllText(_filePath, """
             { "schemaVersion": 1, "games": [ { "Name": "我的游戏", "Process": "mine.exe", "Cpu": 3, "Io": 3 } ], "antiCheat": [] }
             """);
-        var store = new JsonGameSettingsStore(_filePath, TimeSpan.FromMilliseconds(500));
+        // REL-02 同口径：释放改专用线程（池线程饿过窗口的风险），读取重试窗口加宽到 2 s。
+        var store = new JsonGameSettingsStore(_filePath, TimeSpan.FromMilliseconds(2000));
         var lockHandle = new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.None);
+        var releaser = new Thread(() =>
+        {
+            Thread.Sleep(20);
+            lockHandle.Dispose();
+        })
+        {
+            IsBackground = true,
+        };
         try
         {
-            var released = Task.Run(async () =>
-            {
-                await Task.Delay(20);
-                lockHandle.Dispose();
-            });
+            releaser.Start();
 
             var result = store.Load();   // 首次失败，重试窗口内占用已释放
-            await released;
+            releaser.Join();
 
             Assert.Equal(SettingsLoadOutcome.Ok, result.Outcome);
             Assert.Equal("mine.exe", Assert.Single(result.Settings.Games).Process);
