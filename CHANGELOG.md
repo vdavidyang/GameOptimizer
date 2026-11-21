@@ -1145,6 +1145,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Fixed a process-crash race in the optimization-event notification watcher
+  (engineering review LIFECYCLE-03)**: `EventNotificationWatcher.Stop` disposed
+  the debounce timer while an in-flight file-change handler could still hold
+  the pre-dispose reference, and the subsequent `Timer.Change` threw
+  `ObjectDisposedException` on a thread-pool thread with no catch — terminating
+  the whole process (felt as "the app occasionally crashes when closing the
+  window"). `Stop` now stops event delivery first and disposes under the same
+  gate the handler takes, so the change and dispose sequences are mutually
+  exclusive; an `ObjectDisposedException` defense with a log trace remains as
+  belt-and-braces. Notification semantics, watermark detection, debounce
+  merging and the silent-disable-on-error behavior are unchanged. App +2
+  injection-style discriminating tests (manual concurrent signals, no real
+  filesystem flake source).
 ### Fixed
 
 - **Auto-optimize page now honors the CFG-01 configuration gate (engineering
