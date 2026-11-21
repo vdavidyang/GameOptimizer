@@ -56,7 +56,8 @@ public sealed class EventsViewModelTests
             ],
             card.Items);
         Assert.Equal($"{Local(Base)} ~ {LocalClock(Base.AddSeconds(40))}", card.TimeRange);
-        Assert.Equal("反作弊 · SGuard · 英雄联盟 · 事件 3 条 · 成功 1 · 跳过 1 · 失败 1", card.Summary);
+        // FEAT-28：多事件会话的摘要行带覆盖时长（40 秒窗口 → 不足 1 分钟）。
+        Assert.Equal("反作弊 · SGuard · 英雄联盟 · 事件 3 条 · 成功 1 · 跳过 1 · 失败 1 · 覆盖不足 1 分钟", card.Summary);
         Assert.False(vm.IsBusy);
         Assert.False(harness.Tracker.IsBusy);
     }
@@ -102,7 +103,8 @@ public sealed class EventsViewModelTests
 
         var launch = vm.Sessions[1];
         Assert.Equal($"{Local(Base)} ~ {LocalClock(Base.AddSeconds(10))}", launch.TimeRange);
-        Assert.Equal("游戏一 · SGuard · 事件 2 条 · 成功 2", launch.Summary);
+        // FEAT-28：10 秒窗口 → 覆盖不足 1 分钟。
+        Assert.Equal("游戏一 · SGuard · 事件 2 条 · 成功 2 · 覆盖不足 1 分钟", launch.Summary);
         Assert.Equal(["SGuard", "游戏一"], launch.Items.Select(e => e.Target));
     }
 
@@ -121,6 +123,40 @@ public sealed class EventsViewModelTests
         var item = Assert.Single(session.Items);
         Assert.Equal("游戏启动激活", item.Operation);
         Assert.Equal("已激活", item.Result);
+    }
+
+    /// <summary>FEAT-28：覆盖时长按分钟向下取整（200 秒链式会话 → 约 3 分钟），文案是"覆盖窗口"不是游玩时长。</summary>
+    [Fact]
+    public async Task Refresh_MultiMinuteSession_ShowsFloorMinutesCoverage()
+    {
+        var harness = new AppTestHarness();
+        var events = new FakeOptimizationEventLog();
+        events.Events.AddRange([
+            Entry("optimize-game-affinity", "游戏一", 1, OperationStatus.Succeeded, offsetSeconds: 0),
+            Entry("optimize-anticheat", "SGuard", 2, OperationStatus.Succeeded, offsetSeconds: 100),
+            Entry("optimize-game-affinity", "游戏一", 3, OperationStatus.Succeeded, offsetSeconds: 200),
+        ]);
+        var vm = harness.CreateEventsViewModel(events, new FakeGameDataLocations());
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        var card = Assert.Single(vm.Sessions);
+        Assert.Contains("覆盖约 3 分钟", card.Summary, StringComparison.Ordinal);
+    }
+
+    /// <summary>FEAT-28 开工定案：单事件会话没有覆盖窗口可言 —— 不显示覆盖文案（不出"约 0 分钟"的误导）。</summary>
+    [Fact]
+    public async Task Refresh_SingleEventSession_HidesCoverage()
+    {
+        var harness = new AppTestHarness();
+        var events = new FakeOptimizationEventLog();
+        events.Events.Add(Entry("optimize-anticheat", "反作弊", 100, OperationStatus.Succeeded));
+        var vm = harness.CreateEventsViewModel(events, new FakeGameDataLocations());
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        var card = Assert.Single(vm.Sessions);
+        Assert.DoesNotContain("覆盖", card.Summary, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -156,7 +192,7 @@ public sealed class EventsViewModelTests
             [Local(Base.AddSeconds(20)), Local(Base.AddSeconds(10)), Local(Base)],
             card.Items.Select(e => e.Time));
         Assert.Equal(["游戏一", "SGuard", "游戏一"], card.Items.Select(e => e.Target));
-        Assert.Equal("游戏一 · SGuard · 事件 3 条 · 成功 3", card.Summary);
+        Assert.Equal("游戏一 · SGuard · 事件 3 条 · 成功 3 · 覆盖不足 1 分钟", card.Summary);
     }
 
     [Fact]
@@ -359,7 +395,8 @@ public sealed class EventsViewModelTests
         Assert.Equal("近 7 天：事件 4 · 成功 2 · 跳过 1 · 失败 1（反作弊优化 3（成功 2 · 失败 1） · 游戏相关性 1（跳过 1））", vm.StatsLines[0]);
         Assert.Equal("近 30 天：事件 5 · 成功 3 · 跳过 1 · 失败 1（游戏退出还原 1（成功 1） · 反作弊优化 3（成功 2 · 失败 1） · 游戏相关性 1（跳过 1））", vm.StatsLines[1]);
         // 最近一次会话是近 7 天的四条（20 天前那条是更早的独立会话）；只有计数，不列目标。
-        Assert.Matches("^最近一次会话：.+ · 事件 4 条 · 成功 2 · 跳过 1 · 失败 1$", vm.StatsLines[2]);
+        // FEAT-28：统计卡的最近会话行同样带覆盖时长（30 秒窗口 → 不足 1 分钟）。
+        Assert.Matches("^最近一次会话：.+ · 事件 4 条 · 成功 2 · 跳过 1 · 失败 1 · 覆盖不足 1 分钟$", vm.StatsLines[2]);
         Assert.Contains("统计口径：基于最近 5 条事件（读取上限 200 条）", vm.StatsLines[3]);
         // 隐私口径：统计卡不含 PID 与目标名明细（保留在会话卡片层）。
         Assert.DoesNotContain(vm.StatsLines, line => line.Contains("4242") || line.Contains("SGuard") || line.Contains("英雄联盟"));
