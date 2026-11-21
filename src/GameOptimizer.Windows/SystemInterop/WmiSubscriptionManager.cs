@@ -21,7 +21,7 @@ namespace GameOptimizer.Windows.SystemInterop;
 /// （读到的可能是替换中途的状态，但读取本身不改变任何东西，且各事务的决策不依赖它）。
 /// 锁顺序只有一个方向（门闩 → 全局锁），且没有任何路径反向持有，因此无死锁面。
 /// 代价是**有界的**：等待跨进程锁期间进程内门闩仍被持有，同进程的 <see cref="Inspect"/> 最多等待
-/// 同样的上限（30 秒）。这是明知的选择 —— 反向顺序（先全局再门闩）会把全局锁的持有时长拉长到
+/// 门闩上限（<see cref="GateWaitTimeout"/>）。这是明知的选择 —— 反向顺序（先全局再门闩）会把全局锁的持有时长拉长到
 /// 影响其他进程，而"让状态页偶尔多转几秒"只是体验问题。
 /// 门闩等待本身也有上限（RES-01）：正常操作毫秒级完成，上限取"跨进程锁等待 + 一次 WMI 操作超时"
 /// （<see cref="GateWaitTimeout"/>），等待超时返回结构化失败且不进入操作体 —— 个别不受 scope
@@ -32,9 +32,12 @@ namespace GameOptimizer.Windows.SystemInterop;
 public sealed class WmiSubscriptionManager : IWmiSubscriptionManager
 {
     /// <summary>
-    /// 进程内门闩的等待上限（RES-01）。取"跨进程锁等待（30 秒）+ 一次 WMI 操作超时（30 秒）"：
-    /// 写入者等待外部进程持锁期间，状态页读取不会被误判为门闩超时；超过该上限仍未获得门闩，
-    /// 意味着有调用挂在了不应无限等待的点上，等待方按结构化失败退出而不是无限阻塞。
+    /// 进程内门闩的等待上限（RES-01），取"跨进程锁等待（30 秒）+ 一次 WMI 操作超时（30 秒）"。
+    /// 注意这不是"覆盖持有者最坏占用"的定值（DOC-05 定案：只改注释不改值）：一次
+    /// <see cref="Inspect"/> / <see cref="Create"/> 会串行发出多个 scope 查询（filter / consumer /
+    /// binding 各自独立查询，见 WmiSubscriptionInspector / WmiSubscriptionBindings），每个查询各有
+    /// 30 秒上限，持有者最坏可占用门闩 90 秒以上 —— 等待方按本上限超时得到结构化失败是设计内
+    /// 行为（有界等待：等待方退出而不无限阻塞，持有方的操作不受影响），超时不代表持有方挂起。
     /// </summary>
     internal static readonly TimeSpan GateWaitTimeout = TimeSpan.FromTicks(
         SystemStateLockDefaults.WaitTimeout.Ticks + WmiNamespaces.OperationTimeout.Ticks);
