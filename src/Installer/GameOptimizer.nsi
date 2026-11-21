@@ -323,6 +323,11 @@ Section "Main" SEC01
   ; 机器级数据目录：SYSTEM / Administrators 完全控制，Users 只读，禁用继承。
   ; 使用 SID 写法（*S-1-5-18 等），跨语言环境一致。GUI（管理员）与 Worker（SYSTEM）可写，
   ; 普通用户不可篡改 SYSTEM 回调读取的配置（计划 §3 P2）。
+  ; INS-03：两步加固（先 CreateDirectory 再 icacls）存在"继承默认 ACL 的漂移窗口"—— 与供应器
+  ; 一步建目录带安全描述符的纪律相反，但安装期无并发写者、实际风险低，且 NSIS 无一步带安全
+  ; 描述符建目录的原语（不引入插件）；该窗口由 DataDirectoryProvisioner 在 App / Worker 每次
+  ; 启动时校验并修复兜底（ACL-01）。SID 字面量与 Core 侧唯一基线 DataDirectoryAclBaseline
+  ; （SYSTEM / Administrators / Users + (OI)(CI)）的一致性由 batch1 §2 的常量比对断言固化。
   ExpandEnvStrings $DataDir "%ProgramData%"
   CreateDirectory "$DataDir\GameOptimizer"
   nsExec::ExecToLog 'icacls "$DataDir\GameOptimizer" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX"'
@@ -400,12 +405,13 @@ Section "Uninstall"
       ; 用户显式要求强制删除：如实说明后果，不再保留文件。
       DetailPrint "已指定 /FORCE：忽略清理失败（退出码 $0）继续卸载。"
       DetailPrint "警告：残留的 WMI 订阅将指向已删除的 Worker，自动优化会失效且没有界面入口；手工清理方式见 docs/troubleshooting.md。"
+      DetailPrint "警告：IFEO 接管备份（HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup）将随注册表键一并删除，被接管的外部原值（含原始类型）此后不再可还原。"
     ${Else}
       ; 默认保留安装文件（含 Worker）：删掉 Worker 会让残留订阅的回调永久断链，
       ; 用户失去自动优化且没有修复入口。保留后可直接重跑卸载重试（清理步骤幂等）。
       DetailPrint "卸载中止：系统状态清理未全部完成（退出码 $0），已保留安装文件与 Worker。"
       ${IfNot} ${Silent}
-        MessageBox MB_ICONSTOP|MB_OK "系统状态清理未全部完成，卸载已中止。$\r$\n$\r$\n为避免 WMI 订阅指向已删除的 Worker（自动优化会永久失效且没有修复入口），本次没有删除任何程序文件：$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\n处理步骤：$\r$\n1. 查看日志：$DataDir\GameOptimizer\logs\worker.log$\r$\n2. 解决其中记录的失败原因（常见：WMI 服务被停用、权限不足、电源计划无法读取）$\r$\n3. 重新运行卸载 —— 本操作幂等，已清理的部分不会重复$\r$\n$\r$\n确认要强制删除（放弃残留订阅的修复能力）：$\r$\n$\"$INSTDIR\Uninstall.exe$\" /FORCE"
+        MessageBox MB_ICONSTOP|MB_OK "系统状态清理未全部完成，卸载已中止。$\r$\n$\r$\n为避免 WMI 订阅指向已删除的 Worker（自动优化会永久失效且没有修复入口），本次没有删除任何程序文件：$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\n处理步骤：$\r$\n1. 查看日志：$DataDir\GameOptimizer\logs\worker.log$\r$\n2. 解决其中记录的失败原因（常见：WMI 服务被停用、权限不足、电源计划无法读取）$\r$\n3. 重新运行卸载 —— 本操作幂等，已清理的部分不会重复$\r$\n$\r$\n确认要强制删除（放弃残留订阅的修复能力）：$\r$\n$\r$\n警告：/FORCE 会连 IFEO 接管备份（HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup）一并删除 —— 被本工具接管的外部 IFEO 原值（含原始类型）此后不再可还原。$\r$\n$\r$\n$\"$INSTDIR\Uninstall.exe$\" /FORCE"
       ${EndIf}
       SetErrorLevel ${EXIT_CLEANUP_FAILED}
       Quit
