@@ -1008,10 +1008,15 @@ internal sealed class FakeUpdateCheckPreferences : IUpdateCheckPreferences
 
     public int SaveCalls { get; private set; }
 
+    /// <summary>UI-05 判别接缝：保存执行时回调（捕获执行线程，断言不在调用线程上）。</summary>
+    public Action<bool>? OnSave { get; set; }
+
     public bool GetCheckOnStartup() => CheckOnStartup;
 
     public void SaveCheckOnStartup(bool enabled)
     {
+        // 钩子先于计数：以 SaveCalls 观察写入完成时，OnSave 捕获的执行线程必然已就绪（UI-05 判别）。
+        OnSave?.Invoke(enabled);
         SaveCalls++;
         if (ThrowOnSave)
         {

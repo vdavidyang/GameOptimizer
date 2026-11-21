@@ -205,36 +205,61 @@ public sealed class AboutViewModelTests
         Assert.False(viewModel.HasPreferenceMessage);
     }
 
+    /// <summary>UI-05：偏好写入异步化后的既有持久化矩阵（同步断言改为等待完成，断言内容零变化）。</summary>
     [Fact]
-    public void CheckOnStartup_WhenToggled_PersistsPreference()
+    public async Task CheckOnStartup_WhenToggled_PersistsPreference()
     {
         var harness = new AppTestHarness();
         var viewModel = harness.CreateAboutViewModel();
 
         viewModel.CheckOnStartup = true;
+        await TestWait.UntilAsync(() => harness.UpdateCheckPreferences.SaveCalls == 1, "开启偏好写入完成");
 
         Assert.True(harness.UpdateCheckPreferences.CheckOnStartup);
-        Assert.Equal(1, harness.UpdateCheckPreferences.SaveCalls);
         Assert.False(viewModel.HasPreferenceMessage);
 
         viewModel.CheckOnStartup = false;
+        await TestWait.UntilAsync(() => harness.UpdateCheckPreferences.SaveCalls == 2, "关闭偏好写入完成");
 
         Assert.False(harness.UpdateCheckPreferences.CheckOnStartup);
         Assert.Equal(2, harness.UpdateCheckPreferences.SaveCalls);
     }
 
+    /// <summary>UI-05：偏好写入异步化后的既有失败回退矩阵（断言内容零变化，等待回退收敛后断言）。</summary>
     [Fact]
-    public void CheckOnStartup_SaveFailure_RevertsAndExplains()
+    public async Task CheckOnStartup_SaveFailure_RevertsAndExplains()
     {
         var harness = new AppTestHarness();
         harness.UpdateCheckPreferences.ThrowOnSave = true;
         var viewModel = harness.CreateAboutViewModel();
 
         viewModel.CheckOnStartup = true;
+        await TestWait.UntilAsync(() => viewModel.HasPreferenceMessage, "失败回退收敛");
 
         Assert.False(viewModel.CheckOnStartup);
         Assert.False(harness.UpdateCheckPreferences.CheckOnStartup);
         Assert.True(viewModel.HasPreferenceMessage);
         Assert.Contains("已恢复为关闭", viewModel.PreferenceMessageText);
+    }
+
+    /// <summary>
+    /// UI-05 判别用例：偏好 HKLM 写入在线程池执行，不阻塞调用线程
+    /// （注入式 —— 经假件 OnSave 挂钩捕获执行线程与调用线程对比，不引入真实注册表竞态）。
+    /// </summary>
+    [Fact]
+    public async Task StartupPreferenceWrite_RunsOnWorkerThread_NotOnCallerThread()
+    {
+        var harness = new AppTestHarness();
+        var viewModel = harness.CreateAboutViewModel();
+        var callerThreadId = Environment.CurrentManagedThreadId;
+        int? saveThreadId = null;
+        harness.UpdateCheckPreferences.OnSave = _ => saveThreadId = Environment.CurrentManagedThreadId;
+
+        viewModel.CheckOnStartup = true;
+        await TestWait.UntilAsync(() => harness.UpdateCheckPreferences.SaveCalls == 1, "偏好写入完成");
+
+        Assert.NotNull(saveThreadId);
+        Assert.NotEqual(callerThreadId, saveThreadId!.Value);
+        Assert.True(viewModel.CheckOnStartup);
     }
 }
