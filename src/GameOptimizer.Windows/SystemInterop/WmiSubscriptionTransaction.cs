@@ -326,7 +326,13 @@ internal sealed class WmiSubscriptionTransaction
             return actual is null;
         }
 
-        return actual is not null && string.Equals(actual.Query, expected.Query, StringComparison.Ordinal);
+        return actual is not null
+            && string.Equals(actual.Query, expected.Query, StringComparison.Ordinal)
+            // WMI-05：EventNamespace / QueryLanguage 一并判定 —— 快照携带非标准值的旧对象与按默认
+            // （root\cimv2 / WQL）重建的对象不得被判等，否则恢复报告 Restored 而触发语义已静默变化。
+            // 全部真实写者产出标准值，常规路径零行为变化；非标准值只在恢复复核时如实呈现差异。
+            && string.Equals(actual.EventNamespace, expected.EventNamespace, StringComparison.Ordinal)
+            && string.Equals(actual.QueryLanguage, expected.QueryLanguage, StringComparison.Ordinal);
     }
 
     private static bool ConsumerEquals(WmiConsumerDefinition? actual, WmiConsumerDefinition? expected)
