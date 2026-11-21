@@ -1169,6 +1169,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The published Worker is ReadyToRun-compiled (engineering review
+  PERF-02)**: every WMI callback cold-starts a self-contained .NET process
+  exactly at game-launch time, and the Worker publish step did not precompile
+  anything — the JIT cost was paid on the product's user-perceivable path.
+  `build-winui.ps1` now publishes the Worker with
+  `-p:PublishReadyToRun=true` (the App publish is deliberately unchanged —
+  WinUI window subclassing is sensitive to publish shape, to be evaluated
+  separately with real evidence). Back-to-back published-layout measurement
+  (PERF-01 methodology, n=100 per command): callback end-to-end p50/p95 drop
+  a consistent 19-21% (`optimize-anticheat` 278→224 ms p50,
+  `optimize-game-affinity` 238→193 ms p50, `--version` 162→128 ms p50); the
+  publish size grows 102.5→134.3 MB (+31%), a registered keep-decision
+  tradeoff with the rollback procedure documented in the task archive.
+  selfcheck and all four callback commands exit 0 on both layouts (zero
+  regression), the REL-01 version-consistency gate passes, and NativeAOT /
+  trimming are explicitly not evaluated.
 - **Hardware topology probe hardening (engineering review MAINT-13)**: the
   performance-core count no longer re-walks the raw
   `SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX` buffer with magic offsets — it
