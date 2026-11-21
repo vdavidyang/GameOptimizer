@@ -79,8 +79,10 @@ public partial class App : Application
 
         Services = BuildServices();
 
-        // 旧配置导入在窗口出现前同步完成（只读旧文件 + 一次原子写入，耗时毫秒级）：
-        // 否则"页面读到的列表"可能与"稍后写入的导入结果"竞争，用户抢先编辑会把旧列表覆盖掉。
+        // 旧配置导入在窗口出现前同步完成（MAINT-11 定案：维持同步 —— 页面读到的列表必须已是导入结果，
+        // 否则用户抢先编辑会把旧列表覆盖掉）。只读旧文件 + 一次原子写入；games.json.lock 未被争用时
+        // 毫秒级，被其他进程占用时至多等一个 5 秒有界写锁窗口（SET-03 上界，无 UI 反馈）——
+        // 以下用 stopwatch 留观察面，锁争用导致的启动延迟在 gui.log 可见。
         var logger = Services.GetService<ILoggerFactory>()?.CreateLogger("GameOptimizer.App");
         if (_singleInstanceFailure is not null)
         {
@@ -88,7 +90,11 @@ public partial class App : Application
                 _singleInstanceFailure);
         }
 
-        ImportLegacyUserSettings(Services, logger);
+        var importStopwatch = System.Diagnostics.Stopwatch.StartNew();
+        Services.GetRequiredService<StartupMaintenanceService>().ImportLegacyUserSettings(logger);
+        importStopwatch.Stop();
+        logger?.LogInformation("旧版用户配置导入用时 {ElapsedMs} ms（含 games.json 写锁等待）",
+            importStopwatch.ElapsedMilliseconds);
 
         _mainWindow = Services.GetRequiredService<MainWindow>();
         _mainWindow.Activate();
@@ -192,172 +198,19 @@ public partial class App : Application
         var services = Services;
         var logger = services.GetService<ILoggerFactory>()?.CreateLogger("GameOptimizer.App");
         var tracker = services.GetRequiredService<UiBusyTracker>();
+        var startupMaintenance = services.GetRequiredService<StartupMaintenanceService>();
 
         _ = TrackedBackgroundWork.Run(
             tracker,
             "启动维护（旧 WMI 订阅迁移 + 按当前配置核对）",
             () =>
             {
-                MigrateLegacyWmiSubscriptions(services, logger);
-                RefreshSubscriptionsFromCurrentSettings(services, logger);
+                startupMaintenance.MigrateLegacyWmiSubscriptions(logger);
+                startupMaintenance.RefreshSubscriptionsFromCurrentSettings(logger);
             },
             logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
     }
 
-    private static void ImportLegacyUserSettings(IServiceProvider services, ILogger? logger)
-    {
-        try
-        {
-            // SEC-02：跨用户来源只做**元数据探测**并在导入器里保持"待确认"，绝不合并 ——
-            // 其他本地用户可以在管理员首次运行前放置 games.json，写入机器级配置即等于把该用户的
-            // 进程名 / 优先级交给 SYSTEM Worker 与 IFEO 写入。需要导入其他用户的配置时，
-            // 走游戏列表页的"导入配置"（用户选文件 + 差异预览 + 逐条确认）。
-            var result = services.GetRequiredService<LegacyUserSettingsImporter>()
-                .Import(
-                    services.GetRequiredService<LegacyUserSettingsLocator>()
-                        .FindCandidates(
-                            installDirectory: AppContext.BaseDirectory,
-                            includeOtherUserProfiles: true),
-                    allowOtherUserProfiles: false);
-
-            if (result.Performed)
-            {
-                logger?.LogInformation(
-                    "旧版用户配置导入完成：游戏 {Games} 项，反作弊 {AntiCheat} 项，原文件备份 {Backups} 份",
-                    result.GamesImported, result.AntiCheatImported, result.Backups.Count);
-            }
-            else
-            {
-                logger?.LogInformation("旧版用户配置导入跳过：{Reason}", result.Reason);
-            }
-
-            foreach (var origin in result.Origins)
-            {
-                logger?.LogInformation(
-                    "旧配置条目来源：{Kind} {Process} ← {Owner}（{Source}）",
-                    origin.Kind, origin.Process, origin.Owner,
-                    LegacySettingsImportPolicy.Describe(origin.Source));
-            }
-
-            foreach (var rejected in result.RejectedProcesses)
-            {
-                logger?.LogWarning("旧配置中的关键系统进程条目已拒绝：{Process}", rejected);
-            }
-
-            foreach (var pending in result.PendingOtherUserProfiles)
-            {
-                logger?.LogWarning(
-                    "其他用户的旧配置未导入（跨用户来源需显式确认，内容未读取）：{Owner} —— {Path}",
-                    pending.Owner, pending.FilePath);
-            }
-
-            foreach (var note in result.Notes)
-            {
-                logger?.LogWarning("旧配置导入备注：{Note}", note);
-            }
-
-            foreach (var backup in result.Backups)
-            {
-                logger?.LogInformation("旧配置文件已备份保留：{Backup}", backup);
-            }
-        }
-        catch (Exception ex)
-        {
-            logger?.LogError(ex, "旧版用户配置导入未执行（旧配置保持不变，不影响应用其余功能）");
-        }
-    }
-
-    private static void MigrateLegacyWmiSubscriptions(IServiceProvider services, ILogger? logger)
-    {
-        try
-        {
-            var migrator = services.GetRequiredService<WmiLegacySubscriptionMigrator>();
-            var worker = services.GetRequiredService<WorkerInstallation>();
-            var result = migrator.Migrate(worker);
-
-            foreach (var note in result.Notes)
-            {
-                logger?.LogWarning("旧订阅迁移备注：{Note}", note);
-            }
-
-            foreach (var item in result.Items)
-            {
-                logger?.LogInformation("旧订阅迁移[{Kind}]：{Outcome}{Detail}",
-                    item.Kind, item.Outcome, string.IsNullOrEmpty(item.Detail) ? string.Empty : $" —— {item.Detail}");
-            }
-
-            if (result.StraysRemoved > 0)
-            {
-                logger?.LogInformation("已精确清理散落旧订阅 {Count} 条", result.StraysRemoved);
-            }
-
-            if (!result.Succeeded)
-            {
-                logger?.LogError("旧 WMI 订阅迁移失败：{Error}", result.Error);
-            }
-        }
-        catch (Exception ex)
-        {
-            logger?.LogError(ex, "旧 WMI 订阅迁移未执行（旧订阅保持不变，不影响应用其余功能）");
-        }
-    }
-
-    /// <summary>
-    /// 按机器级最终配置核对已开启订阅（MIG-01 定案）：安装程序执行 migrate-wmi 时机器级配置可能
-    /// 尚不存在（查询或基于内置默认生成），导入旧配置后的列表与之不同；核对发现 WQL 或回调命令行
-    /// 与当前配置不一致时幂等重建，保证"订阅监控的进程"与"配置页展示的列表"一致。
-    /// 每次启动都执行：一致时只读跳过（无 WMI 写入），上次启动核对失败也会在本次重试收敛。
-    /// 未开启的订阅保持现状。经 RECON-01 的订阅核对协调器执行（与页面保存 / 批量添加 / 配置导入
-    /// 同一条路径）。配置存在但读不到 / 损坏时（CFG-01）协调器统一拒绝、零写入 —— 订阅保持原样，
-    /// 日志里给出结局与原因。
-    /// </summary>
-    private static void RefreshSubscriptionsFromCurrentSettings(IServiceProvider services, ILogger? logger)
-    {
-        try
-        {
-            var settings = services.GetRequiredService<IGameSettingsStore>().Load();
-            var reconciliation = services.GetRequiredService<SubscriptionReconciliationCoordinator>()
-                .ReconcileAfterSettingsChange(
-                    settings,
-                    SettingsChangeSections.Games | SettingsChangeSections.AntiCheat);
-
-            foreach (var item in reconciliation.Items)
-            {
-                LogSubscriptionRefresh(logger, $"{item.Subject}订阅", item.Result);
-            }
-
-            if (reconciliation.GateError is not null)
-            {
-                logger?.LogError("订阅与当前配置核对未执行：{Error}", reconciliation.GateError);
-            }
-        }
-        catch (Exception ex)
-        {
-            logger?.LogError(ex, "按当前配置核对订阅未执行（订阅保持原样，可在自动优化页手动重开）");
-        }
-    }
-
-    /// <summary>核对结局留痕（WMI-02）：零写入 / 修复 / 重建 / 按空列表禁用 / 失败都要能区分。</summary>
-    private static void LogSubscriptionRefresh(ILogger? logger, string subject, WmiSubscriptionRefreshResult result)
-    {
-        var outcome = result.Outcome switch
-        {
-            WmiSubscriptionRefreshOutcome.Unchanged => "完成（未修改）",
-            WmiSubscriptionRefreshOutcome.Repaired => "完成（已修复不完整订阅）",
-            WmiSubscriptionRefreshOutcome.Rebuilt => "完成（已按当前配置重建）",
-            WmiSubscriptionRefreshOutcome.ForeignReported => "完成（Foreign 订阅按“只报告”策略未重建）",
-            WmiSubscriptionRefreshOutcome.Disabled => "完成（列表为空，已禁用）",
-            _ => "失败",
-        };
-        var detail = result.Succeeded ? result.Message : result.Error;
-        logger?.LogInformation("{Subject}与当前配置核对：{Outcome}{Detail}",
-            subject, outcome, string.IsNullOrEmpty(detail) ? string.Empty : $" —— {detail}");
-        // FEAT-14：补齐 / 重建属于系统写入，可能顺带触发首次基线快照（或其失败），随核对结局留痕。
-        if (result.Baseline is { } baseline && (baseline.Created || baseline.Failed))
-        {
-            logger?.LogInformation("{Subject}核对触发自动基线快照：{Note}", subject, ViewModelText.BaselineNote(baseline));
-        }
-    }
 
     private IServiceProvider BuildServices()
     {
@@ -383,6 +236,17 @@ public partial class App : Application
         services.AddSingleton<ILegacyWmiSubscriptionRemover>(sp => sp.GetRequiredService<LegacyWmiSubscriptionFinder>());
         services.AddSingleton<WmiLegacySubscriptionMigrator>();
         services.AddSingleton<LegacyUserSettingsLocator>();
+        // MAINT-11：启动维护编排（导入 / 迁移 / 核对的折算与日志单源）；候选探测在组合根接线
+        // （SEC-02 生产口径：当前用户 + 安装目录 + 其他用户仅元数据），导入器内保持信任边界。
+        services.AddSingleton(sp => new StartupMaintenanceService(
+            sp.GetRequiredService<LegacyUserSettingsImporter>(),
+            sp.GetRequiredService<WmiLegacySubscriptionMigrator>(),
+            sp.GetRequiredService<WorkerInstallation>(),
+            settingsStore,
+            sp.GetRequiredService<SubscriptionReconciliationCoordinator>(),
+            () => sp.GetRequiredService<LegacyUserSettingsLocator>().FindCandidates(
+                installDirectory: AppContext.BaseDirectory,
+                includeOtherUserProfiles: true)));
         // P4：订阅回调指向安装布局内的 Worker（NSIS 安装到 <App 目录>\Worker）；
         // 迁移在首次启动时后台执行。卸载清理不在 App 注册（由安装程序调用 Worker uninstall 命令）。
         services.AddSingleton(WorkerInstallation.FromAppBase());

@@ -703,6 +703,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Startup maintenance orchestration extracted to a testable service
+  (engineering review MAINT-11)**: the ~130 lines of import/migrate/reconcile
+  folding that lived as private static methods on the `Application` class moved
+  to an App-layer `StartupMaintenanceService` (constructor-injected use cases +
+  a candidate-probe delegate seam); the composition root keeps only wiring, the
+  MIG-01 ordering and the pre-window synchronous import (decision kept and
+  honestly reworded: the import can wait up to the SET-03 bounded 5 s lock
+  window, now visible as an elapsed-time log line). The reconciliation outcome
+  wording is single-sourced from the coordinator's `FailureNotes()` /
+  `ChangedNotes()` (failures moved to Error level with the same wording as the
+  page paths; the per-subject "unchanged" lines and the startup prefix remain
+  registered deliberate differences). App +7 folding-matrix tests.
 - **Risk-register housekeeping (docs maintenance)**: open-risks entry 6
   (silent uninstall keeps user data) moved to the accepted table — closed by
   VM-03's explicit `/SD IDNO` semantics, with its "document it" disposition
