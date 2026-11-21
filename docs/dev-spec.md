@@ -21,15 +21,15 @@
 
 ## 当前测试基线
 
-维护规则：本表是**唯一**维护"当前确定性门禁计数"的地方。每次门禁运行后随代码变更更新（注明日期）；`AGENTS.md`、README、CONTRIBUTING 等文档不再书写具体计数，任务档案中的计数是闭环当时的快照，不回写。当前基线更新于 2026-11-20（FEAT-26 收口门禁运行（coverage.ps1 含四组套件），Release 构建 0 警告 0 错误、`dotnet test` 全绿——全库 1620 通过 + 11 skipped；本轮累计净增 134 例：App 反馈外发门（PRIV-01）3 例 + `OutboundNotice` 文案钉住 1 例 + 状态页独占执行器接线（LIFECYCLE-02）3 例 + profiles.json 唯一临时文件判别用例（SET-04）2 例 + 共享文件 I/O 重试管道直接用例（MAINT-07）13 例 + 订阅描述符扩展点冒烟（2026-11-20/MAINT-06）8 例 + 结果信封约定示范（MAINT-10）7 例 + 页面加载口径契约（UI-04）2 例 + 基线消费入口（FEAT-20）10 例（Core 4 + App 6）+ Foreign 只报告策略（FEAT-21）12 例（Core 8 + App 4）+ 优化效果摘要卡（FEAT-22）9 例（Core 5 + App 4）+ Battle.net / GOG 厂商标记扫描源（FEAT-23）17 例（Windows：标记矩阵 13 + 折算 4）+ 健康提醒卡（FEAT-24）14 例（Core 8 + App 6）+ 优化事件新会话通知（FEAT-25）18 例（Core 12 + App 6）+ 日志页过滤（FEAT-26）15 例（Core 11 + App 4）；MAINT-08 为纯编解码拆分、MAINT-09 为超长方法等价抽取、UI-03 为呈现样板收敛（AppPageBase / AppDialogBase），计数零变化。逐轮净增明细不再内联于本段——每项任务的计数、构建门禁与"行为不变"证据统一追加在 [测试基线历史](development/test-baseline-history.md)，任务级测试内容见各轮 [任务档案](development/review-tasks/README.md)）。交互式 UI 冒烟不计入本表，见 [测试与 VM 验收](testing-and-vm-acceptance.md)）。
+维护规则：本表是**唯一**维护"当前确定性门禁计数"的地方。每次门禁运行后随代码变更更新（注明日期）；`AGENTS.md`、README、CONTRIBUTING 等文档不再书写具体计数，任务档案中的计数是闭环当时的快照，不回写。当前基线更新于 2026-11-22（2026-11-22 轮收口门禁运行：`pwsh scripts/coverage.ps1`（四组套件 Release 构建 0 警告 0 错误 + 全部测试 + ratchet）全绿——全库 **1661 通过 + 11 skipped**；本轮 15 项任务累计净增 41 例，逐任务计数见各任务档案（闭环当时快照）与本轮[测试基线历史](development/test-baseline-history.md)记录。交互式 UI 冒烟不计入本表，见 [测试与 VM 验收](testing-and-vm-acceptance.md)。
 
 | 测试项目 | 用例数 | 说明 |
 | --- | --- | --- |
-| `GameOptimizer.Core.Tests` | 856 | 纯 .NET 确定性单元测试，任何机器可运行；逐任务的用例构成见各轮任务档案。 |
-| `GameOptimizer.App.Tests` | 299 | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统；逐任务用例见各轮任务档案。 |
-| `GameOptimizer.Windows.Tests` | 360 | 适配器解析、受控文件系统与进程间原语测试；另有 `GAMEOPTIMIZER_ITEST=1` 门控的真实系统集成检查 11 例，未设置时报告为 skipped、不计入本基线。 |
-| `GameOptimizer.Worker.Tests` | 105 | Worker 命令路由与退出码矩阵：假用例注入真实 `CommandRouter`，不触碰系统状态。 |
-| **合计** | **1620** | 856 + 299 + 360 + 105；交互式 UI 冒烟不计入本表，见[测试与 VM 验收](testing-and-vm-acceptance.md)。 |
+| `GameOptimizer.Core.Tests` | 870 | 纯 .NET 确定性单元测试，任何机器可运行；逐任务的用例构成见各轮任务档案。 |
+| `GameOptimizer.App.Tests` | 318 | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统；逐任务用例见各轮任务档案。 |
+| `GameOptimizer.Windows.Tests` | 366 | 适配器解析、受控文件系统与进程间原语测试；另有 `GAMEOPTIMIZER_ITEST=1` 门控的真实系统集成检查 11 例，未设置时报告为 skipped、不计入本基线。 |
+| `GameOptimizer.Worker.Tests` | 107 | Worker 命令路由与退出码矩阵：假用例注入真实 `CommandRouter`，不触碰系统状态。 |
+| **合计** | **1661** | 870 + 318 + 366 + 107；交互式 UI 冒烟不计入本表，见[测试与 VM 验收](testing-and-vm-acceptance.md)。 |
 
 > 逐任务的用例构成、构建门禁与“行为不变”证据统一记录在[测试基线历史](development/test-baseline-history.md)与各轮[任务档案](development/review-tasks/README.md)；本表只维护当前门禁计数，避免与任务档案重复维护。
 
