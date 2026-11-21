@@ -69,6 +69,16 @@ internal static class ViewModelText
         return text;
     }
 
+    /// <summary>
+    /// CFG-01 / CFG-02：配置门禁拒绝系统写入时的页面提示。与状态页来源行的
+    /// "配置不可读，自动优化已暂停"同口径；结局与回退原因如实展示，不猜原因。
+    /// </summary>
+    public static string ConfigGatePaused(SettingsLoadOutcome outcome, string? fallbackReason)
+    {
+        var detail = string.IsNullOrWhiteSpace(fallbackReason) ? outcome.Describe() : fallbackReason;
+        return $"配置不可读，自动优化已暂停：{detail}";
+    }
+
     /// <summary>批量条目失败摘要："目标：消息"以"；"连接；无失败条目时为空字符串。</summary>
     public static string FailureDetails(IReadOnlyList<OperationItemResult> items) =>
         string.Join("；", items.Where(i => i.Status.IsFailure()).Select(i => $"{i.Target}：{i.Message}"));
