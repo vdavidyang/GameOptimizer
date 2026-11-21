@@ -2,6 +2,8 @@
 
 本文说明 GameOptimizer 拥有的 Windows 系统状态、Worker 的调用方式，以及卸载时会恢复或删除哪些内容。修改这些行为前，也要执行[测试与 VM 验收](testing-and-vm-acceptance.md)中的隔离虚拟机清单。
 
+> 最后核对：2026-11-21（文档审计：稳定标识符表与 Worker 命令契约对照代码核对）。
+
 ## 权限与进程模型
 
 - 安装器要求管理员权限，以便安装到 64 位程序目录（NSIS 的 `$PROGRAMFILES64`，即 `C:\Program Files\GameOptimizer`）、写入机器级注册表、设置 ProgramData ACL 并注册 WMI 订阅。
@@ -48,7 +50,12 @@ Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造�
   由调用方改走禁用：核对路径在列表为空且现网仍有对象时精确移除订阅并报告"已禁用"，本来就没有订阅时零写入；
   删除最后一个游戏后的保存、导入与下次启动核对都走这条路径，界面同时给出提示。
 - **订阅目标先过准入策略（SEC-05）**：四条订阅只按可写入目标生成 WQL——受保护系统进程（`lsass` / `csrss` 等 12 个）与路径形态的进程名被过滤；列表非空但全部被拒时按空列表同一规则返回 `DisableRequired`、零写入，失败文本列出被拒取值。启动核对、配置导入后的核对、配置档切换与健康中心的目标计数 / 期望查询共用同一份过滤结果，因此被过滤条目不会被当成订阅漂移。
-- **写入是两层锁、单方向的（LIFECYCLE-01 定案）**：进程内 `SemaphoreSlim` 保护 `System.Management` 对象与替换事务——管理器全部公开方法经这一进程内门闩串行（CONC-01：原始 WMI 操作收敛在内部 `WmiSubscriptionOperations` 接缝），门闩等待自身有上限（60 秒 = 跨进程锁等待 + 一次 WMI 操作超时，RES-01），超时的调用方得到结构化失败、操作体不会执行；跨进程命名互斥量 `Global\GameOptimizer.SystemState` 只包住 `Create` / `Remove`。App、Worker（Session 0 回调与安装器调用的 `migrate-wmi` / `uninstall`）共用同一锁名，因此两个进程不会把对方"已删旧、未建新"的中间状态当成现网快照。拿不到锁（30 秒超时 / 打不开）即返回带原因的失败且**一次也不写系统**；只读的 `Inspect` 不取全局锁——写者持锁期间状态页仍可读取现网。旧订阅散落清理（`LegacyWmiSubscriptionFinder.Remove`）绕过管理器，也取同一把锁。锁顺序只有一个方向（进程内门闩 → 全局锁），没有反向持有的路径。详见 [LIFECYCLE-01 任务档案](development/review-tasks/2026-10-24/LIFECYCLE-01.md)。
+- **写入是两层锁、单方向的（LIFECYCLE-01 定案）**；详见 [LIFECYCLE-01 任务档案](development/review-tasks/2026-10-24/LIFECYCLE-01.md)。
+  - 进程内 `SemaphoreSlim` 保护 `System.Management` 对象与替换事务——管理器全部公开方法经这一进程内门闩串行（CONC-01：原始 WMI 操作收敛在内部 `WmiSubscriptionOperations` 接缝），门闩等待自身有上限（60 秒 = 跨进程锁等待 + 一次 WMI 操作超时，RES-01），超时的调用方得到结构化失败、操作体不会执行。
+  - 跨进程命名互斥量 `Global\GameOptimizer.SystemState` 只包住 `Create` / `Remove`。App、Worker（Session 0 回调与安装器调用的 `migrate-wmi` / `uninstall`）共用同一锁名，因此两个进程不会把对方"已删旧、未建新"的中间状态当成现网快照。
+  - 拿不到锁（30 秒超时 / 打不开）即返回带原因的失败且**一次也不写系统**；只读的 `Inspect` 不取全局锁——写者持锁期间状态页仍可读取现网。
+  - 旧订阅散落清理（`LegacyWmiSubscriptionFinder.Remove`）绕过管理器，也取同一把锁。
+  - 锁顺序只有一个方向（进程内门闩 → 全局锁），没有反向持有的路径。
 - App 侧另有单实例互斥量 `Global\GameOptimizer.App`（第二个实例提示后退出）与"启动维护在途时延迟关窗"；两者都不覆盖被强行结束的进程，那种情况下由上面的快照恢复与下次启动的核对收敛。
 - 旧版迁移按 Consumer 命令中引用的 `SetAntiCheatOptimizer.ps1` 识别旧订阅。该文件名和当前稳定标识属于升级兼容契约，未经迁移不得改名。
 - **游戏退出还原订阅与创建事件订阅相互独立（FEAT-08）**：开关默认关、不存在即关闭，开启与关闭只核对 / 创建 / 移除本订阅自己的三要素，不改变其余订阅；空目标列表同样按 `DisableRequired` 处理（零写入）；启动核对与配置导入后的核对按同一规则收敛。WQL 目标只含**参与退出还原**的游戏（FEAT-19：条目 `ExitRestoreParticipation` 为 `Exclude` 的不进 WQL）；全部游戏被排除时返回独立的"订阅应禁用"文案（区别于准入过滤），绝不生成永不触发的 WQL。
@@ -59,15 +66,34 @@ Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造�
 
 - **反作弊进程**：`RuntimeOptimizationService` 读取反作弊配置，为正在运行的进程设置对应优先级，并按亲和性策略绑定核心——现行冻结规则（默认）使用按逻辑处理器总数构造的掩码绑定到最后一个逻辑处理器；混合架构感知策略（FEAT-15，见下条）绑定到拓扑报告的能效核掩码。未运行进程会跳过，逐进程错误会报告。现行规则下超过 64 个逻辑处理器时，该掩码不能跨处理器组指定末核，因此返回不支持且不改动进程。逻辑核心数经 WMI `root\cimv2` 的 `Win32_ComputerSystem` 读取，与订阅命名空间共用同一 30 秒操作超时并另有整体等待上限（RES-02）：WMI 服务挂起时按上限返回并回退进程可见核心数，回调不会无限期阻塞。
 - **游戏亲和性**：`GameAffinityService` 按亲和性策略处理每个已配置游戏——现行冻结规则（默认）读取当前亲和性掩码并清除 bit 0（掩码按主处理器组解释），其余位保持不变；混合架构感知策略（FEAT-15）把掩码限制到"当前掩码 ∩ 性能核掩码"的交集。进程若只允许该核心（现行规则）或与性能核无交集（混合策略），会被跳过，因为写入零掩码会导致无可用处理器。
-- **亲和性策略（FEAT-15，SYS-01 再评审定案；FEAT-19 逐条目覆盖）**：默认现行冻结规则（与历史行为逐字节一致，且默认策略下拓扑探针绝不被查询）。FEAT-19 后游戏条目可带 `AffinityPolicyOverride`（继承全局 / 现行规则 / 混合感知），游戏相关性用例按"条目覆盖 → 全局默认"逐条目解析——探针每次调用至多查询一次（首个混合请求触发），全部混合请求共用同一解析结局与回退说明；覆盖只选择既有策略，不新增掩码构造算法，也不绕过 >64 拒绝与单组限制。用户在状态页显式选用"混合架构感知"后（`HKLM\SOFTWARE\GameOptimizer\AffinityPolicy\Policy`，DWORD：0 = 现行规则、1 = 混合架构感知，缺省 / 读取失败 / 未知值一律按现行规则折算，随卸载整键删除），两个即时优化用例按拓扑探针逐核心报告的 `GROUP_AFFINITY` 选核：游戏限至"当前掩码 ∩ 性能核掩码"（严格子集，绝不授予原掩码之外的核心），反作弊限至能效核掩码（单组内的绝对掩码，与现行末核绑定同类写法）。掩码只取**第一个处理器组**（组 0）内的核心位；存在多个处理器组时整体回退现行规则——`Get/SetProcessAffinityMask` 按进程主组解释，Core 无法得知目标进程主组，只有单组机器上"拓扑组 0"与"进程主组"才必然一致。拓扑查询失败 / 核心记录缺失 / 非混合架构（EfficiencyClass 仅一档）/ P 或 E 掩码为零，同样回退并如实说明：回退原因随 `RuntimeOptimizationResult.PolicyNote` 结构化携带（App"立即优化"消息前置显示，Worker 回调在 `worker.log` 写一条 Warning），`AffinityPolicyResolver` 是唯一的折算位置（纯函数，五态判定）。>64 逻辑处理器的保守拒绝不受本策略影响：混合策略只在单组（≤64）机器上生效，回退后仍走现行规则的 >64 门。
+- **亲和性策略（FEAT-15，SYS-01 再评审定案；FEAT-19 逐条目覆盖）**：默认现行冻结规则（与历史行为逐字节一致，且默认策略下拓扑探针绝不被查询）。
+  - FEAT-19 后游戏条目可带 `AffinityPolicyOverride`（继承全局 / 现行规则 / 混合感知），游戏相关性用例按"条目覆盖 → 全局默认"逐条目解析——探针每次调用至多查询一次（首个混合请求触发），全部混合请求共用同一解析结局与回退说明；覆盖只选择既有策略，不新增掩码构造算法，也不绕过 >64 拒绝与单组限制。
+  - 用户在状态页显式选用"混合架构感知"后（`HKLM\SOFTWARE\GameOptimizer\AffinityPolicy\Policy`，DWORD：0 = 现行规则、1 = 混合架构感知，缺省 / 读取失败 / 未知值一律按现行规则折算，随卸载整键删除），两个即时优化用例按拓扑探针逐核心报告的 `GROUP_AFFINITY` 选核：游戏限至"当前掩码 ∩ 性能核掩码"（严格子集，绝不授予原掩码之外的核心），反作弊限至能效核掩码（单组内的绝对掩码，与现行末核绑定同类写法）。
+  - 掩码只取**第一个处理器组**（组 0）内的核心位；存在多个处理器组时整体回退现行规则——`Get/SetProcessAffinityMask` 按进程主组解释，Core 无法得知目标进程主组，只有单组机器上"拓扑组 0"与"进程主组"才必然一致。
+  - 拓扑查询失败 / 核心记录缺失 / 非混合架构（EfficiencyClass 仅一档）/ P 或 E 掩码为零，同样回退并如实说明：回退原因随 `RuntimeOptimizationResult.PolicyNote` 结构化携带（App"立即优化"消息前置显示，Worker 回调在 `worker.log` 写一条 Warning），`AffinityPolicyResolver` 是唯一的折算位置（纯函数，五态判定）。
+  - >64 逻辑处理器的保守拒绝不受本策略影响：混合策略只在单组（≤64）机器上生效，回退后仍走现行规则的 >64 门。
 - **游戏退出还原电源计划（FEAT-08）**：`GameExitPowerPlanService` 先逐游戏确认**参与退出还原的游戏**（FEAT-19：`ExitRestoreParticipation` 为 Exclude 的条目不参与判定，也不被查询——否则一个被排除但仍在运行的游戏会永久阻止还原）进程全部退出（进程枚举异常视为"无法确认"并零写入，不折算成已退出），再确认当前活动方案是本工具固定 GUID；只有两者都成立才写入：原方案记录可用且该方案仍存在时恢复游戏前方案，记录缺失 / 等于游戏方案 / 已被删除 / 切换失败时回退内置“平衡”（PWR-01 语义）；活动方案查询或方案枚举失败一律保持现状零写入（宁可留在游戏方案，不把用户切到未知方案）。还原成功不清理原方案记录（记录指向的正是游戏前的方案，下次激活会重新记录）。不做精确会话跟踪：崩溃 / 强杀漏触发的事件由下次进程创建回调或手动关闭收敛。事件记录写一条 `target` 为空串的回调整体行。
-- **游戏启动自动激活电源计划（FEAT-13）**：订阅 WQL 目标只含**参与启动激活**的游戏（FEAT-19：`LaunchActivationParticipation` 为 Exclude 的条目不进 WQL；全部被排除 = "订阅应禁用"的独立文案，绝不生成永不触发的查询）。`GameLaunchPowerPlanService` 判定顺序为"游戏方案存在（按固定 GUID）→ 读取当前活动方案 → 已是游戏方案则零写入跳过 → 记录原方案 → 激活"。方案不存在（未创建或已删除）记为跳过——方案的创建 / 删除仍由电源计划开关负责；活动方案读不到时零写入（无法记录"游戏前的方案"，退出还原将失去依据）；记录原方案失败降级为警告但继续激活（届时退出还原回退内置"平衡"）；只激活、不重建——改名与设置重应用是电源计划开关的职责，每次游戏启动只做最小写入。激活失败只记事件与日志，不重试、不阻塞游戏（下次启动事件重新收敛）。与退出还原的竞态按"全部退出才还原、任一启动即激活"收敛：活动方案已是游戏方案时本回调零写入，不会覆盖退出还原刚记录的原方案。事件记录同样写一条 `target` 为空串的回调整体行。
+- **游戏启动自动激活电源计划（FEAT-13）**：订阅 WQL 目标只含**参与启动激活**的游戏（FEAT-19：`LaunchActivationParticipation` 为 Exclude 的条目不进 WQL；全部被排除 = "订阅应禁用"的独立文案，绝不生成永不触发的查询）。
+  - `GameLaunchPowerPlanService` 判定顺序为"游戏方案存在（按固定 GUID）→ 读取当前活动方案 → 已是游戏方案则零写入跳过 → 记录原方案 → 激活"。
+  - 方案不存在（未创建或已删除）记为跳过——方案的创建 / 删除仍由电源计划开关负责；活动方案读不到时零写入（无法记录"游戏前的方案"，退出还原将失去依据）；记录原方案失败降级为警告但继续激活（届时退出还原回退内置“平衡”）。
+  - 只激活、不重建——改名与设置重应用是电源计划开关的职责，每次游戏启动只做最小写入。
+  - 激活失败只记事件与日志，不重试、不阻塞游戏（下次启动事件重新收敛）。
+  - 与退出还原的竞态按"全部退出才还原、任一启动即激活"收敛：活动方案已是游戏方案时本回调零写入，不会覆盖退出还原刚记录的原方案。
+  - 事件记录同样写一条 `target` 为空串的回调整体行。
 - **回调也做准入复核（SEC-05）**：两条优化回调在逐目标执行前再查一次 `ProcessTargetPolicy`：受保护系统进程记为失败且零写入（不设优先级、不改亲和性），手工编辑 `games.json` 也无法绕过运行时防线；清理本工具既有 IFEO 值的恢复路径不受该策略阻断。
-- **进程身份约束（FEAT-18）**：配置条目可选 `InstallRoot` 安装目录约束（schema 见[数据与迁移](data-and-migrations.md)）。约束存在时，两条即时优化回调在改动每个找到的进程之前，先经 `IProcessIdentityVerifier` 端口（Windows 适配器走 `QueryFullProcessImageName`）核对目标进程的映像路径：位于约束目录内（含子目录，目录边界对齐、大小写不敏感、正斜杠归一）才优化；映像路径读不到（进程恰好退出 / 访问被拒）或不匹配时**跳过该进程并留痕，绝不静默退化为按进程名优化**。逐条目校验与目录边界比对集中在 `ProcessIdentityPolicy`（纯字符串运算，校验与匹配共用同一归一化）；发行者 / 签名主体验证不在本阶段范围（评审计划将其列为第二阶段候选）。**IFEO 边界（如实呈现）**：Windows IFEO 按映像名生效，身份约束不能把 IFEO 键变成"路径专属"——约束只阻止不符合约束的**运行时**优化，同名进程仍会读取同一 IFEO 键；配置编辑对话框对此有明确说明文字。
+- **进程身份约束（FEAT-18）**：配置条目可选 `InstallRoot` 安装目录约束（schema 见[数据与迁移](data-and-migrations.md)）。
+  - 约束存在时，两条即时优化回调在改动每个找到的进程之前，先经 `IProcessIdentityVerifier` 端口（Windows 适配器走 `QueryFullProcessImageName`）核对目标进程的映像路径：位于约束目录内（含子目录，目录边界对齐、大小写不敏感、正斜杠归一）才优化；映像路径读不到（进程恰好退出 / 访问被拒）或不匹配时**跳过该进程并留痕，绝不静默退化为按进程名优化**。
+  - 逐条目校验与目录边界比对集中在 `ProcessIdentityPolicy`（纯字符串运算，校验与匹配共用同一归一化）；发行者 / 签名主体验证不在本阶段范围（评审计划将其列为第二阶段候选）。
+  - **IFEO 边界（如实呈现）**：Windows IFEO 按映像名生效，身份约束不能把 IFEO 键变成"路径专属"——约束只阻止不符合约束的**运行时**优化，同名进程仍会读取同一 IFEO 键；配置编辑对话框对此有明确说明文字。
 - **处理器组策略（SYS-01 定案 + FEAT-15 再评审）**：反作弊"绑定末核"的掩码由逻辑处理器总数构造，无法跨处理器组表达，超过 64 个逻辑处理器时保守拒绝且不改动进程；游戏亲和性默认只清除现有掩码的 bit 0——写回值始终是系统已授予掩码的严格子集，不按核心数构造掩码——在任何处理器数量下都允许。Win32 `Get/SetProcessAffinityMask` 的 64 位掩码在 Windows 10 与 Windows 11 上均按进程主组解释；读取失败（Win10 线程跨组、Win11 显式把线程钉在主组之外）会以逐进程异常如实报告，不会静默写错掩码。FEAT-15 的混合架构感知策略是唯一的可选选核路径（见"回调行为"专条）：掩码改由拓扑逐核心组掩码选核、只在单处理器组内、未知即回退，不放宽上述任何一条。
 - **枚举失败 ≠ 未找到（ERR-01 定案）**：进程名查询本身失败（访问受阻）时，两条回调命令都把该目标记为 `OperationStatus.EnumerationFailed`，文案是"进程枚举失败：\<原因\>"，并按失败呈现（`OperationStatus.IsFailure` 是这条呈现口径的唯一位置）。"跳过"因此只表示"确认无事可做"：进程确实未运行、仅绑定核心 0、已取消。影响面只在呈现层：`worker.log` 该条按 Warning 记录、汇总计入"失败"而非"跳过"；一键全开的"立即优化反作弊进程"步骤如实失败，不再宣称"当前无运行中的反作弊进程"。逐目标语义不变——一个目标枚举失败不影响其余目标，回调流程仍算完成（退出码 `0`）。
 - IFEO 优先级在进程启动时生效；修改 IFEO 不会追溯改变已经运行的进程。WMI 回调是另一个面向新进程创建事件的即时路径。
-- **回调结局另写一份结构化事件（FEAT-01 形态 B 定案）**：四条回调命令在写 `worker.log` 的同时，把结局追加进 `%ProgramData%\GameOptimizer\logs\optimize-events.jsonl`。两条优化回调按逐目标写，游戏退出还原与游戏启动激活各按回调整体写一条（`target` 为空串、PID 0）。字段只有 `timestamp` / `operation`（回调命令名）/ `target`（配置条目名）/ `processId` / `status`（`OperationStatus` 成员名），**不含用例返回的中文消息** —— 呈现文案由 App 侧从结构化字段映射，因此这份记录不构成对 Core 文案的程序化消费（COPY-01 判据不成立）。环境结构性拒绝没有逐目标条目，记一条目标为空串的"回调整体"事件，否则界面无法把"回调没跑"与"回调跑了但被环境拒绝"分开。事件文件只是日志的镜像：追加失败写一条 Warning 后继续，退出码折算不变（`Worker.Tests` 锁定）。格式、轮转与 ACL 见[数据与迁移](data-and-migrations.md)。界面把已读尾部按约 2 分钟空闲窗口归成"一次游戏启动"的近似会话卡片（FEAT-09，规则 v1）——纯读侧、不写任何东西、不回填历史、不推断"游戏结束"，页头标注"约"与规则版本。
+- **回调结局另写一份结构化事件（FEAT-01 形态 B 定案）**：四条回调命令在写 `worker.log` 的同时，把结局追加进 `%ProgramData%\GameOptimizer\logs\optimize-events.jsonl`；格式、轮转与 ACL 见[数据与迁移](data-and-migrations.md)。
+  - 两条优化回调按逐目标写，游戏退出还原与游戏启动激活各按回调整体写一条（`target` 为空串、PID 0）。
+  - 字段只有 `timestamp` / `operation`（回调命令名）/ `target`（配置条目名）/ `processId` / `status`（`OperationStatus` 成员名），**不含用例返回的中文消息** —— 呈现文案由 App 侧从结构化字段映射，因此这份记录不构成对 Core 文案的程序化消费（COPY-01 判据不成立）。
+  - 环境结构性拒绝没有逐目标条目，记一条目标为空串的“回调整体”事件，否则界面无法把“回调没跑”与“回调跑了但被环境拒绝”分开。
+  - 事件文件只是日志的镜像：追加失败写一条 Warning 后继续，退出码折算不变（`Worker.Tests` 锁定）。
+  - 界面把已读尾部按约 2 分钟空闲窗口归成“一次游戏启动”的近似会话卡片（FEAT-09，规则 v1）——纯读侧、不写任何东西、不回填历史、不推断“游戏结束”，页头标注“约”与规则版本。
 
 ## IFEO 优先级所有权
 
@@ -105,7 +131,10 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<
 - 创建是多步写入（复制 → 改名 → 应用设置 → 记录原活动方案 → 激活），**任一步失败都删除本次复制出的方案**；补偿删除失败时，失败文本给出可能残留的 GUID。`/duplicatescheme` 返回的 GUID 与固定 GUID 不一致同样按失败处理并补偿，避免产生无法识别的孤儿方案。已存在的本工具方案在激活失败时**不删除**——它在本操作前就存在。
 - 设置项是 **best-effort**：个别设置项在当前 Windows 版本不存在时逐项降级为警告，方案仍创建并激活；"方案可用"因此不再等价于"全部设置已写入"，警告随操作结果文本（`PowerPlanOperationResult.Warnings`）呈现。
 - **AC / DC 分段（PWR-04）**：12 项游戏电源设置由 Core 的 `GamePowerPlanSettings` 持有两列值。AC 列保持既有性能优先值；DC 列把 10 项降级为 Windows Balanced 方案的电池默认值（最小处理器状态 5、核心停放 25 / 0、性能提高阈值 90、闲置降级阈值 20、时间检查间隔 30 ms、允许节流 2、USB 选择性暂停 1、USB3 链接电源管理 2），最大处理器状态保持 `100 / 100`（防止模板把上限压到 99% 而压掉睿频），异类线程调度策略保持 `0 / 0` —— 混合架构语义尚未验证，本轮不做供电差异化。适配器**无条件写入两列**（每项分别检查错误码），拔插电后由 Windows 选择对应列；写入端不按当前供电状态分支，未知供电状态不会漏写任何一列。电池供电时状态页与自动优化页说明 DC 列生效及降级项数，诊断报告与 `selfcheck` 同步给出 AC / DC 矩阵摘要。
-- **硬件能力只读呈现（PWR-04）**：`WindowsSystemHardwareInspector` 通过 `GetSystemPowerStatus`（交流 / 电池 / 未知、电池标志与电量）、`GetLogicalProcessorInformationEx(RelationProcessorCore)`（物理核心与 EfficiencyClass）、`GetActiveProcessorCount` / `GetActiveProcessorGroupCount`（逻辑处理器与组）与 `GetProcessAffinityMask`（当前进程主组相关性）提供只读能力。255 与其他未定义值一律映射为未知，查询失败返回结构化失败，绝不猜成交流电或非混合架构；CCD 没有公开查询接口，模型与呈现均明示未知。该能力只进入状态页、诊断报告与 `selfcheck`，不参与末核绑定、清 bit 0 或任何亲和性计算（SYS-01 冻结行为不变）。本机（AMD Ryzen 7 5800H）实测：除两项核心停放设置的 DC 值（25 / 0）被本机固件以 Power API 错误码 13 拒绝（`powercfg /setdcvalueindex` 对核心停放也只接受 100）、按 best-effort 转为逐项警告（方案仍创建并激活）外，其余设置的 AC / DC 值经真实 Power API 写入并由 WMI 回读与矩阵一致。混合架构真机与电池实际放电证据待补（开放风险条目 42）。
+- **硬件能力只读呈现（PWR-04）**：`WindowsSystemHardwareInspector` 通过 `GetSystemPowerStatus`（交流 / 电池 / 未知、电池标志与电量）、`GetLogicalProcessorInformationEx(RelationProcessorCore)`（物理核心与 EfficiencyClass）、`GetActiveProcessorCount` / `GetActiveProcessorGroupCount`（逻辑处理器与组）与 `GetProcessAffinityMask`（当前进程主组相关性）提供只读能力。
+  - 255 与其他未定义值一律映射为未知，查询失败返回结构化失败，绝不猜成交流电或非混合架构；CCD 没有公开查询接口，模型与呈现均明示未知。
+  - 该能力只进入状态页、诊断报告与 `selfcheck`，不参与末核绑定、清 bit 0 或任何亲和性计算（SYS-01 冻结行为不变）。
+  - 本机（AMD Ryzen 7 5800H）实测：除两项核心停放设置的 DC 值（25 / 0）被本机固件以 Power API 错误码 13 拒绝（`powercfg /setdcvalueindex` 对核心停放也只接受 100）、按 best-effort 转为逐项警告（方案仍创建并激活）外，其余设置的 AC / DC 值经真实 Power API 写入并由 WMI 回读与矩阵一致。混合架构真机与电池实际放电证据待补（开放风险条目 42）。
 - 激活本工具方案前，`PowerPlanStateStore` 保存原活动方案 GUID。读取或写入失败都会以警告报告（不再静默），删除时据此回退内置"平衡"。若删除时无法读取当前活动方案，操作会取消，避免在不知道还原目标时删除当前方案。
 - 若原方案记录缺失、已不存在或切换失败，移除流程会回退到内置“平衡”方案；恢复 / 切换成功后才删除本工具方案。
 - 设置应用与激活经 **Power API**（`PowerWriteACValueIndex` / `PowerWriteDCValueIndex` / `PowerSetActiveScheme`，powrprof.dll）进程内完成（PWR-02）：应用一次优化设置不再启动 24 个 `powercfg` 子进程（启用一次方案合计约 4 个）。枚举 / 复制 / 改名 / 删除仍走 `powercfg` 子进程，每条命令检查退出码并把 stderr 并入失败详情；子进程超过 30 秒未退出时终止整个进程树并返回明确错误，不留残留进程；输出按**系统** OEM 代码页（`GetOEMCP`，与用户文化无关）解码，SYSTEM 上下文与中文方案名不受用户语言影响。PowerWrite* 的改动在方案**重新激活**时生效——两条启用路径都在设置写入之后调用激活，刷新时序不变。
@@ -181,7 +210,9 @@ App 启动时，程序在窗口显示前导入旧用户设置（仅当机器级�
 
 - **运行中的程序先关闭**：安装、升级、卸载都会先检测 `GameOptimizer.App.exe` / `GameOptimizer.Worker.exe`（`tasklist` 按映像名过滤 + `findstr` 精确匹配，判定与显示语言无关）。交互模式弹"请关闭后重试"（`MB_RETRYCANCEL`，10 次上限）；静默模式请求 App 正常退出（`taskkill` 不带 `/F`，因此 App 自己的关闭保护仍然生效——正在进行的启动维护会先完成）并最多等待 30 秒。等不到即中止并返回退出码 `3`：不覆盖运行中的文件，也不强制结束用户程序。Worker 是无界面的短命回调进程，只等待、不关闭。
 - **清理失败不删 Worker**：`Worker.exe uninstall` 退出码非 0 时，安装器**保留全部程序文件（含 Worker）、卸载注册表项与快捷方式**，给出日志路径、常见原因与重跑说明后以退出码 `1` 中止。理由：删掉 Worker 会让残留订阅的回调永久断链，用户失去自动优化且没有修复入口（App 已不在）。清理步骤幂等，修好原因后重跑卸载即可；确认要放弃残留订阅的修复能力时才用 `Uninstall.exe /FORCE`（此时如实说明后果）。静默模式不弹窗，只留日志与退出码。
-- **注册表视图统一为 64 位**：`InstallDir` 与卸载项写在 `HKLM\SOFTWARE\GameOptimizer` / `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer` 的 64 位视图，与 App / Worker 写的 `PerfOptionsBackup` / `PowerPlan` / `UpdateCheck` / `AffinityPolicy` / `HealthReminder` / `SubscriptionPolicy` / `EventNotification` 同一处（`UpdateCheck` 仅存"启动时自动检查更新"开关，默认关；`AffinityPolicy` 仅存混合架构亲和性策略选择（FEAT-15），默认现行规则；`SubscriptionPolicy` 仅存 Foreign 订阅"只报告"开关（FEAT-21），默认关；`HealthReminder` 仅存状态页健康提醒卡的关闭标记与关闭时的主题清单（FEAT-24）；`EventNotification` 仅存优化事件"新会话通知"开关（FEAT-25），默认关（关 = 零监视）——五者都是本工具机器级偏好，不参与系统调度写入，随卸载的整键删除一并清理）。覆盖升级仍兼容旧版 32 位安装器：`.onInit` 先读 64 位视图、再读 `WOW6432Node`，安装成功后按精确名清理旧键（`DeleteRegValue` + `DeleteRegKey /ifempty`），卸载时两个视图各清一次，因此 32 / 64 位都不会留下空壳（开放风险 5 由此关闭）。
+- **注册表视图统一为 64 位**：`InstallDir` 与卸载项写在 `HKLM\SOFTWARE\GameOptimizer` / `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer` 的 64 位视图，与 App / Worker 写的 `PerfOptionsBackup` / `PowerPlan` / `UpdateCheck` / `AffinityPolicy` / `HealthReminder` / `SubscriptionPolicy` / `EventNotification` 同一处。
+  - 五者都是本工具机器级偏好，不参与系统调度写入，随卸载的整键删除一并清理：`UpdateCheck` 仅存"启动时自动检查更新"开关（默认关）；`AffinityPolicy` 仅存混合架构亲和性策略选择（FEAT-15），默认现行规则；`SubscriptionPolicy` 仅存 Foreign 订阅"只报告"开关（FEAT-21），默认关；`HealthReminder` 仅存状态页健康提醒卡的关闭标记与关闭时的主题清单（FEAT-24）；`EventNotification` 仅存优化事件"新会话通知"开关（FEAT-25），默认关（关 = 零监视）。
+  - 覆盖升级仍兼容旧版 32 位安装器：`.onInit` 先读 64 位视图、再读 `WOW6432Node`，安装成功后按精确名清理旧键（`DeleteRegValue` + `DeleteRegKey /ifempty`），卸载时两个视图各清一次，因此 32 / 64 位都不会留下空壳（开放风险 5 由此关闭）。
 - **不依赖 PowerShell**：安装器只用系统自带命令（`icacls` / `tasklist` / `findstr` / `taskkill`）与 Worker 的退出码，WMI 相关判断全部留在 Worker 侧。
 - **用户数据保留语义（VM-03 显式化）**：卸载末尾的"是否同时删除用户配置与日志"对话框交互模式默认「否」（`MB_DEFBUTTON2`，文案推荐保留以便重装沿用游戏列表），删除必须由用户显式选「是」；`/SD IDNO` 把**静默卸载（`/S`）**的取值显式固定为「否」——静默路径永远保留用户数据（`%ProgramData%\GameOptimizer` 的配置与日志），与交互默认一致，且不再依赖按钮顺序这一隐式事实。`/FORCE` 只作用于"清理失败仍要删除程序文件"（见上条），不改变用户数据对话框的取值。
 

@@ -29,6 +29,11 @@
 #      and task IDs are unique across rounds. The two historical cross-round
 #      collisions (MAINT-06, UI-03) are registered in review-tasks/README.md and
 #      explicitly allowed; any new collision fails.
+#   9. AGENTS.md size is compared against a review hint threshold (over it, a
+#      NON-fatal hint is printed): DOC-04's re-trigger criterion ② "significant
+#      re-growth" stays a human review call — the hint only surfaces it. The
+#      size baseline and threshold rationale are recorded in dev-spec's
+#      decision index row for that decision.
 #
 # Anchors follow GitHub's slug rules: heading text is lowercased, inline Markdown
 # is stripped, characters other than letters / digits / spaces / '-' / '_' are
@@ -276,7 +281,8 @@ foreach ($file in $files) {
 
 # --- pass 4: stale feature-count phrases in the live user-facing docs ---------
 $staleCountFiles = @('README.md', 'docs/使用指南.md', 'docs/troubleshooting.md')
-$staleCountPatterns = @('四个开关', '三张系统状态卡', '三张状态卡', '两条订阅 + 游戏电源计划')
+$staleCountPatterns = @('四个开关', '三张系统状态卡', '三张状态卡', '两条订阅 + 游戏电源计划',
+    '第四开关', '第五开关')
 $staleCounts = [System.Collections.Generic.List[string]]::new()
 foreach ($file in $staleCountFiles) {
     if ($files -notcontains $file) { continue }
@@ -359,6 +365,21 @@ foreach ($plan in $rootPlans) {
 }
 
 $failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count + $tableProblems.Count + $staleCounts.Count + $baselineMismatches.Count + $governance.Count) -gt 0
+
+# --- pass 7: AGENTS.md size hint (warning only, never fails the gate) ---------
+# DOC-04 (2026-11-08) kept the "AGENTS.md vs specialized docs" residual
+# duplication with re-trigger criterion ② "significant re-growth". The size
+# baseline and threshold live in dev-spec's decision index row; this probe
+# only surfaces the hint — whether the criterion has fired stays a human call.
+$agentsSizeHintLimit = 50000
+$agentsPath = Join-Path $repoRoot 'AGENTS.md'
+if (Test-Path -LiteralPath $agentsPath) {
+    $agentsSize = (Get-Item -LiteralPath $agentsPath).Length
+    if ($agentsSize -gt $agentsSizeHintLimit) {
+        Write-Host ''
+        Write-Host ("hint: AGENTS.md is {0} bytes, over the {1}-byte review hint — DOC-04 re-trigger criterion ② ('significant re-growth') is approaching; baseline recorded in docs/dev-spec.md decision index." -f $agentsSize, $agentsSizeHintLimit) -ForegroundColor Yellow
+    }
+}
 
 if ($brokenLinks.Count -gt 0) {
     Write-Host 'Broken relative links (fix the target or the link):' -ForegroundColor Red
