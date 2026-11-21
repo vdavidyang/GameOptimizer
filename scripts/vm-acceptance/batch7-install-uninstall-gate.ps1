@@ -100,6 +100,19 @@ Check '安装目录完整（App + Worker + Uninstall.exe）' ((Test-Path "$inst\
 Check '卸载注册表项在 64 位视图' ($null -ne (Get-Reg64 $uninstallKey))
 Check '32 位视图无本工具键' ($null -eq (Get-Reg32 'SOFTWARE\GameOptimizer'))
 
+Section '2.5 INS-02 复制失败注入（覆盖升级路径）：占位锁定 Worker exe → 安装器退出码 2 且卸载注册保持旧版'
+$uninstTsBefore = (Get-Item "$inst\Uninstall.exe").LastWriteTime
+$lock = [System.IO.File]::Open($worker, 'Open', 'Read', 'None')
+try {
+    $p15 = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+    Check '复制失败注入：安装器退出码 = 2（EXIT_COPY_FAILED）' ($p15.ExitCode -eq 2) "ExitCode=$($p15.ExitCode)"
+    Check '复制失败注入：旧版卸载注册表项未被破坏（64 位视图仍在）' ($null -ne (Get-Reg64 $uninstallKey))
+    Check '复制失败注入：安装中止于复制段（Uninstall.exe 未被重写）' ((Get-Item "$inst\Uninstall.exe").LastWriteTime -eq $uninstTsBefore)
+} finally {
+    $lock.Close()
+}
+Write-Output '注入结束：继续按批次流程执行（下一节先用正常安装恢复完整目录）'
+
 Section '3. 卸载门禁：注入清理失败（停 WMI）→ 保留 Worker 与安装文件'
 $inspBefore = (& $harness inspect 2>&1) -join "`n"
 Check '注入前两条订阅仍完整' ((Get-CompleteCount $inspBefore) -eq 2)

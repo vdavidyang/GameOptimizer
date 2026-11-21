@@ -21,6 +21,8 @@
 ;   3) 卸载清理失败时**保留安装文件与 Worker** 并给出恢复指引：删掉 Worker 会让残留的 WMI 订阅
 ;      指向不存在的回调目标（永久断链、自动优化失效且没有修复入口）。显式 "/FORCE" 才强制删除。
 ;   4) 卸载前由 Worker 复核四条订阅确已不存在（Core 用例的收尾校验），失败即走第 3 条。
+;   5) 安装段两处 File /r 复制失败即中止（退出码 2，INS-02）：复制期间旧 Worker 可被 WMI 回调
+;      拉起占住 exe，覆盖失败不检查就会以退出码 0 交付新旧混合的发布目录。
 
 Unicode true ; 以 UTF-8 处理含中文的脚本（避免 Bad text encoding）
 
@@ -38,6 +40,7 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 
 ; 安装器 / 卸载器退出码（唯一出口值，供无人值守安装与验收脚本判定）
 !define EXIT_CLEANUP_FAILED 1   ; 卸载清理未完成，已保留安装文件（未删除任何程序文件）
+!define EXIT_COPY_FAILED 2      ; 安装段文件复制失败（INS-02：混合版本目录不可接受，中止并如实报错）
 !define EXIT_INSTANCE_RUNNING 3 ; 检测到本工具的程序仍在运行，安装 / 升级 / 卸载未开始
 
 ; 项目根目录：优先使用命令行传入的 /DROOT（build-winui.ps1 / CI 提供绝对路径），
@@ -262,6 +265,23 @@ FunctionEnd
 !insertmacro WriteInstanceGuardFunctions "" ""
 !insertmacro WriteInstanceGuardFunctions "un." "un_"
 
+; ----------------------------- 文件复制错误检查（INS-02） -----------------------------
+; File /r 覆盖失败时 NSIS 只置错误标志并继续 —— 不检查就会以退出码 0 交付"App 新 + Worker 旧"
+; 的混合版本目录。复制期间 WMI 订阅仍指向旧 Worker（migrate-wmi 在复制完成后才执行，MIG-01
+; 契约），游戏 / 反作弊进程启动会把旧 Worker 拉起占住 exe，覆盖即失败 —— EnsureInstancesClosed
+; 收窄了窗口但不能消除，因此失败必须浮出：中止安装、如实说明目录可能已新旧混合，给出重试指引。
+; 就地覆盖（先删后复制 / 临时目录交换的评估见 INS-02 档案）保持回调路径全程有效。
+!macro AbortOnCopyFailure WHAT
+  ${If} ${Errors}
+    DetailPrint "安装失败：${WHAT}文件复制未完成，已中止安装（未写入卸载注册信息）。"
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONSTOP|MB_OK "${WHAT}文件复制失败，安装已中止。$\r$\n$\r$\n常见原因：升级期间 WMI 回调拉起了旧版 Worker、或杀毒软件实时扫描占用了目标文件。$\r$\n$\r$\n注意：覆盖可能已部分发生，$INSTDIR 中的文件可能是新旧混合状态；本次安装未完成，请勿直接使用。$\r$\n$\r$\n处理步骤：$\r$\n1. 关闭正在运行的 GameOptimizer，并暂时停用安全软件的实时扫描$\r$\n2. 重新运行本安装程序覆盖安装$\r$\n3. 仍反复失败时先卸载旧版本（清理失败会保留文件，可安全重试）再安装，或查看 docs\troubleshooting.md"
+    ${EndIf}
+    SetErrorLevel ${EXIT_COPY_FAILED}
+    Quit
+  ${EndIf}
+!macroend
+
 ; ----------------------------- 安装段 -----------------------------
 Section "Main" SEC01
   ; 注册表视图：与 .onInit 一致（InstallDir / 卸载项 / 状态键都在 64 位视图）
@@ -273,9 +293,11 @@ Section "Main" SEC01
   SetOutPath "$INSTDIR"
   ; GUI（WinUI 3）自包含发布产物（含 Windows App SDK Runtime，无需另装组件）
   File /r "${APP_PUBLISH}\*.*"
+  !insertmacro AbortOnCopyFailure "GUI（App）发布目录的"
   ; Worker 安装到独立子目录（P4 WMI 订阅以绝对路径引用 $INSTDIR\Worker\GameOptimizer.Worker.exe）
   SetOutPath "$INSTDIR\Worker"
   File /r "${WORKER_PUBLISH}\*.*"
+  !insertmacro AbortOnCopyFailure "Worker 发布目录的"
   SetOutPath "$INSTDIR"
 
   ; 写入卸载信息

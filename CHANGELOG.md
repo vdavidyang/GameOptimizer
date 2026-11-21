@@ -1145,6 +1145,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The installer no longer accepts silently failed file copies (engineering
+  review INS-02)**: both `File /r` copy steps (GUI publish directory, Worker
+  publish directory) ran without any error check — NSIS sets the error flag and
+  continues, so an upgrade whose copy failed (e.g. the old Worker got launched
+  by a WMI callback during the copy and locked its exe) was delivered as a
+  mixed old/new install directory with exit code 0. Both copy steps now check
+  the error flag and abort with exit code 2 (`EXIT_COPY_FAILED`) before any
+  uninstall registration is written, with an honest notice that the target
+  directory may already be mixed and retry guidance (interactive MessageBox /
+  silent DetailPrint). In-place copy stays deliberately (evaluation recorded):
+  the live WMI subscription points at the Worker's absolute path throughout the
+  upgrade, and NSIS has no atomic directory-swap primitive. Copy-failure
+  injection scenarios added to the batch1 (fresh install) and batch7 (upgrade)
+  VM acceptance scripts and the acceptance matrix, to be executed with VM-04;
+  makensis compiles clean.
 - **Removed the last two UI-thread system writes (engineering review
   UI-05)**: the single-game add/update/remove path ran the SET-03 settings
   write unit (bounded `games.json.lock` wait + pre-write backup + atomic
