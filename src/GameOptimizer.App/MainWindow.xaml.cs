@@ -202,7 +202,10 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        // Changed 事件在 UI 线程触发；仍经队列投递，避免在事件回调里关闭窗口。
+        // Changed 在释放最后一个在途计数的线程上同步触发：启动维护经 TrackedBackgroundWork
+        // 在线程池线程里释放 scope（与 _pendingClose 的字段文档同口径），ViewModel 操作则在
+        // UI 线程触发 —— 本回调不保证在 UI 线程上。统一经队列投递：关闭必须在 UI 线程执行，
+        // 同时避免在事件回调栈里直接 Close。
         DispatcherQueue.TryEnqueue(() =>
         {
             _logger.LogInformation("在途操作已全部完成，执行延迟的窗口关闭");

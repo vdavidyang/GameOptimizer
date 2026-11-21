@@ -1167,6 +1167,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stays untested by design (same policy as ACL-01 / WMI-02), with real-system
   convergence evidence still tracked by open-risk items 15 / 16 / 18 / 22.
 
+### Changed
+
+- **Corrected two comments that contradicted the implementation (engineering
+  review DOC-05, comment-only)**: `MainWindow.OnTrackerChanged` claimed the
+  busy-tracker `Changed` event fires on the UI thread, but startup maintenance
+  releases the last in-flight count on a thread-pool thread
+  (`TrackedBackgroundWork` disposes its scope inside `Task.Run`) — the callback
+  is not guaranteed to be on the UI thread, and the
+  `DispatcherQueue.TryEnqueue` it already uses is exactly the right marshal.
+  The `WmiSubscriptionManager.GateWaitTimeout` doc derived the value as if it
+  covered the gate holder's worst-case occupancy, while one `Inspect` /
+  `Create` issues several serial scope queries (each with the 30 s per-operation
+  cap), so the holder can legitimately hold the gate for 90 s or more — the
+  60 s wait cap is a bounded-wait choice whose timeout is a structured
+  by-design failure, not evidence of a hung holder (kickoff decision: comment
+  only, the value stays). A stale "(30 seconds)" bound in the same class doc
+  now references `GateWaitTimeout` instead of pinning seconds. Timeout values,
+  lock semantics and behavior are unchanged.
 ### Fixed
 
 - **WMI subscription restore verification now compares the filter's event
