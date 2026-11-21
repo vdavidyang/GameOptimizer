@@ -99,7 +99,10 @@ public sealed class ReliableFileAppenderCrossProcessTests : IDisposable
             var startInfo = new ProcessStartInfo
             {
                 FileName = helperPath,
-                Arguments = $"{_filePath} {linesPerChild} 200 {index} {maxBackups}",
+                // REL-02 远端 runner 取证：轮转链（40 次改名）在 Defender 扫描下可能拖过
+                // 默认 500 ms 等待上限（20 × 25 ms）—— 传入加宽预算（40 × 150 = 6 s），
+                // 产品默认值不变（有界等待由 Append_LockHeldByAnotherProcess 用例锁定）。
+                Arguments = $"{_filePath} {linesPerChild} 200 {index} {maxBackups} 40 150",
                 CreateNoWindow = true,
                 UseShellExecute = false,
                 RedirectStandardError = true,
