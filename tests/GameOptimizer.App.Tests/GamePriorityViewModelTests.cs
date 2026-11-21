@@ -1203,4 +1203,29 @@ public sealed class GamePriorityViewModelTests
         Assert.Equal("未选择任何发现的游戏", error);
         Assert.Equal(0, harness.SettingsStore.SaveCalls);
     }
+
+    /// <summary>
+    /// UI-05 判别用例：单条保存（SET-03 写单元：锁等待 + 备份 + 原子替换）经 Task.Run 在线程池
+    /// 执行，不阻塞调用线程（红线：All system operations go through Task.Run；注入式 ——
+    /// 经假件 OnSave 挂钩捕获执行线程与调用线程对比，不引入真实文件锁竞态）。
+    /// </summary>
+    [Fact]
+    public async Task SaveSingleGame_RunsOnWorkerThread_NotOnCallerThread()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        var callerThreadId = Environment.CurrentManagedThreadId;
+        int? saveThreadId = null;
+        harness.SettingsStore.OnSave = _ =>
+        {
+            saveThreadId = Environment.CurrentManagedThreadId;
+            return SettingsSaveResult.Ok;
+        };
+
+        var error = await vm.AddGameAsync(ThirdGame());
+
+        Assert.Null(error);
+        Assert.NotNull(saveThreadId);
+        Assert.NotEqual(callerThreadId, saveThreadId!.Value);
+    }
 }

@@ -231,9 +231,18 @@ public partial class AboutViewModel : ObservableObject
             return;
         }
 
+        // UI-05：HKLM 写入经 Task.Run 执行（红线：系统写入不在 UI 线程同步执行）。INPC partial
+        // 回调不能 await —— 采用计划定案的私有异步方法形态：写入在线程池执行，await 续体回到
+        // 调用上下文（开关由 UI 线程触发 → 失败回退复位仍在 UI 线程），回退与写入保持同一执行流。
+        _ = SaveStartupPreferenceAsync(value);
+    }
+
+    /// <summary>启动检查偏好的即选即存（fire-and-forget）：失败回退开关（抑制回写）与提示保持同一执行流。</summary>
+    private async Task SaveStartupPreferenceAsync(bool value)
+    {
         try
         {
-            _preferences.SaveCheckOnStartup(value);
+            await Task.Run(() => _preferences.SaveCheckOnStartup(value));
             PreferenceMessageText = string.Empty;
             _logger.LogInformation("启动时自动检查更新偏好已保存：{Enabled}", value);
         }

@@ -1145,6 +1145,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Removed the last two UI-thread system writes (engineering review
+  UI-05)**: the single-game add/update/remove path ran the SET-03 settings
+  write unit (bounded `games.json.lock` wait + pre-write backup + atomic
+  replace) synchronously inside the exclusive runner's lambda before its first
+  await, freezing the UI for seconds under cross-process contention, and the
+  About page persisted the start-up-update-check preference to HKLM on the UI
+  thread. Both now run through `Task.Run` like every other system operation in
+  the app; the preference write's failure rollback stays in the same async flow
+  and lands back on the UI thread. App-layer audit: no UI-thread system write
+  remains (read-only directory/serialization helpers exempted; the pre-window
+  legacy import in the composition root stays with MAINT-11's decision).
+  App +3 injection-style thread-identity discriminating tests; the two About
+  preference tests converted from immediate sync asserts to awaited converges
+  with assertions unchanged (deviation registered in the task archive).
 - **Fixed a process-crash race in the optimization-event notification watcher
   (engineering review LIFECYCLE-03)**: `EventNotificationWatcher.Stop` disposed
   the debounce timer while an in-flight file-change handler could still hold

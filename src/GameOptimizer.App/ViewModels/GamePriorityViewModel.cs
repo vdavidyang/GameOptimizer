@@ -258,7 +258,9 @@ public partial class GamePriorityViewModel : ObservableObject
     private Task<string?> SaveAsync(string operation, Func<SettingsSaveResult> save) =>
         _runner.RunAsync(operation, async () =>
         {
-            var result = save();
+            // UI-05：SET-03 写单元（games.json.lock 有界等待 + 备份 + 原子替换）经 Task.Run 执行，
+            // 与同页批量路径（AddBatchAsync）同一纪律 —— 不在 UI 线程同步执行系统写入。
+            var result = await Task.Run(save);
             if (!result.Succeeded)
             {
                 return result.Error ?? "保存失败";
