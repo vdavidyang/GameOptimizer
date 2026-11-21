@@ -517,146 +517,27 @@ public sealed class WindowsGameInstallationScanner : IGameInstallationScanner
             .Select(game => GetExeBaseName(game.Process))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var (rootKey, subKeyPath) in new[]
-                 {
-                     (Registry.LocalMachine, @"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
-                     (Registry.LocalMachine, @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
-                     (Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
-                 })
+        foreach (var entry in EnumerateUninstallEntries())
         {
-            foreach (var candidate in ProbeUninstallView(rootKey, subKeyPath, presetBaseNames))
+            foreach (var candidate in ProbeUninstallEntry(
+                entry.DisplayName, entry.InstallLocation, entry.DisplayIcon, presetBaseNames))
             {
                 yield return candidate;
             }
         }
     }
 
-    private static IEnumerable<GameInstallCandidate> ProbeUninstallView(
-        RegistryKey rootKey, string subKeyPath, IReadOnlySet<string> presetBaseNames)
-    {
-        RegistryKey? uninstallRoot;
-        try
-        {
-            uninstallRoot = rootKey.OpenSubKey(subKeyPath);
-        }
-        catch (Exception)
-        {
-            yield break;
-        }
-
-        if (uninstallRoot is null)
-        {
-            yield break;
-        }
-
-        using (uninstallRoot)
-        {
-            string[] entryNames;
-            try
-            {
-                entryNames = uninstallRoot.GetSubKeyNames();
-            }
-            catch (Exception)
-            {
-                yield break;
-            }
-
-            foreach (var entryName in entryNames)
-            {
-                string? displayName;
-                string? installLocation;
-                string? displayIcon;
-                try
-                {
-                    using var entry = uninstallRoot.OpenSubKey(entryName);
-                    if (entry is null)
-                    {
-                        continue;
-                    }
-
-                    displayName = entry.GetValue("DisplayName") as string;
-                    installLocation = entry.GetValue("InstallLocation") as string;
-                    displayIcon = entry.GetValue("DisplayIcon") as string;
-                }
-                catch (Exception)
-                {
-                    continue;
-                }
-
-                foreach (var candidate in ProbeUninstallEntry(displayName, installLocation, displayIcon, presetBaseNames))
-                {
-                    yield return candidate;
-                }
-            }
-        }
-    }
-
-    /// <summary>单个卸载项的候选折算（internal：临时目录 + 预设名单可直接测试）。</summary>
-    internal static IEnumerable<GameInstallCandidate> ProbeUninstallEntry(
-        string? displayName,
-        string? installLocation,
-        string? displayIcon,
-        IReadOnlySet<string> presetBaseNames)
-    {
-        if (Directory.Exists(installLocation))
-        {
-            foreach (var (directory, executable) in CollectGameExecutables(installLocation))
-            {
-                if (presetBaseNames.Contains(GetExeBaseName(Path.GetFileName(executable))))
-                {
-                    yield return new GameInstallCandidate(
-                        string.IsNullOrWhiteSpace(displayName)
-                            ? Path.GetFileName(installLocation.TrimEnd(Path.DirectorySeparatorChar))
-                            : displayName.Trim(),
-                        Path.GetFileName(executable), "卸载注册表", directory);
-                }
-            }
-
-            yield break;
-        }
-
-        var iconExecutable = ExtractDisplayIconExecutable(displayIcon);
-        if (iconExecutable is not null
-            && File.Exists(iconExecutable)
-            && presetBaseNames.Contains(GetExeBaseName(Path.GetFileName(iconExecutable))))
-        {
-            yield return new GameInstallCandidate(
-                string.IsNullOrWhiteSpace(displayName)
-                    ? Path.GetFileNameWithoutExtension(iconExecutable)
-                    : displayName.Trim(),
-                Path.GetFileName(iconExecutable), "卸载注册表", Path.GetDirectoryName(iconExecutable));
-        }
-    }
-
-    // ---- Battle.net / GOG：厂商标记卸载项（FEAT-23） ----
-
-    /// <summary>Blizzard 游戏卸载项的厂商名（Publisher）。</summary>
-    internal const string BattleNetPublisher = "Blizzard Entertainment";
-
-    /// <summary>GOG 游戏卸载项的厂商名（Publisher；Galaxy 与离线安装包同口径）。</summary>
-    internal const string GogPublisher = "GOG.com";
+    /// <summary>卸载注册表条目的呈现四值（共享枚举器的产出记录；MAINT-12 收敛两来源的克隆枚举）。</summary>
+    private sealed record UninstallEntryValues(
+        string? DisplayName, string? InstallLocation, string? DisplayIcon, string? Publisher);
 
     /// <summary>
-    /// Battle.net 来源（FEAT-23）：卸载注册表里 Publisher 为 Blizzard Entertainment 的游戏条目。
-    /// Battle.net Agent 的产品数据库（<c>product.db</c>）是 SQLite —— 解析它需要新的运行时依赖
-    /// （MAINT-01 红线），数据源定案走卸载注册表厂商标记；Agent 本体的卸载项不是游戏，按固定
-    /// 显示名排除。条目靠厂商名确认"是游戏"，不再过预设库名单门。
+    /// 三个卸载注册表视图（64 位视图 + WOW6432Node 两个 Uninstall 根）的统一条目枚举（MAINT-12）：
+    /// 预设名来源与厂商标记来源（FEAT-23）消费同一枚举、各自保留门禁谓词（预设名单门 /
+    /// Publisher 标记门），视图列表 / 值读取 / 失败隔离只在本文维护。视图不可读 / 单条读取
+    /// 失败只跳过（SCAN-01 与既有卸载来源同口径，不抛来源级异常）。
     /// </summary>
-    private static IEnumerable<GameInstallCandidate> ScanBattleNetGames() =>
-        EnumerateMarkedUninstallEntries()
-            .Where(entry => IsBattleNetEntry(entry.DisplayName, entry.Publisher))
-            .SelectMany(entry => ProbeMarkedEntry("Battle.net", entry.DisplayName, entry.InstallLocation, entry.DisplayIcon));
-
-    /// <summary>GOG 来源（FEAT-23）：卸载注册表里 Publisher 为 GOG.com 的条目（Inno Setup
-    /// <c>{guid}_is1</c> 形态，Galaxy 与离线安装包都会登记）；同样靠厂商名确认、不过预设库门。</summary>
-    private static IEnumerable<GameInstallCandidate> ScanGogGames() =>
-        EnumerateMarkedUninstallEntries()
-            .Where(entry => IsGogEntry(entry.Publisher))
-            .SelectMany(entry => ProbeMarkedEntry("GOG", entry.DisplayName, entry.InstallLocation, entry.DisplayIcon));
-
-    /// <summary>遍历三个卸载视图（与既有卸载来源同视图），逐条返回呈现四值；视图不可读 / 单条
-    /// 读取失败只跳过（SCAN-01 与既有卸载来源同口径，不抛来源级异常）。</summary>
-    private static IEnumerable<(string? DisplayName, string? InstallLocation, string? DisplayIcon, string? Publisher)> EnumerateMarkedUninstallEntries()
+    private static IEnumerable<UninstallEntryValues> EnumerateUninstallEntries()
     {
         foreach (var (rootKey, subKeyPath) in new[]
                  {
@@ -716,11 +597,74 @@ public sealed class WindowsGameInstallationScanner : IGameInstallationScanner
                         continue;
                     }
 
-                    yield return (displayName, installLocation, displayIcon, publisher);
+                    yield return new UninstallEntryValues(displayName, installLocation, displayIcon, publisher);
                 }
             }
         }
     }
+
+    /// <summary>单个卸载项的候选折算（internal：临时目录 + 预设名单可直接测试）。</summary>
+    internal static IEnumerable<GameInstallCandidate> ProbeUninstallEntry(
+        string? displayName,
+        string? installLocation,
+        string? displayIcon,
+        IReadOnlySet<string> presetBaseNames)
+    {
+        if (Directory.Exists(installLocation))
+        {
+            foreach (var (directory, executable) in CollectGameExecutables(installLocation))
+            {
+                if (presetBaseNames.Contains(GetExeBaseName(Path.GetFileName(executable))))
+                {
+                    yield return new GameInstallCandidate(
+                        string.IsNullOrWhiteSpace(displayName)
+                            ? Path.GetFileName(installLocation.TrimEnd(Path.DirectorySeparatorChar))
+                            : displayName.Trim(),
+                        Path.GetFileName(executable), "卸载注册表", directory);
+                }
+            }
+
+            yield break;
+        }
+
+        var iconExecutable = ExtractDisplayIconExecutable(displayIcon);
+        if (iconExecutable is not null
+            && File.Exists(iconExecutable)
+            && presetBaseNames.Contains(GetExeBaseName(Path.GetFileName(iconExecutable))))
+        {
+            yield return new GameInstallCandidate(
+                string.IsNullOrWhiteSpace(displayName)
+                    ? Path.GetFileNameWithoutExtension(iconExecutable)
+                    : displayName.Trim(),
+                Path.GetFileName(iconExecutable), "卸载注册表", Path.GetDirectoryName(iconExecutable));
+        }
+    }
+
+    // ---- Battle.net / GOG：厂商标记卸载项（FEAT-23） ----
+
+    /// <summary>Blizzard 游戏卸载项的厂商名（Publisher）。</summary>
+    internal const string BattleNetPublisher = "Blizzard Entertainment";
+
+    /// <summary>GOG 游戏卸载项的厂商名（Publisher；Galaxy 与离线安装包同口径）。</summary>
+    internal const string GogPublisher = "GOG.com";
+
+    /// <summary>
+    /// Battle.net 来源（FEAT-23）：卸载注册表里 Publisher 为 Blizzard Entertainment 的游戏条目。
+    /// Battle.net Agent 的产品数据库（<c>product.db</c>）是 SQLite —— 解析它需要新的运行时依赖
+    /// （MAINT-01 红线），数据源定案走卸载注册表厂商标记；Agent 本体的卸载项不是游戏，按固定
+    /// 显示名排除。条目靠厂商名确认"是游戏"，不再过预设库名单门。
+    /// </summary>
+    private static IEnumerable<GameInstallCandidate> ScanBattleNetGames() =>
+        EnumerateUninstallEntries()
+            .Where(entry => IsBattleNetEntry(entry.DisplayName, entry.Publisher))
+            .SelectMany(entry => ProbeMarkedEntry("Battle.net", entry.DisplayName, entry.InstallLocation, entry.DisplayIcon));
+
+    /// <summary>GOG 来源（FEAT-23）：卸载注册表里 Publisher 为 GOG.com 的条目（Inno Setup
+    /// <c>{guid}_is1</c> 形态，Galaxy 与离线安装包都会登记）；同样靠厂商名确认、不过预设库门。</summary>
+    private static IEnumerable<GameInstallCandidate> ScanGogGames() =>
+        EnumerateUninstallEntries()
+            .Where(entry => IsGogEntry(entry.Publisher))
+            .SelectMany(entry => ProbeMarkedEntry("GOG", entry.DisplayName, entry.InstallLocation, entry.DisplayIcon));
 
     /// <summary>Blizzard 条目判定（internal：标记矩阵可直接测试）：Publisher 为 Blizzard
     /// Entertainment 且不是 Battle.net Agent 本体（Agent 只管理游戏、不参与优化，按固定显示名排除）。</summary>
