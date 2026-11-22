@@ -144,7 +144,8 @@ Check '旧 core 目录已删除' (-not (Test-Path "$inst\core"))
 Check '旧入口 bat 已删除' (-not (Test-Path "$inst\启动优化工具.bat"))
 Check '旧 GuiHost.exe 已删除' (-not (Test-Path "$inst\GameOptimizer.GuiHost.exe"))
 Check '旧开始菜单快捷方式已删除' (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\GameOptimizer\鱼腥味的游戏优化工具箱(脚本版).lnk"))
-Check '旧桌面快捷方式已删除' (-not (Test-Path "$env:USERPROFILE\Desktop\鱼腥味的游戏优化工具箱.lnk"))
+$newLnk = $ws.CreateShortcut("$env:USERPROFILE\Desktop\鱼腥味的游戏优化工具箱.lnk")
+Check '旧桌面快捷方式已被新安装重建且指向新 App' ((Test-Path "$env:USERPROFILE\Desktop\鱼腥味的游戏优化工具箱.lnk") -and ($newLnk.TargetPath -eq "$inst\GameOptimizer.App.exe")) "目标=$($newLnk.TargetPath)"
 Check '$INSTDIR\games.json 保留（导入来源）' (Test-Path "$inst\games.json")
 Check '机器级 games.json 此时尚不存在（导入未发生）' (-not (Test-Path "$data\games.json"))
 
@@ -174,7 +175,7 @@ while ((Get-Date) -lt $deadline) {
         $reader = New-Object System.IO.StreamReader($fs)
         $newText = $reader.ReadToEnd(); $reader.Close(); $fs.Close()
     } catch { continue }
-    if ($newText -match '相关性订阅与当前配置核对：完成') { $ready = $true; break }
+    if ($newText -match '后台维护完成：启动维护') { $ready = $true; break }
 }
 Check 'App 启动并完成后台核对' $ready
 Write-Output "--- gui.log 本次启动片段 ---"
