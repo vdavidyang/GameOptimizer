@@ -1294,6 +1294,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   change.
 
 ### Fixed
+- **IFEO values are snapshotted and restored verbatim for REG_EXPAND_SZ
+  (engineering review IFEO-03, commissioned as a supplementary task)**: the
+  real registry handle read values with the single-argument `GetValue`, which
+  silently expands `REG_EXPAND_SZ` environment-variable references into
+  literal values — a Foreign takeover snapshot and the backup read-back lost
+  the unexpanded original, and restore wrote the expanded literal back,
+  breaking constraint 2's precise-restore contract. The single read seam now
+  uses the three-argument `GetValue(name, null,
+  RegistryValueOptions.DoNotExpandEnvironmentNames)` (the two-argument form
+  binds the enum as `defaultValue` — the trap is pinned in a seam comment).
+  A caller-semantics inventory settled the decision: the snapshot needs the
+  verbatim original, fact reads consume ints only, and presentation never
+  receives string values, so no caller needs the expanded form and the fix
+  stays in one seam. Ownership classification (IFEO-01) and snapshot fields
+  are unchanged. The discriminator is a new `GAMEOPTIMIZER_ITEST=1`-gated
+  real-registry integration test (preset foreign `REG_EXPAND_SZ` → takeover
+  → restore → kind and unexpanded original asserted verbatim), raising the
+  gated ITEST count from 11 to 12 (deterministic counts unchanged at
+  1661 passed).
+
 
 - **WMI subscription restore verification now compares the filter's event
   namespace and query language (engineering review WMI-05)**:

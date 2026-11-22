@@ -22,6 +22,10 @@ internal interface IIfeoRegistryRoot
 /// <summary>注册表键句柄抽象：即 IfeoPriorityStore 用到的 RegistryKey 值 / 子键读写成员子集。</summary>
 internal interface IRegistryKeyHandle : IDisposable
 {
+    /// <summary>
+    /// 读取值的原始内容：REG_EXPAND_SZ **不展开**环境变量（IFEO-03 —— 快照与逐字还原要求未展开原文；
+    /// 事实读取只消费 DWORD、呈现层不接收字符串，没有调用方需要展开形态）。
+    /// </summary>
     object? GetValue(string name);
 
     /// <summary>读取值类型；值不存在时抛出（调用方捕获后按 String 回退，与 RegistryKey 语义一致）。</summary>
@@ -60,7 +64,11 @@ internal sealed class IfeoRegistryAccess : IIfeoRegistryRoot
 
     private sealed class RegistryKeyHandle(RegistryKey key) : IRegistryKeyHandle
     {
-        public object? GetValue(string name) => key.GetValue(name);
+        // IFEO-03：REG_EXPAND_SZ 不展开 —— 单参默认 GetValue 会把 %...% 展开成字面值，
+        // 快照（含 Foreign 接管）与备份读回都会丢失未展开原文，还原写回展开字面量，
+        // 违背约束 2 的"逐字还原"。必须用三参重载显式传默认值 null —— 两参形式是
+        // GetValue(name, object defaultValue)，枚举会被当作默认值（缺失值返回枚举而非 null）。
+        public object? GetValue(string name) => key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
 
         public RegistryValueKind GetValueKind(string name) => key.GetValueKind(name);
 
