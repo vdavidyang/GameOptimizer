@@ -28,12 +28,22 @@
 #      has a row in docs/README.md, every closed plan has moved to docs/archive/,
 #      and task IDs are unique across rounds. The two historical cross-round
 #      collisions (MAINT-06, UI-03) are registered in review-tasks/README.md and
-#      explicitly allowed; any new collision fails.
+#      explicitly allowed; any new collision fails. A docs/README.md round row
+#      that still claims an in-progress round while the round plan's own status
+#      header says closed fails too, and an archived plan's index row must say
+#      已归档 (2026-11-22 audit: the close-out commit re-based the archive link
+#      but left the stale status cells behind).
 #   9. AGENTS.md size is compared against a review hint threshold (over it, a
 #      NON-fatal hint is printed): DOC-04's re-trigger criterion ② "significant
 #      re-growth" stays a human review call — the hint only surfaces it. The
 #      size baseline and threshold rationale are recorded in dev-spec's
 #      decision index row for that decision.
+#  10. live-document stamp freshness (NON-fatal hint): a document carrying a
+#      "最后核对 / 更新于" date stamp older than the file's last git commit gets
+#      a hint — content moved after the last verification (the 2026-11-22 audit
+#      found exactly this drift). Historical snapshots (docs/archive/,
+#      docs/development/review-tasks/, docs/vm-acceptance-*.md, CHANGELOG.md)
+#      are exempt: their counts and conclusions are deliberately frozen in time.
 #
 # Anchors follow GitHub's slug rules: heading text is lowercased, inline Markdown
 # is stripped, characters other than letters / digits / spaces / '-' / '_' are
@@ -53,7 +63,8 @@
 #   1  broken link / broken anchor / unbalanced fence / structure or table problem
 #      / stale count phrase in a live user-facing doc / dev-spec baseline prose
 #      total ≠ suite-table sum / missing INDEX row / unarchived closed plan /
-#      unregistered duplicate task ID / not a git working tree
+#      round row contradicting the plan's status header / unregistered duplicate
+#      task ID / not a git working tree
 
 [CmdletBinding()]
 param()
@@ -364,6 +375,40 @@ foreach ($plan in $rootPlans) {
     }
 }
 
+# Round-row vs plan-header reconciliation (2026-11-22): a docs/README.md row that
+# still claims an in-progress round while the round's plan header says closed is
+# exactly the mid-close-out drift the CONTRIBUTING close-out checklist exists to
+# prevent; an archived plan whose index row kept a "current plan" status cell is
+# the same drift on the plan table.
+$docsIndexPath = Join-Path $repoRoot 'docs/README.md'
+if (Test-Path -LiteralPath $docsIndexPath) {
+    $docsIndexLines = Get-Content -LiteralPath $docsIndexPath
+    foreach ($line in $docsIndexLines) {
+        if ($line -match 'development/review-tasks/(\d{4}-\d{2}-\d{2})/INDEX\.md') { $roundDate = $Matches[1] } else { continue }
+        if ($line -notmatch '进行中|执行中' -or $line -match '已收口') { continue }
+        $planPath = Join-Path $repoRoot "docs/archive/engineering-review-execution-plan-$roundDate.md"
+        if (-not (Test-Path -LiteralPath $planPath)) {
+            $planPath = Join-Path $repoRoot "docs/engineering-review-execution-plan-$roundDate.md"
+        }
+        if (-not (Test-Path -LiteralPath $planPath)) { continue }
+        $planHead = (Get-Content -LiteralPath $planPath -TotalCount 8) -join "`n"
+        if ($planHead -match '已收口|已归档') {
+            $governance.Add("docs/README.md -> 轮次 $roundDate 的索引行仍标记进行中，但其计划文档状态头为已收口/已归档；收口时请同步轮次行状态")
+        }
+    }
+
+    $archivePlanDir = Join-Path $repoRoot 'docs/archive'
+    if (Test-Path -LiteralPath $archivePlanDir) {
+        foreach ($plan in @(Get-ChildItem -LiteralPath $archivePlanDir -Filter 'engineering-review-execution-plan-*.md' -File)) {
+            $needle = "archive/$($plan.Name)"
+            $row = $docsIndexLines | Where-Object { $_.Contains($needle) } | Select-Object -First 1
+            if ($null -ne $row -and $row -notmatch '已归档') {
+                $governance.Add("docs/README.md -> 计划 $($plan.Name) 已在 archive/ 但索引行状态列不是「已归档」；请按文档维护约定更新状态列")
+            }
+        }
+    }
+}
+
 $failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count + $tableProblems.Count + $staleCounts.Count + $baselineMismatches.Count + $governance.Count) -gt 0
 
 # --- pass 7: AGENTS.md size hint (warning only, never fails the gate) ---------
@@ -378,6 +423,48 @@ if (Test-Path -LiteralPath $agentsPath) {
     if ($agentsSize -gt $agentsSizeHintLimit) {
         Write-Host ''
         Write-Host ("hint: AGENTS.md is {0} bytes, over the {1}-byte review hint — DOC-04 re-trigger criterion ② ('significant re-growth') is approaching; baseline recorded in docs/dev-spec.md decision index." -f $agentsSize, $agentsSizeHintLimit) -ForegroundColor Yellow
+    }
+}
+
+# --- pass 8: live-document stamp freshness (warning only, never fails) ---------
+# The "最后核对 / 更新于" stamps are the maintainer's "verified against the code
+# on this date" markers. A stamp older than the file's last commit means the
+# content moved after the last verification — the drift class the 2026-11-22
+# audit found (close-out commits updating content without refreshing stamps).
+# Historical snapshots (archive / review-tasks / VM acceptance records /
+# CHANGELOG) are exempt: their numbers are deliberately frozen in time.
+$stampHintFiles = @($files | Where-Object {
+    $_ -notmatch '^docs/archive/' -and
+    $_ -notmatch '^docs/development/review-tasks/' -and
+    $_ -notmatch '^docs/vm-acceptance-' -and
+    $_ -notmatch '^CHANGELOG\.md$'
+})
+$stampHints = [System.Collections.Generic.List[string]]::new()
+foreach ($file in $stampHintFiles) {
+    $fullPath = Join-Path $repoRoot $file
+    $stampDate = $null
+    $inFence = $false
+    foreach ($line in (Get-Content -LiteralPath $fullPath)) {
+        if ($line -match '^\s*(```|~~~)') { $inFence = -not $inFence; continue }
+        if ($inFence) { continue }
+        if ($null -eq $stampDate -and $line -match '(?:最后核对|更新于)[:：]?\s*(\d{4}-\d{2}-\d{2})') {
+            $stampDate = $Matches[1]
+        }
+    }
+    if ($null -eq $stampDate) { continue }
+    # -C $repoRoot: the script may be invoked from any working directory; git
+    # must resolve the relative tracked path against the repo root, not the CWD.
+    $lastCommit = git -C $repoRoot -c core.quotepath=off log -1 --format=%cs -- $file 2>$null
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace("$lastCommit")) { continue }
+    $lastCommit = ("$lastCommit".Trim() -split "`n")[0].Trim()
+    if ($stampDate -lt $lastCommit) {
+        $stampHints.Add($file)
+    }
+}
+if ($stampHints.Count -gt 0) {
+    Write-Host ''
+    foreach ($hintFile in $stampHints) {
+        Write-Host ("hint: {0} — 最后核对/更新于 stamp is older than the file's last commit; refresh the stamp or re-verify the content (non-fatal)." -f $hintFile) -ForegroundColor Yellow
     }
 }
 
