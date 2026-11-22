@@ -31,12 +31,22 @@ if (-not $inst -or -not (Test-Path "$inst\GameOptimizer.App.exe")) {
 Section '1. 重装 + selfcheck'
 $p = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
 Check '重装退出码 0' ($p.ExitCode -eq 0)
+# 重装后再定位安装目录：脚本可能在未安装状态下启动（顶部探测先于重装执行，会得到空值）。
+$inst = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\GameOptimizer' -ErrorAction SilentlyContinue).InstallDir
+if (-not $inst -or -not (Test-Path "$inst\GameOptimizer.App.exe")) {
+    foreach ($c in @("$env:ProgramFiles\GameOptimizer", "${env:ProgramFiles(x86)}\GameOptimizer")) {
+        if (Test-Path "$c\GameOptimizer.App.exe") { $inst = $c; break }
+    }
+}
+Write-Output "重装后安装目录：$inst"
 & "$inst\Worker\GameOptimizer.Worker.exe" selfcheck
 Start-Sleep -Milliseconds 800
 Write-Output "games.json 存在：$(Test-Path "$data\games.json")；logs 存在：$(Test-Path "$data\logs")"
 
-Section '2. 静默卸载 —— 120 秒全程观察（记录所有 Un* 进程与 #32770 窗口变化）'
-Start-Process "$inst\Uninstall.exe" -ArgumentList '/S' | Out-Null
+Section '2. 交互卸载 —— 120 秒全程观察（记录所有 Un* 进程与 #32770 窗口变化）'
+# 不能带 /S：静默卸载按 /SD IDNO 固化语义直接保留数据（GameOptimizer.nsi:453），
+# 「删除数据」路径只在交互模式出现对话框时可达 —— 本批次用观察器自动应答 IDYES（VM-03）。
+Start-Process "$inst\Uninstall.exe" | Out-Null
 $answered = 0
 $seen = @{}
 $deadline = (Get-Date).AddSeconds(120)

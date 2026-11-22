@@ -152,7 +152,8 @@ Write-Output $retryNew
 Check '重试后迁移成功' ($retryNew -match '旧 WMI 订阅迁移完成')
 Check '重试后旧脚本已删除（门禁放行）' (-not (Test-Path "$inst\SetAntiCheatOptimizer.ps1"))
 Check '重试后旧 bat 已删除' (-not (Test-Path "$inst\启动优化工具.bat"))
-Check '重试后旧桌面快捷方式已删除' (-not (Test-Path "$env:USERPROFILE\Desktop\鱼腥味的游戏优化工具箱.lnk"))
+$newLnk5 = $ws.CreateShortcut("$env:USERPROFILE\Desktop\鱼腥味的游戏优化工具箱.lnk")
+Check '重试后旧桌面快捷方式已被新安装重建且指向新 App' ((Test-Path "$env:USERPROFILE\Desktop\鱼腥味的游戏优化工具箱.lnk") -and ($newLnk5.TargetPath -eq "$inst\GameOptimizer.App.exe")) "目标=$($newLnk5.TargetPath)"
 $strayAfter = Get-CimInstance -Namespace root/subscription -ClassName CommandLineEventConsumer -Filter "Name='GOAcceptStrayConsumer'"
 Check '重试后散落旧订阅已被精确清理' ($null -eq $strayAfter)
 $nowConsumer = Get-CimInstance -Namespace root/subscription -ClassName CommandLineEventConsumer -Filter "Name='SGuardOptimizerConsumer'"

@@ -167,6 +167,15 @@ internal static class Program
                     var settings = load.Settings;
                     settings.Games.RemoveAll(g => g.Process.StartsWith("goacc-", StringComparison.OrdinalIgnoreCase));
                     settings.AntiCheat.RemoveAll(a => a.Process.StartsWith("goacc-", StringComparison.OrdinalIgnoreCase));
+                    if (settings.Games.Count == 0 && settings.AntiCheat.Count == 0)
+                    {
+                        // 清空守卫（2026-11-22 VM-04 执行轮）：测试进程名前缀与旧版迁移链的条目同名
+                        // （goacc-legacy-*），全部移除后会写出零条目文档——下游按 CFG-01 归类 Corrupt，
+                        // migrate-wmi 拒绝重建。宁可少清一轮测试条目，也不落盘"解析后无有效条目"。
+                        Console.WriteLine("remove-test-processes: Skipped — 移除后为零条目配置，不落盘空文档（goacc-* 与迁移链条目同名）");
+                        return 0;
+                    }
+
                     var save = settingsStore.Save(settings);
                     Console.WriteLine($"remove-test-processes: Save={save.Succeeded} {save.Error} games={settings.Games.Count} anticheat={settings.AntiCheat.Count}");
                     return save.Succeeded ? 0 : 1;

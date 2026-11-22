@@ -123,7 +123,7 @@ $extra = $nsiSids | Where-Object { $_ -notin $expectedBaselineSids }
 Check 'NSIS ACL 字面量与 DataDirectoryAclBaseline 基线一致（INS-03 常量比对）' (-not $missing -and -not $extra) "缺失：[$($missing -join ', ')] 多出：[$($extra -join ', ')]"
 Check '开始菜单快捷方式 GameOptimizer.lnk（当前用户）' (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\GameOptimizer\GameOptimizer.lnk")
 Check '开始菜单快捷方式 卸载 GameOptimizer.lnk（当前用户）' (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\GameOptimizer\卸载 GameOptimizer.lnk")
-Check '桌面快捷方式 GameOptimizer.lnk（当前用户）' (Test-Path "$env:USERPROFILE\Desktop\GameOptimizer.lnk")
+Check '桌面快捷方式 鱼腥味的游戏优化工具箱.lnk（当前用户）' (Test-Path "$env:USERPROFILE\Desktop\鱼腥味的游戏优化工具箱.lnk")
 Write-Output '（NSIS 默认 shell 上下文为当前用户 —— 快捷方式写入安装时管理员用户的开始菜单/桌面）'
 
 Section '3. ProgramData 数据目录与 ACL'
@@ -205,7 +205,7 @@ Check '卸载器退出码 0' ($p4.ExitCode -eq 0) "ExitCode=$($p4.ExitCode)"
 Start-Sleep -Seconds 2
 Check "安装目录已删除（$inst）" (-not (Test-Path $inst))
 Check '开始菜单 GameOptimizer 目录已删除' (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\GameOptimizer"))
-Check '桌面快捷方式已删除' (-not (Test-Path "$env:USERPROFILE\Desktop\GameOptimizer.lnk"))
+Check '桌面快捷方式已删除' (-not (Test-Path "$env:USERPROFILE\Desktop\鱼腥味的游戏优化工具箱.lnk"))
 Check '卸载注册表键已删除（64 位视图）' ($null -eq (Get-Reg64 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer'))
 Check 'HKLM(64)\Software\GameOptimizer 已删除（含 PerfOptionsBackup / PowerPlan）' ($null -eq (Get-Reg64 'SOFTWARE\GameOptimizer'))
 # INS-01 验收：卸载后 32 / 64 位两个视图都不留空壳（旧版 32 位安装器的残留键一并清理）
