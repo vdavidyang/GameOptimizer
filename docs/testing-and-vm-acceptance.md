@@ -12,11 +12,11 @@ GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常
 | App ViewModel 交互回归 | `tests/GameOptimizer.App.Tests` | 引用 WinUI App 工程但不实例化 XAML：内存假件驱动真实 Core 用例装配 ViewModel，确定性锁定状态回填、忙碌门控、订阅开关、一键全开/撤销、游戏编辑校验、优化事件面板的映射 / 排序 / 脱敏 / 只读边界、配置导出 / 导入的门控 / 结果文案 / 导入后订阅重建，以及自检诊断报告的渲染 / 脱敏只重画不重读 / 门控 / 零系统写（不触碰 WMI / 注册表 / powercfg）。csproj 设 `CopyLocalLockFileAssemblies=true`：`UseWinUI=true` 使测试工程保持 Library、包运行时资产默认不复制（testhost 启动即崩），显式开启后复制 |
 | Windows 适配器测试 | `tests/GameOptimizer.Windows.Tests` | 解析、受控文件系统与进程间原语（命名互斥量：跨进程锁 / 单实例，每例独立名字、不触 WMI / 注册表 / powercfg）测试默认运行 |
 | Worker 命令路由测试 | `tests/GameOptimizer.Worker.Tests` | 确定性运行：假 `IWorkerUseCases` 与假 `IOptimizationEventLog` 注入真实 `CommandRouter`，锁定命令 × 关键分支的退出码矩阵（含三个快照命令的参数形态与旗标）与固定命令约定，并锁定回调结局 → 事件字段的折算（不触碰 WMI / 注册表 / powercfg / 真实进程）；另含 `SelfCheckReportLogger` 的直接渲染用例（注入结构化诊断报告断言日志行，MAINT-04） |
-| Windows 集成检查 | `tests/GameOptimizer.Windows.Tests` | 检查当前 Windows 环境的测试要求 `GAMEOPTIMIZER_ITEST=1`；未设置时在测试报告中显示为 skipped（`IntegrationFactAttribute` 发现期置 `Skip`，不混入通过数——TEST-04），设置后 11 例真实执行：`SystemIntegrationTests` 9 例是只读冒烟检查（FEAT-16 起含本机游戏安装扫描的真机只读冒烟），`WmiMigrationIntegrationTests` 2 例含 WMI 写入（自建唯一命名对象并清理）；均不等于完整安装 / 升级验收 |
+| Windows 集成检查 | `tests/GameOptimizer.Windows.Tests` | 检查当前 Windows 环境的测试要求 `GAMEOPTIMIZER_ITEST=1`；未设置时在测试报告中显示为 skipped（`IntegrationFactAttribute` 发现期置 `Skip`，不混入通过数——TEST-04），设置后 12 例真实执行：`SystemIntegrationTests` 9 例是只读冒烟检查（FEAT-16 起含本机游戏安装扫描的真机只读冒烟），`WmiMigrationIntegrationTests` 2 例含 WMI 写入（自建唯一命名对象并清理），`IfeoExpandSzRestoreIntegrationTests` 1 例含真实注册表写入（IFEO-03 判别：外部 REG_EXPAND_SZ 接管 → 还原 → 未展开原文逐字写回；专用测试进程名 + finally 确定性清理）；均不等于完整安装 / 升级验收 |
 | 交互式 UI 自动化冒烟 | `tests/GameOptimizer.UiSmoke`（经 `pwsh scripts/ui-smoke.ps1`） | **需无人操作的可交互提升会话，不在解决方案与默认计数中**；CI / VM 触发通道为 `.github/workflows/ui-smoke.yml`（手动 + 每周，交互式 windows runner，不混入确定性门禁）。FlaUI / UIA3 只读驱动真实 App：七页 × 1040×720 / 800×600、200% 文本缩放、深色主题、高对比度，断言导航 / 标题 / 可访问名称 / 键盘焦点 / 关键控件水平边界 / 刷新后开关状态可读 / 忙碌禁用 / 错误 InfoBar、只读对话框路径（编辑 / 预设 / 导出 / 导入取消、快照两阶段门控与 dry-run 预览）与“关键说明文本不得裁切 / 不得被挤成竖排”探测点，截图与结构化节点证据写入被忽略的 `artifacts/ui-smoke/`；不改系统显示缩放（非 100% 会话用 `--expect-dpi-percent` 断言），文本缩放 / 主题 / 高对比度含崩溃标记还原。覆盖范围与未覆盖项见 [UI-03 档案](development/review-tasks/2026-11-07/UI-03.md)；讲述人端到端朗读与人工视觉走查仍属人工 / 后续工作（开放风险条目 8） |
 | 安装与系统行为 | 隔离 Windows 10/11 x64 VM | 更改 WMI、IFEO、电源计划、迁移、ACL 或卸载行为时需要验证 |
 
-设置 `GAMEOPTIMIZER_ITEST=1` 前，先检查集成测试源码，并只在适合的测试机上运行。修改系统状态的验收使用可还原快照的 VM。隔离 VM 批次运行 `dotnet test` 时把确定性用例与 11 例集成检查**分开计数**（报告中的 `skipped` 不混入通过数，未设置环境变量的运行不得记为"集成检查已执行"）。
+设置 `GAMEOPTIMIZER_ITEST=1` 前，先检查集成测试源码，并只在适合的测试机上运行。修改系统状态的验收使用可还原快照的 VM。隔离 VM 批次运行 `dotnet test` 时把确定性用例与 12 例集成检查**分开计数**（报告中的 `skipped` 不混入通过数，未设置环境变量的运行不得记为"集成检查已执行"）。
 
 ## 仓库门禁
 

@@ -248,16 +248,17 @@ internal static class Program
         Console.WriteLine($"  ConsumerCommandLine={s.ConsumerCommandLine ?? "<null>"}");
     }
 
-    /// <summary>配置导出 / 导入用例的真实装配（与 App.xaml.cs 组合根同一批依赖）。</summary>
+    /// <summary>配置导出 / 导入用例的真实装配（与 App.xaml.cs 组合根同一批依赖；RECON-01 起经协调器）。</summary>
     private static SettingsTransferService NewTransfer(IGameSettingsStore settingsStore)
     {
         var manager = new WmiSubscriptionManager();
-        return new SettingsTransferService(
-            settingsStore,
+        var worker = WorkerInstallation.FromAppBase();
+        var reconciler = new SubscriptionReconciliationCoordinator(
             new AntiCheatSubscriptionRefresher(manager),
             new GameAffinitySubscriptionRefresher(manager),
             new GameExitSubscriptionRefresher(manager),
             new GameLaunchSubscriptionRefresher(manager),
-            WorkerInstallation.FromAppBase());
+            worker);
+        return new SettingsTransferService(settingsStore, reconciler);
     }
 }
