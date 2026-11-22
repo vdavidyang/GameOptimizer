@@ -1,6 +1,6 @@
 # 架构总览
 
-> 最后核对：2026-11-21（文档审计：入口与关键配置表逐文件核对存在性）。
+> 最后核对：2026-11-22（文档审计：入口与关键配置表逐文件核对存在性；自 AGENTS.md 约束 13 迁入"非 github.com 发布 URL 丢弃"口径）。
 
 ## 项目定位
 
@@ -112,7 +112,7 @@ sequenceDiagram
 - **幂等协调**：订阅按完整度核对、电源计划按固定 GUID 认领（显示名只用于创建 / 改回标准名称 / 同名冲突提示），避免无控制地重复创建；电源计划创建失败会删除本次复制出的方案。
 - **结构化状态与故障隔离**：Inspector 将状态输入 `OptimizerStatusService`；单个检查器失败不应抹掉其他区块的结果。FEAT-24：健康提醒判定与状态查询合并为同一次编排——订阅状态本就是查询产物，额外补一次只读 ACL 检查与 Worker 回调期望值，`HealthAttentionStatus` 随状态返回（条件与健康修复计划同向：订阅 Partial / 内容漂移、ACL 漂移；查询失败与配置不可用折算为不可用、不出卡；空列表"应禁用"不在提醒面——启动核对自动收敛）。
 - **电源策略分段与只读硬件能力（PWR-04）**：游戏电源计划的 12 项设置由 Core 的 `GamePowerPlanSettings` 持有 AC / DC 两列——AC 保持性能优先值，DC 把 10 项降级为 Windows Balanced 的电池默认值，最大处理器状态与异类线程调度策略两列相同（前者防止模板把上限压到 99%，后者因混合架构语义未验证）。Windows 适配器无条件写入两列，由系统按供电状态选择；写入端不按当前供电状态分支，未知供电不会漏写。新增只读 `ISystemHardwareInspector`（供电状态 / 电池事实 / 物理与逻辑核心 / EfficiencyClass / 处理器组 / 当前进程相关性）只进入状态页、诊断报告与 Worker `selfcheck` 的呈现链路，查询失败显示未知、绝不猜成交流电或非混合架构；CCD 无公开接口，明示未知。该能力不参与任何核心选择，SYS-01 的末核绑定 / 清 bit 0 / >64 保守拒绝保持不变。
-- **只读外发检查（FEAT-10 / NET-01）**：`UpdateCheckService.CheckAsync` 只消费 `IReleaseFeed` 的结构化结果（新版本 / 无更新 / 网络失败 / 超时 / 响应不可解析 / 调用方取消），不抛异常、不下载、不改系统状态；端口与用例都是异步签名并接收 `CancellationToken`，预先取消不再发起查询。适配器对公开 Releases 列表发一次 GET（10 秒上限以可链接令牌实现、系统代理、无认证 / Cookie / 机器标识），按共享的 `ReleaseVersion.TryParseTag` 选最高 `vX.Y.Z` 并跳过草稿 / 预发布；调用方取消与截止超时分别折算为 `Canceled` / `Timeout`，`HttpClient` 自身无限超时并负责释放 handler，生产路径没有同步等待异步。启动检查偏好经 `IUpdateCheckPreferences` 存为机器级应用设置（`HKLM\SOFTWARE\GameOptimizer\UpdateCheck`，默认关），与 IFEO / WMI / 电源计划等系统调度状态相互独立。
+- **只读外发检查（FEAT-10 / NET-01）**：`UpdateCheckService.CheckAsync` 只消费 `IReleaseFeed` 的结构化结果（新版本 / 无更新 / 网络失败 / 超时 / 响应不可解析 / 调用方取消），不抛异常、不下载、不改系统状态；端口与用例都是异步签名并接收 `CancellationToken`，预先取消不再发起查询。适配器对公开 Releases 列表发一次 GET（10 秒上限以可链接令牌实现、系统代理、无认证 / Cookie / 机器标识），按共享的 `ReleaseVersion.TryParseTag` 选最高 `vX.Y.Z`、跳过草稿 / 预发布并丢弃非 `github.com` 的发布 URL；调用方取消与截止超时分别折算为 `Canceled` / `Timeout`，`HttpClient` 自身无限超时并负责释放 handler，生产路径没有同步等待异步。启动检查偏好经 `IUpdateCheckPreferences` 存为机器级应用设置（`HKLM\SOFTWARE\GameOptimizer\UpdateCheck`，默认关），与 IFEO / WMI / 电源计划等系统调度状态相互独立。
 - **读侧纯函数聚合（FEAT-09）**：优化事件页不解析记录里的自由文本，也不新增写入面；消费侧的会话分组是 `OptimizationEventSessions` 的纯函数（时间窗切段 + 会话内目标聚类），规则版本化，界面把"约 N 分钟"与版本一起标注；会话卡片与统计卡呈现覆盖时长（FEAT-28：`CoverageDuration` = 首末事件时间差的只读派生事实，分组排序保证非负；分钟数向下取整、单事件会话不显示——"回调覆盖窗口"而非精确游玩时长，FEAT-08"不做精确会话跟踪"边界延伸）。分组只作用于已读尾部，不回填历史，也不推断"游戏结束"语义。
 - **优化效果摘要卡（FEAT-22）**：事件页顶部的统计卡消费 `OptimizationEventStatistics.Summarize` 的只读聚合（近 7 / 30 天按回调命令分列 + 最近一次会话），与下方会话卡片同源（同一批已读尾部）；聚合在读取的 `Task.Run` 内执行，统计行只含计数与命令名（PID 与目标明细保留在会话卡片层；最近会话行的覆盖时长为 FEAT-28 派生事实）。首次成功读取后出现；读取失败不出现（失败折算留在页头消息，"读不到"不伪装成"没有事件"，ERR-01 同口径）。
 - **新会话通知（FEAT-25）**：opt-in（默认关，`HKLM\SOFTWARE\GameOptimizer\EventNotification`，读取失败按关折算 = 零监视）。形态为 App 内通知条（主窗口置顶 InfoBar，开工评审定案 —— 系统 toast 不采用：unpackaged 应用通知需要应用身份（AUMID）注册，与任务"零系统写入"验收面冲突，且身份未注册时 toast 静默不达）。`EventNotificationWatcher`（App 层）监视 `optimize-events.jsonl` 变更，防抖合并后 复用 `IOptimizationEventLog` 尾读 + `OptimizationEventSessions` 分组 + `OptimizationEventNotificationTracker` 水位线检测（纯 Core 状态机，身份 = 会话 StartedAt；基线尾读只抬高水位线不通知；同一会话追加不重复提醒；轮转 / 截断后旧会话不重放）；通知文案 `OptimizationEventNotification.DescribeSessions` 只含"操作 / 结果"粒度（命令名映射自此单源，事件页逐条呈现委托至此），不含 PID 与目标名。监视器不注册 `UiBusyTracker`（NET-01 先例），检测回调经 `DispatcherQueue` 调度 UI；读取失败本轮无通知并留痕，监视器 Error 时停止监视（通知静默停用）。Worker、WMI 订阅与事件记录格式零改动，零第三写语义。

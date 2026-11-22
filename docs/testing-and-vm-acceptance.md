@@ -2,7 +2,7 @@
 
 GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常规门禁应与真实注册表 / WMI / 电源计划写入隔离；安装及系统行为须在一次性 Windows VM 中验证。
 
-> 最后核对：2026-11-21（文档审计：门禁命令、脚本与工作流清单核对存在）。
+> 最后核对：2026-11-22（文档审计：门禁命令、脚本与工作流清单核对存在；集成检查计数与门禁探针描述同步）。
 
 ## 测试层级
 
@@ -32,7 +32,7 @@ dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Rele
 dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
 dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo
 
-# 真实系统集成检查（9 例只读 + 2 例 WMI 写入验证），仅在隔离 VM 运行；
+# 真实系统集成检查（9 例只读 + 2 例 WMI 写入验证 + 1 例真实注册表写入判别，共 12 例），仅在隔离 VM 运行；
 # 未设置环境变量时报告为 skipped，不计入通过数
 $env:GAMEOPTIMIZER_ITEST = '1'
 dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
@@ -58,7 +58,7 @@ pwsh scripts/check-repo-hygiene.ps1
 pwsh scripts/check-doc-links.ps1
 ```
 
-该门禁同时校验页内与跨文件锚点（按 GitHub slug 规则：小写、去标点与 emoji、空格转 `-`）、HTML `id` / `name` 显式锚点、代码围栏配平、每份文档唯一 H1 与标题层级不跳级；`{#id}` 不是 GitHub 锚点语法，会被判为断链。脚本还会扫描尚未 `git add` 的新文档，并对 README / 使用指南 / 故障排查三份用户文档点查易漂移计数短语（如"四个开关 / 三张系统状态卡"）——这三份文档只描述当前形态，出现即失败。2026-11-20 起，门禁还会校验表格分隔行（表头后直接跟数据行会失败）、每轮 `review-tasks/<轮次>/INDEX.md` 是否在 [docs/README.md](README.md) 登记、已收口计划是否移入 `archive/`，以及任务编号是否跨轮重复（历史重号 `MAINT-06` / `UI-03` 已在[任务档案总索引](development/review-tasks/README.md)登记，新增重号失败）。
+该门禁同时校验页内与跨文件锚点（按 GitHub slug 规则：小写、去标点与 emoji、空格转 `-`）、HTML `id` / `name` 显式锚点、代码围栏配平、每份文档唯一 H1 与标题层级不跳级；`{#id}` 不是 GitHub 锚点语法，会被判为断链。脚本还会扫描尚未 `git add` 的新文档，并对 README / 使用指南 / 故障排查三份用户文档点查易漂移计数短语（如"四个开关 / 三张系统状态卡"）——这三份文档只描述当前形态，出现即失败。2026-11-20 起，门禁还会校验表格分隔行（表头后直接跟数据行会失败）、每轮 `review-tasks/<轮次>/INDEX.md` 是否在 [docs/README.md](README.md) 登记、已收口计划是否移入 `archive/`，以及任务编号是否跨轮重复（历史重号 `MAINT-06` / `UI-03` 已在[任务档案总索引](development/review-tasks/README.md)登记，新增重号失败）。2026-11-22 起，门禁还会校验 docs/README.md 轮次行状态与对应计划状态头的一致性（轮次行标记进行中而计划已收口即失败）、archive/ 计划行的状态列必须是“已归档”；现行文档的「最后核对 / 更新于」日期戳早于该文件最后一次提交时打印非失败提示（刷新戳或复核内容即消除）。
 
 `scripts/build-winui.ps1` 会构建、运行四个测试项目、自包含发布 App 和 Worker 的 `win-x64` 目录，并在未跳过时调用 NSIS。CI 也会执行构建、测试、发布和安装包打包。门禁规则见 [AGENTS.md](../AGENTS.md)，开发流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 
@@ -111,6 +111,7 @@ XAML 生成代码与页面代码隐藏不在确定性覆盖内。产物 `artifac
 3. 使用接近正式发行的安装包，保留该安装包和对应的 `gui.log` / `worker.log` 片段。
 4. 升级测试需准备旧版 PowerShell/WPF 安装、自定义的每用户配置和现有订阅。全新安装测试则使用没有 GameOptimizer 状态的快照。
 5. 不要在无法还原状态的开发机或生产机器上做会写系统的验收。
+6. 验收矩阵各场景的批次脚本与驱动 CLI（`scripts/vm-acceptance/` 的 batch1–batch7 与 `AcceptanceHarness`）使用说明见 [scripts/vm-acceptance/README.md](../scripts/vm-acceptance/README.md)；验收矩阵行内引用的批次编号（如 `batch1` §3.5、`batch7` §2）以该 README 的批次说明为准。
 
 ## 验收矩阵
 

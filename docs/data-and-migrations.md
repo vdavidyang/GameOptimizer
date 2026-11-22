@@ -2,7 +2,7 @@
 
 本文说明机器级配置、备份行为和从旧 PowerShell / WPF 版本升级的路径。主要实现位于 `GameOptimizer.Core`（`Settings` / `Profiles` / `Snapshot` / `Events` / `Logging` 命名空间）与 `GameOptimizer.Windows` 的 `GameOptimizer.Windows.IO` 命名空间（文件系统适配器）。
 
-> 最后核对：2026-11-21（文档审计：配置格式、schemaVersion 与备份命名对照代码核对）。
+> 最后核对：2026-11-22（文档审计：配置格式、schemaVersion 与备份命名对照代码核对；自 AGENTS.md 约束 14 迁入"快照文件唯一写入者"口径）。
 
 ## 数据位置与所有权
 
@@ -295,7 +295,7 @@ sequenceDiagram
 
 快照围绕一份**版本化机器基线快照**工作：Worker 的 `export-state` 只读导出，`restore-state` 按快照恢复，`verify-state` 核对现网与快照（命令契约见[系统集成](system-integration.md#worker-命令契约)）；GUI 的“其他工具”页快照卡片通过 Core 的 `StateSnapshotLibraryService` 直接提供同一套创建 / 列表 / 详情 / 核对 / dry-run 预览 / 确认恢复 / 删除，**不调用 Worker 进程**（FEAT-12）。快照覆盖本工具拥有（或明确标记的外部）系统对象的事实：配置内容、IFEO 值与归属、订阅 WQL 与回调命令行、电源计划状态——不含游戏文件、PID、用户名等隐私数据；注意**回调命令行含 Worker 的绝对安装路径**，对外分享快照文件前请留意。
 
-文件默认写入 `%ProgramData%\GameOptimizer\snapshots\state-<yyyyMMdd-HHmmss>.json`（同一秒内已存在时追加 `-2`、`-3` 序号，避免 GUI / Worker 同秒创建互相覆盖；也可显式给路径），UTF-8 带缩进，原子写（GUID 唯一的临时文件 + 替换，失败时清理自己的临时文件）。文件名、临时名与内容都不含用户名 / PID。目录在数据目录之下，继承加固 ACL；读取有与配置导入同口径的结构闸——**大小上限 5 MB**、`schemaVersion` 必须是当前版本（`1`），否则按 `TooLarge` / `UnsupportedVersion` 结构化拒绝，解析失败按 `Corrupt`，都不驱动任何写入。
+文件默认写入 `%ProgramData%\GameOptimizer\snapshots\state-<yyyyMMdd-HHmmss>.json`（同一秒内已存在时追加 `-2`、`-3` 序号，避免 GUI / Worker 同秒创建互相覆盖；也可显式给路径），UTF-8 带缩进，原子写（GUID 唯一的临时文件 + 替换，失败时清理自己的临时文件）。文件名、临时名与内容都不含用户名 / PID；快照文件的唯一写入者是 `StateSnapshotFileStore`（GUI 快照卡片与 Worker `export-state` 都经它落盘）。目录在数据目录之下，继承加固 ACL；读取有与配置导入同口径的结构闸——**大小上限 5 MB**、`schemaVersion` 必须是当前版本（`1`），否则按 `TooLarge` / `UnsupportedVersion` 结构化拒绝，解析失败按 `Corrupt`，都不驱动任何写入。
 
 **托管目录的列表 / 删除 / 保留（FEAT-12）**：GUI 列表只枚举该目录内的 `state-*.json`（按写入时间倒序），删除只允许该目录的直接子文件——目录外路径（例如显式导出到桌面或网络位置的快照）没有删除入口。写入托管目录成功后按“保留最近 10 份”删除最旧快照；本次刚写成的文件永不被删除（粗粒度时间戳 / 时钟回拨也不误删），被删路径与删除失败原因随写入结果返回并写入日志（GUI 写 `gui.log`，Worker 写 `worker.log`），删除失败不推翻本次写入。显式导出到托管目录之外时不触发保留策略。删除是真实的文件删除、没有回收站，界面上必须二次确认；保留策略也不归档，第 11 份快照创建后最旧的一份即消失。
 

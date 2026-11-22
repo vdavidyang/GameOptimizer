@@ -718,6 +718,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **AGENTS.md feature constraints 11–15 collapsed to index form (documentation
+  audit 2026-11-22; direction A of the DOC-04 follow-up decision, registered in
+  dev-spec)**: each feature constraint (FEAT-08 / FEAT-11 / FEAT-10+NET-01 /
+  FEAT-12 / FEAT-13) now carries a one-sentence conclusion, the decision IDs and
+  links to the specialized document that owns the full contract, making
+  system-integration.md / data-and-migrations.md / architecture.md the single
+  normative home; the two facts that lived only in AGENTS.md (non-`github.com`
+  release URLs are dropped from the update check, and `StateSnapshotFileStore`
+  is the only snapshot-file writer) migrated into those documents first. Frozen
+  core constraints 1–10 stay verbatim and the file shrinks from 46,662 to
+  41,197 bytes. CONTRIBUTING's suite-role restatement collapsed to a pointer on
+  the same decision. The doc gate gained two checks: a hard reconciliation of
+  docs/README.md round-row status against the round plan's own status header
+  (archived plan rows must say 已归档), and a non-fatal hint when a live
+  document's 最后核对 / 更新于 stamp is older than its last commit.
+
 - **The installer's /FORCE uninstall now warns about the IFEO takeover
   backup (engineering review INS-03)**: both the silent DetailPrint trail and
   the interactive cleanup-failure MessageBox now state that
@@ -1294,6 +1310,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   change.
 
 ### Fixed
+- **Documentation audit fixes (2026-11-22)**: docs/README.md's 2026-11-22 round
+  row and plan row now reflect the closed 16 / 16 round (the close-out commit
+  re-based the archive link but left the stale "执行中 / 当前计划" status cells);
+  the test-gate comment counts all 12 gated integration checks (the IFEO-03
+  registry-write example was missing from the 9 + 2 breakdown); the user guide's
+  self-check description covers all four subscriptions (FEAT-27) and its
+  one-click step list now includes the IFEO write step; CONTRIBUTING's
+  round-plan path accounts for the docs/archive/ location; the fragile
+  "条目 169" line-number references in the archived 2026-11-22 plan and the
+  FEAT-27 record were replaced with dev-spec anchors; stale "last verified"
+  stamps were refreshed to their content dates.
 - **IFEO values are snapshotted and restored verbatim for REG_EXPAND_SZ
   (engineering review IFEO-03, commissioned as a supplementary task)**: the
   real registry handle read values with the single-argument `GetValue`, which

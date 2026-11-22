@@ -44,11 +44,7 @@ CI 的构建步骤单独带 `-warnaserror` 把警告折算为错误并以 `$LAST
 
 ## 集成测试与隔离 VM
 
-- `tests/GameOptimizer.Core.Tests` 为纯 .NET 单元测试，任何机器可运行，是提交门禁的主体。
-- `tests/GameOptimizer.App.Tests` 为 ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，确定性锁定状态回填、忙碌门控与编辑校验，不实例化 XAML、不触碰 WMI / 注册表 / powercfg。
-- `tests/GameOptimizer.Worker.Tests` 为 Worker 命令路由与退出码矩阵的确定性回归：假 `IWorkerUseCases` 注入真实 `CommandRouter`，不触碰 WMI / 注册表 / `powercfg` / 真实进程。
-- `tests/GameOptimizer.Windows.Tests` 中只读的解析 / 文件系统测试默认运行；触碰真实 WMI / 注册表 / `powercfg` 的集成测试仅在设置 `GAMEOPTIMIZER_ITEST=1` 时执行，须在隔离 VM 上进行。
-- `tests/GameOptimizer.UiSmoke` 是交互式 UI 自动化冒烟（FlaUI / UIA3）：七页导航、1040×720 / 800×600 布局、200% 文本缩放、深色主题、高对比度，检查可访问名称、键盘焦点、关键控件边界、忙碌禁用、错误提示条、只读对话框路径（编辑 / 预设 / 导出 / 导入取消、快照两阶段门控）与“关键说明文本不得裁切”探测点；只做只读交互，**不进入解决方案与默认测试计数**，通过 `pwsh scripts/ui-smoke.ps1` 在无人操作的提升会话中运行（运行期间会临时切换文本缩放 / 主题 / 高对比度并自动还原），证据写入被忽略的 `artifacts/ui-smoke/`；CI / VM 触发通道见 `.github/workflows/ui-smoke.yml`（手动 + 每周，交互式 windows runner），非 100% 缩放会话上用 `-ExpectDpiPercent` 断言。App.Tests 另有确定性的 XAML 无障碍契约测试锁定该套件依赖的自动化 ID / 名称。
+- 四个确定性测试套件与交互式 UI 冒烟（`tests/GameOptimizer.UiSmoke`）的职责、门控（`GAMEOPTIMIZER_ITEST=1`）与验收政策统一维护在 [testing-and-vm-acceptance.md](docs/testing-and-vm-acceptance.md)，本文不复述套件角色（2026-11-22 起，专文是唯一规范本体）。
 - 涉及 WMI / 注册表 / 电源计划的改动：记录隔离 VM 验收结果；未做的在提交说明中如实写明"留待隔离 VM"及原因。
 
 ## 修改流程
@@ -66,7 +62,7 @@ CI 的构建步骤单独带 `-warnaserror` 把警告折算为错误并以 `$LAST
 
 评审轮次的任务在收口（档案标记"已完成"）的同一个提交里，除任务档案本身外必须同步五处记账——漏一处就会留下中间状态快照（2026-11-17 轮后半曾连续漏记，特此清单化）：
 
-1. 轮次计划文档的状态头（`docs/engineering-review-execution-plan-<日期>.md` 顶部引用块）——改为已收口 N / M 或归档说明
+1. 轮次计划文档的状态头（进行中在 `docs/engineering-review-execution-plan-<日期>.md`，收口后移入 `docs/archive/`；顶部引用块）——改为已收口 N / M 或归档说明
 2. 该轮 [任务档案索引](docs/development/review-tasks/README.md) 的 `INDEX.md`（逐项状态行）
 3. [任务档案](docs/development/review-tasks/README.md) 轮次行的"已建档案 N"计数
 4. [文档导航](docs/README.md) 的文档索引（该轮 INDEX 行；计划收口后把计划行状态改为"已归档"并移入 `docs/archive/`，不再维护"当前计划"行）
