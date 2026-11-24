@@ -379,6 +379,143 @@ public sealed class WmiLegacySubscriptionMigratorTests
         }
     }
 
+    private static LegacyWmiSubscriptionInfo StableLegacy(string filterName, string consumerName) =>
+        new(consumerName, LegacyCommandLine, [new LegacyWmiFilterInfo(filterName, "SELECT * FROM __InstanceCreationEvent")]);
+
+    /// <summary>
+    /// MIG-02：配置读不到（CFG-01）使两条稳定命名订阅都未能重建时，精确清理不得按脚本引用
+    /// 一刀切删掉这两条仍可用的旧订阅 —— 应只清散落副本（此处为 0），稳定对原样保留并如实失败。
+    /// </summary>
+    [Fact]
+    public void Migrate_SettingsUnavailable_PreservesStableLegacyPairsAndRemovesNoStray()
+    {
+        var (migrator, manager, finder, remover) = CreateMigrator(SettingsLoadOutcome.Corrupt);
+        manager.States[(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName)] =
+            CompleteState(LegacyCommandLine, "OLD-AC-QUERY");
+        manager.States[(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName)] =
+            CompleteState(LegacyCommandLine, "OLD-GAME-QUERY");
+        var antiCheat = StableLegacy(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName);
+        var game = StableLegacy(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName);
+        finder.Results.Enqueue([antiCheat, game]); // 清理扫描
+        finder.Results.Enqueue([antiCheat, game]); // 终验：稳定对仍在 → 如实失败
+        var worker = CreateWorkerFile();
+        try
+        {
+            var result = migrator.Migrate(worker);
+
+            Assert.False(result.Succeeded);
+            Assert.All(result.Items.Take(2), i => Assert.Equal(WmiMigrationOutcome.Failed, i.Outcome));
+            Assert.Empty(remover.Removed);
+            Assert.Equal(0, result.StraysRemoved);
+        }
+        finally
+        {
+            File.Delete(worker.ExePath);
+        }
+    }
+
+    /// <summary>
+    /// MIG-02：创建失败且订阅事务已按快照恢复旧订阅时，清理同样不得把刚恢复的稳定命名对删掉。
+    /// </summary>
+    [Fact]
+    public void Migrate_CreateFails_PreservesStableLegacyPairsFromSnapshotRestore()
+    {
+        var (migrator, manager, finder, remover) = CreateMigrator();
+        manager.States[(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName)] =
+            CompleteState(LegacyCommandLine, "OLD-AC-QUERY");
+        manager.States[(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName)] =
+            CompleteState(LegacyCommandLine, "OLD-GAME-QUERY");
+        manager.OnCreate = _ => WmiOperationResult.Fail("创建消费者失败；旧订阅已按快照恢复");
+        var antiCheat = StableLegacy(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName);
+        var game = StableLegacy(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName);
+        finder.Results.Enqueue([antiCheat, game]);
+        finder.Results.Enqueue([antiCheat, game]);
+        var worker = CreateWorkerFile();
+        try
+        {
+            var result = migrator.Migrate(worker);
+
+            Assert.False(result.Succeeded);
+            var items = result.Items.Take(2).ToList();
+            Assert.All(items, i => Assert.Equal(WmiMigrationOutcome.Failed, i.Outcome));
+            Assert.All(items, i => Assert.Contains("旧订阅已按快照恢复", i.Detail));
+            Assert.Empty(remover.Removed);
+            Assert.Equal(0, result.StraysRemoved);
+        }
+        finally
+        {
+            File.Delete(worker.ExePath);
+        }
+    }
+
+    /// <summary>
+    /// MIG-02：迁移成功时两条稳定命名订阅已指向 Worker，非稳定命名的散落副本仍按脚本引用精确清理。
+    /// </summary>
+    [Fact]
+    public void Migrate_Succeeds_CleansOnlyNonStableStrays()
+    {
+        var (migrator, manager, finder, remover) = CreateMigrator();
+        manager.States[(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName)] =
+            CompleteState(LegacyCommandLine, "OLD-AC-QUERY");
+        manager.States[(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName)] =
+            CompleteState(LegacyCommandLine, "OLD-GAME-QUERY");
+        var stray = new LegacyWmiSubscriptionInfo(
+            "SomeOldCopy", LegacyCommandLine, [new LegacyWmiFilterInfo("SomeOldFilter", "SELECT * FROM __InstanceCreationEvent")]);
+        finder.Results.Enqueue([stray]);
+        finder.Results.Enqueue([]);
+        var worker = CreateWorkerFile();
+        try
+        {
+            var result = migrator.Migrate(worker);
+
+            Assert.True(result.Succeeded, result.Error);
+            Assert.All(result.Items, i => Assert.Equal(WmiMigrationOutcome.Migrated, i.Outcome));
+            Assert.All(manager.CreatedRequests, r => Assert.Contains($"\"{worker.ExePath}\"", r.ConsumerCommandLineTemplate));
+            Assert.Equal(1, result.StraysRemoved);
+            Assert.Equal("SomeOldCopy", Assert.Single(remover.Removed).ConsumerName);
+        }
+        finally
+        {
+            File.Delete(worker.ExePath);
+        }
+    }
+
+    /// <summary>
+    /// MIG-02：一条稳定命名订阅迁移失败、另一条已就绪时，只清非稳定命名的散落副本；
+    /// 失败的稳定命名对保留（终验因此如实报告残留并失败）。
+    /// </summary>
+    [Fact]
+    public void Migrate_OneStableFailed_RemovesOnlyNonStableStray()
+    {
+        var (migrator, manager, finder, remover) = CreateMigrator();
+        var worker = CreateWorkerFile();
+        manager.States[(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName)] =
+            CompleteState(LegacyCommandLine, "OLD-AC-QUERY");
+        manager.States[(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName)] =
+            CompleteState($"\"{worker.ExePath}\" optimize-game-affinity");
+        manager.OnCreate = _ => WmiOperationResult.Fail("创建消费者失败；旧订阅已按快照恢复");
+        var antiCheat = StableLegacy(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName);
+        var stray = new LegacyWmiSubscriptionInfo(
+            "SomeOldCopy", LegacyCommandLine, [new LegacyWmiFilterInfo("SomeOldFilter", "SELECT * FROM __InstanceCreationEvent")]);
+        finder.Results.Enqueue([antiCheat, stray]);
+        finder.Results.Enqueue([antiCheat]);
+        try
+        {
+            var result = migrator.Migrate(worker);
+
+            Assert.False(result.Succeeded);
+            Assert.Equal(WmiMigrationOutcome.Failed, result.Items[0].Outcome);
+            Assert.Equal(WmiMigrationOutcome.AlreadyCurrent, result.Items[1].Outcome);
+            Assert.Equal(1, result.StraysRemoved);
+            Assert.Equal("SomeOldCopy", Assert.Single(remover.Removed).ConsumerName);
+            Assert.Contains("反作弊自动优化", result.Error);
+        }
+        finally
+        {
+            File.Delete(worker.ExePath);
+        }
+    }
+
     [Fact]
     public void Migrate_StatusQueryFails_ReportsWithoutChanges()
     {

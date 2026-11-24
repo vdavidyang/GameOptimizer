@@ -7,6 +7,8 @@
 #      快捷方式保留（用户可"程序和功能"重试），worker.log 记录失败；WMI 恢复后两条订阅仍完整（回调链路未断）。
 #   C. 卸载后校验与注册表双视图：重试卸载退出码 0，安装目录删除，两条订阅移除，32 / 64 位视图均无残留壳。
 #   D. 显式 /FORCE：同一失败注入下卸载器退出码 0 并删除安装文件（放弃残留订阅的修复能力）。
+#   INS-04（2026-11-24）：$inst\Uninstall.exe 改为可传播退出码的启动器，真正的卸载逻辑在
+#   UninstallCore.exe；§3 的"退出码 1"断言即覆盖退出码传播，§2 / §3 额外断言两个文件齐全。
 #
 # 前置：先按 batch1（全新安装）或 batch2（覆盖升级）准备一台已安装的验收机；本批次会卸载并重装一次。
 $ErrorActionPreference = 'Continue'
@@ -96,7 +98,7 @@ $p1 = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
 Check '静默安装 / 升级退出码 0（App 被请求退出后继续）' ($p1.ExitCode -eq 0) "ExitCode=$($p1.ExitCode)"
 Start-Sleep -Seconds 2
 Check 'App 已被关闭（不会在运行中被覆盖）' ($null -eq (Get-Process -Name 'GameOptimizer.App' -ErrorAction SilentlyContinue))
-Check '安装目录完整（App + Worker + Uninstall.exe）' ((Test-Path "$inst\GameOptimizer.App.exe") -and (Test-Path $worker) -and (Test-Path "$inst\Uninstall.exe"))
+Check '安装目录完整（App + Worker + Uninstall.exe 启动器 + UninstallCore.exe）' ((Test-Path "$inst\GameOptimizer.App.exe") -and (Test-Path $worker) -and (Test-Path "$inst\Uninstall.exe") -and (Test-Path "$inst\UninstallCore.exe"))
 Check '卸载注册表项在 64 位视图' ($null -ne (Get-Reg64 $uninstallKey))
 Check '32 位视图无本工具键' ($null -eq (Get-Reg32 'SOFTWARE\GameOptimizer'))
 
@@ -131,6 +133,7 @@ try {
 
     Check '安装目录保留（未删除任何程序文件）' (Test-Path $inst)
     Check 'Worker 保留（WMI 回调目标未被删除）' (Test-Path $worker)
+    Check '卸载启动器与核心保留（INS-04：可重试）' ((Test-Path "$inst\Uninstall.exe") -and (Test-Path "$inst\UninstallCore.exe"))
     Check '卸载注册表项保留（可从"程序和功能"重试）' ($null -ne (Get-Reg64 $uninstallKey))
     Check '开始菜单快捷方式保留' (Test-Path $appShortcut)
 

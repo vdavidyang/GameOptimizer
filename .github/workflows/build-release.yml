@@ -128,6 +128,12 @@ jobs:
         run: |
           $ver = "${{ steps.release_version.outputs.version }}"
           $root = Resolve-Path "."
+          # INS-04：先编译卸载启动器（可传播退出码的 Uninstall.exe 包装进程），
+          # 主安装器在安装段把它复制到 $INSTDIR；卸载逻辑仍写入 UninstallCore.exe。
+          New-Item -ItemType Directory -Force -Path "artifacts/publish/uninstaller" | Out-Null
+          makensis.exe /DVERSION=$ver /DROOT="$root" src/Installer/GameOptimizer.UninstallLauncher.nsi
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Test-Path "artifacts/publish/uninstaller/Uninstall.exe")) { throw "uninstall launcher not produced" }
           makensis.exe /DVERSION=$ver /DROOT="$root" src/Installer/GameOptimizer.nsi
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Get-ChildItem -Path "." -Filter "GameOptimizer-*-Setup.exe" | Select-Object Name

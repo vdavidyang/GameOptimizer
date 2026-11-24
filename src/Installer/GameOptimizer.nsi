@@ -23,6 +23,11 @@
 ;   4) 卸载前由 Worker 复核四条订阅确已不存在（Core 用例的收尾校验），失败即走第 3 条。
 ;   5) 安装段两处 File /r 复制失败即中止（退出码 2，INS-02）：复制期间旧 Worker 可被 WMI 回调
 ;      拉起占住 exe，覆盖失败不检查就会以退出码 0 交付新旧混合的发布目录。
+;   6) 卸载入口 $INSTDIR\Uninstall.exe 是可传播退出码的启动器（INS-04 定案，候选②）：真正的卸载
+;      逻辑由 WriteUninstaller 写出的 $INSTDIR\UninstallCore.exe 承担（卸载段不变）。NSIS 卸载器
+;      默认两进程模式的外层退出码恒为 0，调用方无法得知清理失败；启动器（安装器模式，退出码可传播）
+;      把参数原样转发并以 _?=$EXEDIR 单进程原地运行核心，再用 ExecWait 取回并透传退出码，
+;      成功后延迟删除仅剩启动器自身的安装目录。源码：GameOptimizer.UninstallLauncher.nsi。
 
 Unicode true ; 以 UTF-8 处理含中文的脚本（避免 Bad text encoding）
 
@@ -52,6 +57,8 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 !endif
 !define APP_PUBLISH "${REPO}\artifacts\publish\app"
 !define WORKER_PUBLISH "${REPO}\artifacts\publish\worker"
+; INS-04：卸载启动器（独立编译，见 GameOptimizer.UninstallLauncher.nsi）
+!define LAUNCHER_EXE "${REPO}\artifacts\publish\uninstaller\Uninstall.exe"
 !define LICENSE_FILE "${REPO}\LICENSE"
 !define ICON_FILE "${REPO}\src\GameOptimizer.App\Assets\AppIcon.ico"
 !define OUTFILE "${REPO}\GameOptimizer-${VERSION}-Setup.exe"
@@ -300,6 +307,11 @@ Section "Main" SEC01
   !insertmacro AbortOnCopyFailure "Worker 发布目录的"
   SetOutPath "$INSTDIR"
 
+  ; INS-04：卸载入口 Uninstall.exe 是可传播退出码的启动器（安装器模式），真正的卸载逻辑写入
+  ; UninstallCore.exe（WriteUninstaller）。注册表 UninstallString 与快捷方式仍指向 Uninstall.exe。
+  File "${LAUNCHER_EXE}"
+  !insertmacro AbortOnCopyFailure "卸载启动器的"
+
   ; 写入卸载信息
   WriteRegStr HKLM "Software\GameOptimizer" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "DisplayName" "GameOptimizer"
@@ -308,7 +320,8 @@ Section "Main" SEC01
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "DisplayVersion" "${VERSION}"
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "NoModify" 1
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "NoRepair" 1
-  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  ; INS-04：卸载核心由启动器转发参数并以单进程模式执行，其退出码（1 = 清理未完成）可传播给调用方。
+  WriteUninstaller "$INSTDIR\UninstallCore.exe"
 
   ; 旧版 32 位安装器把 InstallDir 与卸载项写在 WOW6432Node；本版本统一写 64 位视图（见 .onInit）。
   ; 只清理旧位置的本工具精确键 / 值，且放在新键写入之后 —— 中途失败时旧注册信息仍然有效。
@@ -418,7 +431,8 @@ Section "Uninstall"
     ${EndIf}
   ${EndIf}
 
-  ; 删除安装目录（含 Worker）
+  ; 删除安装目录（含 Worker）。INS-04：本卸载核心以单进程模式从临时目录运行，"$INSTDIR" 里
+  ; 只剩运行中的卸载启动器（Uninstall.exe）删不掉 —— 核心退出 0 后由启动器延迟清理该目录。
   RMDir /r "$INSTDIR"
 
   ; 删除开始菜单与桌面快捷方式（含旧版遗留项：升级时迁移失败会保留它们）
