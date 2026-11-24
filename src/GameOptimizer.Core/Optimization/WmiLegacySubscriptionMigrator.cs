@@ -47,7 +47,8 @@ public sealed record WmiMigrationResult(
 ///    <see cref="WmiOperationResult.Error"/> 透传到 Detail —— 本用例不再自行重建旧订阅
 ///    （重复的删除 + 重建会再次打断刚恢复的订阅，且丢掉消费者工作目录快照）；
 ///    配置存在但读不到 / 损坏时不用内置默认列表重建，保留旧订阅并如实失败（CFG-01）；
-/// 3. 精确清理仍引用旧脚本的残余订阅（绑定 → 消费者 → 已无引用的筛选器）；
+/// 3. 精确清理仍引用旧脚本的散落副本（绑定 → 消费者 → 已无引用的筛选器）；
+///    迁移失败的稳定命名订阅不在此列 —— 它仍是唯一可用的优化链路（MIG-02）；
 /// 4. 终验：无任何消费者再引用旧脚本（防一条进程事件执行两次），否则如实失败。
 /// </summary>
 public sealed class WmiLegacySubscriptionMigrator
@@ -115,15 +116,18 @@ public sealed class WmiLegacySubscriptionMigrator
                 + "不会用内置默认列表重建订阅，旧订阅保持原样");
         }
 
-        // 2. 两条稳定命名订阅逐一迁移。
+        // 2. 两条稳定命名订阅逐一迁移（保留结局供第 3 步判定哪些旧订阅必须保留）。
         var items = new List<WmiMigrationItemResult>();
+        var stableResults = new List<(KindSpec Kind, WmiMigrationItemResult Result)>();
         foreach (var kind in Kinds)
         {
-            items.Add(MigrateKind(kind, worker, load));
+            var item = MigrateKind(kind, worker, load);
+            items.Add(item);
+            stableResults.Add((kind, item));
         }
 
-        // 3. 精确清理仍指向旧脚本的残余订阅（含非稳定命名的散落副本）。
-        var straysRemoved = CleanResidual(items);
+        // 3. 精确清理仍指向旧脚本的散落副本（迁移失败的稳定命名订阅按脚本引用识别时予以保留）。
+        var straysRemoved = CleanResidual(items, stableResults);
 
         // 4. 终验：不允许任何消费者再引用旧脚本。
         string? residualError = null;
@@ -207,13 +211,27 @@ public sealed class WmiLegacySubscriptionMigrator
                 $"创建新订阅失败：{created.Error}");
     }
 
-    private int CleanResidual(List<WmiMigrationItemResult> items)
+    private int CleanResidual(
+        List<WmiMigrationItemResult> items,
+        IReadOnlyList<(KindSpec Kind, WmiMigrationItemResult Result)> stableResults)
     {
+        // MIG-02：稳定命名订阅迁移失败（配置不可用 / 创建失败后已按快照恢复）时，
+        // 旧订阅仍是唯一可用的优化链路 —— 按脚本引用一刀切会把它删掉，因此按消费者名跳过。
+        var preserved = stableResults
+            .Where(s => s.Result.Outcome == WmiMigrationOutcome.Failed)
+            .Select(s => s.Kind.ConsumerName)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         int removed = 0;
         try
         {
             foreach (var legacy in _finder.FindReferencing(KnownIdentifiers.LegacyPowerShellScriptName))
             {
+                if (preserved.Contains(legacy.ConsumerName))
+                {
+                    continue;
+                }
+
                 var removedResult = _remover.Remove(legacy);
                 if (removedResult.Succeeded)
                 {

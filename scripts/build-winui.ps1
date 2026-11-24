@@ -8,7 +8,9 @@
   3. dotnet test (Core.Tests + App.Tests + Worker.Tests always; Windows.Tests gated by GAMEOPTIMIZER_ITEST=1 internally).
   4. dotnet publish App + Worker (self-contained, win-x64) with -p:Version, so the
      assembly / file versions match the installer version.
-  5. Build the NSIS installer (scripts/..\src\Installer\GameOptimizer.nsi) with makensis.
+  5. Build the NSIS installer (scripts/..\src\Installer\GameOptimizer.nsi) with makensis;
+     the INS-04 uninstall launcher (GameOptimizer.UninstallLauncher.nsi → Uninstall.exe)
+     is compiled first because the main installer embeds it.
   6. Verify release-version consistency (scripts/verify-release-version.ps1):
      App / Worker / installer version resources and the Worker --version output
      must all report the resolved version, then write the SHA-256 checksum manifest.
@@ -65,6 +67,13 @@ try {
         if (-not (Get-Command $makensis -ErrorAction SilentlyContinue)) {
             if (Test-Path "D:\NSIS\makensis.exe") { $makensis = "D:\NSIS\makensis.exe" }
         }
+        # INS-04：先编译卸载启动器（可传播退出码的 Uninstall.exe 包装进程），
+        # 主安装器在安装段把它复制到 $INSTDIR，卸载逻辑仍写入 UninstallCore.exe。
+        $launcherDir = "artifacts/publish/uninstaller"
+        if (-not (Test-Path $launcherDir)) { New-Item -ItemType Directory -Path $launcherDir | Out-Null }
+        & $makensis "/DVERSION=$Version" "/DROOT=$repoRoot" "src\Installer\GameOptimizer.UninstallLauncher.nsi"
+        if ($LASTEXITCODE -ne 0) { throw "uninstall launcher makensis failed" }
+        if (-not (Test-Path "$launcherDir\Uninstall.exe")) { throw "uninstall launcher not produced: $launcherDir\Uninstall.exe" }
         & $makensis "/DVERSION=$Version" "/DROOT=$repoRoot" "src\Installer\GameOptimizer.nsi"
         if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
         $setup = "GameOptimizer-$Version-Setup.exe"

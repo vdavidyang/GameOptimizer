@@ -173,7 +173,9 @@ pwsh scripts/check-doc-links.ps1
 # read-only dialog paths and explanation-text no-clip probes.
 pwsh scripts/ui-smoke.ps1
 
-# NSIS directly (build-winui.ps1 wraps this)
+# NSIS directly (build-winui.ps1 wraps this; INS-04: compile the uninstall
+# launcher first — the main script embeds artifacts\publish\uninstaller\Uninstall.exe)
+makensis.exe /DVERSION=x.y.z /DROOT=<repo-root> src\Installer\GameOptimizer.UninstallLauncher.nsi
 makensis.exe /DVERSION=x.y.z /DROOT=<repo-root> src\Installer\GameOptimizer.nsi
 ```
 
@@ -200,7 +202,8 @@ GameOptimizer/
 │   ├── GameOptimizer.Windows/     # Adapters implementing Core interfaces (WMI / registry / powercfg / process / file)
 │   ├── GameOptimizer.App/         # WinUI 3 shell (unpackaged): composition root, 7 navigation pages + ViewModels, dialogs
 │   ├── GameOptimizer.Worker/      # Headless Session 0 Worker: CommandRouter, exit-code contract, snapshot/selfcheck commands
-│   └── Installer/GameOptimizer.nsi # NSIS installer script (the only distribution form is Setup.exe)
+│   ├── Installer/GameOptimizer.nsi # NSIS installer script (the only distribution form is Setup.exe)
+│   └── Installer/GameOptimizer.UninstallLauncher.nsi # INS-04 exit-code-propagating Uninstall.exe launcher (compile before the main script)
 ├── tests/                         # Core / App / Windows / Worker deterministic suites + UiSmoke (not in the solution)
 ├── scripts/                       # build-winui, build-release-checksums, coverage, check-repo-hygiene, check-doc-links, ui-smoke, vm-acceptance, resolve-release-version, verify-release-version, detect-code-changes
 ├── docs/                          # engineering docs (map: docs/README.md), development/ (review-tasks, open-risks), archive/
