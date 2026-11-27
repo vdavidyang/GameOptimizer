@@ -49,8 +49,9 @@ public partial class AboutViewModel : ObservableObject
     {
         get
         {
-            var version = typeof(AboutViewModel).Assembly.GetName().Version;
-            return version is null ? "未知" : version.ToString(3);
+            // MAINT-16：版本格式规则收敛到 ProductVersion 单源（编译产物恒有版本，
+            // 旧实现"null → 未知"分支不可达，统一为共享回退链）。
+            return Core.ProductVersion.ResolveFor(typeof(AboutViewModel).Assembly);
         }
     }
 

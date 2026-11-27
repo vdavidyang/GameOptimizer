@@ -777,6 +777,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Version formatting has a single implementation (engineering review
+  MAINT-16)**: `ProductVersion` gains `ResolveFor(Assembly?)` as the only
+  holder of the three-part format rule and fallback chain; `Resolve()` is a
+  thin shell over it. Six same-shaped copies converged onto it — Worker
+  `--version` (`CommandRouter.GetVersion` via `ResolveFor`, pinning the
+  Worker-assembly semantics the plan reserved), the App startup log line,
+  the update-check User-Agent, the About page's current version, and the
+  tools-page feedback URL version. Each site keeps its own assembly as the
+  version source (unchanged), only the formatting is shared; the About /
+  tools pages' unreachable `null → "未知"` branch (compiled assemblies always
+  have versions) is folded into the shared chain. `Worker --version` output
+  still equals `ProductVersion.Resolve()` in production and the release
+  chain's stdout comparison semantics are untouched. Worker.Tests version
+  assertion now targets the single source; Core.Tests adds three
+  ProductVersionTests. Version sources and release scripts untouched.
+
 - **Atomic writes flush to disk before the replace (engineering review
   SET-05)**: the four atomic writers — `games.json` (SET-03 write unit),
   `profiles.json` (SET-04), the state-snapshot file store and the external

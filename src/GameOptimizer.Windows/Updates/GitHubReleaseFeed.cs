@@ -183,7 +183,8 @@ public sealed class GitHubReleaseFeed : IReleaseFeed, IDisposable
 
     private static string BuildUserAgent()
     {
-        var version = typeof(GitHubReleaseFeed).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+        // MAINT-16：版本格式规则收敛到 ProductVersion 单源（锁定 Windows 程序集语义）。
+        var version = Core.ProductVersion.ResolveFor(typeof(GitHubReleaseFeed).Assembly);
         return $"GameOptimizer/{version}";
     }
 }
