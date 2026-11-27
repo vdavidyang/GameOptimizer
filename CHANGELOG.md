@@ -791,6 +791,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Event log reads the tail block instead of the whole file (engineering
+  review PERF-03)**: `JsonOptimizationEventLog.ReadRecent` walked the file
+  from the start line by line keeping a queue of the last N lines (5 MB
+  cap) and never looked at the rotated backup. It now reads backwards in
+  8 KB blocks from the end, stops once it has maxCount+1 newlines (the +1
+  guarantees that after discarding the truncated first segment enough
+  complete line slots remain), decodes the accumulated bytes as one UTF-8
+  string (multibyte characters spanning block boundaries stay intact),
+  and splits lines with the same semantics as `StreamReader.ReadLine`
+  (lone `\r` is no longer a line boundary — the writer only emits JSON
+  lines, where control characters are escaped; recorded in the archive).
+  When the current file holds fewer than maxCount line slots, the tail of
+  the `.1` rotated backup is read to fill the request (`.2` and older stay
+  out of scope for the recent-events panel). Parsing, the event model and
+  the old-to-new order are untouched; the optional in-memory cache from
+  the plan was deliberately not built (the tail read already costs
+  O(window + one block) and cache invalidation would add cross-process
+  freshness concerns). Timing on a ~5 MiB / 37000-line file:
+  16 ms before, 1 ms after. Core.Tests +5 tail-read cases with three
+  red-proof injections (relaxing the stop rule, decoding blocks
+  independently, removing the `.1` supplement each turned the matching
+  cases red; restored green).
+
 - **Game scanner split by source, cancellable with progress (engineering
   review SCAN-02)**: the 784-line `WindowsGameInstallationScanner` is now a
   source-aggregating coordinator plus five per-source partial files (Epic,

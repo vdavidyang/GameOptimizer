@@ -182,6 +182,125 @@ public sealed class JsonOptimizationEventLogTests : IDisposable
         Assert.Equal(2, result.Count);
     }
 
+    // ---- PERF-03：尾部块读的多字节跨块与轮转补读 ----
+
+    /// <summary>手工构造事件行的模板（字节长度可精确计算；JSON 形态与 <see cref="ValidLine"/> 同构）。</summary>
+    private const string LineTemplate =
+        """{"timestamp":"2026-10-08T16:20:31.0000000+08:00","operation":"optimize-anticheat","target":"{tgt}","processId":{pid},"status":"Succeeded"}""";
+
+    /// <summary>手工构造事件行（占位符替换 —— 目标串不含大括号，测试内的目标都是纯文本）。</summary>
+    private static string MakeLine(int processId, string target) =>
+        LineTemplate.Replace("{tgt}", target).Replace("{pid}", processId.ToString());
+
+    [Fact]
+    public void ReadRecent_MultibyteCharAcrossBlockBoundary_IsNotCorrupted()
+    {
+        // 构造一个 8 KB 块边界恰落在"字"三字节中间的文件：尾部块读先分块再合并解码，
+        // 多字节跨块的正确性由"合并后解码"保证；若按块独立解码，跨块字符会碎成替换符、JSON 解析失败。
+        const string theChar = "字";
+        var paddedLine = MakeLine(200, theChar);
+        var middleLine = MakeLine(300, "尾");
+        var newline = Environment.NewLine;
+        // "字"之后到文件尾的固定字节 = 该行剩余部分 + 行尾 + 中间行 + 可调行（pad=0 形态）。
+        var charStart = paddedLine.IndexOf(theChar, StringComparison.Ordinal);
+        var restAfterChar = paddedLine[(charStart + theChar.Length)..];
+        var fixedAfter = System.Text.Encoding.UTF8.GetByteCount(
+            restAfterChar + newline + middleLine + newline + MakeLine(301, "") + newline);
+        var padLength = JsonOptimizationEventLog.TailReadBlockSize - 1 - fixedAfter;
+        Assert.True(padLength > 0, $"边界对齐计算失败：fixedAfter={fixedAfter}");
+        var tailLine = MakeLine(301, new string('a', padLength));
+
+        File.WriteAllText(
+            _filePath,
+            paddedLine + newline + middleLine + newline + tailLine + newline);
+
+        var result = new JsonOptimizationEventLog(_filePath).ReadRecent(10);
+
+        // 三行全部可解析（跨块的"字"完好），目标字符未被块界切碎。
+        Assert.Equal([200, 300, 301], result.Select(e => e.ProcessId));
+        Assert.Equal(theChar, result.Single(e => e.ProcessId == 200).Target);
+    }
+
+    [Fact]
+    public void ReadRecent_SupplementsFromRotatedBackupTail_WhenCurrentFileIsShorter()
+    {
+        // 轮转刚发生：.1 有 5 条旧事件，当前文件只有 2 条新事件 —— 不足 N 行时补读 .1 的尾部，
+        // 旧→新顺序跨文件连续。
+        File.WriteAllText(
+            $"{_filePath}.1",
+            string.Concat(Enumerable.Range(0, 5).Select(i => MakeLine(i, "旧") + Environment.NewLine)));
+        File.WriteAllText(
+            _filePath,
+            string.Concat(Enumerable.Range(10, 2).Select(i => MakeLine(i, "新") + Environment.NewLine)));
+
+        var result = new JsonOptimizationEventLog(_filePath).ReadRecent(10);
+
+        Assert.Equal([0, 1, 2, 3, 4, 10, 11], result.Select(e => e.ProcessId));
+    }
+
+    [Fact]
+    public void ReadRecent_DoesNotTouchBackup_WhenCurrentFileHasEnoughLines()
+    {
+        File.WriteAllText(
+            $"{_filePath}.1",
+            string.Concat(Enumerable.Range(0, 5).Select(i => MakeLine(i, "旧") + Environment.NewLine)));
+        File.WriteAllText(
+            _filePath,
+            string.Concat(Enumerable.Range(10, 10).Select(i => MakeLine(i, "新") + Environment.NewLine)));
+
+        var result = new JsonOptimizationEventLog(_filePath).ReadRecent(10);
+
+        // 当前文件已满足 N 行：轮转备份不参与（面板只要"最近"，不去翻更早的备份）。
+        Assert.Equal(Enumerable.Range(10, 10), result.Select(e => e.ProcessId));
+    }
+
+    [Fact]
+    public void ReadRecent_SupplementSkipsTornTailLineInBackup()
+    {
+        // .1 的尾行被切断（无换行结尾的残行）：占一个行槽但解析时跳过，不影响其余行。
+        File.WriteAllText(
+            $"{_filePath}.1",
+            string.Concat(Enumerable.Range(0, 3).Select(i => MakeLine(i, "旧") + Environment.NewLine))
+            + """{"timestamp":"2026-10-08T16:20:31.0000000+08:00","oper""");
+        File.WriteAllText(_filePath, MakeLine(11, "新") + Environment.NewLine);
+
+        var result = new JsonOptimizationEventLog(_filePath).ReadRecent(10);
+
+        Assert.Equal([0, 1, 2, 11], result.Select(e => e.ProcessId));
+    }
+
+    [Fact]
+    public void ReadRecent_TailBlockStopsExactlyAtMaxCountNewlines_StillReturnsMaxCountCompleteLines()
+    {
+        // 倒读停止规则（换行数 ≤ maxCount 时继续读）：最后一个 8 KB 块恰好含 maxCount 个换行
+        // 且块界切在某行中间时，必须再读一块 —— 否则丢弃首半行后只剩 maxCount-1 个完整行槽，
+        // 窗口会缺一条完整行（无 .1 时直接少一条事件）。
+        var nl = Environment.NewLine;
+        static int ByteLen(int processId, string target) =>
+            System.Text.Encoding.UTF8.GetByteCount(MakeLine(processId, target)) + Environment.NewLine.Length;
+
+        // 目标行（PID 0..9，单字符 PID）含行尾恰 850 字节；填充行（PID 100）恰 2000 字节
+        // —— 总长 10500，块界 10500-8192=2308 落在第一条目标行（[2000, 2850)）中间。
+        var targetLength = 850 - nl.Length - ByteLen(0, "");
+        var fillerLength = 2000 - nl.Length - ByteLen(100, "");
+        Assert.True(targetLength > 0 && fillerLength > 0, $"长度对齐失败：target={targetLength}, filler={fillerLength}");
+        var filler = MakeLine(100, new string('f', fillerLength));
+        var body = string.Concat(
+            Enumerable.Range(0, 10).Select(i => MakeLine(i, new string('a', targetLength)) + nl));
+        File.WriteAllText(_filePath, filler + nl + body);
+
+        // 对齐自证：块界确实落在第一条目标行中间（该行首字节之后、行尾字节之前）。
+        var boundary = new FileInfo(_filePath).Length - JsonOptimizationEventLog.TailReadBlockSize;
+        var firstTargetStart = System.Text.Encoding.UTF8.GetByteCount(filler + nl);
+        Assert.True(firstTargetStart < boundary, "块界未落在填充行之后");
+        Assert.True(boundary < firstTargetStart + 850 - nl.Length, "块界未落在第一条目标行中间");
+
+        var result = new JsonOptimizationEventLog(_filePath).ReadRecent(10);
+
+        // 10 个完整行槽一个不缺（窗口不含填充行 100）。
+        Assert.Equal(Enumerable.Range(0, 10), result.Select(e => e.ProcessId));
+    }
+
     [Fact]
     public void Append_WhilePanelHoldsReadHandle_StillAppends()
     {
@@ -280,8 +399,9 @@ public sealed class JsonOptimizationEventLogTests : IDisposable
         Assert.True(log.Append([Event()]).Succeeded);
 
         Assert.Equal(batch.Count, File.ReadLines($"{_filePath}.1").Count());
+        // PERF-03：当前文件不足 N 行时补读 .1 尾部 —— 旧→新 = .1 最后 9 条（PID 891..899）+ 新文件的 4021。
         var kept = log.ReadRecent(10);
-        Assert.Equal([("反作弊", 4021)], kept.Select(e => (e.Target, e.ProcessId)));
+        Assert.Equal(Enumerable.Range(891, 9).Append(4021), kept.Select(e => e.ProcessId));
     }
 
     [Fact]
