@@ -136,6 +136,50 @@
                 </Grid>
             </Border>
 
+            <!-- 进程调度提示（FEAT-31）：机器级 opt-in，默认关 = 回调零调用。开启后回调对已成功
+                 优化的游戏进程关断电源节流（EcoQoS 规避）并把内存优先级提到系统默认 Normal；
+                 反作弊进程是显式子开关（默认关，不随总开关连带生效）。这是进程局部的建议性提示
+                 （进程退出即消失），不是订阅 / 电源计划式的持久系统状态。 -->
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="2">
+                        <TextBlock Text="进程调度提示（电源节流 / 内存优先级）" Style="{StaticResource AppCardTitleStyle}" TextWrapping="Wrap"
+                                   AutomationProperties.AutomationId="SchedulingHintsCardTitle" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.SchedulingHintsOn, Mode=OneWay}"
+                                  IsEnabled="{x:Bind ViewModel.SchedulingHintsEnabled, Mode=OneWay}"
+                                  OnContent="已开启" OffContent="未开启" Margin="0,-8,0,-8"
+                                  AutomationProperties.AutomationId="SchedulingHintsToggle"
+                                  AutomationProperties.Name="进程调度提示开关"
+                                  Toggled="OnSchedulingHintsToggled" />
+                </Grid>
+            </Border>
+
+            <!-- FEAT-31：反作弊进程的显式子开关（默认关）。总开关关闭时本开关无效但可预置 ——
+                 偏好按两值一起保存，下次开启总开关即按子开关生效。 -->
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="2">
+                        <TextBlock Text="调度提示应用于反作弊进程" Style="{StaticResource AppCardTitleStyle}" TextWrapping="Wrap"
+                                   AutomationProperties.AutomationId="AntiCheatSchedulingHintsCardTitle" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.AntiCheatSchedulingHintsOn, Mode=OneWay}"
+                                  IsEnabled="{x:Bind ViewModel.SchedulingHintsEnabled, Mode=OneWay}"
+                                  OnContent="已开启" OffContent="未开启" Margin="0,-8,0,-8"
+                                  AutomationProperties.AutomationId="AntiCheatSchedulingHintsToggle"
+                                  AutomationProperties.Name="调度提示应用于反作弊进程开关"
+                                  Toggled="OnAntiCheatSchedulingHintsToggled" />
+                </Grid>
+            </Border>
+
             <!-- 场景配置档（FEAT-11）：把游戏列表与上面各开关一起记住，一键在"游戏 / 日常"之间切换 -->
             <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <StackPanel Spacing="10">

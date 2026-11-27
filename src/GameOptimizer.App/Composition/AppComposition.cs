@@ -90,6 +90,12 @@ internal static class AppComposition
         // FEAT-21：Foreign 订阅"只报告不接管"策略（机器级 HKLM 偏好，默认关）—— 四条核对 Refresher
         // 经可选构造参数自动获得同一端口，手工修复路径显式旁路（见 HealthRepairService）。
         services.AddSingleton<IWmiForeignSubscriptionPreferences, RegistryWmiForeignSubscriptionPreferences>();
+        // FEAT-31：进程调度提示策略（机器级 HKLM 偏好，默认关 = 回调零调用）与两类调度提示控制器
+        //（SetProcessInformation P/Invoke；App 只读写偏好与呈现，提示应用面在 Worker 回调）。
+        services.AddSingleton<IProcessSchedulingPolicyPreferences, RegistryProcessSchedulingPolicyPreferences>();
+        services.AddSingleton<WindowsProcessSchedulingController>();
+        services.AddSingleton<IProcessPowerThrottlingController>(sp => sp.GetRequiredService<WindowsProcessSchedulingController>());
+        services.AddSingleton<IProcessMemoryPriorityController>(sp => sp.GetRequiredService<WindowsProcessSchedulingController>());
         // FEAT-24：健康提醒卡的机器级关闭标记（HKLM\SOFTWARE\GameOptimizer\HealthReminder，
         // UpdateCheck 先例 —— 提醒推导零写入，写入只发生在用户显式点击关闭时）。
         services.AddSingleton<IHealthReminderPreferences, RegistryHealthReminderPreferences>();

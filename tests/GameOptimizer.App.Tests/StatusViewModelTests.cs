@@ -300,10 +300,34 @@ public sealed class StatusViewModelTests
         Assert.Equal("来源：内置默认 · 2 项；配置文件缺失；1 条解析警告", vm.SettingsSummary);
     }
 
+    // —— 进程调度提示策略卡（FEAT-31）：只读呈现，三种折算 ——
+
+    /// <summary>FEAT-31：状态页的调度提示卡只陈述当前偏好（双关默认 / 仅游戏 / 含反作弊）。</summary>
+    [Fact]
+    public async Task Refresh_SchedulingPolicy_RendersTheThreeStates()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateStatusViewModel();
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Assert.Equal("关闭（默认）", vm.SchedulingPolicyStateText);
+
+        harness.SchedulingPolicyPreferences.Enabled = true;
+        var gamesOnly = harness.CreateStatusViewModel();
+        await gamesOnly.RefreshCommand.ExecuteAsync(null);
+        Assert.Equal("已开启（仅游戏进程应用；反作弊保持现状）", gamesOnly.SchedulingPolicyStateText);
+
+        harness.SchedulingPolicyPreferences.ApplyToAntiCheat = true;
+        var both = harness.CreateStatusViewModel();
+        await both.RefreshCommand.ExecuteAsync(null);
+        Assert.Equal("已开启（游戏与反作弊进程都应用）", both.SchedulingPolicyStateText);
+        Assert.Contains("没有还原对象", both.SchedulingPolicyNoteText);
+    }
+
     [Fact]
     public async Task Refresh_StatusServiceThrows_AllItemsErrorAndBusyReleased()
     {
-        var vm = new StatusViewModel(new ThrowingStatusService(), new FakeAffinityPolicyPreferences(), new FakeWmiForeignSubscriptionPreferences(), new FakeHealthReminderPreferences(), new UiBusyTracker(), NullLogger<StatusViewModel>.Instance);
+        var vm = new StatusViewModel(new ThrowingStatusService(), new FakeAffinityPolicyPreferences(), new FakeWmiForeignSubscriptionPreferences(), new FakeProcessSchedulingPolicyPreferences(), new FakeHealthReminderPreferences(), new UiBusyTracker(), NullLogger<StatusViewModel>.Instance);
 
         await vm.RefreshCommand.ExecuteAsync(null);
 

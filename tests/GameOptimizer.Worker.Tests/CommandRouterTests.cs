@@ -763,6 +763,39 @@ public sealed class CommandRouterTests
         Assert.True(logger.Has(LogLevel.Warning, $"反作弊优化亲和性策略：{policyNote}"), string.Join(" | ", logger.Entries));
     }
 
+    /// <summary>FEAT-31：调度提示结局只逐条留痕 —— 不改退出码、不进事件记录（事件行仍等于优化条目数）。</summary>
+    [Fact]
+    public void CallbackCommand_SchedulingHints_AreLoggedPerItemWithoutTouchingOutcomeOrEvents()
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            AntiCheatResult = FakeWorkerUseCases.OptimizationCompleted(
+                    FakeWorkerUseCases.Item("反作弊A", OperationStatus.Succeeded))
+                with
+                {
+                    SchedulingHints =
+                    [
+                        new ProcessSchedulingHintItem(100, ProcessSchedulingHintKind.PowerThrottling, ProcessSchedulingHintOutcomeKind.Applied),
+                        new ProcessSchedulingHintItem(100, ProcessSchedulingHintKind.MemoryPriority, ProcessSchedulingHintOutcomeKind.SkippedAlreadyNormal),
+                        new ProcessSchedulingHintItem(200, ProcessSchedulingHintKind.PowerThrottling, ProcessSchedulingHintOutcomeKind.SkippedUnsupported),
+                        new ProcessSchedulingHintItem(300, ProcessSchedulingHintKind.MemoryPriority, ProcessSchedulingHintOutcomeKind.Failed, "OpenProcess(300) 失败（Win32 错误码 87）"),
+                    ],
+                },
+        };
+        var logger = new CollectingLogger();
+        var events = new FakeOptimizationEventLog();
+
+        Assert.Equal(WorkerExitCodes.Success, Run(logger, useCases, events, AntiCheatCommand));
+
+        Assert.True(logger.Has(LogLevel.Information, "反作弊优化调度提示[已应用]：电源节流关断（PID 100）"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "反作弊优化调度提示[已是默认（零写入）]：内存优先级提升（PID 100）"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "反作弊优化调度提示[不支持（跳过）]：电源节流关断（PID 200）"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Warning, "反作弊优化调度提示[失败]：内存优先级提升（PID 300）：OpenProcess(300) 失败（Win32 错误码 87）"), string.Join(" | ", logger.Entries));
+        // 事件记录不承载调度提示（仍每优化条目一行）。
+        var entry = Assert.Single(events.Appended);
+        Assert.Equal("反作弊A", entry.Target);
+    }
+
     [Fact]
     public void Run_Migrate_PassesWorkerPathAndSucceeds()
     {

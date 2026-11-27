@@ -50,12 +50,14 @@ public partial class AutoOptimizeViewModel : ObservableObject
     private readonly OneClickOptimizationService _oneClick;
     private readonly WorkerInstallation _worker;
     private readonly StateSnapshotLibraryService _snapshots;
+    private readonly IProcessSchedulingPolicyPreferences _schedulingPolicy;
     private readonly ILogger<AutoOptimizeViewModel> _logger;
     private readonly ExclusiveOperationRunner _runner;
 
     private CancellationTokenSource? _oneClickCancellation;
     private OneClickResult? _lastOneClick;
     private string? _pendingBaselinePath;
+    private bool _suppressSchedulingHintsWrite;
 
     public AutoOptimizeViewModel(
         IOptimizerStatusService statusService,
@@ -71,6 +73,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
         ScenarioProfileService scenarioProfiles,
         WorkerInstallation worker,
         StateSnapshotLibraryService snapshots,
+        IProcessSchedulingPolicyPreferences schedulingPolicy,
         UiBusyTracker tracker,
         ILogger<AutoOptimizeViewModel> logger)
     {
@@ -86,6 +89,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
         _oneClick = oneClick;
         _worker = worker;
         _snapshots = snapshots;
+        _schedulingPolicy = schedulingPolicy;
         _logger = logger;
         _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LastMessage = message);
 
@@ -135,6 +139,17 @@ public partial class AutoOptimizeViewModel : ObservableObject
     /// <summary>FEAT-13：游戏启动自动激活订阅是否存在（默认关）。</summary>
     [ObservableProperty]
     public partial bool GameLaunchOn { get; set; }
+
+    /// <summary>FEAT-31：进程调度提示总开关（机器级 opt-in，默认关；回填经 ForceSchedulingHintsBackfill）。</summary>
+    [ObservableProperty]
+    public partial bool SchedulingHintsOn { get; set; }
+
+    /// <summary>FEAT-31：反作弊进程的显式子开关（默认关；反作弊对调度提示更敏感，不随总开关连带生效）。</summary>
+    [ObservableProperty]
+    public partial bool AntiCheatSchedulingHintsOn { get; set; }
+
+    /// <summary>调度提示偏好开关仅"状态已知且无在途操作"时可操作（偏好是机器级设置，不依赖 CFG-01 配置门）。</summary>
+    public bool SchedulingHintsEnabled => StatesKnown && !IsBusy;
 
     /// <summary>最近一次操作的用户可读结果（供页面提示条展示）。</summary>
     [ObservableProperty]
@@ -191,6 +206,10 @@ public partial class AutoOptimizeViewModel : ObservableObject
         GameExitOn = gameExit.IsComplete;
         GameLaunchOn = status.GameLaunchWmi.IsComplete;
 
+        // FEAT-31：调度提示偏好随刷新回填（FEAT-15 / FEAT-21 同型：读取失败按关折算 = 默认关，零调用）。
+        var schedulingPolicy = await Task.Run(_schedulingPolicy.GetPolicy);
+        ForceSchedulingHintsBackfill(schedulingPolicy.Enabled, schedulingPolicy.ApplyToAntiCheat);
+
         // FEAT-20：基线快照存在性随状态刷新一并读取（只读目录枚举），驱动"恢复到一键前"入口可见性。
         BaselineRestoreAvailable = _snapshots.FindBaselinePath() is not null;
 
@@ -215,6 +234,83 @@ public partial class AutoOptimizeViewModel : ObservableObject
     /// <summary>FEAT-13：游戏启动自动激活开关（独于其余订阅；默认关，开启后才写入创建事件订阅）。</summary>
     public void ApplyGameLaunchToggle(bool enabled) =>
         DispatchToggle(enabled, GameLaunchOn, "游戏启动自动激活电源计划", () => ToggleGameLaunchCoreAsync(enabled));
+
+    /// <summary>FEAT-31：调度提示总开关事件转发（页面 Toggled → VM）。回填 / 忙碌 / 同值不触发写入。</summary>
+    public void ApplySchedulingHintsToggle(bool enabled)
+    {
+        if (_suppressSchedulingHintsWrite || !SchedulingHintsEnabled || enabled == SchedulingHintsOn)
+        {
+            ForceSchedulingHintsBackfill(SchedulingHintsOn, AntiCheatSchedulingHintsOn);
+            return;
+        }
+
+        _ = RunExclusiveAsync($"{(enabled ? "开启" : "关闭")}进程调度提示",
+            () => SaveSchedulingHintsCoreAsync(enabled, AntiCheatSchedulingHintsOn));
+    }
+
+    /// <summary>FEAT-31：反作弊子开关事件转发（同一份偏好记录的另一个字段）。</summary>
+    public void ApplyAntiCheatSchedulingHintsToggle(bool enabled)
+    {
+        if (_suppressSchedulingHintsWrite || !SchedulingHintsEnabled || enabled == AntiCheatSchedulingHintsOn)
+        {
+            ForceSchedulingHintsBackfill(SchedulingHintsOn, AntiCheatSchedulingHintsOn);
+            return;
+        }
+
+        _ = RunExclusiveAsync($"{(enabled ? "开启" : "关闭")}反作弊进程调度提示",
+            () => SaveSchedulingHintsCoreAsync(SchedulingHintsOn, enabled));
+    }
+
+    /// <summary>FEAT-31：保存偏好（机器级 HKLM 写入，需管理员权限）；失败回读真实偏好回填并如实提示。</summary>
+    private async Task SaveSchedulingHintsCoreAsync(bool enabled, bool antiCheat)
+    {
+        try
+        {
+            await Task.Run(() => _schedulingPolicy.SavePolicy(new ProcessSchedulingPolicy(enabled, antiCheat)));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "保存进程调度提示策略失败");
+            var stored = await Task.Run(_schedulingPolicy.GetPolicy);
+            ForceSchedulingHintsBackfill(stored.Enabled, stored.ApplyToAntiCheat);
+            LastMessage = $"进程调度提示保存失败（写入机器级设置需要管理员权限）：{ex.Message}";
+            return;
+        }
+
+        ForceSchedulingHintsBackfill(enabled, antiCheat);
+        LastMessage = (enabled, antiCheat) switch
+        {
+            (true, true) => "已开启进程调度提示：回调将对已成功优化的游戏与反作弊进程关断电源节流并提升内存优先级。",
+            (true, false) => "已开启进程调度提示：回调将对已成功优化的游戏进程关断电源节流并提升内存优先级（反作弊进程保持现状）。",
+            _ => "已关闭进程调度提示（默认）：回调不触碰进程的电源节流与内存优先级。",
+        };
+        _logger.LogInformation("进程调度提示策略已保存：{Enabled}/{ApplyToAntiCheat}", enabled, antiCheat);
+    }
+
+    /// <summary>程序化回填调度提示开关：同值也强制通知，保证控件从用户误选回退且不注册为用户编辑。</summary>
+    private void ForceSchedulingHintsBackfill(bool enabled, bool antiCheat)
+    {
+        _suppressSchedulingHintsWrite = true;
+        if (SchedulingHintsOn == enabled)
+        {
+            OnPropertyChanged(nameof(SchedulingHintsOn));
+        }
+        else
+        {
+            SchedulingHintsOn = enabled;
+        }
+
+        if (AntiCheatSchedulingHintsOn == antiCheat)
+        {
+            OnPropertyChanged(nameof(AntiCheatSchedulingHintsOn));
+        }
+        else
+        {
+            AntiCheatSchedulingHintsOn = antiCheat;
+        }
+
+        _suppressSchedulingHintsWrite = false;
+    }
 
     private void DispatchToggle(bool enabled, bool knownState, string displayName, Func<Task> operation)
     {

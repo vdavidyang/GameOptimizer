@@ -312,6 +312,24 @@ internal sealed class CommandRouter
             _logger.LogWarning("{Operation}亲和性策略：{PolicyNote}", operation, policyNote);
         }
 
+        // FEAT-31：调度提示（电源节流 / 内存优先级）的逐进程留痕 —— 建议性提示，不改回调结局、
+        // 退出码与事件记录；失败逐条 Warning，能力不支持 / 已是默认按 Information 留痕。
+        foreach (var hint in result.SchedulingHints)
+        {
+            var (outcome, detail) = hint.Outcome switch
+            {
+                ProcessSchedulingHintOutcomeKind.Applied => ("已应用", string.Empty),
+                ProcessSchedulingHintOutcomeKind.SkippedAlreadyNormal => ("已是默认（零写入）", string.Empty),
+                ProcessSchedulingHintOutcomeKind.SkippedUnsupported => ("不支持（跳过）", string.Empty),
+                _ => ("失败", hint.Error ?? "未知原因"),
+            };
+            var hintName = hint.Hint == ProcessSchedulingHintKind.PowerThrottling ? "电源节流关断" : "内存优先级提升";
+            _logger.Log(
+                hint.Outcome == ProcessSchedulingHintOutcomeKind.Failed ? LogLevel.Warning : LogLevel.Information,
+                "{Operation}调度提示[{Outcome}]：{Hint}（PID {ProcessId}）{Detail}",
+                operation, outcome, hintName, hint.ProcessId, detail.Length == 0 ? string.Empty : $"：{detail}");
+        }
+
         _logger.LogInformation(
             "{Operation}完成：环境支持={EnvironmentSupported}，成功 {Succeeded}，跳过 {Skipped}，失败 {Failed}",
             operation,

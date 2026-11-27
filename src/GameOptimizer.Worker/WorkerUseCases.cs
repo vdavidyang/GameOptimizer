@@ -3,6 +3,7 @@ using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Health;
 using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Snapshot;
@@ -22,19 +23,23 @@ internal sealed class WorkerUseCases : IWorkerUseCases
     private readonly ProgramDataLocations _locations;
     private readonly IAffinityPolicyPreferences? _affinityPolicy;
     private readonly ISystemHardwareInspector? _hardware;
+    private readonly IProcessSchedulingPolicyPreferences? _schedulingPolicy;
 
     /// <summary>
     /// FEAT-15：亲和性策略端口与拓扑探针可注入（Worker.Tests 的装配冒烟用）；
     /// 缺省时逐命令现场新建真实实现，与提取前的 <c>Program.Main</c> 一致。
+    /// FEAT-31：调度提示策略端口同型注入。
     /// </summary>
     public WorkerUseCases(
         ProgramDataLocations locations,
         IAffinityPolicyPreferences? affinityPolicy = null,
-        ISystemHardwareInspector? hardware = null)
+        ISystemHardwareInspector? hardware = null,
+        IProcessSchedulingPolicyPreferences? schedulingPolicy = null)
     {
         _locations = locations;
         _affinityPolicy = affinityPolicy;
         _hardware = hardware;
+        _schedulingPolicy = schedulingPolicy;
     }
 
     public string? WorkerPath => Environment.ProcessPath;
@@ -43,22 +48,59 @@ internal sealed class WorkerUseCases : IWorkerUseCases
         new JsonGameSettingsStore(_locations.GamesJsonPath).Load();
 
     public RuntimeOptimizationResult OptimizeAntiCheat(IReadOnlyList<AntiCheatDefinition> targets) =>
-        new RuntimeOptimizationService(
-                new WindowsProcessController(),
-                new WindowsSystemInformation(),
-                _affinityPolicy ?? new RegistryAffinityPolicyPreferences(),
-                _hardware ?? new WindowsSystemHardwareInspector(),
-                // FEAT-18：条目带安装目录约束时经 QueryFullProcessImageName 核验映像路径。
-                new WindowsProcessIdentityVerifier())
-            .OptimizeAntiCheat(targets);
+        ApplySchedulingHints(
+            new RuntimeOptimizationService(
+                    new WindowsProcessController(),
+                    new WindowsSystemInformation(),
+                    _affinityPolicy ?? new RegistryAffinityPolicyPreferences(),
+                    _hardware ?? new WindowsSystemHardwareInspector(),
+                    // FEAT-18：条目带安装目录约束时经 QueryFullProcessImageName 核验映像路径。
+                    new WindowsProcessIdentityVerifier())
+                .OptimizeAntiCheat(targets),
+            ProcessSchedulingHintTarget.AntiCheat);
 
     public RuntimeOptimizationResult OptimizeGameAffinity(IReadOnlyList<GameDefinition> games) =>
-        new GameAffinityService(
-                new WindowsProcessController(),
-                _affinityPolicy ?? new RegistryAffinityPolicyPreferences(),
-                _hardware ?? new WindowsSystemHardwareInspector(),
-                new WindowsProcessIdentityVerifier())
-            .OptimizeRunningGames(games);
+        ApplySchedulingHints(
+            new GameAffinityService(
+                    new WindowsProcessController(),
+                    _affinityPolicy ?? new RegistryAffinityPolicyPreferences(),
+                    _hardware ?? new WindowsSystemHardwareInspector(),
+                    new WindowsProcessIdentityVerifier())
+                .OptimizeRunningGames(games),
+            ProcessSchedulingHintTarget.Game);
+
+    /// <summary>
+    /// FEAT-31：按机器级策略给优化结果附加调度提示结局。策略关闭（或目标类别未被子开关覆盖）时
+    /// 不发起任何调用（连能力探测都不发生）；只对"本次成功优化过的进程"（身份门与写入都通过的
+    /// 去重 PID）应用 —— 身份门拒绝 / 未找到 / 写失败的进程不应用（身份未确认或进程可能已退出）。
+    /// 调度提示是建议性写：单进程失败不改变 <see cref="RuntimeOptimizationResult"/> 的任何结局，
+    /// 只随结果逐条留痕（CommandRouter 日志），事件记录不新增字段。
+    /// </summary>
+    private RuntimeOptimizationResult ApplySchedulingHints(RuntimeOptimizationResult result, ProcessSchedulingHintTarget target)
+    {
+        var policy = (_schedulingPolicy ?? new RegistryProcessSchedulingPolicyPreferences()).GetPolicy();
+        if (!policy.AppliesTo(target))
+        {
+            return result;
+        }
+
+        var processIds = result.Items
+            .Where(item => item.Status == OperationStatus.Succeeded && item.ProcessId > 0)
+            .Select(item => item.ProcessId)
+            .Distinct()
+            .ToList();
+        if (processIds.Count == 0)
+        {
+            return result;
+        }
+
+        // 控制器单实例共享能力探测缓存（每回调实例至多探测一次）。
+        var controller = new WindowsProcessSchedulingController();
+        return result with
+        {
+            SchedulingHints = new ProcessSchedulingHintService(controller, controller).Apply(processIds),
+        };
+    }
 
     public GameExitPowerPlanResult RestorePowerPlanOnGameExit(IReadOnlyList<GameDefinition> games) =>
         new GameExitPowerPlanService(new WindowsProcessController(), new PowerPlanAdapter(), new PowerPlanStateStore())

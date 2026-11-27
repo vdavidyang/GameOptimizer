@@ -1,6 +1,6 @@
 # 架构总览
 
-> 最后核对：2026-11-28（MAINT-15：组合根拆分为 Composition/AppComposition.cs 分域注册，容器可解析性测试锁定）。
+> 最后核对：2026-11-28（FEAT-31：新增进程调度提示的 Core 用例与 Windows 适配器文件行）。
 
 ## 项目定位
 
@@ -173,6 +173,8 @@ sequenceDiagram
 | `src/GameOptimizer.Core/Domain/OptimizerModels.cs` | 每游戏策略继承 / 覆盖（FEAT-19）：条目可选 `AffinityPolicyOverride`（继承全局 / 现行规则 / 混合感知）与 `ExitRestoreParticipation` / `LaunchActivationParticipation`（参与 / 排除）三个可选枚举字段，参与规则在 Core 单点判定；亲和性覆盖按"条目覆盖 → 全局默认"逐条目解析（拓扑探针每次优化调用至多查询一次），被排除游戏不进对应订阅 WQL、也不阻塞退出还原的"全部已退出"判定 |
 | `src/GameOptimizer.Core/Diagnostics/DiagnosticsService.cs` | 只读诊断聚合用例（FEAT-04）：版本 / 系统能力（含 >64 判定）/ 反作弊与游戏亲和性两条创建事件订阅与退出还原（FEAT-08）/ 启动激活（FEAT-13）两条 opt-in 订阅——四条订阅（FEAT-27）——的三要素与内容归属（FEAT-07：齐全但 WQL / 回调不是当前配置生成的记 `Foreign`）/ IFEO 备份与逐配置进程归属（FEAT-07：Owned / Drift / Foreign / Missing）/ 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源逐节容错编排；Worker `selfcheck` 与 App 生成报告共用，报告为纯结构化模型（呈现文案在 App / Worker 侧） |
 | `src/GameOptimizer.Core/Health/SystemHealthCheckService.cs` / `src/GameOptimizer.Windows/Health/WindowsSystemHealthProbe.cs` | 只读系统体检（FEAT-29）：适配器只读聚合注册表 / powercfg /list / 拓扑的原始事实（逐项失败折算进事实、永不抛出），Core 用例归类为九项结构化结论（"未设置按 Windows 文档默认折算"的映射单点；读取失败绝不折算为开或关）；工具页卡片与诊断报告 [系统体检] 分节共用，接口只有读取方法 |
+| `src/GameOptimizer.Core/Optimization/ProcessSchedulingHints.cs` / `ProcessSchedulingHintService.cs` | 进程调度提示（FEAT-31）：策略 record（`Enabled` / `ApplyToAntiCheat`，`AppliesTo` 是唯一门判定）与双控制器端口（电源节流关断 / 内存优先级提升——Core 不见 Win32 结构体）+ 逐进程逐项应用用例（每 Apply 至多一次能力探测、已是默认零写入跳过、单项失败不传染、空列表零调用）；结局由 Worker 装配层按机器级策略附加进优化结果，Core 优化用例本体不生产它（App"立即优化"路径零变化） |
+| `src/GameOptimizer.Windows/SystemInterop/WindowsProcessSchedulingController.cs` / `src/GameOptimizer.Windows/IO/RegistryProcessSchedulingPolicyPreferences.cs` | 调度提示适配器（FEAT-31 实现 Core 端口）：`SetProcessInformation` / `GetProcessInformation`（节流 opt-out 结构体 / 内存优先级 Normal=4，能力探测各一次按实例缓存——节流探测为自身进程一次 opt-out 写、内存优先级为自身进程一次读）与 `HKLM\...\ProcessSchedulingPolicy` 偏好键（缺失 / 读取失败 / 非 1 值按关折算、写失败上抛）；P/Invoke 按 SEC-04 硬化（`LibraryImport` + System32 搜索限定 + 显式 `EntryPoint`） |
 | `src/GameOptimizer.Core/Diagnostics/DiagnosticsReportExporter.cs` / `src/GameOptimizer.App/ViewModels/DiagnosticsFeedbackLink.cs` | 诊断报告一键导出（FEAT-17）：前者把呈现层已渲染（含脱敏状态）的报告文本写入用户自选路径（UTF-8 无 BOM，与日志 / 配置导出同一编码口径；异常上抛由页面独占执行模板折算，取消不进入用例）；后者纯函数构建预填标题 / 正文的 GitHub 新建 Issue 链接（标题带版本、正文编码页面当前报告，超长报告按比例收缩并追加"改用保存到文件"的截断说明，链接长度恒在上限内），工具只启动浏览器、不发任何请求 |
 | `src/GameOptimizer.Windows/IO/DataDirectoryAclInspector.cs` / `DataDirectoryAclBaseline.cs` | 数据目录 ACL 只读检查（FEAT-04）：读 DACL 判定与安装器 `icacls` 同基线的加固口径，ACE 判定为 internal 纯函数（确定性测试对齐 `DataDirectoryProvisioner.CreateHardenedSecurity`）；加固基线（三个主体 + `(OI)(CI)`）由 `DataDirectoryAclBaseline` 单点维护、供应器与检查器共用（ACL-02） |
 | `src/GameOptimizer.Core/Snapshot/StateSnapshotService.cs` | 全量状态快照的用例门面（FEAT-06）：公共签名冻结、只做入口编排与按路径读写；捕获 / 核对 / 恢复分别由同目录 `StateSnapshotCapture` / `StateSnapshotVerifier` / `StateSnapshotRestorer` 承担（MAINT-05），捕获全程只读，恢复只经既有收敛路径（IFEO / WMI-01 事务 / PWR-01 / 存储原子保存），回调命令行永远按当前 Worker 安装生成；同目录含版本化模型、手写 JSON 与原子文件存储（默认 `%ProgramData%\GameOptimizer\snapshots\`）及 verify / restore 共用的现网读取与配置内容解析辅助 |

@@ -11,6 +11,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Opt-in process scheduling hints (power-throttling opt-out and memory
+  priority) in the optimization callbacks (engineering review FEAT-31)**: two
+  new machine-level switches on the Auto-optimize page (default off) let the
+  two optimization callbacks append two advisory hints to every process they
+  just optimized successfully: disable Windows power throttling
+  (`SetProcessInformation(ProcessPowerThrottling)` with the explicit opt-out
+  state - guarding game threads against EcoQoS background down-clocking) and
+  raise the memory priority to the system default Normal (read before write -
+  processes already at Normal are skipped with zero writes). The policy lives
+  in `HKLM\SOFTWARE\GameOptimizer\ProcessSchedulingPolicy` (`Enabled` /
+  `ApplyToAntiCheat`, default off; missing / unreadable / unknown values fold
+  to off = zero calls, not even a capability probe; anti-cheat needs the
+  explicit sub-switch). Hints are advisory only: unsupported capabilities are
+  structured skips, a per-process failure stays in `worker.log` and never
+  changes the callback outcome, exit code or event record; hints vanish when
+  the process exits, so there is no persisted restore object. The Status page
+  mirrors the resolved policy as a read-only card.
 - **Session summary lines and Markdown / CSV session report export on the
   optimization-events page (engineering review FEAT-30)**: the session card
   summary now carries the involved-process count (distinct non-zero PIDs) and

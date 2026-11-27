@@ -55,6 +55,7 @@ public partial class StatusViewModel : ObservableObject
     private readonly IOptimizerStatusService _statusService;
     private readonly IAffinityPolicyPreferences _affinityPolicyPreferences;
     private readonly IWmiForeignSubscriptionPreferences _foreignPolicyPreferences;
+    private readonly IProcessSchedulingPolicyPreferences _schedulingPolicyPreferences;
     private readonly IHealthReminderPreferences _healthReminderPreferences;
     private readonly ILogger<StatusViewModel> _logger;
     private readonly ExclusiveOperationRunner _runner;
@@ -67,6 +68,7 @@ public partial class StatusViewModel : ObservableObject
         IOptimizerStatusService statusService,
         IAffinityPolicyPreferences affinityPolicyPreferences,
         IWmiForeignSubscriptionPreferences foreignPolicyPreferences,
+        IProcessSchedulingPolicyPreferences schedulingPolicyPreferences,
         IHealthReminderPreferences healthReminderPreferences,
         UiBusyTracker tracker,
         ILogger<StatusViewModel> logger)
@@ -74,6 +76,7 @@ public partial class StatusViewModel : ObservableObject
         _statusService = statusService;
         _affinityPolicyPreferences = affinityPolicyPreferences;
         _foreignPolicyPreferences = foreignPolicyPreferences;
+        _schedulingPolicyPreferences = schedulingPolicyPreferences;
         _healthReminderPreferences = healthReminderPreferences;
         _logger = logger;
         // 刷新失败折算到六张状态卡（既有呈现面）；策略保存失败在操作体内折算到策略说明文字，
@@ -155,6 +158,14 @@ public partial class StatusViewModel : ObservableObject
     [ObservableProperty]
     public partial string HealthAttentionText { get; set; } = string.Empty;
 
+    /// <summary>FEAT-31：进程调度提示的当前策略呈现（只读；开关在自动优化页，状态页只展示）。</summary>
+    [ObservableProperty]
+    public partial string SchedulingPolicyStateText { get; set; } = "检测中…";
+
+    /// <summary>FEAT-31：调度提示的口径说明（恒定文案）。</summary>
+    [ObservableProperty]
+    public partial string SchedulingPolicyNoteText { get; set; } = string.Empty;
+
     [RelayCommand(CanExecute = nameof(CanRefresh))]
     private Task RefreshAsync() =>
         _runner.RunAsync(
@@ -167,11 +178,14 @@ public partial class StatusViewModel : ObservableObject
                 var storedPolicy = await Task.Run(_affinityPolicyPreferences.GetPolicy);
                 // FEAT-21：Foreign 处置策略与状态同批读取，刷新后回填开关（回填不注册为用户编辑，不触发写回）。
                 var reportForeignOnly = await Task.Run(_foreignPolicyPreferences.GetReportForeignOnly);
+                // FEAT-31：调度提示策略与状态同批读取（只读呈现；开关本体在自动优化页）。
+                var schedulingPolicy = await Task.Run(_schedulingPolicyPreferences.GetPolicy);
                 // FEAT-24：健康提醒判定随状态查询产出；关闭标记与主题集同批读取（回填不触发写回）。
                 var dismissed = await Task.Run(_healthReminderPreferences.GetDismissed);
                 var dismissedSubjects = await Task.Run(_healthReminderPreferences.GetDismissedSubjects);
                 ApplyStatus(status, storedPolicy);
                 ForceForeignPolicy(reportForeignOnly);
+                DescribeSchedulingPolicy(schedulingPolicy);
                 ApplyHealthAttention(status.HealthAttention, dismissed, dismissedSubjects);
                 _logger.LogInformation("状态刷新完成：反作弊订阅 {AntiCheat}，相关性订阅 {Affinity}，启动激活订阅 {GameLaunch}，电源计划 {PowerPlan}，游戏 {Games} 项",
                     status.AntiCheatWmi.IsComplete, status.GameAffinityWmi.IsComplete, status.GameLaunchWmi.IsComplete, status.PowerPlan.Exists, status.GameListCount);
@@ -179,6 +193,19 @@ public partial class StatusViewModel : ObservableObject
             },
             // 异常消息原样折算给状态卡（构造时的 setFailureMessage 回调），不再套"操作失败：…"前缀。
             failureMessage: static message => message);
+
+    /// <summary>FEAT-31：调度提示策略的呈现折算（开关在自动优化页；本卡只陈述当前偏好与口径）。</summary>
+    private void DescribeSchedulingPolicy(ProcessSchedulingPolicy policy)
+    {
+        SchedulingPolicyStateText = policy switch
+        {
+            { Enabled: true, ApplyToAntiCheat: true } => "已开启（游戏与反作弊进程都应用）",
+            { Enabled: true } => "已开启（仅游戏进程应用；反作弊保持现状）",
+            _ => "关闭（默认）",
+        };
+        SchedulingPolicyNoteText = "开启后，自动回调会对已成功优化的目标进程关断电源节流（EcoQoS 规避）并把内存优先级"
+            + "提到系统默认 Normal —— 进程局部的建议性提示，进程退出即消失，没有还原对象；逐进程结局只写 worker.log。";
+    }
 
     private bool CanRefresh() => !IsBusy;
 

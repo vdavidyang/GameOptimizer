@@ -84,6 +84,10 @@ internal sealed class AppTestHarness
     public FakeUpdateCheckPreferences UpdateCheckPreferences { get; } = new();
     public FakeAffinityPolicyPreferences AffinityPolicyPreferences { get; } = new();
     public FakeWmiForeignSubscriptionPreferences ForeignPolicyPreferences { get; } = new();
+
+    /// <summary>FEAT-31：进程调度提示偏好假件（默认双关）。</summary>
+    public FakeProcessSchedulingPolicyPreferences SchedulingPolicyPreferences { get; } = new();
+
     public FakeHealthReminderPreferences HealthReminderPreferences { get; } = new();
     public FakeEventNotificationPreferences EventNotificationPreferences { get; } = new();
     public FakeEventNotificationWatcher EventNotificationWatcher { get; } = new();
@@ -169,12 +173,12 @@ internal sealed class AppTestHarness
     }
 
     public StatusViewModel CreateStatusViewModel() =>
-        new(StatusService, AffinityPolicyPreferences, ForeignPolicyPreferences, HealthReminderPreferences, Tracker, NullLogger<StatusViewModel>.Instance);
+        new(StatusService, AffinityPolicyPreferences, ForeignPolicyPreferences, SchedulingPolicyPreferences, HealthReminderPreferences, Tracker, NullLogger<StatusViewModel>.Instance);
 
     public AutoOptimizeViewModel CreateAutoOptimizeViewModel() =>
         new(StatusService, SettingsService, AntiCheatSubscriptions, GameAffinitySubscriptions, GameExitSubscriptions,
             GameLaunchSubscriptions, PowerPlans, RuntimeOptimization, GameAffinity, OneClick, ScenarioProfiles,
-            Worker, SnapshotLibrary, Tracker, NullLogger<AutoOptimizeViewModel>.Instance);
+            Worker, SnapshotLibrary, SchedulingPolicyPreferences, Tracker, NullLogger<AutoOptimizeViewModel>.Instance);
 
     public GamePriorityViewModel CreateGamePriorityViewModel() =>
         new(StatusService, SettingsService, Priorities, Reconciler, Transfer, Discovery,
