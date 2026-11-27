@@ -44,6 +44,12 @@
 #      found exactly this drift). Historical snapshots (docs/archive/,
 #      docs/development/review-tasks/, docs/vm-acceptance-*.md, CHANGELOG.md)
 #      are exempt: their counts and conclusions are deliberately frozen in time.
+#  11. (DOC-07) fenced code blocks in live documents may not reference a
+#      scripts/<path> that does not exist in the repository — the gate used to
+#      validate links only, and AGENTS.md's scripts listing drifted from the
+#      actual directory. Same historical exemptions as check 10; bare listing
+#      names without a scripts/ prefix (the AGENTS.md layout tree) are out of
+#      scope (evaluated residual gap, recorded in the DOC-07 archive).
 #
 # Anchors follow GitHub's slug rules: heading text is lowercased, inline Markdown
 # is stripped, characters other than letters / digits / spaces / '-' / '_' are
@@ -409,7 +415,42 @@ if (Test-Path -LiteralPath $docsIndexPath) {
     }
 }
 
-$failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count + $tableProblems.Count + $staleCounts.Count + $baselineMismatches.Count + $governance.Count) -gt 0
+# --- pass 6b: fenced code blocks referencing scripts/ paths must exist --------
+# DOC-07 (2026-11-24): the gate validated relative links but not the paths
+# inside fenced code blocks — AGENTS.md's scripts listing drifted from the
+# actual scripts/ directory. Live documents only: docs/archive/,
+# docs/development/review-tasks/, docs/vm-acceptance-*.md and CHANGELOG.md are
+# frozen history whose 2026-10-era references to deleted legacy scripts are
+# deliberately kept verbatim. Bare listing names without a scripts/ prefix
+# (e.g. the AGENTS.md layout tree) stay outside this probe: a mixed
+# file/directory list has no single machine-checkable shape, and adding one
+# would trade a real drift signal for guesswork (DOC-07's evaluated residual
+# gap, recorded in the task archive).
+$scriptPathFiles = @($files | Where-Object {
+    $_ -notmatch '^docs/archive/' -and
+    $_ -notmatch '^docs/development/review-tasks/' -and
+    $_ -notmatch '^docs/vm-acceptance-' -and
+    $_ -notmatch '^CHANGELOG\.md$'
+})
+$missingScriptPaths = [System.Collections.Generic.List[string]]::new()
+$scriptPathRefCount = 0
+foreach ($file in $scriptPathFiles) {
+    $fullPath = Join-Path $repoRoot $file
+    $inFence = $false
+    foreach ($line in (Get-Content -LiteralPath $fullPath)) {
+        if ($line -match '^\s*(```|~~~)') { $inFence = -not $inFence; continue }
+        if (-not $inFence) { continue }
+        foreach ($match in [regex]::Matches($line, 'scripts/[A-Za-z0-9_\-][A-Za-z0-9_./\-]*')) {
+            $scriptPathRefCount++
+            $candidate = $match.Value.TrimEnd('/')
+            if (-not (Test-Path -LiteralPath (Join-Path $repoRoot $candidate))) {
+                $missingScriptPaths.Add("$file -> $($match.Value)（代码块内引用的 scripts 路径不存在）")
+            }
+        }
+    }
+}
+
+$failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count + $tableProblems.Count + $staleCounts.Count + $baselineMismatches.Count + $governance.Count + $missingScriptPaths.Count) -gt 0
 
 # --- pass 7: AGENTS.md size hint (warning only, never fails the gate) ---------
 # DOC-04 (2026-11-08) kept the "AGENTS.md vs specialized docs" residual
@@ -500,6 +541,10 @@ if ($governance.Count -gt 0) {
     Write-Host 'Review-round governance problems:' -ForegroundColor Red
     $governance | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
 }
+if ($missingScriptPaths.Count -gt 0) {
+    Write-Host 'Missing scripts/ paths referenced inside fenced code blocks (live docs):' -ForegroundColor Red
+    $missingScriptPaths | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+}
 
 if ($failed) {
     Write-Host ''
@@ -508,5 +553,5 @@ if ($failed) {
     exit 1
 }
 
-Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) + $tableCount table(s) across $($files.Count) Markdown file(s); dev-spec baseline prose total = suite table sum; review-round governance OK" -ForegroundColor Green
+Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) + $tableCount table(s) + $scriptPathRefCount fenced scripts-path reference(s) across $($files.Count) Markdown file(s); dev-spec baseline prose total = suite table sum; review-round governance OK" -ForegroundColor Green
 exit 0
