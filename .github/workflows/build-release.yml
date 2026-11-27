@@ -22,6 +22,21 @@ name: Build Release
 # UI 面变更（App 的 .xaml / .xaml.cs / csproj、UiSmoke 套件或冒烟脚本）时运行交互式冒烟
 # （scripts/ui-smoke.ps1，与 ui-smoke.yml 的每周 / 手动通道同一脚本），无 UI 变更则跳过；
 # build job 以 needs 门控——冒烟失败不发布，跳过视为通过（结论如实写入发布检查单）。
+#
+# REL-03（2026-11-28）：发布完整性接入。
+# * Authenticode 签名：scripts/sign-release.ps1 为 App / Worker / INS-04 卸载启动器 /
+#   Setup.exe 签名（SHA-256 + RFC3161 时间戳）并逐项验证（Get-AuthenticodeSignature 必须
+#   Valid 且带时间戳）。证书经 secrets 提供（SIGNING_CERT_PFX base64 + SIGNING_CERT_PASSWORD），
+#   仓库与 runner 不留存证书 / 私钥（PFX 解码到临时文件用后即删、导入的证书签完即从用户存储
+#   移除）；未配置证书时如实标注"接入完成、签名待证书"，产物保持未签名，绝不伪造签名结果。
+# * CycloneDX SBOM：dotnet 工具 CycloneDX 6.3.2 按 App / Worker 工程依赖闭包各生成一份
+#   （含一方工程引用与逐包哈希；-dpr 禁 restore、读既有 project.assets.json），按发布版本
+#   标注根组件版本，随 Release 上传为附件；在签名之后生成。
+# * 与 build-winui.ps1 的同步口径（CI-05）：签名与 SBOM 是 CI 发布链的新增步骤，本地
+#   build-winui.ps1 不执行——本地分发 / 复验直接调用 scripts/sign-release.ps1（SBOM 可用
+#   dotnet-CycloneDX 复现）；本地构建的 Setup.exe 保持未签名，唯一分发形态是 CI 的 Release 附件。
+# * Worker 发布注意：本工作流的 Worker publish 未带 -p:PublishReadyToRun=true，与
+#   build-winui.ps1 的 PERF-02 优化存在分叉（开放风险条目 58，待发布链任务同步）。
 on:
   push:
     tags:
@@ -211,6 +226,30 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           dotnet publish src/GameOptimizer.Worker/GameOptimizer.Worker.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=${{ steps.release_version.outputs.version }} -o artifacts/publish/worker --nologo
 
+      # REL-03：签名证书是否已配置，决定签名 / 验证步骤是否运行；未配置时全部签名步骤跳过，
+      # 在此如实标注"接入完成、签名待证书"——产物保持未签名，绝不伪造签名结果。
+      - name: 签名证书配置检查（REL-03）
+        id: signing_cert
+        shell: pwsh
+        env:
+          SIGNING_CERT_PFX: ${{ secrets.SIGNING_CERT_PFX }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:SIGNING_CERT_PFX)) {
+            Write-Host "SIGNING_CERT_PFX 未配置 —— 接入完成、签名待证书：产物保持未签名，发布说明须如实注明"
+            echo "cert=false" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Host "SIGNING_CERT_PFX 已配置 —— 签名与验证步骤将运行"
+            echo "cert=true" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: 签名 App 与 Worker（REL-03）
+        if: steps.signing_cert.outputs.cert == 'true'
+        shell: pwsh
+        env:
+          SIGNING_CERT_PFX: ${{ secrets.SIGNING_CERT_PFX }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+        run: ./scripts/sign-release.ps1 -Binaries "artifacts/publish/app/GameOptimizer.App.exe","artifacts/publish/worker/GameOptimizer.Worker.exe"
+
       # 固定 NSIS 版本，避免 choco 上游升级悄然改变安装包产物（CI-02）。
       # 未缓存安装目录：choco 安装耗时远小于构建 / 发布，且缓存系统安装目录
       # 会把 PATH 与插件目录的安装状态一并冻结，收益不足以抵消失效风险。
@@ -222,7 +261,7 @@ jobs:
 
       # NSIS 的 ${VERSION} 同时驱动安装包文件名、DisplayVersion 注册表值与
       # 安装器自身的版本资源（VIProductVersion，REL-01）。
-      - name: 打包 NSIS 安装包
+      - name: 编译 NSIS 卸载启动器（INS-04）
         shell: pwsh
         run: |
           $ver = "${{ steps.release_version.outputs.version }}"
@@ -233,9 +272,34 @@ jobs:
           makensis.exe /DVERSION=$ver /DROOT="$root" src/Installer/GameOptimizer.UninstallLauncher.nsi
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if (-not (Test-Path "artifacts/publish/uninstaller/Uninstall.exe")) { throw "uninstall launcher not produced" }
+
+      # REL-03：先签启动器再打包主安装器 —— 主安装器内嵌的 Uninstall.exe 即为已签名副本。
+      - name: 签名卸载启动器（REL-03）
+        if: steps.signing_cert.outputs.cert == 'true'
+        shell: pwsh
+        env:
+          SIGNING_CERT_PFX: ${{ secrets.SIGNING_CERT_PFX }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+        run: ./scripts/sign-release.ps1 -Binaries "artifacts/publish/uninstaller/Uninstall.exe"
+
+      - name: 打包 NSIS 主安装器
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.release_version.outputs.version }}"
+          $root = Resolve-Path "."
           makensis.exe /DVERSION=$ver /DROOT="$root" src/Installer/GameOptimizer.nsi
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Get-ChildItem -Path "." -Filter "GameOptimizer-*-Setup.exe" | Select-Object Name
+
+      - name: 签名安装包（REL-03）
+        if: steps.signing_cert.outputs.cert == 'true'
+        shell: pwsh
+        env:
+          SIGNING_CERT_PFX: ${{ secrets.SIGNING_CERT_PFX }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+        run: |
+          $setup = (Get-ChildItem -Path "." -Filter "GameOptimizer-*-Setup.exe" | Select-Object -First 1).FullName
+          ./scripts/sign-release.ps1 -Binaries $setup
 
       # REL-01：打包后一致性断言 —— App / Worker / 安装器的版本资源与
       # Worker --version 的运行时输出必须全部等于解析出的版本；
@@ -251,6 +315,31 @@ jobs:
             -WorkerExe "artifacts/publish/worker/GameOptimizer.Worker.exe" `
             -SetupExe $setupItem.FullName
 
+      # REL-03：签名验证 —— 每个发布 exe 必须 Valid 且带 RFC3161 时间戳；仅在有证书
+      # 真正签名时运行（未签名的产物不允许伪装成已验证）。
+      - name: 签名验证（REL-03）
+        if: steps.signing_cert.outputs.cert == 'true'
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem -Path "." -Filter "GameOptimizer-*-Setup.exe" | Select-Object -First 1).FullName
+          ./scripts/sign-release.ps1 -VerifyOnly -Binaries "artifacts/publish/app/GameOptimizer.App.exe","artifacts/publish/worker/GameOptimizer.Worker.exe","artifacts/publish/uninstaller/Uninstall.exe",$setup
+
+      # REL-03：CycloneDX SBOM —— App / Worker 工程各一份（NuGet 依赖闭包 + 一方工程引用，
+      # 逐包哈希；-dpr 禁 restore、读既有 project.assets.json），按发布版本标注根组件版本；
+      # 在签名之后生成并随 Release 上传。
+      - name: 生成 SBOM（CycloneDX 6.3.2，REL-03）
+        shell: pwsh
+        run: |
+          dotnet tool install --global CycloneDX --version 6.3.2
+          $env:Path = "$env:USERPROFILE\.dotnet\tools;$env:Path"
+          $ver = "${{ steps.release_version.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path "artifacts/sbom" | Out-Null
+          dotnet-CycloneDX src/GameOptimizer.App/GameOptimizer.App.csproj -dpr -ipr -sv $ver -o artifacts/sbom -fn "GameOptimizer-$ver-app-sbom.json"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          dotnet-CycloneDX src/GameOptimizer.Worker/GameOptimizer.Worker.csproj -dpr -ipr -sv $ver -o artifacts/sbom -fn "GameOptimizer-$ver-worker-sbom.json"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem artifacts/sbom | Select-Object Name, Length
+
       - name: 生成 SHA-256 校验清单
         shell: pwsh
         run: ./scripts/build-release-checksums.ps1 -Path "GameOptimizer-*-Setup.exe"
@@ -262,6 +351,7 @@ jobs:
           path: |
             GameOptimizer-*-Setup.exe
             SHA256SUMS.txt
+            artifacts/sbom/*.json
           if-no-files-found: error
 
       - name: 创建 Release 并上传附件
@@ -273,4 +363,5 @@ jobs:
           files: |
             GameOptimizer-*-Setup.exe
             SHA256SUMS.txt
+            artifacts/sbom/*.json
           generate_release_notes: true

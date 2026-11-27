@@ -206,7 +206,7 @@ GameOptimizer/
 │   ├── Installer/GameOptimizer.nsi # NSIS installer script (the only distribution form is Setup.exe)
 │   └── Installer/GameOptimizer.UninstallLauncher.nsi # INS-04 exit-code-propagating Uninstall.exe launcher (compile before the main script)
 ├── tests/                         # Core / Architecture / App / Windows / Worker deterministic suites + UiSmoke (not in the solution)
-├── scripts/                       # build-winui, build-release-checksums, coverage, check-repo-hygiene, check-doc-links, ui-smoke, resolve-release-version, verify-release-version, detect-code-changes + vm-acceptance/ (isolated-VM acceptance batches)
+├── scripts/                       # build-winui, build-release-checksums, coverage, check-repo-hygiene, check-doc-links, ui-smoke, resolve-release-version, verify-release-version, detect-code-changes, sign-release + vm-acceptance/ (isolated-VM acceptance batches)
 ├── docs/                          # engineering docs (map: docs/README.md), development/ (review-tasks, open-risks), archive/
 └── .github/                       # workflows: build-release, coverage, quality, ui-smoke, concurrency-repeat, codeql + dependabot.yml
 ```
