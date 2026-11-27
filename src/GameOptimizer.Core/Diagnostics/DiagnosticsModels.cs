@@ -1,3 +1,4 @@
+using GameOptimizer.Core.Health;
 using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
@@ -64,6 +65,13 @@ public sealed class DiagnosticsReport
 
     /// <summary>配置来源与警告（只报来源、条目计数与警告，不收集 games.json 全文）。</summary>
     public required DiagnosticsSection<SettingsDiagnostics> Settings { get; init; }
+
+    /// <summary>
+    /// 只读系统体检（FEAT-29）：Game Mode / Game Bar 后台录制 / HAGS / VBS / 待重启更新 /
+    /// Defender 状态 / 同名电源方案冲突 / 混合拓扑的逐项结构化结论。零写入的呈现面，
+    /// 任一项读取失败在该项内折算为"无法确认"，不影响其余项。
+    /// </summary>
+    public required DiagnosticsSection<SystemHealthReport> SystemHealth { get; init; }
 }
 
 /// <summary>单个诊断分节的通用外壳：失败折算为本节自己的 QuerySucceeded=false + Error，不影响其余分节。</summary>

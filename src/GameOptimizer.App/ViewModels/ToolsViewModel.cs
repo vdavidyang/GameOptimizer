@@ -2,6 +2,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.Diagnostics;
+using GameOptimizer.Core.Health;
+using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Repair;
 using GameOptimizer.Core.Snapshot;
 using Microsoft.Extensions.Logging;
@@ -28,18 +30,24 @@ public partial class ToolsViewModel : ObservableObject
     private readonly IDiagnosticsService _diagnostics;
     private readonly DiagnosticsReportExporter _reportExport;
     private readonly HealthRepairService _healthRepair;
+    private readonly SystemHealthCheckService _systemHealth;
     private readonly ILogger<ToolsViewModel> _logger;
     private readonly ExclusiveOperationRunner _runner;
+    private readonly string _maskDataDirectory;
+    private readonly string _maskUserName;
     private DiagnosticsReport? _lastReport;
     private SystemChangePlan? _pendingPlan;
     private CrossCleanRequest? _pendingCrossRequest;
+    private SystemHealthReport? _lastHealthReport;
 
     public ToolsViewModel(
         CrossCacheService crossCleaner,
         IDiagnosticsService diagnostics,
         DiagnosticsReportExporter reportExport,
         HealthRepairService healthRepair,
+        SystemHealthCheckService systemHealth,
         StateSnapshotLibraryService snapshots,
+        IGameDataLocations locations,
         UiBusyTracker tracker,
         ILogger<ToolsViewModel> logger)
     {
@@ -47,7 +55,12 @@ public partial class ToolsViewModel : ObservableObject
         _diagnostics = diagnostics;
         _reportExport = reportExport;
         _healthRepair = healthRepair;
+        _systemHealth = systemHealth;
         _logger = logger;
+        // FEAT-29：体检卡片的自由文本（读取失败原因）与诊断报告同一脱敏口径 —— 数据目录 / 用户名
+        // 与诊断报告的生成字段同源（掩码口径见 DiagnosticsReportText.MaskFreeText）。
+        _maskDataDirectory = locations.DataDirectory;
+        _maskUserName = Environment.UserName;
         _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LastMessage = message);
         // FEAT-12：快照区块与清理 / 诊断 / 健康修复共用页面的忙碌门控（不新增第二套并发入口）。
         Snapshots = new SnapshotPanelViewModel(
@@ -149,6 +162,14 @@ public partial class ToolsViewModel : ObservableObject
 
     public bool HasRepairResult => RepairResultText.Length > 0;
 
+    /// <summary>系统体检逐行文本（FEAT-29）；内容随体检整批重建，脱敏开关切换时按最后一次报告重画。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasHealthReport))]
+    public partial IReadOnlyList<string> HealthLines { get; set; } = [];
+
+    /// <summary>体检结果区是否可见（已执行过体检）。</summary>
+    public bool HasHealthReport => HealthLines.Count > 0;
+
     /// <summary>是否可以执行修复：有待确认计划且至少勾选了一项（不自动修复），且当前空闲。</summary>
     public bool CanExecuteRepair => RepairItems.Any(r => r.IsSelected) && !IsBusy;
 
@@ -157,6 +178,7 @@ public partial class ToolsViewModel : ObservableObject
     {
         RenderReport();
         RenderRepairPlanTexts();
+        RenderHealthLines();
     }
 
     /// <summary>手动路径改了，之前的预览（目标 / 条目数 / 大小）不再代表要删的东西。</summary>
@@ -212,6 +234,39 @@ public partial class ToolsViewModel : ObservableObject
             },
             NotifyCommands,
             failureMessage: message => $"生成诊断报告失败：{message}");
+
+    /// <summary>
+    /// 系统体检（FEAT-29）：只读探针 → 逐项归类 → 文本行；零系统写入，任何单项读取失败
+    /// 在该项内折算为"无法确认"，整体失败经独占执行模板折算为页面提示，页面照常可用。
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanRun))]
+    private async Task RunHealthCheckAsync() =>
+        await _runner.RunAsync(
+            "系统体检",
+            async () =>
+            {
+                _lastHealthReport = await Task.Run(_systemHealth.Probe);
+                RenderHealthLines();
+                return null;
+            },
+            NotifyCommands,
+            failureMessage: message => $"系统体检失败：{message}");
+
+    /// <summary>体检文本按最后一次报告重画（脱敏开关切换只重画不重查）。</summary>
+    private void RenderHealthLines()
+    {
+        if (_lastHealthReport is null)
+        {
+            return;
+        }
+
+        HealthLines = SystemHealthText.BuildLines(_lastHealthReport, BuildHealthMask());
+    }
+
+    /// <summary>体检卡片的自由文本脱敏委托（DIAG-01 同一实现，数据目录 / 用户名与诊断报告同源）。</summary>
+    private Func<string?, string?> BuildHealthMask() => MaskSensitiveInfo
+        ? raw => DiagnosticsReportText.MaskFreeText(raw, _maskDataDirectory, _maskUserName)
+        : static raw => raw;
 
     /// <summary>
     /// 保存诊断报告到文件（FEAT-17）：写入用户选定路径，内容与页面所见逐字一致
@@ -338,6 +393,7 @@ public partial class ToolsViewModel : ObservableObject
         CleanCrossIgnoreRunningCommand.NotifyCanExecuteChanged();
         ConfirmCleanCommand.NotifyCanExecuteChanged();
         GenerateDiagnosticsCommand.NotifyCanExecuteChanged();
+        RunHealthCheckCommand.NotifyCanExecuteChanged();
         DiagnoseAndPlanCommand.NotifyCanExecuteChanged();
         ExecuteRepairCommand.NotifyCanExecuteChanged();
         Snapshots?.NotifyCommands();

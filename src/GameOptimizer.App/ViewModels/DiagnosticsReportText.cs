@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using GameOptimizer.Core.Diagnostics;
+using GameOptimizer.Core.Health;
 using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
@@ -81,6 +82,12 @@ internal static class DiagnosticsReportText
         builder.AppendLine(report.Settings is { QuerySucceeded: true, Value: { } settings }
             ? T(DescribeSettings(settings))
             : $"查询失败：{T(report.Settings.Error)}");
+
+        // FEAT-29：只读系统体检分节 —— 逐项一行（与工具页卡片共用名称 / 状态文案）。
+        AppendSectionHeader(builder, "系统体检");
+        builder.AppendLine(report.SystemHealth is { QuerySucceeded: true, Value: { } health }
+            ? string.Join(Environment.NewLine, health.Items.Select(item => SystemHealthText.DescribeCompact(item, T)))
+            : $"查询失败：{T(report.SystemHealth.Error)}");
 
         return builder.ToString().TrimEnd();
     }

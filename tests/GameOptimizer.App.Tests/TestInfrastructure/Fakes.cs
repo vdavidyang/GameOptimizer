@@ -5,6 +5,7 @@ using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Discovery;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
+using GameOptimizer.Core.Health;
 using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
@@ -872,6 +873,32 @@ internal sealed class FakeDiagnosticsService : IDiagnosticsService
     }
 }
 
+/// <summary>系统体检探针假件（FEAT-29）：事实可整体注入；默认"未设置"，逐项矩阵由专用测试构造。</summary>
+internal sealed class FakeSystemHealthProbe : ISystemHealthProbe
+{
+    public SystemHealthProbeFacts Facts { get; set; } = new();
+
+    public int Calls { get; private set; }
+
+    /// <summary>置位后 ReadFacts 抛出异常（整体失败折算用）。</summary>
+    public bool Throw { get; set; }
+
+    /// <summary>可注入的读取钩子（忙碌门控用例用 TaskCompletionSource 阻塞读取）。</summary>
+    public Action OnRead { get; set; } = static () => { };
+
+    public SystemHealthProbeFacts ReadFacts()
+    {
+        Calls++;
+        OnRead();
+        if (Throw)
+        {
+            throw new InvalidOperationException("体检探针不可用");
+        }
+
+        return Facts;
+    }
+}
+
 /// <summary>诊断报告测试现场（FEAT-04）：各分节可逐项覆盖的可调构造，App 呈现测试与 Worker 假接缝共用同一形状。</summary>
 internal static class DiagnosticsReportFixtures
 {
@@ -905,7 +932,8 @@ internal static class DiagnosticsReportFixtures
         DiagnosticsSection<IfeoOwnershipDiagnostics>? ifeoOwnership = null,
         DiagnosticsSection<WorkerDiagnostics>? worker = null,
         DataDirectoryAclStatus? acl = null,
-        DiagnosticsSection<SettingsDiagnostics>? settings = null) => new()
+        DiagnosticsSection<SettingsDiagnostics>? settings = null,
+        DiagnosticsSection<SystemHealthReport>? systemHealth = null) => new()
     {
         Version = version,
         GeneratedAt = DateTimeOffset.Now,
@@ -949,6 +977,8 @@ internal static class DiagnosticsReportFixtures
         },
         Settings = settings ?? DiagnosticsSection<SettingsDiagnostics>.Ok(
             new SettingsDiagnostics(SettingsSource.File, null, [], 2, 1)),
+        // FEAT-29：系统体检分节默认为空报告（呈现测试不消费它；体检矩阵由专用测试注入）。
+        SystemHealth = systemHealth ?? DiagnosticsSection<SystemHealthReport>.Ok(new SystemHealthReport([])),
     };
 
     private static WmiSubscriptionState CompleteState(string filterName, string consumerName) => new()

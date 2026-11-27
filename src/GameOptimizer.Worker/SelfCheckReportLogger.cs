@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Diagnostics;
+using GameOptimizer.Core.Health;
 using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
@@ -179,7 +180,55 @@ internal sealed class SelfCheckReportLogger
         {
             _logger.LogError("selfcheck[配置]：查询失败：{Error}", report.Settings.Error);
         }
+
+        LogSystemHealth(report.SystemHealth);
     }
+
+    /// <summary>
+    /// 系统体检分节（FEAT-29）：逐项留痕，与工具页卡片同一份结构化结论。关注项（Attention）按
+    /// Warning 留痕，其余（正常 / 无法确认 / 不支持）按 Information —— "无法确认"不是问题，只是
+    /// 需要人工核对的呈现状态；整节查询失败按 Error 留痕。
+    /// </summary>
+    private void LogSystemHealth(DiagnosticsSection<SystemHealthReport> section)
+    {
+        if (section is not { QuerySucceeded: true, Value: { } health })
+        {
+            _logger.LogError("selfcheck[系统体检]：查询失败：{Error}", section.Error);
+            return;
+        }
+
+        foreach (var item in health.Items)
+        {
+            var detail = item.Detail is null ? string.Empty : $"：{item.Detail}";
+            _logger.Log(
+                item.State == SystemHealthCheckState.Attention ? LogLevel.Warning : LogLevel.Information,
+                "selfcheck[系统体检]：{Name}：{State}{Detail}",
+                DescribeHealthCheckName(item.Id),
+                item.State switch
+                {
+                    SystemHealthCheckState.Ok => "正常",
+                    SystemHealthCheckState.Attention => "建议关注",
+                    SystemHealthCheckState.NotSupported => "不支持",
+                    _ => "无法确认",
+                },
+                detail);
+        }
+    }
+
+    /// <summary>体检检查项名称（呈现层映射；Core 只给稳定 ID）。</summary>
+    private static string DescribeHealthCheckName(string id) => id switch
+    {
+        SystemHealthCheckIds.GameMode => "游戏模式",
+        SystemHealthCheckIds.GameBarBackgroundRecording => "Game Bar 后台录制",
+        SystemHealthCheckIds.HardwareAcceleratedGpuScheduling => "硬件加速 GPU 计划",
+        SystemHealthCheckIds.VirtualizationBasedSecurity => "虚拟化安全 / 内存完整性",
+        SystemHealthCheckIds.PendingReboot => "待重启的更新",
+        SystemHealthCheckIds.DefenderRealTimeProtection => "Defender 实时防护",
+        SystemHealthCheckIds.DefenderExclusions => "Defender 扫描排除项",
+        SystemHealthCheckIds.PowerPlanDuplicateNames => "同名电源方案",
+        SystemHealthCheckIds.HybridTopology => "处理器拓扑",
+        _ => id,
+    };
 
     /// <summary>
     /// 供电状态分节（PWR-04）：交流 / 电池 / 未知与游戏方案当前生效的电源列。电池供电与未知按 Warning 留痕

@@ -2,7 +2,7 @@
 
 本文说明 GameOptimizer 拥有的 Windows 系统状态、Worker 的调用方式，以及卸载时会恢复或删除哪些内容。修改这些行为前，也要执行[测试与 VM 验收](testing-and-vm-acceptance.md)中的隔离虚拟机清单。
 
-> 最后核对：2026-11-22（文档审计：稳定标识符表与 Worker 命令契约对照代码核对）。
+> 最后核对：2026-11-28（FEAT-29 只读系统体检：新增手动只读检查一节，不触及本表既有语义）。
 
 ## 权限与进程模型
 
@@ -262,3 +262,9 @@ Get-CimInstance -Namespace $ns -ClassName __FilterToConsumerBinding
 ```
 
 不要用通配符或子串删除 WMI 对象。按本工具所有权标识排查，并参阅[故障排查](troubleshooting.md)。
+
+App 的"系统体检"卡片（FEAT-29）与诊断报告 [系统体检] 分节同为只读面：读取的注册表键
+（GameBar / GameConfigStore / GameDVR / GraphicsDrivers / DeviceGuard / CBS / WindowsUpdate /
+Session Manager / Windows Defender）全部以只读方式打开，不创建、不改写任何键值；
+powercfg 仅 `/list`；排除项只报数量不收集路径。读取失败折算为"无法确认"，
+值未显式设置时按 Windows 文档默认折算并注明（映射集中在 Core 的 `SystemHealthCheckService`）。

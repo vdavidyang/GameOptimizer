@@ -2,6 +2,7 @@ using GameOptimizer.App.Tests.TestInfrastructure;
 using GameOptimizer.App.ViewModels;
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Health;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
 using Xunit;
@@ -411,5 +412,54 @@ public sealed class DiagnosticsReportTextTests
             ifeoOwnership: DiagnosticsSection<IfeoOwnershipDiagnostics>.Ok(new IfeoOwnershipDiagnostics { ConfigUsable = false })), mask: false);
 
         Assert.Contains("配置不可读，未按当前配置逐项归类（自动优化已暂停）", text);
+    }
+
+    /// <summary>FEAT-29：系统体检分节逐项紧凑行（与工具页卡片共用名称 / 状态文案）。</summary>
+    [Fact]
+    public void Build_SystemHealthSection_RendersCompactItemLines()
+    {
+        var report = DiagnosticsReportFixtures.Report(systemHealth: DiagnosticsSection<SystemHealthReport>.Ok(new SystemHealthReport(
+        [
+            new(SystemHealthCheckIds.GameMode, SystemHealthCheckState.Ok, "已显式启用"),
+            new(SystemHealthCheckIds.DefenderRealTimeProtection, SystemHealthCheckState.Attention, "已关闭"),
+            new(SystemHealthCheckIds.HybridTopology, SystemHealthCheckState.Unknown, "探针不可用"),
+        ])));
+
+        var text = DiagnosticsReportText.Build(report, mask: false);
+
+        Assert.Contains("[系统体检]", text);
+        Assert.Contains("游戏模式：正常（已显式启用）", text);
+        Assert.Contains("Defender 实时防护：建议关注（已关闭）", text);
+        Assert.Contains("处理器拓扑：无法确认（探针不可用）", text);
+    }
+
+    [Fact]
+    public void Build_SystemHealthSectionFailure_IsMarkedAndReportStaysComplete()
+    {
+        var report = DiagnosticsReportFixtures.Report(
+            systemHealth: DiagnosticsSection<SystemHealthReport>.Fail("注入的体检查询失败"));
+
+        var text = DiagnosticsReportText.Build(report, mask: false);
+
+        Assert.Contains("[系统体检]", text);
+        Assert.Contains("查询失败：注入的体检查询失败", text);
+        Assert.Contains("[配置]", text);
+    }
+
+    [Fact]
+    public void Build_SystemHealthDetail_IsMaskedLikeOtherFreeText()
+    {
+        var report = DiagnosticsReportFixtures.Report(systemHealth: DiagnosticsSection<SystemHealthReport>.Ok(new SystemHealthReport(
+        [
+            new(SystemHealthCheckIds.GameMode, SystemHealthCheckState.Unknown,
+                @"读取 C:\ProgramData\GameOptimizer 相关注册表项失败"),
+        ])));
+
+        var masked = DiagnosticsReportText.Build(report, mask: true);
+        Assert.DoesNotContain(@"C:\ProgramData\GameOptimizer", masked);
+        Assert.Contains("游戏模式：无法确认（读取 （已隐藏） 相关注册表项失败）", masked);
+
+        var unmasked = DiagnosticsReportText.Build(report, mask: false);
+        Assert.Contains(@"C:\ProgramData\GameOptimizer", unmasked);
     }
 }

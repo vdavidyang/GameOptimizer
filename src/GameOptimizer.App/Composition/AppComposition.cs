@@ -6,6 +6,7 @@ using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Discovery;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
+using GameOptimizer.Core.Health;
 using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Logging;
 using GameOptimizer.Core.Optimization;
@@ -19,6 +20,7 @@ using GameOptimizer.Core.Status;
 using GameOptimizer.Core.Updates;
 using GameOptimizer.Windows.CrossClean;
 using GameOptimizer.Windows.Discovery;
+using GameOptimizer.Windows.Health;
 using GameOptimizer.Windows.IO;
 using GameOptimizer.Windows.SystemInterop;
 using GameOptimizer.Windows.Updates;
@@ -68,6 +70,9 @@ internal static class AppComposition
         services.AddSingleton<IProcessPriorityInspector>(sp => sp.GetRequiredService<IProcessPriorityStore>());
         // PWR-04：只读供电状态与处理器拓扑探针（状态页 / 诊断报告呈现，不参与核心选择）。
         services.AddSingleton<ISystemHardwareInspector, WindowsSystemHardwareInspector>();
+        // FEAT-29：只读系统体检探针（注册表 / powercfg /list / 拓扑的原始事实；零写入，
+        // 归类在 Core 的 SystemHealthCheckService —— 与状态查询同一批只读检查器）。
+        services.AddSingleton<ISystemHealthProbe, WindowsSystemHealthProbe>();
         // FEAT-04：只读诊断聚合（与状态查询同一批只读检查器 + 新的 ACL 只读检查适配器）。
         // Worker selfcheck 与工具页「生成报告」共用同一用例。
         services.AddSingleton<IDataDirectoryAclInspector, DataDirectoryAclInspector>();
@@ -172,6 +177,8 @@ internal static class AppComposition
         services.AddSingleton<OneClickOptimizationService>();
         services.AddSingleton<IOptimizerStatusService, OptimizerStatusService>();
         services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
+        // FEAT-29：只读系统体检归类用例（事实 → 逐项结构化结论）；工具页卡片与诊断报告分节共用。
+        services.AddSingleton<SystemHealthCheckService>();
         // FEAT-17：诊断报告文件导出（UTF-8 无 BOM，内容 = 页面所见；写用户自选路径，非系统写入）。
         services.AddSingleton<DiagnosticsReportExporter>();
         services.AddSingleton<HealthRepairService>();

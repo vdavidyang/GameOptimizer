@@ -4,6 +4,7 @@ using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Discovery;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
+using GameOptimizer.Core.Health;
 using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
@@ -65,6 +66,11 @@ internal sealed class AppTestHarness
     public FakeDataDirectoryAclRepairer AclRepairer { get; } = new();
     public FakeGameDataLocations Locations { get; } = new();
     public DiagnosticsService Diagnostics { get; }
+
+    /// <summary>FEAT-29：系统体检归类用例（探针假件可注入事实）。</summary>
+    public SystemHealthCheckService SystemHealth { get; }
+
+    public FakeSystemHealthProbe SystemHealthProbe { get; }
     public DiagnosticsReportExporter ReportExport { get; }
     public HealthRepairService HealthRepair { get; }
     public StateSnapshotService Snapshots { get; }
@@ -136,10 +142,13 @@ internal sealed class AppTestHarness
             GameLaunchSubscriptions,
             PowerPlans,
             Worker);
+        // FEAT-29：只读系统体检（探针为内存假件；归类用例为真实 Core 用例）。
+        SystemHealthProbe = new FakeSystemHealthProbe();
+        SystemHealth = new SystemHealthCheckService(SystemHealthProbe);
         // FEAT-04：真实诊断用例（与组合根同一批只读检查器，ACL 检查为内存假件）。
         Diagnostics = new DiagnosticsService(
             WmiManager, PowerPlanInspector, PriorityStore, SystemInformation, Hardware,
-            SettingsStore, Locations, AclInspector, Worker);
+            SettingsStore, Locations, AclInspector, SystemHealth, Worker);
         // FEAT-17：诊断报告文件导出（真实 Core 用例，写入路径由各用例自建临时目录）。
         ReportExport = new DiagnosticsReportExporter();
         // FEAT-05：健康修复用例（与组合根同一批用例服务；ACL 修复为内存假件；FEAT-27 四条订阅）。
@@ -169,7 +178,7 @@ internal sealed class AppTestHarness
             Tracker, NullLogger<GamePriorityViewModel>.Instance);
 
     public ToolsViewModel CreateToolsViewModel() =>
-        new(CrossCleaner, Diagnostics, ReportExport, HealthRepair, SnapshotLibrary, Tracker,
+        new(CrossCleaner, Diagnostics, ReportExport, HealthRepair, SystemHealth, SnapshotLibrary, Locations, Tracker,
             NullLogger<ToolsViewModel>.Instance);
 
     public LogViewModel CreateLogViewModel(IGameDataLocations locations) =>

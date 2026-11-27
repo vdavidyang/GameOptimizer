@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Health;
 using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Settings;
@@ -25,6 +26,7 @@ public sealed class DiagnosticsService : IDiagnosticsService
     private readonly IGameSettingsStore _settingsStore;
     private readonly IGameDataLocations _locations;
     private readonly IDataDirectoryAclInspector _aclInspector;
+    private readonly SystemHealthCheckService _systemHealth;
     private readonly WorkerInstallation _worker;
     private readonly WorkerCallbackCommand _antiCheatCallback;
     private readonly WorkerCallbackCommand _gameAffinityCallback;
@@ -40,6 +42,7 @@ public sealed class DiagnosticsService : IDiagnosticsService
         IGameSettingsStore settingsStore,
         IGameDataLocations locations,
         IDataDirectoryAclInspector aclInspector,
+        SystemHealthCheckService systemHealth,
         WorkerInstallation worker)
     {
         _wmiInspector = wmiInspector;
@@ -50,6 +53,7 @@ public sealed class DiagnosticsService : IDiagnosticsService
         _settingsStore = settingsStore;
         _locations = locations;
         _aclInspector = aclInspector;
+        _systemHealth = systemHealth;
         _worker = worker;
         _antiCheatCallback = WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat);
         _gameAffinityCallback = WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity);
@@ -111,6 +115,7 @@ public sealed class DiagnosticsService : IDiagnosticsService
             Worker = InspectWorker(),
             DataDirectoryAcl = InspectAcl(),
             Settings = InspectSettings(load, settingsError),
+            SystemHealth = InspectSystemHealth(),
         };
     }
 
@@ -228,6 +233,19 @@ public sealed class DiagnosticsService : IDiagnosticsService
         catch (Exception ex)
         {
             return DataDirectoryAclStatus.Failed(ex.Message);
+        }
+    }
+
+    /// <summary>系统体检分节（FEAT-29）：整节失败只影响本节，逐项失败已在报告内折算为"无法确认"。</summary>
+    private DiagnosticsSection<SystemHealthReport> InspectSystemHealth()
+    {
+        try
+        {
+            return DiagnosticsSection<SystemHealthReport>.Ok(_systemHealth.Probe());
+        }
+        catch (Exception ex)
+        {
+            return DiagnosticsSection<SystemHealthReport>.Fail(ex.Message);
         }
     }
 
