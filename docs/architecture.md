@@ -1,6 +1,6 @@
 # 架构总览
 
-> 最后核对：2026-11-22（文档审计：入口与关键配置表逐文件核对存在性；自 AGENTS.md 约束 13 迁入"非 github.com 发布 URL 丢弃"口径）。
+> 最后核对：2026-11-28（MAINT-15：组合根拆分为 Composition/AppComposition.cs 分域注册，容器可解析性测试锁定）。
 
 ## 项目定位
 
@@ -47,7 +47,7 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 
 ## App 组合根与导航
 
-`src/GameOptimizer.App/App.xaml.cs` 是组合根。其 `BuildServices` 注册 Core 用例、Windows 实现、日志、页面 ViewModel、页面和 `MainWindow`。七个导航页面为：
+`src/GameOptimizer.App/App.xaml.cs` 是组合根。注册本体按层拆分在 `Composition/AppComposition.cs`（MAINT-15：`AddWindows` / `AddCore` / `AddAppServices` / `AddViewModels` / `AddPages` 五个扩展方法，注册内容与拆分前逐字一致），`BuildServices` 编排数据目录供应（先于容器）、分域注册、日志工厂与启动日志；解析结果由 App.Tests 的容器可解析性测试（临时数据目录 + NullLogger，全注册逐项真解析 + 页面描述符断言）锁定。七个导航页面为：
 
 | 页面 | 主要职责 |
 | --- | --- |
