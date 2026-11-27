@@ -103,10 +103,16 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
                 Directory.CreateDirectory(directory);
             }
 
-            using (var stream = File.Create(tempPath))
-            using (var writer = new Utf8JsonWriter(stream, WriterOptions))
+            // SET-05：临时文件以 WriteThrough 创建、替换前显式落盘（writer.Dispose 把缓冲推入流，
+            // FlushToDisk 再把流缓冲与文件数据推到磁盘）——断电不再留下零字节 / 截断的"新档案"。
+            using (var stream = DurableFile.CreateTempWriteStream(tempPath))
             {
-                WriteJson(writer, catalog);
+                using (var writer = new Utf8JsonWriter(stream, WriterOptions))
+                {
+                    WriteJson(writer, catalog);
+                }
+
+                DurableFile.FlushToDisk(stream);
             }
 
             File.Move(tempPath, _filePath, overwrite: true);

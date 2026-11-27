@@ -1,5 +1,6 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using GameOptimizer.Core.IO;
 
 namespace GameOptimizer.Core.Snapshot;
 
@@ -109,10 +110,16 @@ public sealed class StateSnapshotFileStore
             // 唯一临时文件（SET-03 同一取向）：GUI 与 CLI 同时写入同一路径时不共用临时文件，
             // 也不留下固定的 .tmp 供下一次写入误覆盖。
             tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
-            using (var stream = File.Create(tempPath))
-            using (var writer = new Utf8JsonWriter(stream, WriterOptions))
+            // SET-05：临时文件以 WriteThrough 创建、替换前显式落盘（writer.Dispose 把缓冲推入流，
+            // FlushToDisk 再把流缓冲与文件数据推到磁盘）——断电不再留下零字节 / 截断的"新快照"。
+            using (var stream = DurableFile.CreateTempWriteStream(tempPath))
             {
-                StateSnapshotJson.Write(writer, snapshot);
+                using (var writer = new Utf8JsonWriter(stream, WriterOptions))
+                {
+                    StateSnapshotJson.Write(writer, snapshot);
+                }
+
+                DurableFile.FlushToDisk(stream);
             }
 
             File.Move(tempPath, path, overwrite: true);
