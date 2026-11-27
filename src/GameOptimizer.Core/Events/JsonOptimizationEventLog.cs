@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -83,23 +84,21 @@ public sealed class JsonOptimizationEventLog : IOptimizationEventLog
             return [];
         }
 
-        var tail = new Queue<string>(maxCount);
-        using (var stream = new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-        using (var reader = new StreamReader(stream))
+        // PERF-03：尾部块读，只取最后 maxCount 行；当前文件不足时补读 .1 轮转备份的尾部
+        // （轮转刚发生时面板不再只看到新文件的少量事件；.2 及更早的备份超出"最近事件"面板
+        // 的目的，不补读）。行数按"行槽"计（含空行 / 坏行），与逐行读取的 Queue 窗口口径一致。
+        var lines = ReadTailLines(maxCount, _filePath);
+        if (lines.Count < maxCount)
         {
-            while (reader.ReadLine() is { } line)
+            var backupPath = $"{_filePath}.1";
+            if (File.Exists(backupPath))
             {
-                if (tail.Count >= maxCount)
-                {
-                    tail.Dequeue();
-                }
-
-                tail.Enqueue(line);
+                lines.InsertRange(0, ReadTailLines(maxCount - lines.Count, backupPath));
             }
         }
 
-        var events = new List<OptimizationEvent>(tail.Count);
-        foreach (var line in tail)
+        var events = new List<OptimizationEvent>(lines.Count);
+        foreach (var line in lines)
         {
             // 不可解析的行（并发追加被切断的尾行、轮转中断的残行）按"没有这条事件"处理：
             // 面板不能凭半行 JSON 声称某个进程的命运。
@@ -110,6 +109,82 @@ public sealed class JsonOptimizationEventLog : IOptimizationEventLog
         }
 
         return events;
+    }
+
+    /// <summary>尾部块读的单次块大小（PERF-03）：典型事件行约 150–250 字节，8 KB 一块
+    /// 覆盖多数"最近 N 条"请求的一两次块循环。</summary>
+    internal const int TailReadBlockSize = 8192;
+
+    /// <summary>
+    /// 从文件尾部按块倒读，返回最后最多 <paramref name="maxCount"/> 行（旧→新；UTF-8）。
+    /// 以字节级换行（0x0A —— UTF-8 多字节序列不含此字节）为界向后累积到
+    /// <paramref name="maxCount"/> + 1 个换行（保证丢弃首段半行后仍有足够完整行）或到达文件头，
+    /// 再把累积字节一次性解码 —— 多字节字符跨块边界的正确性由"合并后解码"保证。
+    /// 行切分与 <see cref="StreamReader.ReadLine"/> 同口径（\n 结尾剥一个 \r）；
+    /// 孤 \r 不作为行界 —— 本文件的写入器只写 JSON 行，控制字符全部转义，不产生孤 \r。
+    /// 打不开文件（如访问受阻）如实抛出（接口契约，ERR-01 同口径）。
+    /// </summary>
+    private static List<string> ReadTailLines(int maxCount, string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        var readEnd = stream.Length;
+        if (readEnd == 0)
+        {
+            return [];
+        }
+
+        var blocks = new List<byte[]>();
+        var totalBytes = 0L;
+        var newlineCount = 0;
+        var reachedStart = false;
+        while (newlineCount <= maxCount && !reachedStart)
+        {
+            var size = (int)Math.Min(TailReadBlockSize, readEnd);
+            var block = new byte[size];
+            stream.Position = readEnd - size;
+            stream.ReadExactly(block);
+            blocks.Add(block);
+            totalBytes += size;
+            readEnd -= size;
+            reachedStart = readEnd == 0;
+            foreach (var value in block)
+            {
+                if (value == 0x0A)
+                {
+                    newlineCount++;
+                }
+            }
+        }
+
+        var buffer = new byte[totalBytes];
+        var offset = 0;
+        for (var i = blocks.Count - 1; i >= 0; i--)
+        {
+            Buffer.BlockCopy(blocks[i], 0, buffer, offset, blocks[i].Length);
+            offset += blocks[i].Length;
+        }
+
+        var text = Encoding.UTF8.GetString(buffer);
+        if (!reachedStart)
+        {
+            // 首段是从块边界截出的行前缀（半行）：丢弃 —— 倒读要求 maxCount + 1 个换行，
+            // 正是为丢弃后仍留有 maxCount 个完整行槽。
+            var firstNewline = text.IndexOf('\n');
+            text = firstNewline >= 0 ? text[(firstNewline + 1)..] : string.Empty;
+        }
+
+        var segments = text.Split('\n');
+        // 文件以换行结尾时 Split 产生末尾空段：ReadLine 不会把"最后一个换行后的 EOF"当作一行。
+        var tailPadding = text.EndsWith('\n') ? 1 : 0;
+        var lines = new List<string>(Math.Min(maxCount, segments.Length));
+        for (var i = segments.Length - 1 - tailPadding; i >= 0 && lines.Count < maxCount; i--)
+        {
+            var line = segments[i];
+            lines.Add(line.EndsWith('\r') ? line[..^1] : line);
+        }
+
+        lines.Reverse();
+        return lines;
     }
 
     private static string SerializeLine(OptimizationEvent entry) =>

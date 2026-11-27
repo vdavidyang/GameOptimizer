@@ -21,16 +21,16 @@
 
 ## 当前测试基线
 
-维护规则：本表是**唯一**维护"当前确定性门禁计数"的地方。每次门禁运行后随代码变更更新（注明日期）；`AGENTS.md`、README、CONTRIBUTING 等文档不再书写具体计数，任务档案中的计数是闭环当时的快照，不回写。当前基线更新于 2026-11-28（2026-11-24 轮 SCAN-02 收口门禁运行：`dotnet build` + `dotnet test` Release 全绿——全库 **1691 通过 + 12 skipped**；Windows +8 即扫描取消与进度契约用例（SCAN-02），逐任务计数见各任务档案（闭环当时快照）与[测试基线历史](development/test-baseline-history.md)记录。交互式 UI 冒烟不计入本表，见 [测试与 VM 验收](testing-and-vm-acceptance.md)。另登记一例并发相关偶发：`App.Tests` 的 `AboutViewModelTests.CheckOnStartup_WhenToggled_PersistsPreference` 于 2026-11-22 审计的全量并发运行中失败一次、单项目隔离复跑通过（与 CI-06 登记的竞态用例抖动同源；不影响本表计数）。
+维护规则：本表是**唯一**维护"当前确定性门禁计数"的地方。每次门禁运行后随代码变更更新（注明日期）；`AGENTS.md`、README、CONTRIBUTING 等文档不再书写具体计数，任务档案中的计数是闭环当时的快照，不回写。当前基线更新于 2026-11-28（2026-11-24 轮 PERF-03 收口门禁运行：`dotnet build` + `dotnet test` Release 全绿——全库 **1696 通过 + 12 skipped**；Core +5 即事件尾读矩阵（PERF-03），逐任务计数见各任务档案（闭环当时快照）与[测试基线历史](development/test-baseline-history.md)记录。交互式 UI 冒烟不计入本表，见 [测试与 VM 验收](testing-and-vm-acceptance.md)。另登记一例并发相关偶发：`App.Tests` 的 `AboutViewModelTests.CheckOnStartup_WhenToggled_PersistsPreference` 于 2026-11-22 审计的全量并发运行中失败一次、单项目隔离复跑通过（与 CI-06 登记的竞态用例抖动同源；不影响本表计数）。
 
 | 测试项目 | 用例数 | 说明 |
 | --- | --- | --- |
-| `GameOptimizer.Core.Tests` | 879 | 纯 .NET 确定性单元测试，任何机器可运行；逐任务的用例构成见各轮任务档案。 |
+| `GameOptimizer.Core.Tests` | 884 | 纯 .NET 确定性单元测试，任何机器可运行；逐任务的用例构成见各轮任务档案。 |
 | `GameOptimizer.Architecture.Tests` | 9 | 冻结依赖方向的守卫（MAINT-14）：IL 元数据断言（NetArchTest）+ csproj 包 / 项目引用断言，违规注入三例转红；不进覆盖率分层。 |
 | `GameOptimizer.App.Tests` | 322 | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统；逐任务用例见各轮任务档案。 |
 | `GameOptimizer.Windows.Tests` | 374 | 适配器解析、受控文件系统与进程间原语测试；另有 `GAMEOPTIMIZER_ITEST=1` 门控的真实系统集成检查 12 例（IFEO-03 起含 1 例真实注册表写入判别），未设置时报告为 skipped、不计入本基线。 |
 | `GameOptimizer.Worker.Tests` | 107 | Worker 命令路由与退出码矩阵：假用例注入真实 `CommandRouter`，不触碰系统状态。 |
-| **合计** | **1691** | 879 + 9 + 322 + 374 + 107；交互式 UI 冒烟不计入本表，见[测试与 VM 验收](testing-and-vm-acceptance.md)。 |
+| **合计** | **1696** | 884 + 9 + 322 + 374 + 107；交互式 UI 冒烟不计入本表，见[测试与 VM 验收](testing-and-vm-acceptance.md)。 |
 
 > 逐任务的用例构成、构建门禁与“行为不变”证据统一记录在[测试基线历史](development/test-baseline-history.md)与各轮[任务档案](development/review-tasks/README.md)；本表只维护当前门禁计数，避免与任务档案重复维护。
 
