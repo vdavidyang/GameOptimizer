@@ -2,7 +2,7 @@
 
 本文说明机器级配置、备份行为和从旧 PowerShell / WPF 版本升级的路径。主要实现位于 `GameOptimizer.Core`（`Settings` / `Profiles` / `Snapshot` / `Events` / `Logging` 命名空间）与 `GameOptimizer.Windows` 的 `GameOptimizer.Windows.IO` 命名空间（文件系统适配器）。
 
-> 最后核对：2026-11-28（FEAT-30 游戏会话报告：优化事件记录节补读侧摘要与导出条目，记录格式与写入路径零变化）。
+> 最后核对：2026-11-28（FEAT-32 IFEO 漂移自愈：优化事件记录登记 App 侧写入方与 `ifeo-drift-repair` 操作名，格式零变化）。
 
 ## 数据位置与所有权
 
@@ -13,7 +13,7 @@
 | 场景配置档 | `%ProgramData%\GameOptimizer\profiles.json` | 只由 GUI 读写（FEAT-11）；Worker 从不读；继承数据目录 ACL，普通 Users 只读 |
 | GUI 日志 | `%ProgramData%\GameOptimizer\logs\gui.log` | GUI 进程 |
 | Worker 日志 | `%ProgramData%\GameOptimizer\logs\worker.log` | WMI Worker 与维护命令 |
-| 优化事件记录 | `%ProgramData%\GameOptimizer\logs\optimize-events.jsonl` | Worker 回调追加；GUI 只读（FEAT-01） |
+| 优化事件记录 | `%ProgramData%\GameOptimizer\logs\optimize-events.jsonl` | Worker 回调追加；GUI 默认只读，例外是 FEAT-32 的 IFEO 自愈追加 `ifeo-drift-repair` 行（FEAT-01） |
 | 状态快照 | `%ProgramData%\GameOptimizer\snapshots\state-<时间戳>.json`（基线为 `state-baseline-<时间戳>.json`） | GUI 快照卡片与 Worker `export-state` 写入，GUI / `restore-state` / `verify-state` 读取（FEAT-06 / FEAT-12）；托管目录默认保留最近 10 份，基线快照不参与淘汰（FEAT-14）；继承数据目录 ACL，普通 Users 只读 |
 | IFEO 快照 | `HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup`（64 位视图） | Windows 适配器用于恢复本工具写入的值；安装器的 `InstallDir` / 卸载项同在此视图（INS-01），旧版 32 位 `WOW6432Node` 键在安装 / 卸载时按精确名清理 |
 | 原活动电源方案 | 由 `PowerPlanStateStore` 保存 | 删除本工具方案时用于还原 |
@@ -39,7 +39,7 @@
 | 字段 | 取值 | 说明 |
 | --- | --- | --- |
 | `timestamp` | 往返格式（含本地偏移） | 事件写入时刻 |
-| `operation` | `optimize-anticheat` / `optimize-game-affinity` / `restore-power-plan` / `activate-power-plan` | 即 `KnownIdentifiers` 里的回调命令名，字节稳定、与区域无关；两条电源计划回调（FEAT-08 / FEAT-13）各只写一条回调整体行 |
+| `operation` | `optimize-anticheat` / `optimize-game-affinity` / `restore-power-plan` / `activate-power-plan` / `ifeo-drift-repair` | 前四者即 `KnownIdentifiers` 里的回调命令名，字节稳定、与区域无关；两条电源计划回调（FEAT-08 / FEAT-13）各只写一条回调整体行。`ifeo-drift-repair`（FEAT-32）**不是 Worker 命令**——是 App 启动维护的 IFEO 漂移自愈对每次"尝试重写"追加的行（跳过面不产生行），登记于 `KnownIdentifiers` 并注明写入方 |
 | `target` | 配置条目名 | 空串表示"本次回调整体"（整体拒绝：环境结构性不支持或配置不可读 CFG-01，均未触碰任何进程；游戏退出还原与游戏启动激活固定为空串） |
 | `processId` | 整数 | 未定位到进程时为 `0`（两条电源计划回调固定为 `0`） |
 | `status` | `OperationStatus` 成员名 | `Succeeded` / `Skipped` / `Failed` / `EnumerationFailed`；两条电源计划回调按结局映射：恢复成功（含回退“平衡”）与激活成功记 `Succeeded`，各类跳过（含方案缺失 / 已是活动方案）记 `Skipped`，检查或写入失败记 `Failed` |
@@ -47,6 +47,7 @@
 - **刻意不含中文消息**：Core 用例返回的 `Message` 只进 `worker.log`。事件文件因此不是界面本地化的障碍，也不构成对用例文案的程序化消费（见 [COPY-01 任务档案](development/review-tasks/2026-10-07/COPY-01.md)）。呈现文案由 App 侧从结构化字段映射。
 - 大小上限与轮转备份与统一日志一致：5 MB、保留 `.1` / `.2`（同一个 Worker 在同一个目录里写两个文件，两套轮转语义必须相同）。
 - **追加经与统一日志共用的 `ReliableFileAppender`**（LIFECYCLE-01 定案；LOG-01 / LOG-02：跨进程锁文件、`FileShare.Read`、有界重试、轮转与追加同临界区、从不抛出），串行 / 重试 / 轮转口径在[数据位置与所有权](#数据位置与所有权)节单点维护，此处不复述。事件记录侧特有的两条事实：读方以 `FileShare.ReadWrite` 打开，回调追加与"优化事件"页刷新互不挤掉；追加失败只留 `worker.log` 警告、不改回调退出码——权威记录仍是日志。
+- **写入方不限于 Worker（FEAT-32）**：App 启动维护的 IFEO 漂移自愈（默认关）也向本文件追加 `ifeo-drift-repair` 行——经同一 `IOptimizationEventLog` 抽象与同一 `ReliableFileAppender` 串行口径（GUI 侧追加失败折算为 `gui.log` 警告与结果模型的 `EventAppendError`，不吞）；除该登记项外 GUI 仍只读。
 - 读取侧对不可解析的行（并发追加被切断的尾行、轮转中断的残行、不认识的 `status` 值）按"没有这条事件"处理，不猜结局；文件打不开则如实失败——"读不到"不等于"没有事件"（ERR-01 同一口径）。读取自 PERF-03 起为尾部块读：按块从文件尾倒读、只解析最后 N 行（UTF-8 多字节跨块由"合并后解码"保证），当前文件不足 N 行时补读 `.1` 轮转备份的尾部（`.2` 及更早的备份超出"最近事件"面板的目的，不补读）；行槽口径（空行 / 坏行占槽）与逐行读取一致。
 - 追加失败只留痕于 `worker.log` 一条警告，不改变回调退出码：事件文件是日志的镜像，权威记录仍是日志。
 - 该文件属"配置与日志"目录内容，卸载时随 `%ProgramData%\GameOptimizer` 整体保留或删除（安装器询问用户，默认保留），`UninstallCleanupService` 不逐文件处理。

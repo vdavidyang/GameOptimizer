@@ -180,6 +180,28 @@
                 </Grid>
             </Border>
 
+            <!-- IFEO 漂移自愈（FEAT-32）：机器级 opt-in，默认关 = 启动维护零查询零写入。开启后启动
+                 维护把"未写入 / 已漂移"的 IFEO 优先级按当前配置经既有快照 / 写入路径重写；外部写入
+                 （无备份）的值只报告、绝不接管；配置不可读时零写入（CFG-01）。 -->
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="2">
+                        <TextBlock Text="IFEO 漂移自愈（启动维护时按当前配置重写）" Style="{StaticResource AppCardTitleStyle}" TextWrapping="Wrap"
+                                   AutomationProperties.AutomationId="IfeoDriftRepairCardTitle" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IfeoDriftRepairOn, Mode=OneWay}"
+                                  IsEnabled="{x:Bind ViewModel.IfeoDriftRepairEnabled, Mode=OneWay}"
+                                  OnContent="已开启" OffContent="未开启" Margin="0,-8,0,-8"
+                                  AutomationProperties.AutomationId="IfeoDriftRepairToggle"
+                                  AutomationProperties.Name="IFEO 漂移自愈开关"
+                                  Toggled="OnIfeoDriftRepairToggled" />
+                </Grid>
+            </Border>
+
             <!-- 场景配置档（FEAT-11）：把游戏列表与上面各开关一起记住，一键在"游戏 / 日常"之间切换 -->
             <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <StackPanel Spacing="10">

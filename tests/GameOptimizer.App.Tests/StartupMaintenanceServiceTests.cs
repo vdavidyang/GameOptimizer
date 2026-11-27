@@ -2,6 +2,7 @@ using GameOptimizer.App.Tests.TestInfrastructure;
 using GameOptimizer.App.ViewModels;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Snapshot;
 using Microsoft.Extensions.Logging;
@@ -65,6 +66,8 @@ public sealed class StartupMaintenanceServiceTests
             harness.Worker,
             harness.SettingsStore,
             harness.Reconciler,
+            new GameOptimizer.Core.Maintenance.IfeoDriftRepairService(
+                harness.IfeoDriftRepairPreferences, harness.SettingsStore, harness.PriorityStore, harness.Events),
             findCandidates ?? (() => []));
     }
 
@@ -218,5 +221,96 @@ public sealed class StartupMaintenanceServiceTests
         Assert.Contains(logger.Entries, e => e.Level == LogLevel.Information
             && e.Message.Contains("已按当前配置重建"));
         Assert.Contains(logger.Entries, e => e.Message.Contains("订阅核对触发自动基线快照"));
+    }
+
+    // —— IFEO 漂移自愈（FEAT-32）：启动维护最后一步的结局折算 ——
+
+    /// <summary>五种条目形态的自愈编排场景：重写 / 写失败 / 外部值 / 查询失败各一 + 无关的反作弊条目不参与。</summary>
+    private static AppTestHarness CreateRepairHarness()
+    {
+        var settings = new OptimizerSettings
+        {
+            Games =
+            [
+                new() { Name = "缺失", Process = "missing.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+                new() { Name = "漂移", Process = "drifted.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+                new() { Name = "外部", Process = "foreign.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+                new() { Name = "写失败", Process = "failing.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+                new() { Name = "查询失败", Process = "unqueryable.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
+            ],
+        };
+        var harness = new AppTestHarness(settings);
+        harness.IfeoDriftRepairPreferences.Enabled = true;
+        // 漂移：先写入本工具值（有备份），再播种不同的现网外部值（有备份 + 值不一致 = Drift）。
+        harness.PriorityStore.SetPriority("drifted.exe", CpuPriority.High, IoPriority.High);
+        harness.PriorityStore.SeedForeign("drifted.exe", CpuPriority.Normal, IoPriority.Normal);
+        harness.PriorityStore.SeedForeign("foreign.exe", CpuPriority.Idle, IoPriority.Normal);
+        harness.PriorityStore.FailingSetProcesses.Add("failing.exe");
+        harness.PriorityStore.QueryThrowingProcesses.Add("unqueryable.exe");
+        return harness;
+    }
+
+    [Fact]
+    public void RepairIfeoDrift_Disabled_LogsSkipWithoutQueriesOrWrites()
+    {
+        var harness = new AppTestHarness(); // 偏好默认关
+        var service = CreateService(harness);
+        var logger = new RecordingLogger();
+
+        service.RepairIfeoDrift(logger);
+
+        Assert.Contains(logger.Entries, e => e.Message.Contains("IFEO 漂移自愈未开启"));
+        Assert.Empty(harness.PriorityStore.SetCalls);
+        Assert.Empty(harness.Events.Appended);
+    }
+
+    [Fact]
+    public void RepairIfeoDrift_ConfigUnusable_RefusesWithZeroWrites()
+    {
+        var harness = CreateRepairHarness();
+        harness.SettingsStore.Outcome = SettingsLoadOutcome.Corrupt;
+        harness.SettingsStore.FallbackReason = "配置损坏";
+        var service = CreateService(harness);
+        var logger = new RecordingLogger();
+        var seedWrites = harness.PriorityStore.SetCalls.Count;
+
+        service.RepairIfeoDrift(logger);
+
+        Assert.Contains(logger.Entries, e => e.Message.Contains("配置不可读，零写入"));
+        Assert.Contains(logger.Entries, e => e.Message.Contains("配置损坏"));
+        // 漂移条目在此场景下存在，但 CFG-01 拒绝后一个写都不发生（播种的写入不计）。
+        Assert.Equal(seedWrites, harness.PriorityStore.SetCalls.Count);
+    }
+
+    [Fact]
+    public void RepairIfeoDrift_Enabled_FoldsOutcomesToLogAndEventRows()
+    {
+        var harness = CreateRepairHarness();
+        var service = CreateService(harness);
+        var logger = new RecordingLogger();
+        var seedWrites = harness.PriorityStore.SetCalls.Count; // 播种（Drift 的首次写入）不算自愈的写入面
+
+        service.RepairIfeoDrift(logger);
+
+        // 重写（缺失 + 漂移条目）：逐项行带修复前 / 修复后值；聚合行带各项计数。
+        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Information
+            && e.Message.Contains("IFEO 自愈[missing.exe]：已按当前配置重写")
+            && e.Message.Contains("修复前") && e.Message.Contains("修复后"));
+        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Information
+            && e.Message.Contains("重写 2 项（失败 1 项），外部值 1 项未接管"));
+        // 写失败 / 外部值 / 查询失败各自的折算行。
+        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Error && e.Message.Contains("IFEO 自愈[failing.exe]：重写失败"));
+        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("IFEO 自愈[foreign.exe]：外部写入（非本工具）"));
+        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("IFEO 自愈[unqueryable.exe]：现网事实读不到"));
+        // 写入面：只尝试 Missing / Drift 条目（missing + drifted 重写成功，failing 尝试后失败）；
+        // 外部值与查询失败的条目连尝试都不发生。
+        Assert.Equal(
+            ["missing.exe", "drifted.exe", "failing.exe"],
+            harness.PriorityStore.SetCalls.Skip(seedWrites).Select(call => call.Process).ToList());
+        // 事件行：每次"尝试重写"一行（2 成功 + 1 失败），跳过面不产生行。
+        Assert.Equal(3, harness.Events.Appended.Count);
+        Assert.Equal(OperationStatus.Succeeded, harness.Events.Appended[0].Status);
+        Assert.Equal(OperationStatus.Succeeded, harness.Events.Appended[1].Status);
+        Assert.Equal(OperationStatus.Failed, harness.Events.Appended[2].Status);
     }
 }

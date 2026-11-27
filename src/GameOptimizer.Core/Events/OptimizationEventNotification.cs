@@ -11,13 +11,15 @@ namespace GameOptimizer.Core.Events;
 /// </summary>
 public static class OptimizationEventNotification
 {
-    /// <summary>Worker 回调命令名 → 面板标签（FEAT-01 既有映射的单源化；未知命令名原样返回）。</summary>
+    /// <summary>Worker 回调命令名 → 面板标签（FEAT-01 既有映射的单源化；未知命令名原样返回）。
+    /// FEAT-32 的 IFEO 漂移自愈不是回调命令，但它写入同一份事件记录，标签映射在此单源。</summary>
     public static string DescribeOperation(string operation) => operation switch
     {
         KnownIdentifiers.WorkerCommandOptimizeAntiCheat => "反作弊优化",
         KnownIdentifiers.WorkerCommandOptimizeGameAffinity => "游戏相关性",
         KnownIdentifiers.WorkerCommandRestorePowerPlan => "游戏退出还原",
         KnownIdentifiers.WorkerCommandActivatePowerPlan => "游戏启动激活",
+        KnownIdentifiers.OptimizationEventOperationIfeoDriftRepair => "IFEO 漂移自愈",
         _ => operation,
     };
 

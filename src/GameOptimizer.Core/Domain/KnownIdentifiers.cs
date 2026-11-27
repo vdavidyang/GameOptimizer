@@ -65,6 +65,13 @@ public static class KnownIdentifiers
     public const string WorkerCommandActivatePowerPlan = "activate-power-plan";
 
     /// <summary>
+    /// 优化事件记录里的操作名：IFEO 漂移自愈（FEAT-32）。**不是 Worker 回调命令** ——
+    /// 它由 App 的启动维护写入（Worker 无此入口，避免回调写放大），借用同一份记录与字段格式；
+    /// 两条电源计划回调同样不是进程优化，记录的"操作"位因此比回调命令集更宽。
+    /// </summary>
+    public const string OptimizationEventOperationIfeoDriftRepair = "ifeo-drift-repair";
+
+    /// <summary>
     /// App 单实例互斥量（LIFECYCLE-01）：<c>Global\</c> 命名空间，同一台机器上只允许一个交互式实例。
     /// 两个实例会各自保存同一份 <c>games.json</c>、各跑一次启动核对并并发写同一批 WMI 订阅，
     /// 因此互斥在进程入口处就要建立（UI 侧不做"第二个实例"的降级形态）。

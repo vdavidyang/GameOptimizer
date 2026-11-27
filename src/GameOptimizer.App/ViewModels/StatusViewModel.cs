@@ -2,6 +2,8 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Events;
+using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Status;
 using Microsoft.Extensions.Logging;
@@ -57,6 +59,7 @@ public partial class StatusViewModel : ObservableObject
     private readonly IWmiForeignSubscriptionPreferences _foreignPolicyPreferences;
     private readonly IProcessSchedulingPolicyPreferences _schedulingPolicyPreferences;
     private readonly IHealthReminderPreferences _healthReminderPreferences;
+    private readonly IOptimizationEventLog _eventLog;
     private readonly ILogger<StatusViewModel> _logger;
     private readonly ExclusiveOperationRunner _runner;
     private bool _suppressPolicySelectionWrite;
@@ -70,6 +73,7 @@ public partial class StatusViewModel : ObservableObject
         IWmiForeignSubscriptionPreferences foreignPolicyPreferences,
         IProcessSchedulingPolicyPreferences schedulingPolicyPreferences,
         IHealthReminderPreferences healthReminderPreferences,
+        IOptimizationEventLog eventLog,
         UiBusyTracker tracker,
         ILogger<StatusViewModel> logger)
     {
@@ -78,6 +82,7 @@ public partial class StatusViewModel : ObservableObject
         _foreignPolicyPreferences = foreignPolicyPreferences;
         _schedulingPolicyPreferences = schedulingPolicyPreferences;
         _healthReminderPreferences = healthReminderPreferences;
+        _eventLog = eventLog;
         _logger = logger;
         // 刷新失败折算到六张状态卡（既有呈现面）；策略保存失败在操作体内折算到策略说明文字，
         // 不会走到该回调（保存失败不得改写状态卡）。
@@ -166,6 +171,10 @@ public partial class StatusViewModel : ObservableObject
     [ObservableProperty]
     public partial string SchedulingPolicyNoteText { get; set; } = string.Empty;
 
+    /// <summary>FEAT-32：最近一次 IFEO 漂移自愈的呈现（只读，来自事件记录尾部；无记录 = 从未触发）。</summary>
+    [ObservableProperty]
+    public partial string LastIfeoRepairText { get; set; } = "检测中…";
+
     [RelayCommand(CanExecute = nameof(CanRefresh))]
     private Task RefreshAsync() =>
         _runner.RunAsync(
@@ -180,12 +189,15 @@ public partial class StatusViewModel : ObservableObject
                 var reportForeignOnly = await Task.Run(_foreignPolicyPreferences.GetReportForeignOnly);
                 // FEAT-31：调度提示策略与状态同批读取（只读呈现；开关本体在自动优化页）。
                 var schedulingPolicy = await Task.Run(_schedulingPolicyPreferences.GetPolicy);
+                // FEAT-32：最近一次 IFEO 自愈随状态刷新一并读取（事件记录尾部，只读）。
+                var lastRepair = await Task.Run(DescribeLastIfeoRepair);
                 // FEAT-24：健康提醒判定随状态查询产出；关闭标记与主题集同批读取（回填不触发写回）。
                 var dismissed = await Task.Run(_healthReminderPreferences.GetDismissed);
                 var dismissedSubjects = await Task.Run(_healthReminderPreferences.GetDismissedSubjects);
                 ApplyStatus(status, storedPolicy);
                 ForceForeignPolicy(reportForeignOnly);
                 DescribeSchedulingPolicy(schedulingPolicy);
+                LastIfeoRepairText = lastRepair;
                 ApplyHealthAttention(status.HealthAttention, dismissed, dismissedSubjects);
                 _logger.LogInformation("状态刷新完成：反作弊订阅 {AntiCheat}，相关性订阅 {Affinity}，启动激活订阅 {GameLaunch}，电源计划 {PowerPlan}，游戏 {Games} 项",
                     status.AntiCheatWmi.IsComplete, status.GameAffinityWmi.IsComplete, status.GameLaunchWmi.IsComplete, status.PowerPlan.Exists, status.GameListCount);
@@ -206,6 +218,25 @@ public partial class StatusViewModel : ObservableObject
         SchedulingPolicyNoteText = "开启后，自动回调会对已成功优化的目标进程关断电源节流（EcoQoS 规避）并把内存优先级"
             + "提到系统默认 Normal —— 进程局部的建议性提示，进程退出即消失，没有还原对象；逐进程结局只写 worker.log。";
     }
+
+    /// <summary>FEAT-32：最近一次 IFEO 自愈的呈现折算（事件记录尾部聚合，单源 <see cref="IfeoDriftRepairEventQueries"/>）。</summary>
+    private string DescribeLastIfeoRepair()
+    {
+        try
+        {
+            return IfeoDriftRepairEventQueries.LastRun(_eventLog.ReadRecent(OptimizationEventLogTailSize)) is { } run
+                ? $"最近一次：{run.StartedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss}（重写 {run.Rewritten} 项，失败 {run.Failed} 项）"
+                : "无修复记录（自愈未开启或从未触发）";
+        }
+        catch (Exception ex)
+        {
+            // 读不到 ≠ 没有发生（ERR-01）：读取失败如实说明，不折算成"无记录"。
+            return $"事件记录读取失败（{ex.Message}）";
+        }
+    }
+
+    /// <summary>自愈行检索的尾部窗口（与事件面板同量级；自愈每启动至多一次）。</summary>
+    private const int OptimizationEventLogTailSize = 200;
 
     private bool CanRefresh() => !IsBusy;
 

@@ -187,11 +187,14 @@ public partial class App : Application
 
         _ = TrackedBackgroundWork.Run(
             tracker,
-            "启动维护（旧 WMI 订阅迁移 + 按当前配置核对）",
+            "启动维护（旧 WMI 订阅迁移 + 按当前配置核对 + IFEO 漂移自愈）",
             () =>
             {
                 startupMaintenance.MigrateLegacyWmiSubscriptions(logger);
                 startupMaintenance.RefreshSubscriptionsFromCurrentSettings(logger);
+                // FEAT-32：机器级 opt-in（默认关 = 零查询零写入）；核对收敛后再自愈，
+                // 让自愈按"最终配置"归类（顺序与文档的 导入 → 迁移 → 核对 → 自愈 一致）。
+                startupMaintenance.RepairIfeoDrift(logger);
             },
             logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
     }

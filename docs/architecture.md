@@ -1,6 +1,6 @@
 # 架构总览
 
-> 最后核对：2026-11-28（FEAT-31：新增进程调度提示的 Core 用例与 Windows 适配器文件行）。
+> 最后核对：2026-11-28（FEAT-32：新增 IFEO 漂移自愈的 Core 用例与 Windows 偏好适配器文件行，App 启动维护行为行更新为四步）。
 
 ## 项目定位
 
@@ -136,7 +136,7 @@ sequenceDiagram
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/GameOptimizer.App/App.xaml.cs` | App 启动、单实例入口、依赖注册、旧配置导入与后台启动维护 |
+| `src/GameOptimizer.App/App.xaml.cs` | App 启动、单实例入口、依赖注册、旧配置导入与后台启动维护（FEAT-32 起为 导入 → WMI 迁移 → WMI 核对 → IFEO 漂移自愈四步，自愈默认关 = 零调用） |
 | `src/GameOptimizer.App/UnhandledExceptionPolicy.cs` | UI 未处理异常的分类策略（ERR-03）：启动期 / 已知可恢复 / 未知三类与滑动窗口重复检测，纯逻辑、不依赖 WinUI |
 | `src/GameOptimizer.App/TrackedBackgroundWork.cs` | 启动维护的关闭保护（LIFECYCLE-01）：先登记在途再开跑，窗口关闭延迟到维护结束 |
 | `src/GameOptimizer.Core/Concurrency/ISystemStateLock.cs` | 机器级写入的跨进程锁端口与共享超时口径（LIFECYCLE-01） |
@@ -175,6 +175,7 @@ sequenceDiagram
 | `src/GameOptimizer.Core/Health/SystemHealthCheckService.cs` / `src/GameOptimizer.Windows/Health/WindowsSystemHealthProbe.cs` | 只读系统体检（FEAT-29）：适配器只读聚合注册表 / powercfg /list / 拓扑的原始事实（逐项失败折算进事实、永不抛出），Core 用例归类为九项结构化结论（"未设置按 Windows 文档默认折算"的映射单点；读取失败绝不折算为开或关）；工具页卡片与诊断报告 [系统体检] 分节共用，接口只有读取方法 |
 | `src/GameOptimizer.Core/Optimization/ProcessSchedulingHints.cs` / `ProcessSchedulingHintService.cs` | 进程调度提示（FEAT-31）：策略 record（`Enabled` / `ApplyToAntiCheat`，`AppliesTo` 是唯一门判定）与双控制器端口（电源节流关断 / 内存优先级提升——Core 不见 Win32 结构体）+ 逐进程逐项应用用例（每 Apply 至多一次能力探测、已是默认零写入跳过、单项失败不传染、空列表零调用）；结局由 Worker 装配层按机器级策略附加进优化结果，Core 优化用例本体不生产它（App"立即优化"路径零变化） |
 | `src/GameOptimizer.Windows/SystemInterop/WindowsProcessSchedulingController.cs` / `src/GameOptimizer.Windows/IO/RegistryProcessSchedulingPolicyPreferences.cs` | 调度提示适配器（FEAT-31 实现 Core 端口）：`SetProcessInformation` / `GetProcessInformation`（节流 opt-out 结构体 / 内存优先级 Normal=4，能力探测各一次按实例缓存——节流探测为自身进程一次 opt-out 写、内存优先级为自身进程一次读）与 `HKLM\...\ProcessSchedulingPolicy` 偏好键（缺失 / 读取失败 / 非 1 值按关折算、写失败上抛）；P/Invoke 按 SEC-04 硬化（`LibraryImport` + System32 搜索限定 + 显式 `EntryPoint`） |
+| `src/GameOptimizer.Core/Maintenance/IfeoDriftRepairService.cs` / `src/GameOptimizer.Windows/IO/RegistryIfeoDriftRepairPreferences.cs` | IFEO 漂移自愈（FEAT-32）：Core 用例按机器级 opt-in（`HKLM\...\IfeoDriftRepair\Enabled`，缺失 / 读取失败 / 非 1 值按关折算——关 = 零查询零写入）对当前配置逐游戏读现网事实、按 IFEO-01 四态归类（`Owned / Foreign` 零写，`Drift / Missing` 复用 `IfeoPriorityStore` 既有快照 / 写入路径重写）、写入后复核（读取失败不改判、不一致只警告不改写）、CFG-01 门禁前置、单项失败不传染；每次"尝试重写"追加一行 `ifeo-drift-repair` 事件（`KnownIdentifiers` 登记、非 Worker 命令），"最近一次自愈"聚合单源 `IfeoDriftRepairEventQueries.LastRun` 供状态页 / 诊断报告 / selfcheck 共用 |
 | `src/GameOptimizer.Core/Diagnostics/DiagnosticsReportExporter.cs` / `src/GameOptimizer.App/ViewModels/DiagnosticsFeedbackLink.cs` | 诊断报告一键导出（FEAT-17）：前者把呈现层已渲染（含脱敏状态）的报告文本写入用户自选路径（UTF-8 无 BOM，与日志 / 配置导出同一编码口径；异常上抛由页面独占执行模板折算，取消不进入用例）；后者纯函数构建预填标题 / 正文的 GitHub 新建 Issue 链接（标题带版本、正文编码页面当前报告，超长报告按比例收缩并追加"改用保存到文件"的截断说明，链接长度恒在上限内），工具只启动浏览器、不发任何请求 |
 | `src/GameOptimizer.Windows/IO/DataDirectoryAclInspector.cs` / `DataDirectoryAclBaseline.cs` | 数据目录 ACL 只读检查（FEAT-04）：读 DACL 判定与安装器 `icacls` 同基线的加固口径，ACE 判定为 internal 纯函数（确定性测试对齐 `DataDirectoryProvisioner.CreateHardenedSecurity`）；加固基线（三个主体 + `(OI)(CI)`）由 `DataDirectoryAclBaseline` 单点维护、供应器与检查器共用（ACL-02） |
 | `src/GameOptimizer.Core/Snapshot/StateSnapshotService.cs` | 全量状态快照的用例门面（FEAT-06）：公共签名冻结、只做入口编排与按路径读写；捕获 / 核对 / 恢复分别由同目录 `StateSnapshotCapture` / `StateSnapshotVerifier` / `StateSnapshotRestorer` 承担（MAINT-05），捕获全程只读，恢复只经既有收敛路径（IFEO / WMI-01 事务 / PWR-01 / 存储原子保存），回调命令行永远按当前 Worker 安装生成；同目录含版本化模型、手写 JSON 与原子文件存储（默认 `%ProgramData%\GameOptimizer\snapshots\`）及 verify / restore 共用的现网读取与配置内容解析辅助 |

@@ -113,6 +113,12 @@ public sealed record IfeoOwnershipDiagnostics
 
     /// <summary>配置内游戏进程的已归类状态（按配置顺序；无游戏条目时为空）。</summary>
     public IReadOnlyList<GamePriorityStatus> Priorities { get; init; } = [];
+
+    /// <summary>
+    /// 最近一次 IFEO 漂移自愈的呈现行（FEAT-32，来自事件记录尾部的聚合；无自愈行 / 未接事件记录
+    /// 时为 null —— 分节里不出现该行）。修复前后值不进报告（事件记录无明细字段），见 gui.log。
+    /// </summary>
+    public string? LastRepairNote { get; init; }
 }
 
 /// <summary>配置来源、条目计数与解析警告（不携带配置全文）。</summary>

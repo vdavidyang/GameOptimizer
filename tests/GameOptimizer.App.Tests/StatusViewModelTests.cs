@@ -1,7 +1,9 @@
 using GameOptimizer.App.Tests.TestInfrastructure;
 using GameOptimizer.App.ViewModels;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -324,10 +326,46 @@ public sealed class StatusViewModelTests
         Assert.Contains("没有还原对象", both.SchedulingPolicyNoteText);
     }
 
+    // —— 最近一次 IFEO 自愈卡（FEAT-32）：只读呈现，事件记录尾部聚合 ——
+
+    /// <summary>FEAT-32：状态页的"最近一次自愈"随刷新读取事件记录尾部（无记录 / 有记录 / 读取失败三态）。</summary>
+    [Fact]
+    public async Task Refresh_LastIfeoRepair_RendersTheThreeStates()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateStatusViewModel();
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Assert.Equal("无修复记录（自愈未开启或从未触发）", vm.LastIfeoRepairText);
+
+        // 两次运行（间隔超过会话空闲窗口）：只取最新一次；无关操作行不计入。
+        var repair = KnownIdentifiers.OptimizationEventOperationIfeoDriftRepair;
+        var run1 = new DateTimeOffset(2026, 11, 28, 9, 0, 0, TimeSpan.FromHours(8));
+        var run2 = new DateTimeOffset(2026, 11, 28, 18, 30, 0, TimeSpan.FromHours(8));
+        harness.Events.Events.AddRange(
+        [
+            new(run1, repair, "old.exe", 0, OperationStatus.Succeeded),
+            new(run2, repair, "a.exe", 0, OperationStatus.Succeeded),
+            new(run2.AddSeconds(1), repair, "b.exe", 0, OperationStatus.Failed),
+            new(run2.AddSeconds(2), KnownIdentifiers.WorkerCommandOptimizeAntiCheat, "x", 0, OperationStatus.Succeeded),
+        ]);
+        var withRows = harness.CreateStatusViewModel();
+        await withRows.RefreshCommand.ExecuteAsync(null);
+        Assert.Contains("2026-11-28 18:30:00", withRows.LastIfeoRepairText);
+        Assert.Contains("重写 1 项", withRows.LastIfeoRepairText);
+        Assert.Contains("失败 1 项", withRows.LastIfeoRepairText);
+
+        harness.Events.FailWith = new IOException("记录文件不可读");
+        var failing = harness.CreateStatusViewModel();
+        await failing.RefreshCommand.ExecuteAsync(null);
+        Assert.Contains("事件记录读取失败", failing.LastIfeoRepairText);
+        Assert.Contains("记录文件不可读", failing.LastIfeoRepairText);
+    }
+
     [Fact]
     public async Task Refresh_StatusServiceThrows_AllItemsErrorAndBusyReleased()
     {
-        var vm = new StatusViewModel(new ThrowingStatusService(), new FakeAffinityPolicyPreferences(), new FakeWmiForeignSubscriptionPreferences(), new FakeProcessSchedulingPolicyPreferences(), new FakeHealthReminderPreferences(), new UiBusyTracker(), NullLogger<StatusViewModel>.Instance);
+        var vm = new StatusViewModel(new ThrowingStatusService(), new FakeAffinityPolicyPreferences(), new FakeWmiForeignSubscriptionPreferences(), new FakeProcessSchedulingPolicyPreferences(), new FakeHealthReminderPreferences(), new TestInfrastructure.FakeOptimizationEventLog(), new UiBusyTracker(), NullLogger<StatusViewModel>.Instance);
 
         await vm.RefreshCommand.ExecuteAsync(null);
 

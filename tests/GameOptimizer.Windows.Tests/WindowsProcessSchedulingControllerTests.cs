@@ -109,7 +109,7 @@ public sealed class WindowsProcessSchedulingControllerTests
         Assert.Equal(QueryLimited | SetInformation, access);
         Assert.False(inheritHandle);
         Assert.Equal(42, processId);
-        var call = Assert.Single(fake.ThrottlingSetCalls.Where(entry => entry.Handle != (nint)(-1)));
+        var call = Assert.Single(fake.ThrottlingSetCalls, entry => entry.Handle != (nint)(-1));
         Assert.Equal(ProcessPowerThrottlingClass, call.Class);
         // 结构体字段逐项锁定：Version=1、ControlMask=EXECUTION_SPEED(0x1)、StateMask=0（opt-out）。
         Assert.Equal(1u, call.Version);
@@ -228,17 +228,15 @@ public sealed class WindowsProcessSchedulingControllerTests
 /// </summary>
 public sealed class RegistryProcessSchedulingPolicyPreferencesTests : IDisposable
 {
-    private const string TestPath = @"Software\GameOptimizerTests";
-    private readonly string _keyPath = $@"{TestPath}\Scheduling_{Guid.NewGuid():N}";
-
-    private readonly RegistryKey _root = Registry.CurrentUser.CreateSubKey(TestPath);
+    // 唯一子键且只删自己的子树：并行测试类不共享根键、互不拆除（FEAT-32 全量跑实测翻红一次后
+    // 与 IfeoDriftRepair 偏好测试同批消除共享根 + 整树删除的并行竞态）。
+    private readonly string _keyPath = $@"Software\GameOptimizerTests\Scheduling_{Guid.NewGuid():N}";
 
     public void Dispose()
     {
-        _root.Dispose();
         try
         {
-            Registry.CurrentUser.DeleteSubKeyTree(TestPath, throwOnMissingSubKey: false);
+            Registry.CurrentUser.DeleteSubKeyTree(_keyPath, throwOnMissingSubKey: false);
         }
         catch (ArgumentException)
         {
@@ -260,7 +258,7 @@ public sealed class RegistryProcessSchedulingPolicyPreferencesTests : IDisposabl
     [Fact]
     public void GetPolicy_NonOneValues_FoldToOff()
     {
-        using (var key = _root.CreateSubKey(Path.GetFileName(_keyPath)))
+        using (var key = Registry.CurrentUser.CreateSubKey(_keyPath))
         {
             key.SetValue("Enabled", 2, RegistryValueKind.DWord);
             key.SetValue("ApplyToAntiCheat", 1, RegistryValueKind.DWord);

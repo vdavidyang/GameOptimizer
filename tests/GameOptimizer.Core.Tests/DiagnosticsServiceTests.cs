@@ -1,5 +1,6 @@
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Health;
 using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Optimization;
@@ -436,7 +437,8 @@ public sealed class DiagnosticsServiceTests
         FakeHardwareInspector? hardwareInspector = null,
         FakeSettingsStore? settingsStore = null,
         FakeAclInspector? aclInspector = null,
-        string? workerPath = null) => new(
+        string? workerPath = null,
+        IOptimizationEventLog? eventLog = null) => new(
             wmiInspector ?? new FakeWmiInspector(),
             powerPlanInspector ?? new FakePowerPlanInspector(),
             priorityStore ?? new FakePriorityStore(),
@@ -447,7 +449,36 @@ public sealed class DiagnosticsServiceTests
             aclInspector ?? new FakeAclInspector(),
             // FEAT-29：系统体检分节的替身（默认"未设置"事实；体检矩阵由 SystemHealthCheckServiceTests 专测）。
             new SystemHealthCheckService(new FakeSystemHealthProbe()),
-            new WorkerInstallation(workerPath ?? Path.Combine(TempRoot, "Worker", "GameOptimizer.Worker.exe")));
+            new WorkerInstallation(workerPath ?? Path.Combine(TempRoot, "Worker", "GameOptimizer.Worker.exe")),
+            eventLog);
+
+
+    /// <summary>FEAT-32：报告的 [IFEO 归属] 分节携带最近一次自愈行（事件记录尾部聚合；无自愈行时该字段为 null）。</summary>
+    [Fact]
+    public void GetReport_IfeoOwnershipCarriesLastRepairNote()
+    {
+        var eventsPath = Path.Combine(TempRoot, $"events-{Guid.NewGuid():N}.jsonl");
+        var eventLog = new JsonOptimizationEventLog(eventsPath);
+        var now = DateTimeOffset.Now;
+        _ = eventLog.Append(
+        [
+            new(now, KnownIdentifiers.OptimizationEventOperationIfeoDriftRepair, "a.exe", 0, OperationStatus.Succeeded),
+            new(now.AddSeconds(1), KnownIdentifiers.OptimizationEventOperationIfeoDriftRepair, "b.exe", 0, OperationStatus.Failed),
+            new(now.AddSeconds(2), KnownIdentifiers.WorkerCommandOptimizeAntiCheat, "x", 0, OperationStatus.Succeeded),
+        ]);
+
+        var report = CreateService(eventLog: eventLog).GetReport();
+
+        Assert.True(report.IfeoOwnership.QuerySucceeded);
+        Assert.NotNull(report.IfeoOwnership.Value!.LastRepairNote);
+        Assert.Contains("重写 1 项", report.IfeoOwnership.Value.LastRepairNote);
+        Assert.Contains("失败 1 项", report.IfeoOwnership.Value.LastRepairNote);
+
+        // 无自愈行的记录：分节里不出现该行（LastRepairNote 为 null）。
+        var empty = CreateService(eventLog: new JsonOptimizationEventLog(
+            Path.Combine(TempRoot, $"events-{Guid.NewGuid():N}.jsonl"))).GetReport();
+        Assert.Null(empty.IfeoOwnership.Value!.LastRepairNote);
+    }
 
     private sealed class FakeSystemHealthProbe : ISystemHealthProbe
     {

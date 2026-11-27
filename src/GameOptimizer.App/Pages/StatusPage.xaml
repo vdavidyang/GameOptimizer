@@ -145,6 +145,26 @@
                 </StackPanel>
             </Border>
 
+            <!-- IFEO 漂移自愈（FEAT-32）：最近一次修复的只读呈现（开关本体在自动优化页；
+                 修复前后值在 gui.log 逐项行里，这里只呈现何时 + 重写 / 失败计数）。 -->
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="14,10" Margin="0,0,0,8"
+                    AutomationProperties.AutomationId="StatusLastIfeoRepairCard"
+                    AutomationProperties.Name="最近一次 IFEO 漂移自愈">
+                <StackPanel Spacing="2">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="IFEO 漂移自愈" Style="{StaticResource AppCardTitleStyle}"
+                                   AutomationProperties.AutomationId="StatusLastIfeoRepairCardTitle" />
+                        <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.LastIfeoRepairText, Mode=OneWay}"
+                                   Style="{StaticResource AppSecondaryTextStyle}" FontWeight="SemiBold" TextWrapping="Wrap"
+                                   AutomationProperties.AutomationId="StatusLastIfeoRepairState" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
             <TextBlock Text="游戏优先级" Style="{StaticResource AppCardTitleStyle}" Margin="0,8,0,0" />
             <ListView ItemsSource="{x:Bind ViewModel.Games}" SelectionMode="None"
                       AutomationProperties.AutomationId="StatusGamesList"

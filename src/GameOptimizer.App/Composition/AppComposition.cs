@@ -9,6 +9,7 @@ using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Health;
 using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Logging;
+using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
@@ -96,6 +97,9 @@ internal static class AppComposition
         services.AddSingleton<WindowsProcessSchedulingController>();
         services.AddSingleton<IProcessPowerThrottlingController>(sp => sp.GetRequiredService<WindowsProcessSchedulingController>());
         services.AddSingleton<IProcessMemoryPriorityController>(sp => sp.GetRequiredService<WindowsProcessSchedulingController>());
+        // FEAT-32：IFEO 漂移自愈偏好（机器级 HKLM 偏好，默认关 = 启动维护零查询零写入）；
+        // 修复用例本体（Core）经既有快照 / 写入路径重写，Foreign 只报告不接管。
+        services.AddSingleton<IIfeoDriftRepairPreferences, RegistryIfeoDriftRepairPreferences>();
         // FEAT-24：健康提醒卡的机器级关闭标记（HKLM\SOFTWARE\GameOptimizer\HealthReminder，
         // UpdateCheck 先例 —— 提醒推导零写入，写入只发生在用户显式点击关闭时）。
         services.AddSingleton<IHealthReminderPreferences, RegistryHealthReminderPreferences>();
@@ -194,6 +198,9 @@ internal static class AppComposition
         // FEAT-01：优化事件面板的数据源。写入方是 Worker 回调（机器级事件记录），界面侧只读取最近若干条；
         // 与 JsonGameSettingsStore 同一形态 —— 格式与文件读写在 Core，路径来自机器级数据目录。
         services.AddSingleton<IOptimizationEventLog>(new JsonOptimizationEventLog(locations.OptimizationEventsPath));
+        // FEAT-32：IFEO 漂移可选自愈（启动维护最后一步；Worker 无此入口，避免回调写放大）。
+        // 复用 IProcessPriorityStore 的既有快照 / 写入路径与 CFG-01 配置门；重写经同一份事件记录留痕。
+        services.AddSingleton<IfeoDriftRepairService>();
         services.AddSingleton<UpdateCheckService>();
         return services;
     }
@@ -209,6 +216,7 @@ internal static class AppComposition
             sp.GetRequiredService<WorkerInstallation>(),
             settingsStore,
             sp.GetRequiredService<SubscriptionReconciliationCoordinator>(),
+            sp.GetRequiredService<IfeoDriftRepairService>(),
             () => sp.GetRequiredService<LegacyUserSettingsLocator>().FindCandidates(
                 installDirectory: AppContext.BaseDirectory,
                 includeOtherUserProfiles: true)));

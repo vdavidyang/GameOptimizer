@@ -82,6 +82,15 @@ public sealed partial class AutoOptimizePage : AppPageBase
         }
     }
 
+    /// <summary>FEAT-32：IFEO 漂移自愈开关的事件转发（回填与保存全部在 VM 内）。</summary>
+    private void OnIfeoDriftRepairToggled(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleSwitch toggle)
+        {
+            ViewModel.ApplyIfeoDriftRepairToggle(toggle.IsOn);
+        }
+    }
+
     /// <summary>档位下拉选择转发（SelectedItem 单向绑定 + 事件，避免重建列表时回写造成循环）。</summary>
     private void OnProfileSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
