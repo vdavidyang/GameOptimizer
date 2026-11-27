@@ -64,6 +64,24 @@ public sealed partial class AutoOptimizePage : AppPageBase
         }
     }
 
+    /// <summary>FEAT-31：进程调度提示总开关的事件转发（回填与保存全部在 VM 内）。</summary>
+    private void OnSchedulingHintsToggled(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleSwitch toggle)
+        {
+            ViewModel.ApplySchedulingHintsToggle(toggle.IsOn);
+        }
+    }
+
+    /// <summary>FEAT-31：反作弊子开关的事件转发（同一份机器级偏好的另一个字段）。</summary>
+    private void OnAntiCheatSchedulingHintsToggled(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleSwitch toggle)
+        {
+            ViewModel.ApplyAntiCheatSchedulingHintsToggle(toggle.IsOn);
+        }
+    }
+
     /// <summary>档位下拉选择转发（SelectedItem 单向绑定 + 事件，避免重建列表时回写造成循环）。</summary>
     private void OnProfileSelectionChanged(object sender, SelectionChangedEventArgs e)
     {

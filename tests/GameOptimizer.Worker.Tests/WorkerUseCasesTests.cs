@@ -35,4 +35,36 @@ public sealed class WorkerUseCasesTests
         Assert.Empty(result.Items);
         Assert.Equal(0, result.AppliedCount);
     }
+
+    /// <summary>FEAT-31：策略默认关 / 子开关未覆盖时调度提示零附加（装配 smoke 不触真实控制器）。</summary>
+    [Fact]
+    public void OptimizeCallbacks_PolicyOff_AppendsNoSchedulingHints()
+    {
+        var useCases = new WorkerUseCases(
+            new ProgramDataLocations(Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerUseCaseTests")),
+            schedulingPolicy: new FixedSchedulingPolicy(new ProcessSchedulingPolicy(false, true)));
+
+        Assert.Empty(useCases.OptimizeAntiCheat([]).SchedulingHints);
+        Assert.Empty(useCases.OptimizeGameAffinity([]).SchedulingHints);
+    }
+
+    /// <summary>FEAT-31：策略开启 + 空目标（无成功优化条目）同样零附加 —— 真实控制器从不被构造。</summary>
+    [Fact]
+    public void OptimizeCallbacks_PolicyOnWithoutOptimizedProcesses_AppendsNoSchedulingHints()
+    {
+        var useCases = new WorkerUseCases(
+            new ProgramDataLocations(Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerUseCaseTests")),
+            schedulingPolicy: new FixedSchedulingPolicy(new ProcessSchedulingPolicy(true, true)));
+
+        Assert.Empty(useCases.OptimizeAntiCheat([]).SchedulingHints);
+        Assert.Empty(useCases.OptimizeGameAffinity([]).SchedulingHints);
+    }
+
+    /// <summary>固定偏好假件（Worker 装配 smoke 用：GetPolicy 返回注入值，Save 不被调用）。</summary>
+    private sealed class FixedSchedulingPolicy(ProcessSchedulingPolicy policy) : IProcessSchedulingPolicyPreferences
+    {
+        public ProcessSchedulingPolicy GetPolicy() => policy;
+
+        public void SavePolicy(ProcessSchedulingPolicy value) => throw new NotSupportedException();
+    }
 }

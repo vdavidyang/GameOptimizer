@@ -123,6 +123,28 @@
                 </Grid>
             </Border>
 
+            <!-- 进程调度提示（FEAT-31）：当前策略的只读呈现（开关本体在自动优化页）。 -->
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="14,10" Margin="0,0,0,8"
+                    AutomationProperties.AutomationId="StatusSchedulingPolicyCard"
+                    AutomationProperties.Name="进程调度提示策略">
+                <StackPanel Spacing="2">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="进程调度提示" Style="{StaticResource AppCardTitleStyle}"
+                                   AutomationProperties.AutomationId="StatusSchedulingPolicyCardTitle" />
+                        <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.SchedulingPolicyStateText, Mode=OneWay}"
+                                   Style="{StaticResource AppSecondaryTextStyle}" FontWeight="SemiBold" TextWrapping="Wrap"
+                                   AutomationProperties.AutomationId="StatusSchedulingPolicyState" />
+                    </Grid>
+                    <TextBlock Text="{x:Bind ViewModel.SchedulingPolicyNoteText, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
+                               TextWrapping="Wrap"
+                               AutomationProperties.AutomationId="StatusSchedulingPolicyNote" />
+                </StackPanel>
+            </Border>
+
             <TextBlock Text="游戏优先级" Style="{StaticResource AppCardTitleStyle}" Margin="0,8,0,0" />
             <ListView ItemsSource="{x:Bind ViewModel.Games}" SelectionMode="None"
                       AutomationProperties.AutomationId="StatusGamesList"

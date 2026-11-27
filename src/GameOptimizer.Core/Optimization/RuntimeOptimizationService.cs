@@ -15,6 +15,9 @@ public sealed record ProcessOptimizationResult(string Target, int ProcessId, Ope
 /// 请求混合架构感知策略但拓扑不满足回退现行规则时，<see cref="PolicyNote"/> 说明回退原因（非空即有需要呈现的说明）。
 /// FEAT-19：游戏相关性用例按"条目覆盖 → 全局默认"逐条目解析（探针只读一次，全部混合请求共用同一解析结局），
 /// <see cref="AppliedPolicy"/> 是"任一条目实际生效混合策略"的聚合口径，<see cref="PolicyNote"/> 携带混合请求的回退说明。
+/// FEAT-31：<see cref="SchedulingHints"/> 携带调度提示（电源节流关断 / 内存优先级）的逐进程结局 ——
+/// 由 Worker 装配层按机器级策略在生产后附加（Core 优化用例本体不生产它，App 的"立即优化"路径零变化），
+/// 是建议性提示的留痕，不改变 <see cref="Items"/> 的任何结局。
 /// </summary>
 public sealed record RuntimeOptimizationResult(
     bool EnvironmentSupported,
@@ -26,6 +29,9 @@ public sealed record RuntimeOptimizationResult(
     public int AppliedCount => Items.Count(i => i.Status == Operations.OperationStatus.Succeeded);
 
     public bool AnyProcessOptimized => AppliedCount > 0;
+
+    /// <summary>调度提示的逐进程结局（FEAT-31）：默认空 —— 只有 Worker 装配层按策略附加后才非空。</summary>
+    public IReadOnlyList<ProcessSchedulingHintItem> SchedulingHints { get; init; } = [];
 }
 
 /// <summary>

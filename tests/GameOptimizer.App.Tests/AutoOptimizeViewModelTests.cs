@@ -142,7 +142,82 @@ public sealed class AutoOptimizeViewModelTests
         await Task.CompletedTask;
     }
 
+    // —— 进程调度提示偏好（FEAT-31）：机器级 opt-in 双开关，回填 / 保存 / 失败回退 ——
+
     [Fact]
+    public async Task RefreshStates_BackfillsSchedulingHintsFromPreferences()
+    {
+        var harness = new AppTestHarness();
+        harness.SchedulingPolicyPreferences.Enabled = true;
+        harness.SchedulingPolicyPreferences.ApplyToAntiCheat = true;
+        var vm = harness.CreateAutoOptimizeViewModel();
+
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        Assert.True(vm.SchedulingHintsOn);
+        Assert.True(vm.AntiCheatSchedulingHintsOn);
+        Assert.Equal(0, harness.SchedulingPolicyPreferences.SaveCalls);
+    }
+
+    [Fact]
+    public async Task SchedulingHintsToggle_UserChoice_PersistsBothFields()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        vm.ApplySchedulingHintsToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "总开关操作收敛");
+
+        vm.ApplyAntiCheatSchedulingHintsToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "子开关操作收敛");
+
+        // 两次独立保存（共享一份偏好记录的两个字段，逐一收敛）。
+        Assert.Equal(2, harness.SchedulingPolicyPreferences.Saved.Count);
+        var saved = harness.SchedulingPolicyPreferences.Saved[^1];
+        Assert.True(saved.Enabled);
+        Assert.True(saved.ApplyToAntiCheat);
+        Assert.True(vm.SchedulingHintsOn);
+        Assert.True(vm.AntiCheatSchedulingHintsOn);
+        Assert.Contains("已开启进程调度提示", vm.LastMessage);
+    }
+
+    [Fact]
+    public async Task SchedulingHintsToggle_SaveFailure_RevertsToggleAndExplains()
+    {
+        var harness = new AppTestHarness();
+        harness.SchedulingPolicyPreferences.ThrowOnSave = true;
+        var vm = harness.CreateAutoOptimizeViewModel();
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        vm.ApplySchedulingHintsToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "调度提示保存失败收敛");
+
+        Assert.False(vm.SchedulingHintsOn);
+        Assert.Contains("进程调度提示保存失败", vm.LastMessage);
+        Assert.Contains("需要管理员权限", vm.LastMessage);
+        // 未改动的子开关保持原值。
+        Assert.False(vm.AntiCheatSchedulingHintsOn);
+    }
+
+    [Fact]
+    public async Task SchedulingHintsToggle_IgnoredWhileStatesUnknownOrBusy()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+
+        // 状态未知（StatesKnown=false）：拒绝执行，不写偏好。
+        vm.ApplySchedulingHintsToggle(true);
+        Assert.Equal(0, harness.SchedulingPolicyPreferences.SaveCalls);
+        Assert.False(vm.SchedulingHintsOn);
+
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        // 同值转发（回填路径）：零保存调用。
+        vm.ApplySchedulingHintsToggle(vm.SchedulingHintsOn);
+        Assert.Equal(0, harness.SchedulingPolicyPreferences.SaveCalls);
+    }
+
     public async Task Toggle_EnableAntiCheat_CreatesWorkerCallbackSubscriptionAndRefreshes()
     {
         var harness = new AppTestHarness();

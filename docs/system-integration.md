@@ -2,7 +2,7 @@
 
 本文说明 GameOptimizer 拥有的 Windows 系统状态、Worker 的调用方式，以及卸载时会恢复或删除哪些内容。修改这些行为前，也要执行[测试与 VM 验收](testing-and-vm-acceptance.md)中的隔离虚拟机清单。
 
-> 最后核对：2026-11-28（FEAT-29 只读系统体检：新增手动只读检查一节，不触及本表既有语义）。
+> 最后核对：2026-11-28（FEAT-31 进程调度提示：回调行为新增 FEAT-31 条目，机器级偏好键清单登记 `ProcessSchedulingPolicy`）。
 
 ## 权限与进程模型
 
@@ -72,6 +72,9 @@ Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造�
   - 掩码只取**第一个处理器组**（组 0）内的核心位；存在多个处理器组时整体回退现行规则——`Get/SetProcessAffinityMask` 按进程主组解释，Core 无法得知目标进程主组，只有单组机器上"拓扑组 0"与"进程主组"才必然一致。
   - 拓扑查询失败 / 核心记录缺失 / 非混合架构（EfficiencyClass 仅一档）/ P 或 E 掩码为零，同样回退并如实说明：回退原因随 `RuntimeOptimizationResult.PolicyNote` 结构化携带（App"立即优化"消息前置显示，Worker 回调在 `worker.log` 写一条 Warning），`AffinityPolicyResolver` 是唯一的折算位置（纯函数，五态判定）。
   - >64 逻辑处理器的保守拒绝不受本策略影响：混合策略只在单组（≤64）机器上生效，回退后仍走现行规则的 >64 门。
+- **进程调度提示（FEAT-31，机器级 opt-in 默认关）**：两条优化回调生产既有结果之后，Worker 装配层可按策略给"本次成功优化过"（身份门与优先级 / 亲和性写入都通过）的去重进程附加两项**建议性**调度提示——电源节流关断（`SetProcessInformation(ProcessPowerThrottling)` 携带 opt-out 结构体 `Version=1 / ControlMask=EXECUTION_SPEED / StateMask=0`；该信息类不支持读取，能力探测是 Worker 自身进程的一次 opt-out 写，进程局部、退出即消失）与内存优先级提升到 Normal（=4，系统默认值；对目标先读后写，**已是 4 零写入跳过**，FEAT-13 同型的最小写入纪律）。
+  - 策略是 `HKLM\SOFTWARE\GameOptimizer\ProcessSchedulingPolicy` 双 DWORD（`Enabled` / `ApplyToAntiCheat`，默认 0；缺失 / 读取失败 / 非 1 值一律按双关折算——关 = 零调用，连能力探测都不发生；随卸载整键删除）；反作弊回调受显式子开关门控，游戏回调只受总开关门控，两条电源计划回调不触碰。
+  - 提示是**建议性写**：能力不支持记结构化跳过（不是失败）、单进程失败只记该项且不传染另一项与其他进程——**都不改变回调既有结局 / 退出码 / 事件记录**（事件仍每目标一行，零写放大），只随 `RuntimeOptimizationResult.SchedulingHints` 逐条留痕（`worker.log` 每进程每项一行：应用 / 已是默认（零写入）/ 不支持（跳过）/ 失败）。提示随进程退出消失，不新增持久化还原对象；本特性不构造任何掩码，处理器组约束（SYS-01 / FEAT-15）无关联面。
 - **游戏退出还原电源计划（FEAT-08）**：`GameExitPowerPlanService` 先逐游戏确认**参与退出还原的游戏**（FEAT-19：`ExitRestoreParticipation` 为 Exclude 的条目不参与判定，也不被查询——否则一个被排除但仍在运行的游戏会永久阻止还原）进程全部退出（进程枚举异常视为"无法确认"并零写入，不折算成已退出），再确认当前活动方案是本工具固定 GUID；只有两者都成立才写入：原方案记录可用且该方案仍存在时恢复游戏前方案，记录缺失 / 等于游戏方案 / 已被删除 / 切换失败时回退内置“平衡”（PWR-01 语义）；活动方案查询或方案枚举失败一律保持现状零写入（宁可留在游戏方案，不把用户切到未知方案）。还原成功不清理原方案记录（记录指向的正是游戏前的方案，下次激活会重新记录）。不做精确会话跟踪：崩溃 / 强杀漏触发的事件由下次进程创建回调或手动关闭收敛。事件记录写一条 `target` 为空串的回调整体行。
 - **游戏启动自动激活电源计划（FEAT-13）**：订阅 WQL 目标只含**参与启动激活**的游戏（FEAT-19：`LaunchActivationParticipation` 为 Exclude 的条目不进 WQL；全部被排除 = "订阅应禁用"的独立文案，绝不生成永不触发的查询）。
   - `GameLaunchPowerPlanService` 判定顺序为"游戏方案存在（按固定 GUID）→ 读取当前活动方案 → 已是游戏方案则零写入跳过 → 记录原方案 → 激活"。
@@ -213,8 +216,8 @@ App 启动时，程序在窗口显示前导入旧用户设置（仅当机器级�
 - **运行中的程序先关闭**：安装、升级、卸载都会先检测 `GameOptimizer.App.exe` / `GameOptimizer.Worker.exe`（`tasklist` 按映像名过滤 + `findstr` 精确匹配，判定与显示语言无关）。交互模式弹"请关闭后重试"（`MB_RETRYCANCEL`，10 次上限）；静默模式请求 App 正常退出（`taskkill` 不带 `/F`，因此 App 自己的关闭保护仍然生效——正在进行的启动维护会先完成）并最多等待 30 秒。等不到即中止并返回退出码 `3`：不覆盖运行中的文件，也不强制结束用户程序。Worker 是无界面的短命回调进程，只等待、不关闭。
 - **清理失败不删 Worker**：`Worker.exe uninstall` 退出码非 0 时，安装器**保留全部程序文件（含 Worker）、卸载注册表项与快捷方式**，给出日志路径、常见原因与重跑说明后以退出码 `1` 中止。理由：删掉 Worker 会让残留订阅的回调永久断链，用户失去自动优化且没有修复入口（App 已不在）。清理步骤幂等，修好原因后重跑卸载即可；确认要放弃残留订阅的修复能力时才用 `Uninstall.exe /FORCE`（此时如实说明后果）。静默模式不弹窗，只留日志与退出码。
 - **卸载退出码可传播（INS-04 定案）**：NSIS 卸载器默认是两进程模式——外层 stub 把自己复制到 `%TEMP%` 再运行，**外层进程退出码恒为 0**，`SetErrorLevel` 无法到达调用方（脚本 / 无人值守卸载因此看不到清理失败）。因此 `$INSTDIR\Uninstall.exe` 是独立编译的启动器（`src/Installer/GameOptimizer.UninstallLauncher.nsi`，安装器模式的单进程，退出码可传播），真正的卸载逻辑仍是 `WriteUninstaller` 写出的 `$INSTDIR\UninstallCore.exe`，卸载段与清理顺序不变。启动器原样转发参数（`/S`、`/FORCE` 等）并追加 `_?=$EXEDIR`，把核心复制到临时目录后以单进程原地模式运行，`ExecWait` 取回核心退出码后原样返回：清理失败时调用方得到 `1`（文件按上一条保留），`/FORCE` 成功时得到 `0`。核心成功后启动器延迟删除只剩启动器自身的安装目录（单进程模式删不掉运行中的自己）；失败时不清理——保留是 INS-01 的预期语义。构建 / CI 必须先编译启动器再打包主安装器（`scripts/build-winui.ps1` 与 `build-release.yml` 各自维护该序列）。
-- **注册表视图统一为 64 位**：`InstallDir` 与卸载项写在 `HKLM\SOFTWARE\GameOptimizer` / `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer` 的 64 位视图，与 App / Worker 写的 `PerfOptionsBackup` / `PowerPlan` / `UpdateCheck` / `AffinityPolicy` / `HealthReminder` / `SubscriptionPolicy` / `EventNotification` 同一处。
-  - 五者都是本工具机器级偏好，不参与系统调度写入，随卸载的整键删除一并清理：`UpdateCheck` 仅存"启动时自动检查更新"开关（默认关）；`AffinityPolicy` 仅存混合架构亲和性策略选择（FEAT-15），默认现行规则；`SubscriptionPolicy` 仅存 Foreign 订阅"只报告"开关（FEAT-21），默认关；`HealthReminder` 仅存状态页健康提醒卡的关闭标记与关闭时的主题清单（FEAT-24）；`EventNotification` 仅存优化事件"新会话通知"开关（FEAT-25），默认关（关 = 零监视）。
+- **注册表视图统一为 64 位**：`InstallDir` 与卸载项写在 `HKLM\SOFTWARE\GameOptimizer` / `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer` 的 64 位视图，与 App / Worker 写的 `PerfOptionsBackup` / `PowerPlan` / `UpdateCheck` / `AffinityPolicy` / `HealthReminder` / `SubscriptionPolicy` / `EventNotification` / `ProcessSchedulingPolicy` 同一处。
+  - 六者都是本工具机器级偏好，不参与系统调度写入，随卸载的整键删除一并清理：`UpdateCheck` 仅存"启动时自动检查更新"开关（默认关）；`AffinityPolicy` 仅存混合架构亲和性策略选择（FEAT-15），默认现行规则；`SubscriptionPolicy` 仅存 Foreign 订阅"只报告"开关（FEAT-21），默认关；`HealthReminder` 仅存状态页健康提醒卡的关闭标记与关闭时的主题清单（FEAT-24）；`EventNotification` 仅存优化事件"新会话通知"开关（FEAT-25），默认关（关 = 零监视）；`ProcessSchedulingPolicy` 仅存进程调度提示（电源节流关断 / 内存优先级）开关（FEAT-31），默认关（关 = 零调用）。
   - 覆盖升级仍兼容旧版 32 位安装器：`.onInit` 先读 64 位视图、再读 `WOW6432Node`，安装成功后按精确名清理旧键（`DeleteRegValue` + `DeleteRegKey /ifempty`），卸载时两个视图各清一次，因此 32 / 64 位都不会留下空壳（开放风险 5 由此关闭）。
 - **不依赖 PowerShell**：安装器只用系统自带命令（`icacls` / `tasklist` / `findstr` / `taskkill`）与 Worker 的退出码，WMI 相关判断全部留在 Worker 侧。
 - **用户数据保留语义（VM-03 显式化）**：卸载末尾的"是否同时删除用户配置与日志"对话框交互模式默认「否」（`MB_DEFBUTTON2`，文案推荐保留以便重装沿用游戏列表），删除必须由用户显式选「是」；`/SD IDNO` 把**静默卸载（`/S`）**的取值显式固定为「否」——静默路径永远保留用户数据（`%ProgramData%\GameOptimizer` 的配置与日志），与交互默认一致，且不再依赖按钮顺序这一隐式事实。`/FORCE` 只作用于"清理失败仍要删除程序文件"（见上条），不改变用户数据对话框的取值。

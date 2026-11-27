@@ -1088,6 +1088,38 @@ internal sealed class FakeAffinityPolicyPreferences : IAffinityPolicyPreferences
 }
 
 /// <summary>内存版 Foreign 订阅处置策略偏好（FEAT-21）：开关回填 / 保存与失败注入，与 FEAT-15 假件同形态。</summary>
+/// <summary>
+/// FEAT-31：进程调度提示偏好的内存假件（默认双关）。记录保存调用与保存值；ThrowOnSave 注入
+/// 管理员权限失败，供"保存失败回退开关并如实提示"的回归用例。
+/// </summary>
+internal sealed class FakeProcessSchedulingPolicyPreferences : IProcessSchedulingPolicyPreferences
+{
+    public bool Enabled { get; set; }
+
+    public bool ApplyToAntiCheat { get; set; }
+
+    public bool ThrowOnSave { get; set; }
+
+    public int SaveCalls { get; private set; }
+
+    public List<ProcessSchedulingPolicy> Saved { get; } = [];
+
+    public ProcessSchedulingPolicy GetPolicy() => new(Enabled, ApplyToAntiCheat);
+
+    public void SavePolicy(ProcessSchedulingPolicy policy)
+    {
+        SaveCalls++;
+        if (ThrowOnSave)
+        {
+            throw new UnauthorizedAccessException("对注册表项 GameOptimizer 的访问被拒绝");
+        }
+
+        Saved.Add(policy);
+        Enabled = policy.Enabled;
+        ApplyToAntiCheat = policy.ApplyToAntiCheat;
+    }
+}
+
 internal sealed class FakeWmiForeignSubscriptionPreferences : IWmiForeignSubscriptionPreferences
 {
     public bool ReportForeignOnly { get; set; }
