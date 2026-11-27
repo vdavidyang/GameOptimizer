@@ -1,8 +1,11 @@
 name: UI smoke
 
 # 交互式 UI 冒烟通道（UI-03）。FlaUI / UIA3 需要真实桌面会话与提权进程（App 清单为
-# requireAdministrator），因此刻意不进 build-release.yml 的确定性门禁，也不计入默认测试计数；
-# 这里在自带交互式桌面的 windows runner 上按需触发：手动（workflow_dispatch）+ 每周定时。
+# requireAdministrator），也不计入默认测试计数；这里在自带交互式桌面的 windows runner 上
+# 按需触发：手动（workflow_dispatch）+ 每周定时。
+# TEST-07（2026-11-28）：另有发布前置通道 —— build-release.yml 的 ui-smoke job 在自上一
+# 发布 tag 有 UI 面变更时调用同一 scripts/ui-smoke.ps1；本工作流仍是全量冒烟的
+# 手动 / 周期通道，两条通道共用同一脚本与证据产出（artifacts/ui-smoke/）。
 #
 # 已知环境前提（首次远端运行取证前按实际情况调整，见开放风险登记表条目 8）：
 # - windows-latest 桌面分辨率可能低于冒烟需要的 1040×720 客户区，先以 Set-DisplayResolution 拉到 1920×1080；

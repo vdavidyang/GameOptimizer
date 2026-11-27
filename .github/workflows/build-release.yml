@@ -17,6 +17,11 @@ name: Build Release
 # coverage.yml 已委托 scripts/coverage.ps1 单源执行。action 版本已统一（checkout@v7 /
 # setup-dotnet@v6 / cache@v6，与 quality.yml / codeql.yml 同代），后续升级由 Dependabot
 # 周更收敛。
+#
+# TEST-07（2026-11-28）：发布前置新增 UI 冒烟门——ui-smoke job 在上一发布 tag 之后有
+# UI 面变更（App 的 .xaml / .xaml.cs / csproj、UiSmoke 套件或冒烟脚本）时运行交互式冒烟
+# （scripts/ui-smoke.ps1，与 ui-smoke.yml 的每周 / 手动通道同一脚本），无 UI 变更则跳过；
+# build job 以 needs 门控——冒烟失败不发布，跳过视为通过（结论如实写入发布检查单）。
 on:
   push:
     tags:
@@ -32,7 +37,101 @@ permissions:
   contents: write # 用于创建 GitHub Release 并上传附件
 
 jobs:
+  # TEST-07：UI 冒烟发布门。上一发布 tag 之后有 UI 面变更才运行（无变更跳过，build 照常）；
+  # 冒烟失败时 build 不启动（needs 门控），发布中止 —— 结论记入发布检查单。
+  ui-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout（全历史：需要与上一发布 tag 做 UI 面变更比对）
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: 判定是否有 UI 面变更（自上一发布 tag 起）
+        id: ui_changes
+        shell: pwsh
+        run: |
+          # 上一发布 tag = 按创建时间倒序的第一个 != 当前 ref 的 tag（tag push 时当前 tag 指向
+          # 本提交，describe 会取到它自己，不能用）；无任何历史 tag 时保守起见运行冒烟。
+          $previous = git tag --sort=-creatordate | Where-Object { $_ -ne "${{ github.ref_name }}" } | Select-Object -First 1
+          if (-not $previous) {
+            Write-Host "no previous release tag found -> running smoke"
+            echo "smoke=true" >> $env:GITHUB_OUTPUT
+            exit 0
+          }
+
+          $diff = git diff --name-only "$previous..${{ github.sha }}"
+          Write-Host "changed files since $previous :"
+          $diff | ForEach-Object { Write-Host "  $_" }
+          $pattern = '^(src/GameOptimizer.App/.*\.(xaml|xaml\.cs|csproj)$|tests/GameOptimizer.UiSmoke/|scripts/ui-smoke\.ps1$)'
+          $uiChanged = @($diff | Where-Object { $_ -match $pattern })
+          if ($uiChanged.Count -gt 0) {
+            Write-Host "UI surface changed:"
+            $uiChanged | ForEach-Object { Write-Host "  $_" }
+            echo "smoke=true" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Host "no UI surface change -> skip smoke"
+            echo "smoke=false" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: 安装 .NET SDK（global.json 固定版本）
+        if: steps.ui_changes.outputs.smoke == 'true'
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: 缓存 NuGet 包（~/.nuget/packages）
+        if: steps.ui_changes.outputs.smoke == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', 'Directory.Packages.props') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      # 与 ui-smoke.yml 同前置：runner 分辨率先拉高，冒烟把客户区调到 1040×720 / 800×600。
+      - name: 调整桌面分辨率
+        if: steps.ui_changes.outputs.smoke == 'true'
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { Write-Host $_.Bounds }
+
+      - name: 构建应用与冒烟套件（Release）
+        if: steps.ui_changes.outputs.smoke == 'true'
+        shell: pwsh
+        run: |
+          dotnet build src/GameOptimizer.App/GameOptimizer.App.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build tests/GameOptimizer.UiSmoke/GameOptimizer.UiSmoke.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: 运行交互式 UI 冒烟（scripts/ui-smoke.ps1，与 ui-smoke.yml 同一脚本）
+        if: steps.ui_changes.outputs.smoke == 'true'
+        shell: pwsh
+        run: |
+          $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+          Write-Host "Elevated session: $elevated"
+          if ($elevated) {
+            ./scripts/ui-smoke.ps1 -NoElevate
+          } else {
+            ./scripts/ui-smoke.ps1
+          }
+
+      - name: 上传冒烟证据（截图 + report.json）
+        if: always() && steps.ui_changes.outputs.smoke == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-smoke
+          path: artifacts/ui-smoke/
+          if-no-files-found: warn
+          retention-days: 14
+
   build:
+    needs: ui-smoke
+    if: always() && (needs.ui-smoke.result == 'success' || needs.ui-smoke.result == 'skipped')
     runs-on: windows-latest
     # 挂死任务不能占满 runner 的六小时配额；正常全链路（构建 + 测试 + 发布 + NSIS）远低于该上限。
     timeout-minutes: 60

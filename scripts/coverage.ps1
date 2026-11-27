@@ -9,10 +9,13 @@
   得到四个产品层的行 / 分支覆盖率，写入 artifacts/coverage/summary.md|json。
 
   ratchet：读取 docs/development/coverage-baseline.json，对 `enforced` 列出的层
-  （初期 Core / Worker）要求行覆盖率**与分支覆盖率**都只允许持平或上升；行下降超过 -Tolerance、
-  分支下降超过 -BranchTolerance 个百分点时脚本退出 1（CI 变红）。Windows / App 只记录不强制
-  （CI-06 评估：Windows 分支抖动实测为零、纳入技术上可行，但其当前覆盖率已低于已记录基线
-  1.18 / 1.69 个百分点——纳入需要显式下调基线，与任务边界冲突，待覆盖率回升后重新评估）。
+  （TEST-07 起为 Core / Worker / App）要求行覆盖率**与分支覆盖率**都只允许持平或上升；
+  行下降超过 -Tolerance、分支下降超过 -BranchTolerance 个百分点时脚本退出 1（CI 变红）。
+  Windows 只记录不强制（CI-06 评估：分支抖动实测为零、纳入技术上可行，但其当前覆盖率已低于
+  已记录基线——纳入需要显式下调基线，与任务边界冲突，待覆盖率回升后重新评估）。
+  App 层的分母在合并时排除 XAML 生成代码（obj/ 下的 *.g.cs 与 WinRT 源生成器产物）：
+  TEST-07 边界"不追求 XAML 生成代码的覆盖率"，生成代码无法被确定性 ViewModel 测试覆盖，
+  留在分母里数字与测试面脱钩（手写 code-behind *.xaml.cs 仍是真实代码，保留在分母）。
   UiSmoke 刻意不引用采集器，不进分母。
 
   只加度量：脚本不修改任何被测代码，也不为覆盖率数字补测试。
@@ -203,6 +206,9 @@ try {
                         $sourceCache[$fileName] = ($resolved -replace '\\', '/').ToLowerInvariant()
                     }
                     $sourceFile = $sourceCache[$fileName]
+                    # TEST-07：App 层排除 XAML / WinRT 源生成器产物（obj/ 下的生成文件）——
+                    # 生成代码不进 App 分母（见头注）；其余层不受此过滤影响。
+                    if ($assembly -eq 'GameOptimizer.App' -and $sourceFile -like '*/obj/*') { continue }
                     foreach ($line in @($class.lines.line)) {
                         $key = '{0}|{1}|{2}' -f $assembly, $sourceFile, ([string]$line.number)
                         $hit = ([int]$line.hits) -gt 0
@@ -266,12 +272,37 @@ try {
         $file = @(Get-ChildItem -LiteralPath $run.Directory -Recurse -Filter 'coverage.cobertura.xml' -File | Select-Object -First 1)[0]
         [xml]$doc = Get-Content -LiteralPath $file.FullName -Encoding utf8 -Raw
         $package = @($doc.coverage.packages.package | Where-Object { $_.name -eq $run.Assembly }) | Select-Object -First 1
-        $invariant = [System.Globalization.CultureInfo]::InvariantCulture
+        $suiteCovered = 0; $suiteValid = 0; $suiteBranchCovered = 0; $suiteBranchTotal = 0
+        if ($package) {
+            foreach ($class in @($package.classes.class)) {
+                if ($null -eq $class.lines) { continue }
+                # 与合并口径一致：App 组的 obj/ 生成代码不进本表分母（TEST-07）。
+                if ($run.Assembly -eq 'GameOptimizer.App' -and ([string]$class.filename).Contains('/obj/')) { continue }
+                foreach ($line in @($class.lines.line)) {
+                    $suiteValid++
+                    if (([int]$line.hits) -gt 0) { $suiteCovered++ }
+                    if ([string]$line.branch -eq 'true') {
+                        # condition-coverage 形如 "50/100 (50%)"：字符串切分取 Covered/Total，避开正则转义。
+                        $cond = [string]$line.'condition-coverage'
+                        $open = $cond.IndexOf('(')
+                        $slash = $cond.IndexOf('/')
+                        if ($open -ge 0 -and $slash -gt $open) {
+                            $suiteBranchCovered += [int]$cond.Substring($open + 1, $slash - $open - 1)
+                            $rest = $cond.Substring($slash + 1)
+                            $end = $rest.IndexOf(' ')
+                            if ($end -lt 0) { $end = $rest.IndexOf(')') }
+                            $suiteBranchTotal += [int]($end -ge 0 ? $rest.Substring(0, $end) : $rest)
+                        }
+                    }
+                }
+            }
+        }
+
         $suiteTable += [pscustomobject]@{
             Suite      = $run.Suite
             File       = [System.IO.Path]::GetRelativePath($repoRoot, $file.FullName) -replace '\\', '/'
-            LineRate   = if ($package) { [double]::Parse([string]$package.'line-rate', $invariant) * 100.0 } else { 0.0 }
-            BranchRate = if ($package) { [double]::Parse([string]$package.'branch-rate', $invariant) * 100.0 } else { 0.0 }
+            LineRate   = if ($suiteValid -gt 0) { 100.0 * $suiteCovered / $suiteValid } else { 0.0 }
+            BranchRate = if ($suiteBranchTotal -gt 0) { 100.0 * $suiteBranchCovered / $suiteBranchTotal } else { 0.0 }
         }
     }
 
@@ -388,7 +419,7 @@ try {
     $summaryMarkdown += ''
     $summaryMarkdown += "日期：$measuredOn　配置：$Configuration　采集：coverlet.collector（XPlat Code Coverage）"
     $summaryMarkdown += ''
-    $summaryMarkdown += '分层为四组 cobertura 的并集（同一源文件行只算一次）；UiSmoke 不进分母。'
+    $summaryMarkdown += '分层为四组 cobertura 的并集（同一源文件行只算一次）；UiSmoke 不进分母；App 层分母排除 XAML / WinRT 源生成器产物（obj/，TEST-07）。'
     $summaryMarkdown += ''
     $summaryMarkdown += '| 层 | 程序集 | 行覆盖 | 已覆盖 / 有效行 | 分支覆盖 | 已覆盖 / 有效分支 | ratchet |'
     $summaryMarkdown += '| --- | --- | --- | --- | --- | --- | --- |'

@@ -263,4 +263,56 @@ public sealed class AboutViewModelTests
         Assert.NotEqual(callerThreadId, saveThreadId!.Value);
         Assert.True(viewModel.CheckOnStartup);
     }
+
+    // ---- TEST-07 命令矩阵补齐：呈现事实与打开发布页的守卫 ----
+
+    [Fact]
+    public void PresentationFacts_StaticTexts_AreStable()
+    {
+        var viewModel = new AppTestHarness().CreateAboutViewModel();
+
+        Assert.Equal("https://github.com/vdavidyang/GameOptimizer", viewModel.ProjectUrl);
+        Assert.Equal("鱼腥味的游戏优化工具箱", viewModel.ProductName);
+        Assert.Equal("作者：鱼腥味 / vdavidyang", viewModel.Author);
+        Assert.Equal("许可证：MIT", viewModel.License);
+        Assert.StartsWith("版本：", viewModel.Version);
+        Assert.Equal(2, viewModel.CurrentVersion.Count(c => c == '.'));
+        Assert.Contains("不修改任何游戏内存或文件", viewModel.Description);
+        Assert.Contains("仅供学习和技术研究使用", viewModel.Disclaimer);
+        Assert.Contains("Star 或 Sponsor", viewModel.SupportNote);
+    }
+
+    [Fact]
+    public void OpenReleasePage_WithoutUrl_GuardsWithoutLaunching()
+    {
+        var harness = new AppTestHarness();
+        var viewModel = harness.CreateAboutViewModel();
+
+        Assert.False(viewModel.HasReleasePage);
+        Assert.False(viewModel.OpenReleasePageCommand.CanExecute(null));
+
+        // 双保险的第二层：直接执行也不抛出、不启动进程。
+        viewModel.OpenReleasePageCommand.Execute(null);
+
+        Assert.Null(viewModel.ReleasePageUrl);
+        Assert.False(harness.Tracker.IsBusy);
+    }
+
+    [Fact]
+    public void OpenReleasePage_UnresolvableUrl_FailsIntoLogWithoutThrowing()
+    {
+        var harness = new AppTestHarness();
+        var viewModel = harness.CreateAboutViewModel();
+        var unresolvable = "not-a-real-protocol://无效地址";
+        harness.ReleaseFeed.Response = ReleaseFeedResult.Found("v9.9.9", unresolvable);
+        viewModel.ReleasePageUrl = unresolvable;
+
+        // Process.Start(UseShellExecute) 对不可解析协议同步抛 Win32Exception：
+        // 命令须折算进日志而不是崩页面（成功路径会真的打开浏览器，不在单测执行，如实登记）。
+        var exception = Record.Exception(() => viewModel.OpenReleasePageCommand.Execute(null));
+
+        Assert.Null(exception);
+        Assert.Equal(unresolvable, viewModel.ReleasePageUrl);
+        Assert.False(harness.Tracker.IsBusy);
+    }
 }

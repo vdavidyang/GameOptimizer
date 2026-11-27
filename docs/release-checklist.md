@@ -1,0 +1,35 @@
+# 发布检查单
+
+> 逐项核对后发布（推 tag 触发 [`build-release.yml`](../.github/workflows/build-release.yml)）。
+> 本清单由 TEST-07（2026-11-28）建立并承载"UI 冒烟结论"项；DOC-06 / REL-03 落地后在此追加
+> 风险台账 S1 门禁与 SBOM / 签名项。每项结论随发布记录（Release 说明或发布评审记录），不回写本文。
+
+## 1. 确定性门禁（CI 机控，人工核对结论）
+
+- [ ] `dotnet build GameOptimizer.slnx -c Release`（CI 为 `-warnaserror`）0 警告 0 错误。
+- [ ] 四套确定性测试全绿（Core / App / Windows / Worker；`GAMEOPTIMIZER_ITEST=1` 集成组按声明执行或如实注明跳过）。
+- [ ] `pwsh scripts/check-repo-hygiene.ps1` / `scripts/check-doc-links.ps1` 通过。
+- [ ] `pwsh scripts/coverage.ps1` 通过：强制层（Core / Worker / App）行 + 分支覆盖率不低于基线
+      （App 分母排除 XAML / WinRT 源生成器产物，见 [coverage-baseline.json](development/coverage-baseline.json)）。
+
+## 2. UI 冒烟结论（TEST-07）
+
+- [ ] **结论 = 已通过 / 未运行（如实说明原因）**，二者必居其一，不允许留空：
+      - **已通过**：`scripts/ui-smoke.ps1` 最近一次运行（本地交互会话、`ui-smoke.yml` 周期 / 手动触发、
+        或 `build-release.yml` 的 `ui-smoke` job）在该发布 tag 对应代码上通过；给出运行时间与 report.json 摘要。
+      - **未运行**：`build-release.yml` 的 `ui-smoke` job 因"自上一发布 tag 起 UI 面无变更"
+        （`src/GameOptimizer.App/**.xaml` / `*.xaml.cs` / `*.csproj`、`tests/GameOptimizer.UiSmoke/`、
+        `scripts/ui-smoke.ps1` 的 diff 为空）而跳过；或运行环境不可用（此时**必须**注明原因，
+        且自上次通过的冒烟以来不允许有 UI 行为变更记录）。
+- [ ] 冒烟失败（或未运行且存在 UI 行为变更）时：不发布，先修复 / 补跑。
+
+## 3. 系统行为变更验收（VM 矩阵）
+
+- [ ] 本轮涉及 WMI / IFEO / 电源计划 / 卸载清理 / ACL 的变更已按
+      [测试与 VM 验收](testing-and-vm-acceptance.md) 矩阵记录验收结果；未执行的逐条如实注明原因。
+
+## 4. 发布链（CI 机控，人工核对产物）
+
+- [ ] 版本一致性：`verify-release-version.ps1` 通过（App / Worker / 安装器 / `Worker --version` 同源，REL-01）。
+- [ ] 产物齐备：`GameOptimizer-<version>-Setup.exe` + `SHA256SUMS.txt` 已随 Release 上传。
+- [ ] [CHANGELOG.md](../CHANGELOG.md) 的 `[Unreleased]` 条目已并入本版本小节（如有版本小节维护约定）。
