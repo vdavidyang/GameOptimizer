@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    GameOptimizer.Architecture.Tests — 冻结依赖方向的自动化守卫（MAINT-14）。
+    断言全部基于编译产物（NetArchTest 的 IL 元数据）与工程文件（csproj 的包 / 项目引用清单），
+    不做源码正则扫描：Core 加一个 System.Management 包引用、ViewModel 引用一个
+    GameOptimizer.Windows 类型，都必须在 CI 变红。
+    测试包（NetArchTest.Rules）只进本工程，不进入产品运行时（Directory.Packages.props 注记）。
+  -->
+  <PropertyGroup>
+    <!-- 引用 WinUI App 工程所需，口径与 GameOptimizer.App.Tests 一致（工程无 XAML 输入，编译空转）。 -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <RootNamespace>GameOptimizer.Architecture.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NetArchTest.Rules" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="coverlet.collector">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\GameOptimizer.Core\GameOptimizer.Core.csproj" />
+    <ProjectReference Include="..\..\src\GameOptimizer.Windows\GameOptimizer.Windows.csproj" />
+    <ProjectReference Include="..\..\src\GameOptimizer.App\GameOptimizer.App.csproj" />
+    <ProjectReference Include="..\..\src\GameOptimizer.Worker\GameOptimizer.Worker.csproj" />
+  </ItemGroup>
+
+</Project>

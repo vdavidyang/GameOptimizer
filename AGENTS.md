@@ -30,7 +30,7 @@ Tech stack: **.NET 10 + WinUI 3 (unpackaged) + C#** (the PowerShell/WPF implemen
 
 These are hard boundaries that must never be violated:
 
-1. **Dependency direction is one-way**: `App / Worker → Core + Windows`, `Windows implements Core interfaces`, and `Core references no WinUI / WMI / registry / PowerShell`. Business logic belongs in Core (use cases / domain) or Windows (adapters) — never in ViewModels or XAML code-behind.
+1. **Dependency direction is one-way**: `App / Worker → Core + Windows`, `Windows implements Core interfaces`, and `Core references no WinUI / WMI / registry / PowerShell`. Business logic belongs in Core (use cases / domain) or Windows (adapters) — never in ViewModels or XAML code-behind. The direction is machine-guarded by `tests/GameOptimizer.Architecture.Tests` (MAINT-14): IL-level namespace assertions plus project-file package / project-reference checks, so Core gaining a Windows API package or a ViewModel referencing a Windows adapter turns CI red.
 
 2. **Ownership & precise restore**: before first write, the original IFEO `PerfOptions` values (value, registry kind, existence) are snapshotted under `HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup`; restore/removal touches **only the two values this tool wrote** (`CpuPriorityClass`, `IoPriority`) and never recurses into process keys (other tools may own `Debugger` etc.).
    - The per-game IFEO status separates "values exist" from "this tool owns them": the adapter reports live facts (value presence / actual values / backup existence) and Core classifies `Missing / Owned / Drift / Foreign` against the current configuration (IFEO-01) — a Foreign value (present without a backup) is never shown as written by this tool, never deleted (`NotOwned`), and writing over it is a takeover whose snapshot records and later restores the foreign originals.
@@ -148,6 +148,7 @@ dotnet test GameOptimizer.slnx -c Release --nologo
 
 # Iterate with a focused project instead of the full suite
 dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo
+dotnet test tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj -c Release --nologo
 dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo
 dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
 dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo
@@ -204,7 +205,7 @@ GameOptimizer/
 │   ├── GameOptimizer.Worker/      # Headless Session 0 Worker: CommandRouter, exit-code contract, snapshot/selfcheck commands
 │   ├── Installer/GameOptimizer.nsi # NSIS installer script (the only distribution form is Setup.exe)
 │   └── Installer/GameOptimizer.UninstallLauncher.nsi # INS-04 exit-code-propagating Uninstall.exe launcher (compile before the main script)
-├── tests/                         # Core / App / Windows / Worker deterministic suites + UiSmoke (not in the solution)
+├── tests/                         # Core / Architecture / App / Windows / Worker deterministic suites + UiSmoke (not in the solution)
 ├── scripts/                       # build-winui, build-release-checksums, coverage, check-repo-hygiene, check-doc-links, ui-smoke, vm-acceptance, resolve-release-version, verify-release-version, detect-code-changes
 ├── docs/                          # engineering docs (map: docs/README.md), development/ (review-tasks, open-risks), archive/
 └── .github/                       # workflows: build-release, coverage, quality, ui-smoke, codeql + dependabot.yml
