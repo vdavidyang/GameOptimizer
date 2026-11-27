@@ -1,3 +1,4 @@
+using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.App.ViewModels;
@@ -7,9 +8,9 @@ using Microsoft.Extensions.Logging;
 namespace GameOptimizer.App;
 
 /// <summary>
-/// 启动维护编排（MAINT-11）：旧配置导入 → 旧 WMI 订阅迁移 → 按当前配置核对订阅。
+/// 启动维护编排（MAINT-11）：旧配置导入 → 旧 WMI 订阅迁移 → 按当前配置核对订阅 → IFEO 漂移自愈（FEAT-32，opt-in）。
 /// MIG-01 的冻结顺序（导入 → 迁移 → 核对）由调用方保证 —— 组合根先同步调用导入，
-/// 再在后台登记（<see cref="UiBusyTracker"/>）后按序调用迁移与核对。
+/// 再在后台登记（<see cref="UiBusyTracker"/>）后按序调用迁移与核对；自愈在核对之后（FEAT-32）。
 /// 本类只承载时序无关的编排与结局折算：异常折算、日志措辞（消费协调器
 /// <see cref="SubscriptionReconciliationCoordinator"/> 的单源 Notes）与 FEAT-14 基线留痕，
 /// 组合根不再自带第二份结局 → 文案映射。App.Tests 以内存假件直接锁定折算矩阵。
@@ -20,6 +21,7 @@ public sealed class StartupMaintenanceService(
     WorkerInstallation worker,
     IGameSettingsStore settingsStore,
     SubscriptionReconciliationCoordinator reconciler,
+    IfeoDriftRepairService ifeoRepair,
     Func<IReadOnlyList<LegacySettingsCandidate>> findCandidates)
 {
     /// <summary>
@@ -154,6 +156,78 @@ public sealed class StartupMaintenanceService(
         catch (Exception ex)
         {
             logger?.LogError(ex, "按当前配置核对订阅未执行（订阅保持原样，可在自动优化页手动重开）");
+        }
+    }
+
+    /// <summary>
+    /// IFEO 漂移可选自愈（FEAT-32，机器级 opt-in 默认关）：启动维护的最后一步。开关关闭时
+    /// <see cref="IfeoDriftRepairService.Repair"/> 零查询零写入（行为与引入前一致）；配置不可读
+    /// （CFG-01）时零写入；Foreign 只报告不接管；单项失败不中断其他条目。逐项结局（含修复前后值）
+    /// 写入 gui.log；每次重写追加一条结构化事件（追加失败如实留痕，不打断流程）。
+    /// </summary>
+    public void RepairIfeoDrift(ILogger? logger)
+    {
+        try
+        {
+            var result = ifeoRepair.Repair();
+            if (!result.EnabledRun)
+            {
+                logger?.LogInformation("IFEO 漂移自愈未开启（默认关），跳过");
+                return;
+            }
+
+            if (!result.ConfigUsable)
+            {
+                logger?.LogWarning("IFEO 漂移自愈：配置不可读，零写入（{Reason}）", result.RefusalReason);
+                return;
+            }
+
+            foreach (var item in result.Items)
+            {
+                switch (item.Action)
+                {
+                    case IfeoDriftRepairItemAction.Rewritten:
+                        logger?.LogInformation(
+                            "IFEO 自愈[{Process}]：已按当前配置重写（修复前 {Before}；修复后 {After}）{Note}",
+                            item.Process,
+                            IfeoDriftRepairItem.FormatValues(item.Before),
+                            IfeoDriftRepairItem.FormatValues(item.After),
+                            string.IsNullOrEmpty(item.Note) ? string.Empty : $" —— {item.Note}");
+                        break;
+
+                    case IfeoDriftRepairItemAction.RewriteFailed:
+                        logger?.LogError(
+                            "IFEO 自愈[{Process}]：重写失败（修复前 {Before}）：{Error}",
+                            item.Process, IfeoDriftRepairItem.FormatValues(item.Before), item.Error);
+                        break;
+
+                    case IfeoDriftRepairItemAction.SkippedForeign:
+                        logger?.LogWarning(
+                            "IFEO 自愈[{Process}]：外部写入（非本工具），只报告不接管（现值 {Before}）",
+                            item.Process, IfeoDriftRepairItem.FormatValues(item.Before));
+                        break;
+
+                    case IfeoDriftRepairItemAction.SkippedQueryFailed:
+                        logger?.LogWarning("IFEO 自愈[{Process}]：现网事实读不到，保守跳过：{Error}", item.Process, item.Error);
+                        break;
+                }
+            }
+
+            logger?.LogInformation(
+                "IFEO 漂移自愈完成：归类 {Total} 项，重写 {Rewritten} 项（失败 {Failed} 项），外部值 {Foreign} 项未接管，其余与配置一致",
+                result.Items.Count,
+                result.RewrittenCount,
+                result.FailedCount,
+                result.Items.Count(item => item.Action == IfeoDriftRepairItemAction.SkippedForeign));
+
+            if (result.EventAppendError is { } appendError)
+            {
+                logger?.LogWarning("IFEO 自愈事件追加失败（修复本身不受影响）：{Error}", appendError);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger?.LogError(ex, "IFEO 漂移自愈未执行（不影响应用其余功能，可在自动优化页手动重试写入优先级）");
         }
     }
 }

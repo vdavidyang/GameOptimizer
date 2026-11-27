@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.Settings;
 using GameOptimizer.Windows.IO;
 using Xunit;
 
@@ -58,6 +59,32 @@ public sealed class WorkerUseCasesTests
 
         Assert.Empty(useCases.OptimizeAntiCheat([]).SchedulingHints);
         Assert.Empty(useCases.OptimizeGameAffinity([]).SchedulingHints);
+    }
+
+    /// <summary>FEAT-32 装配冒烟补线：WorkerPath（selfcheck 的 Worker 安装事实源）返回当前进程路径。</summary>
+    [Fact]
+    public void WorkerPath_ReturnsTheRunningProcessPath()
+    {
+        var useCases = new WorkerUseCases(
+            new ProgramDataLocations(Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerUseCaseTests")));
+
+        Assert.Equal(Environment.ProcessPath, useCases.WorkerPath);
+    }
+
+    /// <summary>
+    /// FEAT-32 装配冒烟补线：CFG-01 门入口——games.json 缺失折算为 Missing（内置清单即机器基线，
+    /// CanApplyToSystem 为真），在测试机零真实系统面（不触注册表 / WMI）。
+    /// </summary>
+    [Fact]
+    public void LoadSettings_MissingGamesFile_FoldsToMissingBaseline()
+    {
+        var useCases = new WorkerUseCases(new ProgramDataLocations(
+            Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerUseCaseTests", "missing-baseline")));
+
+        var result = useCases.LoadSettings();
+
+        Assert.Equal(SettingsLoadOutcome.Missing, result.Outcome);
+        Assert.True(result.CanApplyToSystem);
     }
 
     /// <summary>固定偏好假件（Worker 装配 smoke 用：GetPolicy 返回注入值，Save 不被调用）。</summary>

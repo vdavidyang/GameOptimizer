@@ -218,6 +218,72 @@ public sealed class AutoOptimizeViewModelTests
         Assert.Equal(0, harness.SchedulingPolicyPreferences.SaveCalls);
     }
 
+    // —— IFEO 漂移自愈偏好（FEAT-32）：机器级 opt-in 单开关，回填 / 保存 / 失败回退 ——
+
+    [Fact]
+    public async Task RefreshStates_BackfillsIfeoDriftRepairFromPreferences()
+    {
+        var harness = new AppTestHarness();
+        harness.IfeoDriftRepairPreferences.Enabled = true;
+        var vm = harness.CreateAutoOptimizeViewModel();
+
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        Assert.True(vm.IfeoDriftRepairOn);
+        Assert.Equal(0, harness.IfeoDriftRepairPreferences.SaveCalls);
+    }
+
+    [Fact]
+    public async Task IfeoDriftRepairToggle_UserChoice_PersistsPreference()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        vm.ApplyIfeoDriftRepairToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "自愈开关操作收敛");
+
+        var saved = Assert.Single(harness.IfeoDriftRepairPreferences.Saved);
+        Assert.True(saved);
+        Assert.True(vm.IfeoDriftRepairOn);
+        Assert.Contains("已开启 IFEO 漂移自愈", vm.LastMessage);
+    }
+
+    [Fact]
+    public async Task IfeoDriftRepairToggle_SaveFailure_RevertsToggleAndExplains()
+    {
+        var harness = new AppTestHarness();
+        harness.IfeoDriftRepairPreferences.ThrowOnSave = true;
+        var vm = harness.CreateAutoOptimizeViewModel();
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        vm.ApplyIfeoDriftRepairToggle(true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "自愈保存失败收敛");
+
+        Assert.False(vm.IfeoDriftRepairOn);
+        Assert.Contains("IFEO 漂移自愈保存失败", vm.LastMessage);
+        Assert.Contains("需要管理员权限", vm.LastMessage);
+    }
+
+    [Fact]
+    public async Task IfeoDriftRepairToggle_IgnoredWhileStatesUnknownOrSameValue()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+
+        // 状态未知（StatesKnown=false）：拒绝执行，不写偏好。
+        vm.ApplyIfeoDriftRepairToggle(true);
+        Assert.Equal(0, harness.IfeoDriftRepairPreferences.SaveCalls);
+        Assert.False(vm.IfeoDriftRepairOn);
+
+        await vm.RefreshStatesCommand.ExecuteAsync(null);
+
+        // 同值转发（回填路径）：零保存调用。
+        vm.ApplyIfeoDriftRepairToggle(vm.IfeoDriftRepairOn);
+        Assert.Equal(0, harness.IfeoDriftRepairPreferences.SaveCalls);
+    }
+
+    [Fact]
     public async Task Toggle_EnableAntiCheat_CreatesWorkerCallbackSubscriptionAndRefreshes()
     {
         var harness = new AppTestHarness();

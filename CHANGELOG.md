@@ -11,6 +11,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Opt-in IFEO drift self-repair in startup maintenance (engineering review
+  FEAT-32)**: a new machine-level switch on the Auto-optimize page (default
+  off, `HKLM\SOFTWARE\GameOptimizer\IfeoDriftRepair\Enabled`) lets the last
+  step of startup maintenance (import → WMI migration → WMI reconcile →
+  repair) rewrite the priority values of configured games whose IFEO
+  `PerfOptions` are `Drift` or `Missing`, reusing the existing snapshot /
+  write path (snapshot before the first write, an existing backup is never
+  overwritten). Foreign values written by other tools are reported only and
+  never taken over — not even a write attempt; after each write the value is
+  re-read (a failed re-read never re-classifies a successful write, a
+  remaining mismatch is a warning note, not a retry). The CFG-01 gate runs
+  first: with an unreadable configuration the repair refuses with zero
+  writes, and per-item failures are isolated. Every rewrite attempt appends
+  one event row with the new `ifeo-drift-repair` operation (registered in
+  `KnownIdentifiers`, not a Worker command; before/after values stay in
+  `gui.log`), and the Status page's read-only card, the diagnostics report's
+  `[IFEO ownership]` section and `selfcheck` share the same "last repair"
+  aggregation. Switch off (default) = zero queries and zero writes during
+  startup maintenance, byte-identical to previous behavior.
 - **Opt-in process scheduling hints (power-throttling opt-out and memory
   priority) in the optimization callbacks (engineering review FEAT-31)**: two
   new machine-level switches on the Auto-optimize page (default off) let the

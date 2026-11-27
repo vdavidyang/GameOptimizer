@@ -1,5 +1,6 @@
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Health;
 using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
@@ -138,7 +139,9 @@ internal sealed class WorkerUseCases : IWorkerUseCases
             new DataDirectoryAclInspector(),
             // FEAT-29：selfcheck 与 App 共用同一只读体检用例（拓扑探针复用同一次注入的实例）。
             new SystemHealthCheckService(new WindowsSystemHealthProbe(_hardware ?? new WindowsSystemHardwareInspector())),
-            new WorkerInstallation(WorkerPath ?? string.Empty)).GetReport();
+            new WorkerInstallation(WorkerPath ?? string.Empty),
+            // FEAT-32：报告的 [IFEO 归属] 分节呈现最近一次自愈（读同一份机器级事件记录尾部；只读）。
+            new JsonOptimizationEventLog(_locations.OptimizationEventsPath)).GetReport();
 
     public StateSnapshotExportResult ExportState(string? path) =>
         BuildStateSnapshotService().Export(path);

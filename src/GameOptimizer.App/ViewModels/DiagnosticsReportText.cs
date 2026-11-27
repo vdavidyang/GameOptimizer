@@ -219,14 +219,18 @@ internal static class DiagnosticsReportText
     /// </summary>
     private static string DescribeIfeoOwnership(IfeoOwnershipDiagnostics ownership)
     {
+        // FEAT-32：最近一次自愈独立于归类结果（配置不可读时也呈现），有则追加一行。
+        var lastRepairSuffix = ownership.LastRepairNote is { } note
+            ? Environment.NewLine + note
+            : string.Empty;
         if (!ownership.ConfigUsable)
         {
-            return "配置不可读，未按当前配置逐项归类（自动优化已暂停）";
+            return "配置不可读，未按当前配置逐项归类（自动优化已暂停）" + lastRepairSuffix;
         }
 
         if (ownership.Priorities.Count == 0)
         {
-            return "配置中没有游戏条目";
+            return "配置中没有游戏条目" + lastRepairSuffix;
         }
 
         var owned = ownership.Priorities.Count(p => p.Ownership == IfeoPriorityOwnership.Owned);
@@ -237,9 +241,9 @@ internal static class DiagnosticsReportText
             .ToList();
 
         var text = $"已按当前配置归类 {ownership.Priorities.Count} 项：已写入 {owned} 项，未写入 {missing} 项";
-        return conflicts.Count == 0
+        return lastRepairSuffix + (conflicts.Count == 0
             ? $"{text}，无冲突"
-            : $"{text}；冲突 {conflicts.Count} 项：{Environment.NewLine}{string.Join(Environment.NewLine, conflicts)}";
+            : $"{text}；冲突 {conflicts.Count} 项：{Environment.NewLine}{string.Join(Environment.NewLine, conflicts)}");
     }
 
     /// <summary>单个进程的冲突行；健康条目（已写入 / 未写入）不产生行，只进上面的聚合计数。</summary>

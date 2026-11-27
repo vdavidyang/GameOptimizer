@@ -7,6 +7,7 @@ using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Health;
 using GameOptimizer.Core.IO;
+using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
@@ -768,6 +769,9 @@ internal sealed class FakeOptimizationEventLog : IOptimizationEventLog
 
     public int AppendCalls { get; private set; }
 
+    /// <summary>FEAT-32：记录追加的行（状态页 / 启动维护自愈事件断言用；与读取用的 Events 分开）。</summary>
+    public List<OptimizationEvent> Appended { get; } = [];
+
     /// <summary>最近一次读取收到的条数上限（锁定面板的取数边界）。</summary>
     public int? LastReadMaxCount { get; private set; }
 
@@ -780,6 +784,7 @@ internal sealed class FakeOptimizationEventLog : IOptimizationEventLog
     public OptimizationEventAppendResult Append(IReadOnlyList<OptimizationEvent> events)
     {
         AppendCalls++;
+        Appended.AddRange(events);
         return OptimizationEventAppendResult.Ok;
     }
 
@@ -1117,6 +1122,35 @@ internal sealed class FakeProcessSchedulingPolicyPreferences : IProcessSchedulin
         Saved.Add(policy);
         Enabled = policy.Enabled;
         ApplyToAntiCheat = policy.ApplyToAntiCheat;
+    }
+}
+
+/// <summary>
+/// FEAT-32：IFEO 漂移自愈偏好的内存假件（默认关）。记录保存调用；ThrowOnSave 注入
+/// 管理员权限失败，供"保存失败回退开关并如实提示"的回归用例（与 FEAT-31 假件同形态）。
+/// </summary>
+internal sealed class FakeIfeoDriftRepairPreferences : IIfeoDriftRepairPreferences
+{
+    public bool Enabled { get; set; }
+
+    public bool ThrowOnSave { get; set; }
+
+    public int SaveCalls { get; private set; }
+
+    public List<bool> Saved { get; } = [];
+
+    public bool GetEnabled() => Enabled;
+
+    public void Save(bool enabled)
+    {
+        SaveCalls++;
+        if (ThrowOnSave)
+        {
+            throw new UnauthorizedAccessException("对注册表项 GameOptimizer 的访问被拒绝");
+        }
+
+        Saved.Add(enabled);
+        Enabled = enabled;
     }
 }
 

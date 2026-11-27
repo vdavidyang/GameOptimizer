@@ -1,7 +1,10 @@
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Health;
 using GameOptimizer.Core.IO;
+using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
 
@@ -27,6 +30,7 @@ public sealed class DiagnosticsService : IDiagnosticsService
     private readonly IGameDataLocations _locations;
     private readonly IDataDirectoryAclInspector _aclInspector;
     private readonly SystemHealthCheckService _systemHealth;
+    private readonly IOptimizationEventLog? _eventLog;
     private readonly WorkerInstallation _worker;
     private readonly WorkerCallbackCommand _antiCheatCallback;
     private readonly WorkerCallbackCommand _gameAffinityCallback;
@@ -43,7 +47,8 @@ public sealed class DiagnosticsService : IDiagnosticsService
         IGameDataLocations locations,
         IDataDirectoryAclInspector aclInspector,
         SystemHealthCheckService systemHealth,
-        WorkerInstallation worker)
+        WorkerInstallation worker,
+        IOptimizationEventLog? eventLog = null)
     {
         _wmiInspector = wmiInspector;
         _powerPlanInspector = powerPlanInspector;
@@ -55,6 +60,7 @@ public sealed class DiagnosticsService : IDiagnosticsService
         _aclInspector = aclInspector;
         _systemHealth = systemHealth;
         _worker = worker;
+        _eventLog = eventLog;
         _antiCheatCallback = WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeAntiCheat);
         _gameAffinityCallback = WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandOptimizeGameAffinity);
         _gameExitCallback = WorkerCallbackCommand.Create(worker.ExePath, KnownIdentifiers.WorkerCommandRestorePowerPlan);
@@ -256,9 +262,15 @@ public sealed class DiagnosticsService : IDiagnosticsService
     /// </summary>
     private DiagnosticsSection<IfeoOwnershipDiagnostics> InspectIfeoOwnership(SettingsLoadResult? load)
     {
+        // FEAT-32：最近一次自愈与配置可用性无关（独立读取事件记录尾部），先于 CFG-01 早退计算。
+        var lastRepair = DescribeLastRepair();
         if (load is not { CanApplyToSystem: true })
         {
-            return DiagnosticsSection<IfeoOwnershipDiagnostics>.Ok(new IfeoOwnershipDiagnostics { ConfigUsable = false });
+            return DiagnosticsSection<IfeoOwnershipDiagnostics>.Ok(new IfeoOwnershipDiagnostics
+            {
+                ConfigUsable = false,
+                LastRepairNote = lastRepair,
+            });
         }
 
         var priorities = new List<GamePriorityStatus>();
@@ -279,8 +291,40 @@ public sealed class DiagnosticsService : IDiagnosticsService
         {
             ConfigUsable = true,
             Priorities = priorities,
+            LastRepairNote = lastRepair,
         });
     }
+
+    /// <summary>
+    /// 最近一次 IFEO 漂移自愈（FEAT-32）：从事件记录尾部按会话窗口聚合自愈行 —— 记录本身不携带
+    /// 修复前后值（字段是冻结契约），这里只呈现"何时 + 重写/失败计数"；前后值在 gui.log 逐项行里。
+    /// 未接事件记录 / 无自愈行返回 null（分节里不出现该行）；读取失败如实给出一行说明（ERR-01：
+    /// 读不到 ≠ 没有发生）。
+    /// </summary>
+    private string? DescribeLastRepair()
+    {
+        if (_eventLog is null)
+        {
+            return null;
+        }
+
+        IReadOnlyList<OptimizationEvent> tail;
+        try
+        {
+            tail = _eventLog.ReadRecent(OptimizationEventLogTailSize);
+        }
+        catch (Exception ex)
+        {
+            return $"最近一次 IFEO 自愈：事件记录读取失败（{ex.Message}）";
+        }
+
+        return IfeoDriftRepairEventQueries.LastRun(tail) is { } run
+            ? $"最近一次 IFEO 自愈：{run.StartedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss}（重写 {run.Rewritten} 项, 失败 {run.Failed} 项）"
+            : null;
+    }
+
+    /// <summary>自愈行检索的尾部窗口（与事件面板同量级；自愈每启动至多一次、条目数为配置内游戏数）。</summary>
+    private const int OptimizationEventLogTailSize = 200;
 
     private DiagnosticsSection<SettingsDiagnostics> InspectSettings(SettingsLoadResult? load, string? loadError)
     {

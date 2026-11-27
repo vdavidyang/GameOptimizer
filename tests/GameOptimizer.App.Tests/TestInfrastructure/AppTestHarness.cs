@@ -88,6 +88,12 @@ internal sealed class AppTestHarness
     /// <summary>FEAT-31：进程调度提示偏好假件（默认双关）。</summary>
     public FakeProcessSchedulingPolicyPreferences SchedulingPolicyPreferences { get; } = new();
 
+    /// <summary>FEAT-32：IFEO 漂移自愈偏好假件（默认关）。</summary>
+    public FakeIfeoDriftRepairPreferences IfeoDriftRepairPreferences { get; } = new();
+
+    /// <summary>FEAT-32：事件记录假件（状态页的"最近一次自愈"与诊断报告分节共用；默认空）。</summary>
+    public FakeOptimizationEventLog Events { get; } = new();
+
     public FakeHealthReminderPreferences HealthReminderPreferences { get; } = new();
     public FakeEventNotificationPreferences EventNotificationPreferences { get; } = new();
     public FakeEventNotificationWatcher EventNotificationWatcher { get; } = new();
@@ -152,10 +158,11 @@ internal sealed class AppTestHarness
         // FEAT-29：只读系统体检（探针为内存假件；归类用例为真实 Core 用例）。
         SystemHealthProbe = new FakeSystemHealthProbe();
         SystemHealth = new SystemHealthCheckService(SystemHealthProbe);
-        // FEAT-04：真实诊断用例（与组合根同一批只读检查器，ACL 检查为内存假件）。
+        // FEAT-04：真实诊断用例（与组合根同一批只读检查器，ACL 检查为内存假件）；
+        // FEAT-32：事件记录假件接入（报告的 [IFEO 归属] 分节呈现最近一次自愈）。
         Diagnostics = new DiagnosticsService(
             WmiManager, PowerPlanInspector, PriorityStore, SystemInformation, Hardware,
-            SettingsStore, Locations, AclInspector, SystemHealth, Worker);
+            SettingsStore, Locations, AclInspector, SystemHealth, Worker, Events);
         // FEAT-17：诊断报告文件导出（真实 Core 用例，写入路径由各用例自建临时目录）。
         ReportExport = new DiagnosticsReportExporter();
         // FEAT-05：健康修复用例（与组合根同一批用例服务；ACL 修复为内存假件；FEAT-27 四条订阅）。
@@ -173,12 +180,12 @@ internal sealed class AppTestHarness
     }
 
     public StatusViewModel CreateStatusViewModel() =>
-        new(StatusService, AffinityPolicyPreferences, ForeignPolicyPreferences, SchedulingPolicyPreferences, HealthReminderPreferences, Tracker, NullLogger<StatusViewModel>.Instance);
+        new(StatusService, AffinityPolicyPreferences, ForeignPolicyPreferences, SchedulingPolicyPreferences, HealthReminderPreferences, Events, Tracker, NullLogger<StatusViewModel>.Instance);
 
     public AutoOptimizeViewModel CreateAutoOptimizeViewModel() =>
         new(StatusService, SettingsService, AntiCheatSubscriptions, GameAffinitySubscriptions, GameExitSubscriptions,
             GameLaunchSubscriptions, PowerPlans, RuntimeOptimization, GameAffinity, OneClick, ScenarioProfiles,
-            Worker, SnapshotLibrary, SchedulingPolicyPreferences, Tracker, NullLogger<AutoOptimizeViewModel>.Instance);
+            Worker, SnapshotLibrary, SchedulingPolicyPreferences, IfeoDriftRepairPreferences, Tracker, NullLogger<AutoOptimizeViewModel>.Instance);
 
     public GamePriorityViewModel CreateGamePriorityViewModel() =>
         new(StatusService, SettingsService, Priorities, Reconciler, Transfer, Discovery,

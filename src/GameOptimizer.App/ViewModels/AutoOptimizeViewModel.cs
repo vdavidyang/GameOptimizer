@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
@@ -51,6 +52,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
     private readonly WorkerInstallation _worker;
     private readonly StateSnapshotLibraryService _snapshots;
     private readonly IProcessSchedulingPolicyPreferences _schedulingPolicy;
+    private readonly IIfeoDriftRepairPreferences _ifeoDriftRepair;
     private readonly ILogger<AutoOptimizeViewModel> _logger;
     private readonly ExclusiveOperationRunner _runner;
 
@@ -58,6 +60,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
     private OneClickResult? _lastOneClick;
     private string? _pendingBaselinePath;
     private bool _suppressSchedulingHintsWrite;
+    private bool _suppressIfeoDriftRepairWrite;
 
     public AutoOptimizeViewModel(
         IOptimizerStatusService statusService,
@@ -74,6 +77,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
         WorkerInstallation worker,
         StateSnapshotLibraryService snapshots,
         IProcessSchedulingPolicyPreferences schedulingPolicy,
+        IIfeoDriftRepairPreferences ifeoDriftRepair,
         UiBusyTracker tracker,
         ILogger<AutoOptimizeViewModel> logger)
     {
@@ -90,6 +94,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
         _worker = worker;
         _snapshots = snapshots;
         _schedulingPolicy = schedulingPolicy;
+        _ifeoDriftRepair = ifeoDriftRepair;
         _logger = logger;
         _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LastMessage = message);
 
@@ -151,6 +156,13 @@ public partial class AutoOptimizeViewModel : ObservableObject
     /// <summary>调度提示偏好开关仅"状态已知且无在途操作"时可操作（偏好是机器级设置，不依赖 CFG-01 配置门）。</summary>
     public bool SchedulingHintsEnabled => StatesKnown && !IsBusy;
 
+    /// <summary>FEAT-32：IFEO 漂移自愈开关（机器级 opt-in，默认关；回填经 ForceIfeoDriftRepairBackfill）。</summary>
+    [ObservableProperty]
+    public partial bool IfeoDriftRepairOn { get; set; }
+
+    /// <summary>自愈偏好开关仅"状态已知且无在途操作"时可操作（与调度提示同一门禁口径）。</summary>
+    public bool IfeoDriftRepairEnabled => StatesKnown && !IsBusy;
+
     /// <summary>最近一次操作的用户可读结果（供页面提示条展示）。</summary>
     [ObservableProperty]
     public partial string LastMessage { get; set; } = string.Empty;
@@ -209,6 +221,10 @@ public partial class AutoOptimizeViewModel : ObservableObject
         // FEAT-31：调度提示偏好随刷新回填（FEAT-15 / FEAT-21 同型：读取失败按关折算 = 默认关，零调用）。
         var schedulingPolicy = await Task.Run(_schedulingPolicy.GetPolicy);
         ForceSchedulingHintsBackfill(schedulingPolicy.Enabled, schedulingPolicy.ApplyToAntiCheat);
+
+        // FEAT-32：自愈偏好随刷新回填（读取失败按关折算 = 默认关，零调用）。
+        var ifeoRepairEnabled = await Task.Run(_ifeoDriftRepair.GetEnabled);
+        ForceIfeoDriftRepairBackfill(ifeoRepairEnabled);
 
         // FEAT-20：基线快照存在性随状态刷新一并读取（只读目录枚举），驱动"恢复到一键前"入口可见性。
         BaselineRestoreAvailable = _snapshots.FindBaselinePath() is not null;
@@ -310,6 +326,58 @@ public partial class AutoOptimizeViewModel : ObservableObject
         }
 
         _suppressSchedulingHintsWrite = false;
+    }
+
+    /// <summary>FEAT-32：IFEO 漂移自愈开关事件转发（页面 Toggled → VM）。回填 / 忙碌 / 同值不触发写入。</summary>
+    public void ApplyIfeoDriftRepairToggle(bool enabled)
+    {
+        if (_suppressIfeoDriftRepairWrite || !IfeoDriftRepairEnabled || enabled == IfeoDriftRepairOn)
+        {
+            ForceIfeoDriftRepairBackfill(IfeoDriftRepairOn);
+            return;
+        }
+
+        _ = RunExclusiveAsync($"{(enabled ? "开启" : "关闭")}IFEO 漂移自愈",
+            () => SaveIfeoDriftRepairCoreAsync(enabled));
+    }
+
+    /// <summary>FEAT-32：保存自愈偏好（机器级 HKLM 写入，需管理员权限）；失败回读真实偏好回填并如实提示。</summary>
+    private async Task SaveIfeoDriftRepairCoreAsync(bool enabled)
+    {
+        try
+        {
+            await Task.Run(() => _ifeoDriftRepair.Save(enabled));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "保存 IFEO 漂移自愈偏好失败");
+            var stored = await Task.Run(_ifeoDriftRepair.GetEnabled);
+            ForceIfeoDriftRepairBackfill(stored);
+            LastMessage = $"IFEO 漂移自愈保存失败（写入机器级设置需要管理员权限）：{ex.Message}";
+            return;
+        }
+
+        ForceIfeoDriftRepairBackfill(enabled);
+        LastMessage = enabled
+            ? "已开启 IFEO 漂移自愈：启动维护将把未写入或已漂移的优先级按当前配置重写（外部写入的值只报告、不接管）。"
+            : "已关闭 IFEO 漂移自愈（默认）：启动维护不查询、不改写 IFEO 值。";
+        _logger.LogInformation("IFEO 漂移自愈偏好已保存：{Enabled}", enabled);
+    }
+
+    /// <summary>程序化回填自愈开关：同值也强制通知，保证控件从用户误选回退且不注册为用户编辑。</summary>
+    private void ForceIfeoDriftRepairBackfill(bool enabled)
+    {
+        _suppressIfeoDriftRepairWrite = true;
+        if (IfeoDriftRepairOn == enabled)
+        {
+            OnPropertyChanged(nameof(IfeoDriftRepairOn));
+        }
+        else
+        {
+            IfeoDriftRepairOn = enabled;
+        }
+
+        _suppressIfeoDriftRepairWrite = false;
     }
 
     private void DispatchToggle(bool enabled, bool knownState, string displayName, Func<Task> operation)

@@ -405,6 +405,44 @@ public sealed class DiagnosticsReportTextTests
         Assert.Contains("已按当前配置归类 2 项：已写入 1 项，未写入 1 项，无冲突", text);
     }
 
+    /// <summary>FEAT-32：最近一次自愈行独立于归类结果呈现（配置不可用时也追加；无自愈行时不出现）。</summary>
+    [Fact]
+    public void Build_IfeoOwnership_AppendsLastRepairNoteIndependently()
+    {
+        var ownership = DiagnosticsSection<IfeoOwnershipDiagnostics>.Ok(new IfeoOwnershipDiagnostics
+        {
+            ConfigUsable = true,
+            Priorities =
+            [
+                new GamePriorityStatus { Process = "game1.exe", CpuPresent = true, IoPresent = true, CpuValue = 3, IoValue = 3, OwnedBackup = true, Ownership = IfeoPriorityOwnership.Owned },
+            ],
+            LastRepairNote = "最近一次 IFEO 自愈：2026-11-28 10:00:00（重写 2 项, 失败 0 项）",
+        });
+
+        var text = DiagnosticsReportText.Build(DiagnosticsReportFixtures.Report(ifeoOwnership: ownership), mask: false);
+        Assert.Contains("最近一次 IFEO 自愈：2026-11-28 10:00:00（重写 2 项, 失败 0 项）", text);
+
+        var unusable = DiagnosticsSection<IfeoOwnershipDiagnostics>.Ok(new IfeoOwnershipDiagnostics
+        {
+            ConfigUsable = false,
+            LastRepairNote = "最近一次 IFEO 自愈：2026-11-28 10:00:00（重写 2 项, 失败 0 项）",
+        });
+        var unusableText = DiagnosticsReportText.Build(DiagnosticsReportFixtures.Report(ifeoOwnership: unusable), mask: false);
+        Assert.Contains("配置不可读，未按当前配置逐项归类（自动优化已暂停）", unusableText);
+        Assert.Contains("最近一次 IFEO 自愈", unusableText);
+
+        var withoutNote = DiagnosticsSection<IfeoOwnershipDiagnostics>.Ok(new IfeoOwnershipDiagnostics
+        {
+            ConfigUsable = true,
+            Priorities =
+            [
+                new GamePriorityStatus { Process = "game1.exe", CpuPresent = true, IoPresent = true, CpuValue = 3, IoValue = 3, OwnedBackup = true, Ownership = IfeoPriorityOwnership.Owned },
+            ],
+        });
+        var plainText = DiagnosticsReportText.Build(DiagnosticsReportFixtures.Report(ifeoOwnership: withoutNote), mask: false);
+        Assert.DoesNotContain("最近一次 IFEO 自愈", plainText);
+    }
+
     [Fact]
     public void Build_UnusableConfigOwnership_StatesTheSkipExplicitly()
     {
