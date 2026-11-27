@@ -195,7 +195,8 @@ public sealed class GameDiscoveryServiceTests
 
         public List<string> SourceErrors { get; init; } = [];
 
-        public GameScanResult Scan()
+        // SCAN-02：接口带取消与进度参数（假件零取消、零进度，语义与无参调用一致）。
+        public GameScanResult Scan(CancellationToken cancellationToken = default, IProgress<GameScanProgress>? progress = null)
         {
             Calls++;
             return new GameScanResult(Found, SourceErrors);

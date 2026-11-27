@@ -25,6 +25,15 @@ public sealed record GameScanResult(
 }
 
 /// <summary>
+/// 扫描进度事件（SCAN-02）：一个来源聚合完成时的快照。<see cref="CandidatesFromSource"/> 是
+/// 该来源刚产出的候选数，<see cref="TotalCandidates"/> 是到此为止的累计数；事件顺序即来源
+/// 聚合顺序（固定优先级）。来源级失败也上报（候选数为 0、失败计入 <see cref="GameScanResult.SourceErrors"/>），
+/// 进度不会因某个来源失败而缺一段。取消不走进度：取消经 <see cref="OperationCanceledException"/> 中止
+/// （未取消前已上报的事件仍有效，调用方据此"先展示已发现项"）。
+/// </summary>
+public sealed record GameScanProgress(string Source, int CandidatesFromSource, int TotalCandidates);
+
+/// <summary>
 /// 本机游戏安装扫描（实现位于 GameOptimizer.Windows：注册表与启动器目录枚举属于系统适配）。
 /// 只读：不写注册表、不写文件、不触碰运行中的进程。
 /// </summary>
@@ -36,5 +45,10 @@ public interface IGameInstallationScanner
     /// 单份清单 / 单个候选损坏只跳过该条。候选为空且无来源错误表示"未发现"；
     /// 候选为空但携带来源错误时调用方按"扫描部分失败"如实呈现。
     /// </summary>
-    GameScanResult Scan();
+    /// <param name="cancellationToken">SCAN-02：来源之间与目录遍历中响应取消，取消抛
+    /// <see cref="OperationCanceledException"/>（公共结果模型不带"已取消"旗标，未取消前已上报的
+    /// <see cref="GameScanProgress"/> 仍有效）；默认 <see cref="CancellationToken.None"/> 保持既有调用面。</param>
+    /// <param name="progress">SCAN-02：可选进度接收器（每完成一个来源上报一次，顺序 = 来源聚合顺序）；
+    /// null 时零上报、行为与无进度完全一致。</param>
+    GameScanResult Scan(CancellationToken cancellationToken = default, IProgress<GameScanProgress>? progress = null);
 }
