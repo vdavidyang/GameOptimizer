@@ -11,6 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Risk registry triaged with severity levels and an S1 release gate
+  (engineering review DOC-06)**: the open-risk registry gains severity
+  (S1/S2/S3) and target-version/trigger-window columns on every row of its
+  five conditional tables and the accepted table. S1 (release gate: no
+  release tag while open and not explicitly waived with a recorded reason)
+  covers the two core-chain risks (post-reboot WMI subscription
+  persistence, the one-shot isolated-VM rerun); S2 covers 20
+  real-environment verification gaps on system-write, security-boundary and
+  release-trust surfaces; S3 covers 27 optional-feature, human-factor and
+  process-evidence items. The two entries closed by MIG-02/INS-04 move into
+  the accepted table per the registry's own closure rule (entry text and
+  verdicts kept verbatim, closure archive links added). Existing columns
+  are untouched and conditional entries remain non-committed;
+  `docs/release-checklist.md` gains the matching S1 gate section.
+
 - **App coverage joins the enforced ratchet and UI smoke gates releases
   (engineering review TEST-07)**: measurement showed 67% of the App layer's
   10989-line denominator was XAML / WinRT source-generator output (`obj/`,
