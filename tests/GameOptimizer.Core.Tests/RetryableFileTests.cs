@@ -168,6 +168,7 @@ public sealed class RetryableFileTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Concurrency")]
     public void MoveWithRetry_ConflictClearsWithinWindow_SucceedsOnRetry()
     {
         // 冲突（源被占用）在窗口内解除（80 ms 后释放）→ 后续尝试成功。
@@ -185,7 +186,8 @@ public sealed class RetryableFileTests : IDisposable
         {
             var releaser = new Thread(() =>
             {
-                Thread.Sleep(80);
+                Thread.Sleep(80); // TEST-06：模拟外部阻塞（读者短占源文件后释放），不是等待结果——
+                                  // 结果由替换重试窗口与释放的实际时序自然决定。
                 reader.Dispose();
             })
             {

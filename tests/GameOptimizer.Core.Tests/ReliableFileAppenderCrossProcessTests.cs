@@ -39,6 +39,7 @@ public sealed class ReliableFileAppenderCrossProcessTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Concurrency")]
     public void Append_LockHeldByAnotherProcess_FailsWithinBudgetAndCountsTheFailure()
     {
         // 预算 = attempts × delay ≈ 20 ms：另一进程持有锁文件时明确失败，不无限等待。
@@ -65,6 +66,7 @@ public sealed class ReliableFileAppenderCrossProcessTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Concurrency")]
     public void Append_LockFileIsLongLivedAndNeverRotated()
     {
         var appender = new ReliableFileAppender(_filePath, maxBytes: 100, maxBackups: 2);
@@ -82,6 +84,7 @@ public sealed class ReliableFileAppenderCrossProcessTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Concurrency")]
     public void Append_ThreeProcessesRacingPastRotationThreshold_KeepEveryLineExactlyOnce()
     {
         // LOG-02 验收：至少一个真实多进程测试同时制造轮转阈值。阈值 200 字节（每行约 8 字节，

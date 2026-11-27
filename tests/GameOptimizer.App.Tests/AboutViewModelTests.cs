@@ -207,6 +207,7 @@ public sealed class AboutViewModelTests
 
     /// <summary>UI-05：偏好写入异步化后的既有持久化矩阵（同步断言改为等待完成，断言内容零变化）。</summary>
     [Fact]
+    [Trait("Category", "Concurrency")]
     public async Task CheckOnStartup_WhenToggled_PersistsPreference()
     {
         var harness = new AppTestHarness();

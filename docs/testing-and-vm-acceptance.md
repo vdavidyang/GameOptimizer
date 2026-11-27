@@ -48,6 +48,11 @@ pwsh scripts/coverage.ps1
 # 完整本机构建 / 测试 / 发布 / 安装包流程
 pwsh scripts/build-winui.ps1
 
+# 竞争 / 时序敏感用例的夜间重复门（TEST-06：Category=Concurrency 标记用例 × 20 次，
+# 失败上传 trx；不属于提交 / 发布门禁，CI 通道 concurrency-repeat.yml；本地等价命令）
+dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo --filter "Category=Concurrency"
+dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo --filter "Category=Concurrency"
+
 # 交互式 UI 自动化冒烟（自提升；不在解决方案 / 确定性计数；CI 通道 ui-smoke.yml）
 # 只读交互；桌面需无人操作；证据写入被忽略的 artifacts/ui-smoke/<时间戳>/
 # 非 100% 缩放会话加 -ExpectDpiPercent <N> 断言渲染 DPI（套件不改系统缩放）

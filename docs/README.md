@@ -31,14 +31,14 @@
 | [CHANGELOG](../CHANGELOG.md) | 版本变更（Keep a Changelog；新条目写入 `[Unreleased]`） | 现行 |
 | [CLAUDE.md](../CLAUDE.md) | 指向 `AGENTS.md` 的指针 | 现行 |
 | [TODO](../TODO.md) | 已确认、尚未执行的文档维护项 | 现行 |
-| [工程评审执行计划 2026-11-24](engineering-review-execution-plan-2026-11-24.md) | 本轮 13 项问题任务（P0 2 + P1 3 + P2 8）与 5 项直接立项功能（FEAT-29 ～ FEAT-33）的定义、验收矩阵与执行顺序 | 现行（进行中 4 / 18） |
+| [工程评审执行计划 2026-11-24](engineering-review-execution-plan-2026-11-24.md) | 本轮 13 项问题任务（P0 2 + P1 3 + P2 8）与 5 项直接立项功能（FEAT-29 ～ FEAT-33）的定义、验收矩阵与执行顺序 | 现行（进行中 5 / 18） |
 
 ## 任务档案
 
 | 轮次 | 内容 | 状态 |
 | --- | --- | --- |
 | [任务档案总索引](development/review-tasks/README.md) | 工程评审任务定义与执行记录的总入口（按轮次索引） | 现行（索引） |
-| [2026-11-24](development/review-tasks/2026-11-24/INDEX.md) | 本轮进行中（4 / 18）：P0 MIG-02、INS-04（2026-11-25）与 P1 SET-05、MAINT-14（2026-11-28）已完成，其余任务按计划推进；逐项状态以索引表为准 | 现行（进行中） |
+| [2026-11-24](development/review-tasks/2026-11-24/INDEX.md) | 本轮进行中（5 / 18）：P0 两项（2026-11-25）与 P1 三项 SET-05 / MAINT-14 / TEST-06（2026-11-28）已完成，其余任务按计划推进；逐项状态以索引表为准 | 现行（进行中） |
 | [2026-11-22](development/review-tasks/2026-11-22/INDEX.md) | 本轮 14 项问题任务（P1 1 + P2 4 + P3 9）+ 功能候选 2（FEAT-27 / FEAT-28）+ 补充立项 IFEO-03 全部收口（16 / 16，2026-11-22）；逐项状态以索引表为准 | 历史记录（已收口） |
 | [2026-11-20](development/review-tasks/2026-11-20/INDEX.md) | 本轮 21 项任务（P2 3 + P3 11 + 功能候选 7，FEAT-20 ~ FEAT-26）全部完成；逐项状态以索引表为准 | 历史记录（已收口） |
 | [2026-11-17](development/review-tasks/2026-11-17/INDEX.md) | 本轮 9 项任务（P1 2 + P2 5 + 功能候选 2）全部完成（8 项于 2026-11-18；并入的 PRIV-01 于 2026-11-20 完成）；逐项状态以索引表为准 | 历史记录（已收口） |

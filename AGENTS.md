@@ -208,7 +208,7 @@ GameOptimizer/
 ├── tests/                         # Core / Architecture / App / Windows / Worker deterministic suites + UiSmoke (not in the solution)
 ├── scripts/                       # build-winui, build-release-checksums, coverage, check-repo-hygiene, check-doc-links, ui-smoke, vm-acceptance, resolve-release-version, verify-release-version, detect-code-changes
 ├── docs/                          # engineering docs (map: docs/README.md), development/ (review-tasks, open-risks), archive/
-└── .github/                       # workflows: build-release, coverage, quality, ui-smoke, codeql + dependabot.yml
+└── .github/                       # workflows: build-release, coverage, quality, ui-smoke, concurrency-repeat, codeql + dependabot.yml
 ```
 
 Top-level orientation only: per-project responsibilities, key entry points and per-file roles are
