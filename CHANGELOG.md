@@ -11,6 +11,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Release integrity: SBOM, Authenticode signing access point and
+  SECURITY.md (engineering review REL-03)**: `build-release.yml` now signs
+  App, Worker, the INS-04 uninstall launcher and Setup.exe via the new
+  `scripts/sign-release.ps1` (Set-AuthenticodeSignature, SHA-256 + RFC3161
+  timestamp) and verifies every executable with Get-AuthenticodeSignature
+  (Valid + timestamp) before the checksum manifest; the certificate arrives
+  as base64 SIGNING_CERT secrets, is decoded to a temp file and removed
+  after signing - nothing is stored in the repo, and with no certificate
+  configured the pipeline honestly marks "接入完成、签名待证书" and ships
+  unsigned (never faking a signature). A CycloneDX SBOM (dotnet tool
+  `CycloneDX` 6.3.2) is generated per App/Worker project from the existing
+  assets file (no restore, project references included, per-package hashes,
+  root component version = release version) and uploaded as release assets
+  after signing. `SECURITY.md` lands at the repo root (supported versions,
+  private vulnerability reporting, threat-model summary covering the
+  elevated App, the JSON config input surface, the WMI callback command
+  line and the installer) and joins the docs index; the release checklist
+  gains the signature-conclusion and SBOM items. Verified locally
+  end-to-end with a throwaway self-signed code-signing certificate (sign +
+  timestamp + Valid, HashMismatch refusal on a flipped byte, honest no-cert
+  marker, full store/temp cleanup); a CI Worker publish divergence (missing
+  PublishReadyToRun, registry entry 58) was found during the CI-05 sync
+  check and registered instead of silently fixed.
+
 - **Risk registry triaged with severity levels and an S1 release gate
   (engineering review DOC-06)**: the open-risk registry gains severity
   (S1/S2/S3) and target-version/trigger-window columns on every row of its

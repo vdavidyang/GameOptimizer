@@ -21,11 +21,12 @@
 | [CONTRIBUTING](../CONTRIBUTING.md) | 开发环境、修改流程、分支与评审约定 | 现行 |
 | [AGENTS](../AGENTS.md) | 冻结的架构约束、现行工程红线、Agent 工作流（领域常量表在 [system-integration](system-integration.md)） | 现行 |
 | [DESIGN](../DESIGN.md) | WinUI 视觉与交互规范（英文） | 现行 |
+| [SECURITY](../SECURITY.md) | 支持版本、漏洞披露渠道与威胁模型摘要（高权限 App / JSON 输入面 / WMI 回调 / 安装器与发布物，REL-03） | 现行 |
 | [架构总览](architecture.md) | 项目职责、依赖方向、App 与 Worker 流程、关键入口 | 现行 |
 | [Windows 系统集成](system-integration.md) | 权限、IFEO 所有权、WMI 订阅、亲和性、电源计划、安装与卸载 | 现行 |
 | [数据与迁移](data-and-migrations.md) | `games.json` / `profiles.json`、ProgramData 路径与 ACL、旧配置导入、状态快照、迁移顺序和备份 | 现行 |
 | [测试与 VM 验收](testing-and-vm-acceptance.md) | 确定性测试、环境门控集成检查、安装与系统行为验收清单 | 现行 |
-| [发布检查单](release-checklist.md) | 发布前置逐项核对清单（确定性门禁 / UI 冒烟结论 / 风险台账 S1 门禁 / VM 验收 / 发布链产物）；TEST-07 建立并承载 UI 冒烟结论项，DOC-06 追加 S1 门禁项，REL-03 待追加 SBOM / 签名项 | 现行 |
+| [发布检查单](release-checklist.md) | 发布前置逐项核对清单（确定性门禁 / UI 冒烟结论 / 风险台账 S1 门禁 / VM 验收 / 发布链产物）；TEST-07 建立并承载 UI 冒烟结论项，DOC-06 追加 S1 门禁项，REL-03 追加 SBOM 与签名结论项 | 现行 |
 | [故障排查](troubleshooting.md) | 症状、日志位置、只读诊断和后续处理 | 现行 |
 | [开发规格（dev-spec）](dev-spec.md) | 当前测试基线、文档事实来源归属、评审定案索引 | 现行 |
 | [开放风险登记表](development/open-risks.md) | 条件触发与已接受风险的统一检索面（条件条目带严重度 S1–S3 与取证窗口，S1 为发布门禁——DOC-06） | 现行 |
@@ -39,7 +40,7 @@
 | 轮次 | 内容 | 状态 |
 | --- | --- | --- |
 | [任务档案总索引](development/review-tasks/README.md) | 工程评审任务定义与执行记录的总入口（按轮次索引） | 现行（索引） |
-| [2026-11-24](development/review-tasks/2026-11-24/INDEX.md) | 本轮进行中（12 / 18）：P0 两项（2026-11-25）、P1 三项与 P2 MAINT-15 / MAINT-16 / DOC-07 / SCAN-02 / PERF-03 / TEST-07 / DOC-06（2026-11-28）已完成，其余任务按计划推进；逐项状态以索引表为准 | 现行（进行中） |
+| [2026-11-24](development/review-tasks/2026-11-24/INDEX.md) | 本轮进行中（13 / 18）：P0 两项（2026-11-25）、P1 三项与 P2 MAINT-15 / MAINT-16 / DOC-07 / SCAN-02 / PERF-03 / TEST-07 / DOC-06 / REL-03（2026-11-28）已完成，其余任务按计划推进；逐项状态以索引表为准 | 现行（进行中） |
 | [2026-11-22](development/review-tasks/2026-11-22/INDEX.md) | 本轮 14 项问题任务（P1 1 + P2 4 + P3 9）+ 功能候选 2（FEAT-27 / FEAT-28）+ 补充立项 IFEO-03 全部收口（16 / 16，2026-11-22）；逐项状态以索引表为准 | 历史记录（已收口） |
 | [2026-11-20](development/review-tasks/2026-11-20/INDEX.md) | 本轮 21 项任务（P2 3 + P3 11 + 功能候选 7，FEAT-20 ~ FEAT-26）全部完成；逐项状态以索引表为准 | 历史记录（已收口） |
 | [2026-11-17](development/review-tasks/2026-11-17/INDEX.md) | 本轮 9 项任务（P1 2 + P2 5 + 功能候选 2）全部完成（8 项于 2026-11-18；并入的 PRIV-01 于 2026-11-20 完成）；逐项状态以索引表为准 | 历史记录（已收口） |

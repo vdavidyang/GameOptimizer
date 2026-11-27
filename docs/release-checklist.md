@@ -2,8 +2,8 @@
 
 > 逐项核对后发布（推 tag 触发 [`build-release.yml`](../.github/workflows/build-release.yml)）。
 > 本清单由 TEST-07（2026-11-28）建立并承载"UI 冒烟结论"项，DOC-06（2026-11-28）追加
-> "风险台账 S1 门禁"节；REL-03 落地后追加 SBOM / 签名项。每项结论随发布记录
-> （Release 说明或发布评审记录），不回写本文。
+> "风险台账 S1 门禁"节，REL-03（2026-11-28）在"发布链"节追加 SBOM 与签名结论项。
+> 每项结论随发布记录（Release 说明或发布评审记录），不回写本文。
 
 ## 1. 确定性门禁（CI 机控，人工核对结论）
 
@@ -38,5 +38,10 @@
 ## 5. 发布链（CI 机控，人工核对产物）
 
 - [ ] 版本一致性：`verify-release-version.ps1` 通过（App / Worker / 安装器 / `Worker --version` 同源，REL-01）。
-- [ ] 产物齐备：`GameOptimizer-<version>-Setup.exe` + `SHA256SUMS.txt` 已随 Release 上传。
+- [ ] 签名结论（REL-03）= **已签名**（`Get-AuthenticodeSignature` 对 App / Worker / Uninstall.exe /
+      Setup.exe 逐项 Valid 且带时间戳）/ **未签名**（SIGNING_CERT secrets 未配置，流水线已如实标注
+      "接入完成、签名待证书"），二者必居其一；未签名时 Release 说明注明。
+- [ ] 产物齐备：`GameOptimizer-<version>-Setup.exe` + `SHA256SUMS.txt` + CycloneDX SBOM
+      （App / Worker 各一份，签名后生成——`GameOptimizer-<version>-{app,worker}-sbom.json`）已随
+      Release 上传；SBOM 组件构成与发布版本一致（REL-03）。
 - [ ] [CHANGELOG.md](../CHANGELOG.md) 的 `[Unreleased]` 条目已并入本版本小节（如有版本小节维护约定）。
