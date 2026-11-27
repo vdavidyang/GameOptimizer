@@ -11,6 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Doc gate validates scripts/ paths inside fenced code blocks (engineering
+  review DOC-07)**: AGENTS.md's repository-layout scripts listing said
+  `vm-acceptance`, which is actually a directory
+  (`scripts/vm-acceptance/` with the seven acceptance batches) — the listing
+  now names it as such and the gate gained an 11th check: fenced code blocks
+  in live documents may not reference a `scripts/<path>` that does not exist.
+  The misreport surface was evaluated first: references to deleted legacy
+  scripts live only in `docs/archive/*` and `CHANGELOG.md` (frozen history,
+  same exemptions as the stamp-freshness check), and bare listing names
+  without a `scripts/` prefix stay out of scope as the archive's recorded
+  residual gap. Red-proof: injecting a nonexistent script path into a
+  CONTRIBUTING.md fence turned the gate red; reverting restored the OK
+  summary (20 fenced references all resolve).
+
 - **Composition root split with container resolvability tests (engineering
   review MAINT-15)**: the App's `BuildServices` was a single method with 77
   `AddSingleton` registrations (the plan snapshot counted 83 by a wider
