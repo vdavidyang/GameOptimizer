@@ -72,6 +72,8 @@ public sealed class CommandRouterTests
         Assert.Equal(KnownIdentifiers.WorkerCommandOptimizeGameAffinity, GameAffinityCommand);
         Assert.Equal(KnownIdentifiers.WorkerCommandRestorePowerPlan, RestorePowerPlanCommand);
         Assert.Equal(KnownIdentifiers.WorkerCommandActivatePowerPlan, ActivatePowerPlanCommand);
+        // FEAT-33：演练经独立进程以只读体检命令启动 Worker —— 两处字面值必须保持一致。
+        Assert.Equal(KnownIdentifiers.WorkerCommandSelfCheck, SelfCheckCommand);
     }
 
     [Theory]

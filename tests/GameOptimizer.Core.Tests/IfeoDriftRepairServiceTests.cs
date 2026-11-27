@@ -267,7 +267,7 @@ public sealed class IfeoDriftRepairServiceTests
         Assert.Equal(IfeoDriftRepairItemAction.SkippedForeign, item.Action);
         Assert.Equal(IfeoPriorityOwnership.Foreign, item.Before?.Ownership);
         Assert.Empty(priority.SetCalls);
-        Assert.Equal(1, priority.GetCalls.Count);
+        Assert.Single(priority.GetCalls);
     }
 
     [Fact]

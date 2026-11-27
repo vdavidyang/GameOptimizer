@@ -100,6 +100,10 @@ internal static class AppComposition
         // FEAT-32：IFEO 漂移自愈偏好（机器级 HKLM 偏好，默认关 = 启动维护零查询零写入）；
         // 修复用例本体（Core）经既有快照 / 写入路径重写，Foreign 只报告不接管。
         services.AddSingleton<IIfeoDriftRepairPreferences, RegistryIfeoDriftRepairPreferences>();
+        // FEAT-33：部署体检 —— 首次运行提示偏好（HKLM 机器级键）与演练的 Worker 试运行适配器
+        //（启动一次真实 Worker 并等退出码，超时杀整棵树；输出只排空不解析）。
+        services.AddSingleton<IDeploymentWizardPreferences, RegistryDeploymentWizardPreferences>();
+        services.AddSingleton<IWorkerProcessRunner, WorkerProcessRunner>();
         // FEAT-24：健康提醒卡的机器级关闭标记（HKLM\SOFTWARE\GameOptimizer\HealthReminder，
         // UpdateCheck 先例 —— 提醒推导零写入，写入只发生在用户显式点击关闭时）。
         services.AddSingleton<IHealthReminderPreferences, RegistryHealthReminderPreferences>();
@@ -201,6 +205,10 @@ internal static class AppComposition
         // FEAT-32：IFEO 漂移可选自愈（启动维护最后一步；Worker 无此入口，避免回调写放大）。
         // 复用 IProcessPriorityStore 的既有快照 / 写入路径与 CFG-01 配置门；重写经同一份事件记录留痕。
         services.AddSingleton<IfeoDriftRepairService>();
+        // FEAT-33：部署体检（复用只读诊断聚合折算部署视角的逐面结论）与受控自检演练
+        //（临时订阅走既有 WMI-01 事务与全局互斥；WQL 永不触发，结束精确清理）。
+        services.AddSingleton<DeploymentCheckService>();
+        services.AddSingleton<CallbackDrillService>();
         services.AddSingleton<UpdateCheckService>();
         return services;
     }

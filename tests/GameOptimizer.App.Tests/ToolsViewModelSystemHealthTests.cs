@@ -1,4 +1,5 @@
 using GameOptimizer.App.Tests.TestInfrastructure;
+using GameOptimizer.Core.Maintenance;
 using GameOptimizer.App.ViewModels;
 using GameOptimizer.Core.Health;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -107,5 +108,8 @@ public sealed class ToolsViewModelSystemHealthTests
     private static ToolsViewModel CreateViewModel(AppTestHarness harness) => new(
         harness.CrossCleaner, harness.Diagnostics, harness.ReportExport, harness.HealthRepair,
         harness.SystemHealth, harness.SnapshotLibrary, harness.Locations, harness.Tracker,
-        NullLogger<ToolsViewModel>.Instance);
+        NullLogger<ToolsViewModel>.Instance,
+            new DeploymentCheckService(harness.Diagnostics),
+            new CallbackDrillService(harness.WmiManager, harness.WorkerRunner),
+            harness.WizardPreferences, harness.Worker);
 }

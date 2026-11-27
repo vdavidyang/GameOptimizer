@@ -173,4 +173,32 @@ public sealed partial class ToolsPage : AppPageBase
             ? "\n\n当前报告已脱敏（用户名与绝对路径已隐藏），将以脱敏文本预填标题与正文。"
             : "\n\n当前报告未脱敏，可能包含用户名与绝对路径。默认以脱敏文本预填；"
             + "如确需按当前文本预填，请显式选择“以未脱敏文本打开”。");
+
+    /// <summary>
+    /// 自检演练入口（FEAT-33）：演练涉及 WMI 临时订阅与一次真实 Worker 进程启动 —— **必须显式确认**；
+    /// 对话框如实说明演练会做什么（创建临时订阅 → 验证 → 试运行 → 自动清理，不优化任何真实进程），
+    /// 取消 = 零操作。确认后才执行演练命令（共用页面独占忙碌门控）。
+    /// </summary>
+    private async void RunDeploymentDrill_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = "确认运行自检演练",
+            Content = "演练将依次执行四步：\n\n"
+                + "1. 在临时命名下创建一条订阅（内容与生产订阅同型，但监控一个不存在的合成进程名，永不触发）；\n"
+                + "2. 回读并验证三要素完整；\n"
+                + "3. 真实启动一次 Worker（只读命令，要求退出码 0）；\n"
+                + "4. 按精确名删除临时订阅并核实零残留。\n\n"
+                + "演练不优化任何真实进程、不修改游戏配置；失败也会自动清理，清理失败时结果区会给出对象名与处理指引。",
+            PrimaryButtonText = "开始演练",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot,
+        };
+
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            ViewModel.RunCallbackDrillCommand.Execute(null);
+        }
+    }
 }

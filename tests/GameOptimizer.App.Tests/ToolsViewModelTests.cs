@@ -1,4 +1,5 @@
 using GameOptimizer.App.Tests.TestInfrastructure;
+using GameOptimizer.Core.Maintenance;
 using GameOptimizer.App.ViewModels;
 using GameOptimizer.Core.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -285,7 +286,10 @@ public sealed class ToolsViewModelTests : IDisposable
         var vm = new ToolsViewModel(
             harness.CrossCleaner, diagnostics, harness.ReportExport, harness.HealthRepair,
             harness.SystemHealth, harness.SnapshotLibrary, harness.Locations, harness.Tracker,
-            NullLogger<ToolsViewModel>.Instance);
+            NullLogger<ToolsViewModel>.Instance,
+            new DeploymentCheckService(harness.Diagnostics),
+            new CallbackDrillService(harness.WmiManager, harness.WorkerRunner),
+            harness.WizardPreferences, harness.Worker);
 
         await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
         Assert.Equal(1, diagnostics.Calls);
@@ -314,7 +318,10 @@ public sealed class ToolsViewModelTests : IDisposable
         var vm = new ToolsViewModel(
             harness.CrossCleaner, diagnostics, harness.ReportExport, harness.HealthRepair,
             harness.SystemHealth, harness.SnapshotLibrary, harness.Locations, harness.Tracker,
-            NullLogger<ToolsViewModel>.Instance);
+            NullLogger<ToolsViewModel>.Instance,
+            new DeploymentCheckService(harness.Diagnostics),
+            new CallbackDrillService(harness.WmiManager, harness.WorkerRunner),
+            harness.WizardPreferences, harness.Worker);
         await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
         Assert.False(vm.MaskSensitiveInfo); // 页面当前为未脱敏渲染。
 
@@ -336,7 +343,10 @@ public sealed class ToolsViewModelTests : IDisposable
         var vm = new ToolsViewModel(
             harness.CrossCleaner, diagnostics, harness.ReportExport, harness.HealthRepair,
             harness.SystemHealth, harness.SnapshotLibrary, harness.Locations, harness.Tracker,
-            NullLogger<ToolsViewModel>.Instance);
+            NullLogger<ToolsViewModel>.Instance,
+            new DeploymentCheckService(harness.Diagnostics),
+            new CallbackDrillService(harness.WmiManager, harness.WorkerRunner),
+            harness.WizardPreferences, harness.Worker);
         await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
 
         // 未脱敏渲染下的显式选择：按当前文本原样发送（Masked=false）。
@@ -411,7 +421,10 @@ public sealed class ToolsViewModelTests : IDisposable
             harness.SnapshotLibrary,
             harness.Locations,
             harness.Tracker,
-            NullLogger<ToolsViewModel>.Instance);
+            NullLogger<ToolsViewModel>.Instance,
+            new DeploymentCheckService(harness.Diagnostics),
+            new CallbackDrillService(harness.WmiManager, harness.WorkerRunner),
+            harness.WizardPreferences, harness.Worker);
 
         await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
 

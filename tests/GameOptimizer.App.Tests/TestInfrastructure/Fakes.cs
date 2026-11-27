@@ -1309,3 +1309,48 @@ internal sealed class FakeScenarioProfileStore : IScenarioProfileStore
         return ScenarioProfileSaveResult.Ok;
     }
 }
+
+/// <summary>部署体检首次提示偏好假件（FEAT-33）：内存记录"不再提示"与保存调用。</summary>
+internal sealed class FakeDeploymentWizardPreferences : IDeploymentWizardPreferences
+{
+    public bool Dismissed { get; set; }
+
+    public bool ThrowOnSave { get; set; }
+
+    public int SaveCalls { get; private set; }
+
+    public bool GetPromptDismissed() => Dismissed;
+
+    public void SavePromptDismissed()
+    {
+        SaveCalls++;
+        if (ThrowOnSave)
+        {
+            throw new UnauthorizedAccessException("对注册表项 GameOptimizer 的访问被拒绝");
+        }
+
+        Dismissed = true;
+    }
+}
+
+/// <summary>Worker 试运行假件（FEAT-33 演练）：可编程结局与调用记录，不启动任何真实进程。</summary>
+internal sealed class FakeWorkerProcessRunner : IWorkerProcessRunner
+{
+    /// <summary>默认成功（退出码 0）；用 <see cref="FailWith"/> 或 <see cref="ExitCode"/> 覆盖。</summary>
+    public int? ExitCode { get; set; }
+
+    public string? FailWith { get; set; }
+
+    public List<string> Calls { get; } = [];
+
+    public WorkerProcessRunResult Run(string exePath, string arguments)
+    {
+        Calls.Add(exePath);
+        if (FailWith is not null)
+        {
+            return WorkerProcessRunResult.Fail(FailWith);
+        }
+
+        return WorkerProcessRunResult.Ok(ExitCode ?? 0);
+    }
+}
