@@ -11,6 +11,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Session summary lines and Markdown / CSV session report export on the
+  optimization-events page (engineering review FEAT-30)**: the session card
+  summary now carries the involved-process count (distinct non-zero PIDs) and
+  the enumeration-failed distribution - the only structurally recorded "reason"
+  in the event record - next to the existing outcome counts and coverage window
+  (the same wording feeds the statistics card's last-session line). Two header
+  buttons export the currently loaded tail as Markdown or CSV evidence files:
+  a file header (generation time, record source, totals, grouping caveat),
+  one section per session in chronological order with a per-event table
+  (Markdown) and one row per event with session number / range columns (CSV,
+  RFC 4180 escaping). Content mirrors the page wording with the PID mask
+  toggle applied; writes go through the shared atomic text-file writer
+  (Markdown UTF-8 without BOM, CSV with BOM so spreadsheet apps decode it
+  correctly); with no events loaded nothing is written and the page says so.
+  Zero system writes, record format untouched, grouping rules stay v1; the
+  Core aggregate (`OptimizationEventSessions.Summarize`) is a pure function
+  verified by 17 new deterministic tests (Core +10 / App +7).
 - **Read-only system health check on the Tools page (engineering review
   FEAT-29)**: a new "系统体检" card probes, without touching anything, Game
   Mode, Game Bar background recording, hardware-accelerated GPU scheduling,

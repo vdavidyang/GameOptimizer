@@ -1,3 +1,5 @@
+using GameOptimizer.Core.Operations;
+
 namespace GameOptimizer.Core.Events;
 
 /// <summary>
@@ -28,6 +30,31 @@ public sealed record OptimizationEventSession(
     /// </summary>
     public TimeSpan CoverageDuration => EndedAt - StartedAt;
 }
+
+/// <summary>
+/// 单个会话的结构化摘要（FEAT-30）：只聚合事件记录里已有的字段 —— 结局计数
+/// （ERR-02 口径：成功 / 跳过 / 失败 + 枚举失败）、涉及目标数（非空目标，回调整体行不计）、
+/// 涉及进程数（不同的非零 PID；同一进程的多次回调只计一次）与回调整体行数。
+/// 不解析消息文本：跳过 / 失败的具体原因（如"进程未定位"）在事件记录里没有结构化字段，
+/// 逐条原因由呈现层指引 worker.log —— 本摘要只陈述记录里可聚合的事实。
+/// </summary>
+/// <param name="Events">会话内事件总数。</param>
+/// <param name="Succeeded">成功计数。</param>
+/// <param name="Skipped">跳过计数。</param>
+/// <param name="Failed">失败计数（枚举失败计入失败，ERR-02）。</param>
+/// <param name="EnumerationFailed">失败中的进程枚举失败计数（结构性子类，"原因分布"里唯一可聚合的原因位）。</param>
+/// <param name="Targets">涉及目标数（非空目标，按目标聚类数计；回调整体行不计）。</param>
+/// <param name="CallbackWideEvents">回调整体行数（目标为空的事件；结构性拒绝、CFG-01 门禁、退出还原等）。</param>
+/// <param name="Processes">涉及进程数（会话内不同的非零 PID 数；未定位到进程的事件不计）。</param>
+public sealed record OptimizationEventSessionSummary(
+    int Events,
+    int Succeeded,
+    int Skipped,
+    int Failed,
+    int EnumerationFailed,
+    int Targets,
+    int CallbackWideEvents,
+    int Processes);
 
 /// <summary>
 /// 优化事件记录消费侧的会话分组（FEAT-09）：纯函数 —— 不读文件、不写任何东西、不改输入，
@@ -91,6 +118,44 @@ public static class OptimizationEventSessions
         }
 
         return segments.Select(BuildSession).ToList();
+    }
+
+    /// <summary>
+    /// 汇总单个会话的结构化摘要（FEAT-30）：纯函数 —— 不读文件、不写任何东西、不改输入。
+    /// 聚合与会话分组相互独立（只消费分组结果，不改分组规则），分组规则版本因此不因本摘要升级。
+    /// 输入为 null 抛出 <see cref="ArgumentNullException"/>；空会话返回零计数
+    ///（会话由 <see cref="Group"/> 产生时非空，零计数仅供直接构造的空会话）。
+    /// </summary>
+    public static OptimizationEventSessionSummary Summarize(OptimizationEventSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+
+        var events = session.Events.ToList();
+        var emptyTargetEvents = 0;
+        var processes = new HashSet<int>();
+        foreach (var entry in events)
+        {
+            if (string.IsNullOrEmpty(entry.Target))
+            {
+                emptyTargetEvents++;
+                continue;
+            }
+
+            if (entry.ProcessId > 0)
+            {
+                processes.Add(entry.ProcessId);
+            }
+        }
+
+        return new OptimizationEventSessionSummary(
+            events.Count,
+            events.Count(entry => entry.Status == OperationStatus.Succeeded),
+            events.Count(entry => entry.Status == OperationStatus.Skipped),
+            events.Count(entry => entry.Status.IsFailure()),
+            events.Count(entry => entry.Status == OperationStatus.EnumerationFailed),
+            session.TargetGroups.Count(group => group.Target.Length > 0),
+            emptyTargetEvents,
+            processes.Count);
     }
 
     private static OptimizationEventSession BuildSession(List<OptimizationEvent> events)
