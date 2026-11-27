@@ -791,6 +791,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Game scanner split by source, cancellable with progress (engineering
+  review SCAN-02)**: the 784-line `WindowsGameInstallationScanner` is now a
+  source-aggregating coordinator plus five per-source partial files (Epic,
+  Steam, WeGame/Riot launcher directories, uninstall registry with the
+  Battle.net/GOG vendor-marked sources, and the shared game-directory walk
+  with the noise filter), every member carried over verbatim. The Core
+  interface gains `Scan(CancellationToken = default,
+  IProgress<GameScanProgress>? = null)` — cancellation is honored between
+  sources and per directory inside the walk, an `OperationCanceledException`
+  propagates (it is neither recorded as a source error nor swallowed by the
+  per-item fallbacks), and progress is reported once per completed source in
+  the fixed source order, including failed sources (0 candidates, no gaps).
+  The Core call surface (`GameDiscoveryService`) compiles and behaves
+  unchanged via the default parameters, `GameScanResult` / candidate
+  validation / dedup are untouched, and the existing scanner matrix passes
+  zero-modification (SCAN-01 boundary tests only mechanically move their
+  source lambdas to accept the token). Windows.Tests +8 cancellation /
+  progress cases with three red-proof injections (removing the OCE rethrow,
+  the OCE filter in the walk, or the between-source check each turned the
+  matching cases red; restored green). Timing record on a synthetic tree
+  (60 game roots, ~960 directories / 2160 executables): 725 ms for the full
+  walk. Streaming the discovered items into the App UI is deliberately not
+  done in this behavior-preserving round (left for a feature task).
+
 - **Version formatting has a single implementation (engineering review
   MAINT-16)**: `ProductVersion` gains `ResolveFor(Assembly?)` as the only
   holder of the three-part format rule and fallback chain; `Resolve()` is a

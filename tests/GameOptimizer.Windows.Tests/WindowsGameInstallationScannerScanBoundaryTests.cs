@@ -91,11 +91,11 @@ public sealed class WindowsGameInstallationScannerScanBoundaryTests : IDisposabl
         static GameInstallCandidate Candidate(string process) => new("名称", process, "来源", null);
 
         var result = WindowsGameInstallationScanner.AggregateSources(
-            ("来源一", () => new[] { Candidate("a.exe") }),
-            ("来源二", () => throw new InvalidOperationException("注入的来源级失败")),
-            ("来源三", () => new[] { Candidate("b.exe"), Candidate("c.exe") }),
-            ("来源四", () => Enumerable.Empty<GameInstallCandidate>()),
-            ("来源五", () => new[] { Candidate("d.exe") }));
+            ("来源一", _ => new[] { Candidate("a.exe") }),
+            ("来源二", _ => throw new InvalidOperationException("注入的来源级失败")),
+            ("来源三", _ => new[] { Candidate("b.exe"), Candidate("c.exe") }),
+            ("来源四", _ => Enumerable.Empty<GameInstallCandidate>()),
+            ("来源五", _ => new[] { Candidate("d.exe") }));
 
         // 其余四源的候选全部保留、顺序不变；失败来源留下结构化错误（不是"未发现"，也不抛出）。
         Assert.Equal(["a.exe", "b.exe", "c.exe", "d.exe"], result.Candidates.Select(c => c.Process));
@@ -108,7 +108,7 @@ public sealed class WindowsGameInstallationScannerScanBoundaryTests : IDisposabl
     public void AggregateSources_AllSourcesHealthy_ReturnsNoSourceErrors()
     {
         var result = WindowsGameInstallationScanner.AggregateSources(
-            ("来源一", () => new[] { new GameInstallCandidate("名称", "a.exe", "来源", null) }));
+            ("来源一", _ => new[] { new GameInstallCandidate("名称", "a.exe", "来源", null) }));
 
         Assert.Single(result.Candidates);
         Assert.Empty(result.SourceErrors);
