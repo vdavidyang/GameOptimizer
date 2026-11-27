@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Health;
@@ -222,7 +223,15 @@ public sealed class DiagnosticsService : IDiagnosticsService
         try
         {
             var path = _worker.ExePath;
-            return DiagnosticsSection<WorkerDiagnostics>.Ok(new WorkerDiagnostics(path, File.Exists(path)));
+            var exists = File.Exists(path);
+            // FEAT-33：附带版本资源（读不出 = null，不影响存在性判定；FileVersionInfo 属 BCL）。
+            string? fileVersion = null;
+            if (exists)
+            {
+                fileVersion = FileVersionInfo.GetVersionInfo(path).FileVersion;
+            }
+
+            return DiagnosticsSection<WorkerDiagnostics>.Ok(new WorkerDiagnostics(path, exists) { FileVersion = fileVersion });
         }
         catch (Exception ex)
         {

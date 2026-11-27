@@ -96,7 +96,14 @@ public sealed record SystemCapabilities(int LogicalProcessorCount)
 }
 
 /// <summary>Worker 可执行文件可达性。</summary>
-public sealed record WorkerDiagnostics(string? ExePath, bool Exists);
+public sealed record WorkerDiagnostics(string? ExePath, bool Exists)
+{
+    /// <summary>
+    /// 可执行文件的版本资源（FEAT-33 部署体检用；BCL <c>FileVersionInfo</c>，非 Windows 专属 API）。
+    /// 文件不存在或无版本信息时为 null —— 存在性判定不依赖它。
+    /// </summary>
+    public string? FileVersion { get; init; }
+}
 
 /// <summary>
 /// IFEO 归属冲突检测分节（FEAT-07）：对配置内游戏进程逐项按 IFEO-01 归类所有权，

@@ -6,6 +6,7 @@ using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Health;
 using GameOptimizer.Core.IO;
+using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
@@ -81,6 +82,9 @@ internal sealed class AppTestHarness
     public BaselineSnapshotGuard Baseline { get; }
     public StateSnapshotLibraryService SnapshotLibrary { get; }
     public FakeReleaseFeed ReleaseFeed { get; } = new();
+    /// <summary>FEAT-33：部署体检首次提示偏好与演练的 Worker 试运行假件。</summary>
+    public FakeDeploymentWizardPreferences WizardPreferences { get; } = new();
+    public FakeWorkerProcessRunner WorkerRunner { get; } = new();
     public FakeUpdateCheckPreferences UpdateCheckPreferences { get; } = new();
     public FakeAffinityPolicyPreferences AffinityPolicyPreferences { get; } = new();
     public FakeWmiForeignSubscriptionPreferences ForeignPolicyPreferences { get; } = new();
@@ -193,7 +197,12 @@ internal sealed class AppTestHarness
 
     public ToolsViewModel CreateToolsViewModel() =>
         new(CrossCleaner, Diagnostics, ReportExport, HealthRepair, SystemHealth, SnapshotLibrary, Locations, Tracker,
-            NullLogger<ToolsViewModel>.Instance);
+            NullLogger<ToolsViewModel>.Instance,
+            // FEAT-33：部署体检复用 harness 的诊断聚合；演练复用 harness 的 WMI 管理器假件与试运行假件。
+            new DeploymentCheckService(Diagnostics),
+            new CallbackDrillService(WmiManager, WorkerRunner),
+            WizardPreferences,
+            Worker);
 
     public LogViewModel CreateLogViewModel(IGameDataLocations locations) =>
         new(locations, Tracker, NullLogger<LogViewModel>.Instance);

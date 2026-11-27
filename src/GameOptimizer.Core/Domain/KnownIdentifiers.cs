@@ -65,11 +65,33 @@ public static class KnownIdentifiers
     public const string WorkerCommandActivatePowerPlan = "activate-power-plan";
 
     /// <summary>
+    /// Worker 维护命令：只读系统体检（FEAT-29）。Worker 工程 <c>WorkerCommands.SelfCheck</c> 是
+    /// 同一字面值 —— 演练（FEAT-33）经独立进程启动 Worker 时引用本常量，Worker.Tests 锁定两者相等。
+    /// </summary>
+    public const string WorkerCommandSelfCheck = "selfcheck";
+
+    /// <summary>
     /// 优化事件记录里的操作名：IFEO 漂移自愈（FEAT-32）。**不是 Worker 回调命令** ——
     /// 它由 App 的启动维护写入（Worker 无此入口，避免回调写放大），借用同一份记录与字段格式；
     /// 两条电源计划回调同样不是进程优化，记录的"操作"位因此比回调命令集更宽。
     /// </summary>
     public const string OptimizationEventOperationIfeoDriftRepair = "ifeo-drift-repair";
+
+    /// <summary>
+    /// 部署体检自检演练（FEAT-33）：临时订阅的 <c>__EventFilter</c> 名称。演练专用 —— 创建后即验证、
+    /// 结束按精确名删除并核实零残留，从不作为生产订阅使用。
+    /// </summary>
+    public const string DeploymentDrillWmiFilterName = "GameOptimizerDeploymentDrillFilter";
+
+    /// <summary>部署体检自检演练（FEAT-33）：临时 <c>CommandLineEventConsumer</c> 名称（同上，演练结束精确删除）。</summary>
+    public const string DeploymentDrillWmiConsumerName = "GameOptimizerDeploymentDrillConsumer";
+
+    /// <summary>
+    /// 部署体检自检演练（FEAT-33）的合成进程名：没有任何真实进程会叫这个名字，演练订阅的
+    /// WQL 因此**永不触发**（演练是"WMI 接受 + Worker 可执行 + 清理零残留"的受控验收，
+    /// 不等待真实事件，也不优化任何真实进程）。
+    /// </summary>
+    public const string DeploymentDrillTargetProcessName = "GameOptimizerDrillTarget.exe";
 
     /// <summary>
     /// App 单实例互斥量（LIFECYCLE-01）：<c>Global\</c> 命名空间，同一台机器上只允许一个交互式实例。

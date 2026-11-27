@@ -6,7 +6,7 @@
     xmlns:vm="using:GameOptimizer.App.ViewModels">
 
     <!-- 其他工具页（P5）：Cross 清理 + 一键自检诊断报告（FEAT-04）+ 健康中心一键修复（FEAT-05）
-         + 状态快照与回滚（FEAT-12）+ 只读系统体检（FEAT-29）。
+         + 状态快照与回滚（FEAT-12）+ 只读系统体检（FEAT-29）+ 部署体检向导（FEAT-33）。
          Cross 清理是两阶段的（CROSS-01）：先预览目标 / 条目数 / 大小（零删除），确认后才删除；
          占用阻断时经用户明确确认才忽略重试。诊断报告全程只读，不改系统状态，
          报告文本可选中复制（"复制报告"进剪贴板）；FEAT-17 另可保存为 UTF-8 无 BOM 文本文件
@@ -18,6 +18,8 @@
          系统体检（FEAT-29）零写入：只呈现状态 + 一句话影响 + 手动调整入口，没有修复按钮。
          快照区块（FEAT-12）同样是两阶段的：预览恢复只产出逐项计划（dry-run 零写入），确认后才执行，
          删除也需二次确认；恢复只经既有收敛路径，外部写入的 IFEO 值默认跳过。
+         部署体检（FEAT-33）只读向导 + 受控演练：只读检查零写入；演练（临时订阅 + Worker 试运行）
+         必须经页面确认对话框显式确认后才执行，结束自动清理并核实零残留。
          UI-01 布局规则：手动路径输入占满星号列随窗口伸缩（无固定最小宽度），提示文本 Auto；
          卡片 / 标题 / 次要文本使用 Styles/AppStyles.xaml 共享样式。 -->
     <ScrollViewer Padding="20,16,20,16"
@@ -111,6 +113,57 @@
                                   Visibility="{x:Bind ToVisibility(ViewModel.HasHealthReport), Mode=OneWay}"
                                   AutomationProperties.AutomationId="ToolsHealthCheckLines"
                                   AutomationProperties.Name="系统体检结果">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <TextBlock Text="{x:Bind}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                           LineHeight="22" Margin="0,2" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- 部署体检（FEAT-33）：只读检查零写入；演练经页面确认对话框显式确认后才执行，结束自动清理。 -->
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="部署体检" Style="{StaticResource AppCardTitleStyle}"
+                               AutomationProperties.AutomationId="ToolsDeploymentCardTitle" />
+                    <TextBlock Text="照着做就能确认部署成功：只读检查 Worker 与安装布局、数据目录 ACL、四条订阅完整性与 Defender 状态，逐面给出结论与处理说明；可选的自检演练用临时订阅验证这台机器能接受生产同型的订阅、Worker 能正常运行，结束后自动清理并核实零残留。"
+                               Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+                    <InfoBar IsOpen="{x:Bind ViewModel.ShowDeploymentPrompt, Mode=OneWay}"
+                             IsClosable="False"
+                             Severity="Informational"
+                             Title="首次部署？"
+                             Message="先跑一次部署体检，确认 Worker、数据目录与订阅都就绪。"
+                             AutomationProperties.AutomationId="ToolsDeploymentPrompt" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Command="{x:Bind ViewModel.RunDeploymentCheckCommand}" Content="运行部署体检"
+                                Style="{ThemeResource AccentButtonStyle}"
+                                AutomationProperties.AutomationId="ToolsDeploymentCheckButton"
+                                AutomationProperties.Name="运行只读部署体检" />
+                        <Button Click="RunDeploymentDrill_Click" Content="自检演练…"
+                                AutomationProperties.AutomationId="ToolsDeploymentDrillButton"
+                                AutomationProperties.Name="运行受控自检演练（先确认）" />
+                        <Button Command="{x:Bind ViewModel.DismissDeploymentPromptCommand}" Content="不再提示"
+                                Visibility="{x:Bind ToVisibility(ViewModel.ShowDeploymentPrompt), Mode=OneWay}"
+                                AutomationProperties.AutomationId="ToolsDeploymentDismissButton"
+                                AutomationProperties.Name="关闭首次部署提示（机器级偏好）" />
+                    </StackPanel>
+                    <ItemsControl ItemsSource="{x:Bind ViewModel.DeploymentLines, Mode=OneWay}"
+                                  Visibility="{x:Bind ToVisibility(ViewModel.HasDeploymentReport), Mode=OneWay}"
+                                  AutomationProperties.AutomationId="ToolsDeploymentLines"
+                                  AutomationProperties.Name="部署体检结果">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <TextBlock Text="{x:Bind}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                           LineHeight="22" Margin="0,2" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <ItemsControl ItemsSource="{x:Bind ViewModel.DrillLines, Mode=OneWay}"
+                                  Visibility="{x:Bind ToVisibility(ViewModel.HasDrillReport), Mode=OneWay}"
+                                  AutomationProperties.AutomationId="ToolsDeploymentDrillLines"
+                                  AutomationProperties.Name="自检演练结果">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="x:String">
                                 <TextBlock Text="{x:Bind}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
