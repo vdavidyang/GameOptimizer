@@ -464,7 +464,9 @@ internal sealed class CommandRouter
     }
 
     private static string GetVersion() =>
-        typeof(CommandRouter).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+        // MAINT-16：版本格式规则收敛到 ProductVersion 单源（ResolveFor 锁定 Worker 程序集语义，
+        // 与 App / 更新检查 / 关于页共用同一实现）。
+        Core.ProductVersion.ResolveFor(typeof(CommandRouter).Assembly);
 
     private static bool IsElevated()
     {

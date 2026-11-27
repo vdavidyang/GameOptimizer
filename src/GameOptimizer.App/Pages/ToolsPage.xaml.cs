@@ -131,7 +131,7 @@ public sealed partial class ToolsPage : AppPageBase
 
         try
         {
-            var version = typeof(ToolsPage).Assembly.GetName().Version?.ToString(3) ?? "未知";
+            var version = Core.ProductVersion.ResolveFor(typeof(ToolsPage).Assembly); // MAINT-16：单源
             var url = DiagnosticsFeedbackLink.BuildIssueUrl(plan.ReportText, version);
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
             ViewModel.LastMessage = plan.Masked

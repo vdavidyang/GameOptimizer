@@ -142,8 +142,10 @@ public sealed class CommandRouterTests
             var exit = Run(useCases, VersionCommand);
 
             Assert.Equal(WorkerExitCodes.Success, exit);
+            // MAINT-16：--version 输出必须等于 ProductVersion 单源对 Worker 程序集的解析
+            // （格式规则与 App / 更新检查 / 关于页共用一份实现）。
             Assert.Equal(
-                typeof(CommandRouter).Assembly.GetName().Version?.ToString(3),
+                GameOptimizer.Core.ProductVersion.ResolveFor(typeof(CommandRouter).Assembly),
                 stdout.ToString().TrimEnd('\r', '\n'));
             Assert.Empty(useCases.Calls);
         }

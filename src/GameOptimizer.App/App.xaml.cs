@@ -228,7 +228,7 @@ public partial class App : Application
         var logger = loggerFactory.CreateLogger("GameOptimizer.App");
         // ACL-01：供应器每次启动都校验并修复数据目录 ACL（含关键配置文件），修复动作与失败在此留痕。
         DataDirectoryProvisioner.LogResult(logger, provisioning, locations);
-        logger.LogInformation("GameOptimizer App 启动，版本 {Version}", typeof(App).Assembly.GetName().Version?.ToString(3));
+        logger.LogInformation("GameOptimizer App 启动，版本 {Version}", Core.ProductVersion.ResolveFor(typeof(App).Assembly));
 
         return services.BuildServiceProvider();
     }
