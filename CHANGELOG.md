@@ -718,6 +718,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Atomic writes flush to disk before the replace (engineering review
+  SET-05)**: the four atomic writers — `games.json` (SET-03 write unit),
+  `profiles.json` (SET-04), the state-snapshot file store and the external
+  text exporter (`AtomicTextFileWriter`, FILE-01) — created their unique temp
+  file with plain `File.Create` and replaced the target without any
+  flush-to-disk call. NTFS only journals metadata, so a power-loss window
+  could leave a new directory entry whose content is zero bytes or truncated
+  — exactly the machine-level config, scenario profile or recovery snapshot a
+  later read would choke on. All four writers now share one Core.IO primitive
+  (`DurableFile`): the temp stream is opened with `FileOptions.WriteThrough`
+  and `Flush(flushToDisk: true)` (FlushFileBuffers) completes before the
+  handle closes and the replace begins, so the temp file's content is on disk
+  before it can become the target. Lock / backup semantics (SET-03), temp
+  naming, retry windows and cleanup-on-every-outcome are unchanged; the
+  existing atomic-write / config-write-lock / snapshot matrices stay green.
+  Actual power-loss behavior cannot be proven deterministically — the claim
+  is limited to "the flush call exists before the replace" and stays a
+  conditional item in the open-risk register.
+
 - **Uninstall exit codes now reach the caller (engineering review INS-04)**:
   `$INSTDIR\Uninstall.exe` is a separately compiled NSIS launcher
   (`src/Installer/GameOptimizer.UninstallLauncher.nsi`) instead of the

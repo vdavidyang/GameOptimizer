@@ -246,10 +246,16 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         var tempPath = $"{_filePath}.{Environment.ProcessId}-{Guid.NewGuid():N}.tmp";
         try
         {
-            using (var stream = File.Create(tempPath))
-            using (var writer = new Utf8JsonWriter(stream, GameSettingsJsonCodec.WriterOptions))
+            // SET-05：临时文件以 WriteThrough 创建、替换前显式落盘（writer.Dispose 把缓冲推入流，
+            // FlushToDisk 再把流缓冲与文件数据推到磁盘）——断电不再留下零字节 / 截断的"新配置"。
+            using (var stream = DurableFile.CreateTempWriteStream(tempPath))
             {
-                GameSettingsJsonCodec.WriteJson(writer, settings);
+                using (var writer = new Utf8JsonWriter(stream, GameSettingsJsonCodec.WriterOptions))
+                {
+                    GameSettingsJsonCodec.WriteJson(writer, settings);
+                }
+
+                DurableFile.FlushToDisk(stream);
             }
 
             ReplaceWithRetry(tempPath);

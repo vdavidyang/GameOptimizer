@@ -46,10 +46,14 @@ public sealed class AtomicTextFileWriter
         var tempPath = $"{targetPath}.{Environment.ProcessId}-{Guid.NewGuid():N}.tmp";
         try
         {
-            using (var stream = File.Create(tempPath))
-            using (var writer = new StreamWriter(stream, encoding))
+            // SET-05：临时文件以 WriteThrough 创建；句柄关闭前显式落盘（writer 缓冲 → 流 → 磁盘），
+            // 替换目标之前临时内容已在盘上，断电不再留下零字节 / 截断的"新目标"。
+            using (var stream = DurableFile.CreateTempWriteStream(tempPath))
+            using (var writer = new StreamWriter(stream, encoding, bufferSize: 1024, leaveOpen: true))
             {
                 writer.Write(content);
+                writer.Flush();
+                DurableFile.FlushToDisk(stream);
             }
 
             RetryableFile.MoveWithRetry(tempPath, targetPath, ReplaceAttempts, _replaceRetryDelay);
