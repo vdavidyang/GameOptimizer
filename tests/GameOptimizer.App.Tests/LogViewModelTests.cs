@@ -1,4 +1,5 @@
 using GameOptimizer.App.Tests.TestInfrastructure;
+using GameOptimizer.App.ViewModels;
 using Xunit;
 
 namespace GameOptimizer.App.Tests;
@@ -174,6 +175,47 @@ public sealed class LogViewModelTests : IDisposable
         vm.SelectedLevelIndex = 3; // [ERROR] 及以上
 
         Assert.Equal("日志文件尚不存在", vm.LogContent);
+    }
+
+    // ---- TEST-07 命令矩阵补齐：尾部截断与读取失败折算 ----
+
+    [Fact]
+    public async Task Load_LogLargerThanMaxLines_ShowsOnlyTheLastTail()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateLogViewModel(_locations);
+        Directory.CreateDirectory(_locations.LogsDirectory);
+        File.WriteAllLines(_locations.GuiLogPath,
+            Enumerable.Range(1, LogViewModel.MaxLines + 5).Select(i => $"行{i}"));
+
+        vm.SelectedLogIndex = 0;
+        await TestWait.UntilAsync(() => !vm.IsBusy && vm.LogContent.Contains("行405"), "尾部加载完成");
+
+        var lines = vm.LogContent.Split(Environment.NewLine);
+        Assert.Equal(LogViewModel.MaxLines, lines.Length);
+        Assert.Equal("行6", lines[0]);
+        Assert.Equal("行405", lines[^1]);
+        Assert.Contains($"已加载 {LogViewModel.MaxLines} / {LogViewModel.MaxLines} 行（显示全部）", vm.FilterSummaryText);
+    }
+
+    [Fact]
+    public async Task Load_UnreadableLogPath_FoldsToFailureTextAndReleasesGate()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateLogViewModel(_locations);
+        // 另一个写者以 FileShare.None 独占持有日志文件：File.Exists 为真，FileStream 打开必然
+        // 共享冲突（确定性读取失败，与 ReliableFileAppender 的写者竞争用例同口径）。
+        Directory.CreateDirectory(_locations.LogsDirectory);
+        File.WriteAllText(_locations.GuiLogPath, "[2026-11-28 10:00:00.000] [INFO] [测试] 行");
+        using var blocker = new FileStream(_locations.GuiLogPath, FileMode.Open, FileAccess.Read, FileShare.None);
+
+        vm.SelectedLogIndex = 0;
+        await TestWait.UntilAsync(() => !vm.IsBusy && vm.LogContent.StartsWith("读取日志失败："), "读取失败折算");
+
+        Assert.False(harness.Tracker.IsBusy);
+        Assert.False(vm.IsBusy);
+        Assert.Equal(string.Empty, vm.FilterSummaryText);
+        Assert.Equal(_locations.GuiLogPath, vm.LogPathText);
     }
 
     public void Dispose()

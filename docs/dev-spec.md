@@ -21,16 +21,16 @@
 
 ## 当前测试基线
 
-维护规则：本表是**唯一**维护"当前确定性门禁计数"的地方。每次门禁运行后随代码变更更新（注明日期）；`AGENTS.md`、README、CONTRIBUTING 等文档不再书写具体计数，任务档案中的计数是闭环当时的快照，不回写。当前基线更新于 2026-11-28（2026-11-24 轮 PERF-03 收口门禁运行：`dotnet build` + `dotnet test` Release 全绿——全库 **1696 通过 + 12 skipped**；Core +5 即事件尾读矩阵（PERF-03），逐任务计数见各任务档案（闭环当时快照）与[测试基线历史](development/test-baseline-history.md)记录。交互式 UI 冒烟不计入本表，见 [测试与 VM 验收](testing-and-vm-acceptance.md)。另登记一例并发相关偶发：`App.Tests` 的 `AboutViewModelTests.CheckOnStartup_WhenToggled_PersistsPreference` 于 2026-11-22 审计的全量并发运行中失败一次、单项目隔离复跑通过（与 CI-06 登记的竞态用例抖动同源；不影响本表计数）。
+维护规则：本表是**唯一**维护"当前确定性门禁计数"的地方。每次门禁运行后随代码变更更新（注明日期）；`AGENTS.md`、README、CONTRIBUTING 等文档不再书写具体计数，任务档案中的计数是闭环当时的快照，不回写。当前基线更新于 2026-11-28（2026-11-24 轮 TEST-07 收口门禁运行：`dotnet build` + `dotnet test` Release 全绿——全库 **1724 通过 + 12 skipped**；App +27 即呈现文本与命令矩阵补齐（TEST-07：RepairPlanText 22 + About 3 + Log 2），逐任务计数见各任务档案（闭环当时快照）与[测试基线历史](development/test-baseline-history.md)记录。交互式 UI 冒烟不计入本表，见 [测试与 VM 验收](testing-and-vm-acceptance.md)。另登记一例并发相关偶发：`App.Tests` 的 `AboutViewModelTests.CheckOnStartup_WhenToggled_PersistsPreference` 于 2026-11-22 审计的全量并发运行中失败一次、单项目隔离复跑通过（与 CI-06 登记的竞态用例抖动同源；不影响本表计数）。
 
 | 测试项目 | 用例数 | 说明 |
 | --- | --- | --- |
 | `GameOptimizer.Core.Tests` | 884 | 纯 .NET 确定性单元测试，任何机器可运行；逐任务的用例构成见各轮任务档案。 |
 | `GameOptimizer.Architecture.Tests` | 9 | 冻结依赖方向的守卫（MAINT-14）：IL 元数据断言（NetArchTest）+ csproj 包 / 项目引用断言，违规注入三例转红；不进覆盖率分层。 |
-| `GameOptimizer.App.Tests` | 322 | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统；逐任务用例见各轮任务档案。 |
+| `GameOptimizer.App.Tests` | 350 | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统；逐任务用例见各轮任务档案。 |
 | `GameOptimizer.Windows.Tests` | 374 | 适配器解析、受控文件系统与进程间原语测试；另有 `GAMEOPTIMIZER_ITEST=1` 门控的真实系统集成检查 12 例（IFEO-03 起含 1 例真实注册表写入判别），未设置时报告为 skipped、不计入本基线。 |
 | `GameOptimizer.Worker.Tests` | 107 | Worker 命令路由与退出码矩阵：假用例注入真实 `CommandRouter`，不触碰系统状态。 |
-| **合计** | **1696** | 884 + 9 + 322 + 374 + 107；交互式 UI 冒烟不计入本表，见[测试与 VM 验收](testing-and-vm-acceptance.md)。 |
+| **合计** | **1724** | 884 + 9 + 350 + 374 + 107；交互式 UI 冒烟不计入本表，见[测试与 VM 验收](testing-and-vm-acceptance.md)。 |
 
 > 逐任务的用例构成、构建门禁与“行为不变”证据统一记录在[测试基线历史](development/test-baseline-history.md)与各轮[任务档案](development/review-tasks/README.md)；本表只维护当前门禁计数，避免与任务档案重复维护。
 
@@ -47,12 +47,14 @@
 为四组确定性测试各产出一份 cobertura，再按「程序集 + 源文件绝对路径 + 行号」取并集——同一行被多组
 命中只算一次，分支按已覆盖数取最大（对跨组并集是保守下界）。`tests/GameOptimizer.UiSmoke` 不引用
 采集器，不进分母；`GAMEOPTIMIZER_ITEST=1` 门控的 Windows 集成检查默认 skipped，其分支不在确定性分母内。
+TEST-07 起 App 层分母排除 XAML / WinRT 源生成器产物（`obj/` 下的生成文件——任务边界"不追求 XAML
+生成代码的覆盖率"），手写 code-behind（`*.xaml.cs`）保留在分母。
 
 | 层 | 程序集 | 基线行覆盖（ratchet 下限） | 已覆盖 / 有效行 | 基线分支覆盖（ratchet 下限） | ratchet |
 | --- | --- | --- | --- | --- | --- |
 | Core | `GameOptimizer.Core` | 93.32% | 4737 / 5076 | 82.85% | **强制**：行与分支都只允许持平或上升 |
 | Windows | `GameOptimizer.Windows` | 62.57% | 1309 / 2092 | 60.11% | 仅记录：纳入评估见 CI-06（当前低于 2026-11-07 记录值，待回升后再评估） |
-| App | `GameOptimizer.App` | 22.03% | 2040 / 9259 | 18.27% | 仅记录：XAML 生成代码与页面代码隐藏不在确定性覆盖内，先观察 |
+| App | `GameOptimizer.App` | 73.10% | 2641 / 3613 | 64.06% | **强制**（TEST-07 起）：分母已排除 obj/ 下的 XAML / WinRT 源生成器产物，手写 code-behind 保留在分母 |
 | Worker | `GameOptimizer.Worker` | 85.64% | 477 / 557 | 81.02% | **强制**：行与分支都只允许持平或上升（分支下限维持 2026-11-07 记录值，当前 80.95% 以分支容差通过） |
 
 > 上表数值是 `coverage-baseline.json` 的 ratchet 下限，不是最近一次实测值；最近实测值见下方收口记录与各轮任务档案。
@@ -146,7 +148,7 @@ Windows 行随 ERR-04 门禁刷新（2026-11-07：+5 例失败注入测试、移
 | GUI 快照库只复用既有恢复语义且两阶段确认（FEAT-12，2026-11-01） | 快照卡片收敛为 Core `StateSnapshotLibraryService`，只委托冻结的 `StateSnapshotService` 与文件库——**不调用 Worker 进程、不新增第三种恢复语义**（恢复仍只经 `StateSnapshotRestorer` 的既有四条写回路径）；界面恢复 / 删除都是两阶段：预览（`DryRun`）零写入，只有"确认恢复 / 确认删除"才写，切换快照或修改"包含外部写入"使待确认预览作废，外部 IFEO 值默认跳过，启动不自动恢复；文件库托管目录规则见数据专文。真实恢复序列与快照 ACL 继承待隔离 VM（开放风险条目 29），交互式完整路径待补（条目 43） | [FEAT-12 任务档案](development/review-tasks/2026-10-31/FEAT-12.md)、[AGENTS.md 约束 14](../AGENTS.md)、[数据与迁移 · 状态快照](data-and-migrations.md#全量状态快照feat-06--feat-12)、[开放风险登记表条目 29 / 43](development/open-risks.md) |
 | 隔离 VM 验收第二批（VM-02，2026-11-08） | 开发机替代一次性隔离 VM 复用 VM-01 先例（用户授权）：确定性门禁 + `GAMEOPTIMIZER_ITEST=1` 门控检查 + 4 个批次脚本 + 8 组定向取证，23 条 VM 触发开放风险闭环 3 / 部分取证 13 / 未覆盖 7（逐条注明原因登记），全部写入收尾还原 | [VM-02 任务档案](development/review-tasks/2026-11-07/VM-02.md)、[开放风险登记表](development/open-risks.md) |
 | 覆盖率门禁机控（TEST-05，2026-11-07） | 覆盖率采集与 ratchet 由 `scripts/coverage.ps1` / `.github/workflows/coverage.yml` 机控：四组确定性测试的 cobertura 分层并集，强制层 Core / Worker 行覆盖只允许持平或上升（容差 0.1 百分点只吸收抖动），机器判据 `coverage-baseline.json`；Windows / App 先记录不强治 | [TEST-05 任务档案](development/review-tasks/2026-11-07/TEST-05.md)、[覆盖率基线](#覆盖率基线) |
-| 覆盖率 ratchet 分支双口径（CI-06，2026-11-20） | ratchet 扩展为行 + 分支双口径：强制层 Core / Worker 行（容差 0.1）与分支（容差 0.25，按实测抖动定值——同一提交树 Core 分支 1741↔1744 / 0.14 百分点，竞态用例走向所致，行覆盖无此现象）都只允许持平或上升；基线经 `-UpdateBaseline` 显式重录（Core 两口径均升、Worker 行升 / 分支按边界维持原下限 81.02），注入演练取证行与分支各一次下探均变红（退出码 1、消息区分口径与容差）；Windows 纳入评估结论 = 暂不（当前行 62.57% / 分支 60.11% 已低于 2026-11-07 记录值，纳入需显式下调基线，与任务边界冲突，待回升再评估；分支抖动实测为零）；App 维持仅记录（XAML 生成代码分母问题不变） | [CI-06 任务档案](development/review-tasks/2026-11-20/CI-06.md)、[覆盖率基线](#覆盖率基线) |
+| 覆盖率 ratchet 分支双口径（CI-06，2026-11-20） | ratchet 扩展为行 + 分支双口径：强制层 Core / Worker 行（容差 0.1）与分支（容差 0.25，按实测抖动定值——同一提交树 Core 分支 1741↔1744 / 0.14 百分点，竞态用例走向所致，行覆盖无此现象）都只允许持平或上升；基线经 `-UpdateBaseline` 显式重录（Core 两口径均升、Worker 行升 / 分支按边界维持原下限 81.02），注入演练取证行与分支各一次下探均变红（退出码 1、消息区分口径与容差）；Windows 纳入评估结论 = 暂不（当前行 62.57% / 分支 60.11% 已低于 2026-11-07 记录值，纳入需显式下调基线，与任务边界冲突，待回升再评估；分支抖动实测为零）；App 维持仅记录（XAML 生成代码分母问题不变；TEST-07 起以排除生成代码的口径进入强制层） | [CI-06 任务档案](development/review-tasks/2026-11-20/CI-06.md)、[覆盖率基线](#覆盖率基线) |
 | CI 安全静态分析与依赖自动化（CI-03，2026-11-07） | 新增 CodeQL（csharp、手动构建模式，告警进 Security 标签页、不作 PR 门禁）与 Dependabot（nuget 周更 minor / patch 分组 + github-actions，只提 PR、版本变更仍显式评审）；既有 `build-release.yml` / `coverage.yml` 零修改 | [CI-03 任务档案](development/review-tasks/2026-11-07/CI-03.md) |
 | 宽异常捕获审计（ERR-04，2026-11-07） | 全库 153 处 `catch (Exception)` 逐处分类（A 124 / B 26 / C 3）："never throw" 是刻意设计、不是机械缺陷；每处新增 catch 必须留痕（结构化失败 / 警告 / 日志 / 计数 / 用户提示之一），静默仅限有注释且无正确性影响的降级；C 类 3 处修复（吞错使上游警告 catch 成死代码、猜测注册表 kind 落盘） | [ERR-04 任务档案](development/review-tasks/2026-11-07/ERR-04.md)、[AGENTS.md 现行工程红线](../AGENTS.md) |
 | UI 冒烟入 CI（UI-03，2026-11-08） | 交互式冒烟扩展只读对话框路径 / 深色主题 / 说明文本不裁切探测点，经独立 `ui-smoke.yml`（手动 + 每周定时、交互式 runner）运行、不混入确定性门禁；非 100% DPI 以 `--expect-dpi-percent` 守卫顺延（开放风险条目 8） | [UI-03 任务档案](development/review-tasks/2026-11-07/UI-03.md)、[测试与 VM 验收](testing-and-vm-acceptance.md) |

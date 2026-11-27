@@ -11,6 +11,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **App coverage joins the enforced ratchet and UI smoke gates releases
+  (engineering review TEST-07)**: measurement showed 67% of the App layer's
+  10989-line denominator was XAML / WinRT source-generator output (`obj/`,
+  0.13% covered) — the plan's 30% line target was mathematically unreachable
+  with it included (full coverage of all addressable code would reach 27.2%),
+  and the task boundary says not to chase generated-code coverage. The App
+  denominator therefore excludes `obj/` generator sources in
+  `scripts/coverage.ps1` (merge and per-suite table both filtered; hand-written
+  code-behind stays in), and App enters the enforced ratchet at **73.10% line
+  (2641/3613) / 64.06% branch (916/1430)** via an explicit `-UpdateBaseline`
+  rerun. The real command-matrix gaps were filled with 27 App.Tests cases
+  (`RepairPlanText` full category wording matrix — 22, About page presentation
+  facts and release-page guard — 3, Log page tail truncation and read-failure
+  folding — 2); genuinely untestable paths (browser/explorer launches, a
+  defensive catch unreachable through the public path) are recorded honestly
+  rather than force-covered. `build-release.yml` gains a `ui-smoke` job that
+  runs the interactive smoke only when the UI surface changed since the
+  previous release tag (same `scripts/ui-smoke.ps1` as the weekly/manual
+  workflow) and gates the build on it (failure blocks the release, a skip
+  passes); `docs/release-checklist.md` is established with the UI-smoke
+  conclusion item. This round's interactive smoke was not run (recorded).
+
 - **Doc gate validates scripts/ paths inside fenced code blocks (engineering
   review DOC-07)**: AGENTS.md's repository-layout scripts listing said
   `vm-acceptance`, which is actually a directory
