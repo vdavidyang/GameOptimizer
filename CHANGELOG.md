@@ -11,6 +11,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Automated guard for the frozen dependency direction (engineering review
+  MAINT-14)**: a new `tests/GameOptimizer.Architecture.Tests` suite (in the
+  solution, 9 cases) turns the one-way layering rule (AGENTS.md frozen
+  constraint 1) into a CI red light instead of a code-review convention.
+  IL-metadata assertions (NetArchTest.Rules, test-only dependency) verify
+  Core never touches Windows API types (`System.Management`, `Microsoft.Win32`,
+  WinUI / WindowsAppSDK / `Windows.*` projections), App ViewModels and page /
+  dialog code-behind never depend on `GameOptimizer.Windows`, Worker never
+  depends on App and Windows never depends on App / Worker; project-file
+  assertions parse the csproj reference lists so even an unused Windows API
+  package added to Core fails. Injection evidence recorded in the task
+  archive: adding `System.Management` + a type use to Core and a Windows
+  adapter reference to a ViewModel turned exactly the three corresponding
+  tests red (assembly IL, project file, ViewModels), reverting restored
+  green. No source-text scanning; the guard package never reaches the
+  product runtime; the suite is not a coverage ratchet layer (the product
+  assemblies' coverage stays measured by their own suites).
+
 - **Log-page level and keyword filtering (engineering review FEAT-26)**: the
   log page gains a minimum-level selector (all levels / [INFO] and above /
   [WARN] and above / [ERROR] and above), a case-insensitive whole-line
