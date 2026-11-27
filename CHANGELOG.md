@@ -11,6 +11,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Composition root split with container resolvability tests (engineering
+  review MAINT-15)**: the App's `BuildServices` was a single method with 77
+  `AddSingleton` registrations (the plan snapshot counted 83 by a wider
+  measure; both counts registered in the archive). The registration body now
+  lives in `Composition/AppComposition.cs` as five layer-scoped extension
+  methods (`AddWindows` for Core-interface adapters, `AddCore` for use cases
+  and machine-level data, `AddAppServices` for App-layer orchestration, plus
+  `AddViewModels` / `AddPages`) with every registration line and comment
+  carried over verbatim; `BuildServices` keeps only data-directory
+  provisioning (still ahead of the container), the split calls, the logger
+  factory and the startup log. A line-by-line diff of the extracted
+  registration sets (77 = 77) plus new container resolvability tests
+  (App.Tests, 4 cases: every non-XAML registration resolves to the same
+  singleton over a temp data directory with NullLogger, every page and the
+  main window asserted as registered descriptors — XAML types cannot be
+  constructed in a test host, every ViewModel truly resolves, key Core
+  interfaces resolve) lock the equivalence. The resolvability test caught a
+  real dropped registration during the split itself
+  (`IDiagnosticsService`), and removing a page registration turns the
+  descriptor test red. No `ValidateOnBuild` in the production startup;
+  resolution semantics unchanged.
+
 - **Nightly repetition gate for race-sensitive tests (engineering review
   TEST-06)**: all 35 `Thread.Sleep` call sites in the test projects are now
   classified in the task archive (3 in the deterministic suites are deliberate
