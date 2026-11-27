@@ -11,6 +11,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Read-only system health check on the Tools page (engineering review
+  FEAT-29)**: a new "系统体检" card probes, without touching anything, Game
+  Mode, Game Bar background recording, hardware-accelerated GPU scheduling,
+  virtualization-based security / memory integrity, pending-reboot markers,
+  Defender real-time protection and scan exclusions (counts only - no paths),
+  same-name power-plan conflicts and the hybrid topology. Each item renders as
+  state + one-sentence impact + a manual-adjustment pointer (plain text, no
+  auto-fix buttons - the whole surface is zero-write by contract, locked by
+  reflection tests on the probe interface and constructor). Facts live in the
+  Windows adapter (`WindowsSystemHealthProbe`, per-read failure folding, never
+  throws), classification lives in the Core use case
+  (`SystemHealthCheckService`, including the documented Windows-default
+  mapping for unset values, always marked as "default" in the detail; read
+  failures never become on/off). The same report feeds the diagnostics
+  report's [系统体检] section and the Worker `selfcheck` log (attention items
+  as Warning, the rest as Information). Verified by 42 new deterministic tests
+  across Core / Windows / App / Worker suites; real-machine registry-shape
+  verification is registered as open-risk entry 59 and the interactive UI smoke
+  was not run this round.
+
 - **Release integrity: SBOM, Authenticode signing access point and
   SECURITY.md (engineering review REL-03)**: `build-release.yml` now signs
   App, Worker, the INS-04 uninstall launcher and Setup.exe via the new

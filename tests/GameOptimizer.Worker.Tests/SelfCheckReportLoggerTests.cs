@@ -1,5 +1,6 @@
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Health;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
 using GameOptimizer.Worker.Tests.TestInfrastructure;
@@ -186,6 +187,80 @@ public sealed class SelfCheckReportLoggerTests
                 "selfcheck[退出还原订阅]：三要素缺失：filter=True，consumer=False，binding=False"),
             string.Join(" | ", logger.Entries));
         Assert.True(logger.Has(LogLevel.Information, "selfcheck[启动激活订阅]：未开启（三要素均不存在，属正常状态）"),
+            string.Join(" | ", logger.Entries));
+    }
+
+    // ---- FEAT-29：系统体检分节逐项留痕 ----
+
+    [Fact]
+    public void Log_SystemHealthItems_LevelsFollowAttention()
+    {
+        var logger = Log(FakeWorkerUseCases.HealthySelfCheck(systemHealth:
+            DiagnosticsSection<SystemHealthReport>.Ok(new SystemHealthReport(
+            [
+                new(SystemHealthCheckIds.GameMode, SystemHealthCheckState.Ok, "已显式启用"),
+                new(SystemHealthCheckIds.GameBarBackgroundRecording, SystemHealthCheckState.Attention, "已显式开启"),
+                new(SystemHealthCheckIds.HardwareAcceleratedGpuScheduling, SystemHealthCheckState.Unknown, "未显式设置"),
+            ]))));
+
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[系统体检]：游戏模式：正常：已显式启用"),
+            string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Warning, "selfcheck[系统体检]：Game Bar 后台录制：建议关注：已显式开启"),
+            string.Join(" | ", logger.Entries));
+        // "无法确认"不是问题：Information 留痕。
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[系统体检]：硬件加速 GPU 计划：无法确认：未显式设置"),
+            string.Join(" | ", logger.Entries));
+    }
+
+    /// <summary>FEAT-29：九项名称映射与四个状态档的全覆盖（含未知 ID 回退、无补充说明与"不支持"档）。</summary>
+    [Fact]
+    public void Log_SystemHealth_AllNamesAndStates_MapVerbatim()
+    {
+        var logger = Log(FakeWorkerUseCases.HealthySelfCheck(systemHealth:
+            DiagnosticsSection<SystemHealthReport>.Ok(new SystemHealthReport(
+            [
+                new(SystemHealthCheckIds.GameMode, SystemHealthCheckState.Ok, null),
+                new(SystemHealthCheckIds.GameBarBackgroundRecording, SystemHealthCheckState.Attention, "已关闭"),
+                new(SystemHealthCheckIds.HardwareAcceleratedGpuScheduling, SystemHealthCheckState.Unknown, "未设置"),
+                new(SystemHealthCheckIds.VirtualizationBasedSecurity, SystemHealthCheckState.NotSupported, null),
+                new(SystemHealthCheckIds.PendingReboot, SystemHealthCheckState.Attention, "标记存在"),
+                new(SystemHealthCheckIds.DefenderRealTimeProtection, SystemHealthCheckState.Ok, null),
+                new(SystemHealthCheckIds.DefenderExclusions, SystemHealthCheckState.Unknown, "拒绝访问"),
+                new(SystemHealthCheckIds.PowerPlanDuplicateNames, SystemHealthCheckState.Attention, "高性能"),
+                new(SystemHealthCheckIds.HybridTopology, SystemHealthCheckState.Ok, null),
+                new("unknown-id", SystemHealthCheckState.Unknown, null),
+            ]))));
+
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[系统体检]：游戏模式：正常"),
+            string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Warning, "selfcheck[系统体检]：Game Bar 后台录制：建议关注：已关闭"),
+            string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[系统体检]：硬件加速 GPU 计划：无法确认：未设置"),
+            string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[系统体检]：虚拟化安全 / 内存完整性：不支持"),
+            string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Warning, "selfcheck[系统体检]：待重启的更新：建议关注：标记存在"),
+            string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[系统体检]：Defender 实时防护：正常"),
+            string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[系统体检]：Defender 扫描排除项：无法确认：拒绝访问"),
+            string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Warning, "selfcheck[系统体检]：同名电源方案：建议关注：高性能"),
+            string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[系统体检]：处理器拓扑：正常"),
+            string.Join(" | ", logger.Entries));
+        // 未知 ID 原样回退为名称（新增检查项未同步呈现映射时不吞 ID）。
+        Assert.True(logger.Has(LogLevel.Information, "selfcheck[系统体检]：unknown-id：无法确认"),
+            string.Join(" | ", logger.Entries));
+    }
+
+    [Fact]
+    public void Log_SystemHealthSectionFailure_IsError()
+    {
+        var logger = Log(FakeWorkerUseCases.HealthySelfCheck(systemHealth:
+            DiagnosticsSection<SystemHealthReport>.Fail("注入的体检查询失败")));
+
+        Assert.True(logger.Has(LogLevel.Error, "selfcheck[系统体检]：查询失败：注入的体检查询失败"),
             string.Join(" | ", logger.Entries));
     }
 }

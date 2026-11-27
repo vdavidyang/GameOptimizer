@@ -1,5 +1,6 @@
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Health;
 using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
@@ -444,7 +445,14 @@ public sealed class DiagnosticsServiceTests
             settingsStore ?? new FakeSettingsStore(),
             new TestLocations(),
             aclInspector ?? new FakeAclInspector(),
+            // FEAT-29：系统体检分节的替身（默认"未设置"事实；体检矩阵由 SystemHealthCheckServiceTests 专测）。
+            new SystemHealthCheckService(new FakeSystemHealthProbe()),
             new WorkerInstallation(workerPath ?? Path.Combine(TempRoot, "Worker", "GameOptimizer.Worker.exe")));
+
+    private sealed class FakeSystemHealthProbe : ISystemHealthProbe
+    {
+        public SystemHealthProbeFacts ReadFacts() => new();
+    }
 
     private sealed class FakeWmiInspector : IWmiSubscriptionInspector
     {

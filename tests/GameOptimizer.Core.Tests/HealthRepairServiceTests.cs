@@ -1,5 +1,6 @@
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Health;
 using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Repair;
@@ -653,6 +654,8 @@ public sealed class HealthRepairServiceTests
             DataDirectoryAcl = dataDirectoryAcl ?? ReportParts.HardenedAcl(),
             Settings = DiagnosticsSection<SettingsDiagnostics>.Ok(new SettingsDiagnostics(
                 SettingsSource.File, null, [], Config.Games.Count, Config.AntiCheat.Count)),
+            // FEAT-29：健康修复计划不消费体检分节，给空报告即可（修复项矩阵不依赖它）。
+            SystemHealth = DiagnosticsSection<SystemHealthReport>.Ok(new SystemHealthReport([])),
         };
     }
 

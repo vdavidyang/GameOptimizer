@@ -76,7 +76,7 @@ public sealed class ToolsViewModelHealthRepairTests
         };
         var vm = new ToolsViewModel(
             harness.CrossCleaner, diagnostics, harness.ReportExport, harness.HealthRepair,
-            harness.SnapshotLibrary, harness.Tracker,
+            harness.SystemHealth, harness.SnapshotLibrary, harness.Locations, harness.Tracker,
             NullLogger<ToolsViewModel>.Instance);
 
         await vm.DiagnoseAndPlanCommand.ExecuteAsync(null);
@@ -178,7 +178,7 @@ public sealed class ToolsViewModelHealthRepairTests
         var diagnostics = new FakeDiagnosticsService { Result = DiagnosticsReportFixtures.HealthyReport() };
         var vm = new ToolsViewModel(
             harness.CrossCleaner, diagnostics, harness.ReportExport, harness.HealthRepair,
-            harness.SnapshotLibrary, harness.Tracker,
+            harness.SystemHealth, harness.SnapshotLibrary, harness.Locations, harness.Tracker,
             NullLogger<ToolsViewModel>.Instance);
 
         await vm.DiagnoseAndPlanCommand.ExecuteAsync(null);

@@ -284,7 +284,7 @@ public sealed class ToolsViewModelTests : IDisposable
         var diagnostics = new FakeDiagnosticsService { Result = DiagnosticsReportFixtures.HealthyReport() };
         var vm = new ToolsViewModel(
             harness.CrossCleaner, diagnostics, harness.ReportExport, harness.HealthRepair,
-            harness.SnapshotLibrary, harness.Tracker,
+            harness.SystemHealth, harness.SnapshotLibrary, harness.Locations, harness.Tracker,
             NullLogger<ToolsViewModel>.Instance);
 
         await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
@@ -313,7 +313,7 @@ public sealed class ToolsViewModelTests : IDisposable
         var diagnostics = new FakeDiagnosticsService { Result = DiagnosticsReportFixtures.HealthyReport() };
         var vm = new ToolsViewModel(
             harness.CrossCleaner, diagnostics, harness.ReportExport, harness.HealthRepair,
-            harness.SnapshotLibrary, harness.Tracker,
+            harness.SystemHealth, harness.SnapshotLibrary, harness.Locations, harness.Tracker,
             NullLogger<ToolsViewModel>.Instance);
         await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
         Assert.False(vm.MaskSensitiveInfo); // 页面当前为未脱敏渲染。
@@ -335,7 +335,7 @@ public sealed class ToolsViewModelTests : IDisposable
         var diagnostics = new FakeDiagnosticsService { Result = DiagnosticsReportFixtures.HealthyReport() };
         var vm = new ToolsViewModel(
             harness.CrossCleaner, diagnostics, harness.ReportExport, harness.HealthRepair,
-            harness.SnapshotLibrary, harness.Tracker,
+            harness.SystemHealth, harness.SnapshotLibrary, harness.Locations, harness.Tracker,
             NullLogger<ToolsViewModel>.Instance);
         await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
 
@@ -407,7 +407,9 @@ public sealed class ToolsViewModelTests : IDisposable
             new ThrowingDiagnosticsService(),
             harness.ReportExport,
             harness.HealthRepair,
+            harness.SystemHealth,
             harness.SnapshotLibrary,
+            harness.Locations,
             harness.Tracker,
             NullLogger<ToolsViewModel>.Instance);
 

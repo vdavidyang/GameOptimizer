@@ -1,11 +1,13 @@
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Health;
 using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
+using GameOptimizer.Windows.Health;
 using GameOptimizer.Windows.IO;
 using GameOptimizer.Windows.SystemInterop;
 
@@ -92,6 +94,8 @@ internal sealed class WorkerUseCases : IWorkerUseCases
             new JsonGameSettingsStore(_locations.GamesJsonPath),
             _locations,
             new DataDirectoryAclInspector(),
+            // FEAT-29：selfcheck 与 App 共用同一只读体检用例（拓扑探针复用同一次注入的实例）。
+            new SystemHealthCheckService(new WindowsSystemHealthProbe(_hardware ?? new WindowsSystemHardwareInspector())),
             new WorkerInstallation(WorkerPath ?? string.Empty)).GetReport();
 
     public StateSnapshotExportResult ExportState(string? path) =>

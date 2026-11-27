@@ -47,7 +47,7 @@ public sealed class ToolsViewModelExportTests : IDisposable
         var diagnostics = new FakeDiagnosticsService { Result = DiagnosticsReportFixtures.HealthyReport() };
         var vm = new ToolsViewModel(
             harness.CrossCleaner, diagnostics, harness.ReportExport, harness.HealthRepair,
-            harness.SnapshotLibrary, harness.Tracker,
+            harness.SystemHealth, harness.SnapshotLibrary, harness.Locations, harness.Tracker,
             NullLogger<ToolsViewModel>.Instance);
         await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
         vm.MaskSensitiveInfo = true;

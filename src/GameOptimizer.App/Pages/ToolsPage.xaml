@@ -6,7 +6,7 @@
     xmlns:vm="using:GameOptimizer.App.ViewModels">
 
     <!-- 其他工具页（P5）：Cross 清理 + 一键自检诊断报告（FEAT-04）+ 健康中心一键修复（FEAT-05）
-         + 状态快照与回滚（FEAT-12）。
+         + 状态快照与回滚（FEAT-12）+ 只读系统体检（FEAT-29）。
          Cross 清理是两阶段的（CROSS-01）：先预览目标 / 条目数 / 大小（零删除），确认后才删除；
          占用阻断时经用户明确确认才忽略重试。诊断报告全程只读，不改系统状态，
          报告文本可选中复制（"复制报告"进剪贴板）；FEAT-17 另可保存为 UTF-8 无 BOM 文本文件
@@ -15,6 +15,7 @@
          脱敏开关隐藏用户名与路径且只重画不重读。
          健康中心（FEAT-05）闭环：诊断 → 修复计划 → 逐项勾选确认 → 执行 → 自动复检；
          修复项默认全部未勾选（不自动修复），每项展示问题 / 将执行 / 影响 / 回滚。
+         系统体检（FEAT-29）零写入：只呈现状态 + 一句话影响 + 手动调整入口，没有修复按钮。
          快照区块（FEAT-12）同样是两阶段的：预览恢复只产出逐项计划（dry-run 零写入），确认后才执行，
          删除也需二次确认；恢复只经既有收敛路径，外部写入的 IFEO 值默认跳过。
          UI-01 布局规则：手动路径输入占满星号列随窗口伸缩（无固定最小宽度），提示文本 Auto；
@@ -91,6 +92,32 @@
                              Visibility="{x:Bind ToVisibility(ViewModel.HasReport), Mode=OneWay}"
                              AutomationProperties.AutomationId="ToolsReportBox"
                              AutomationProperties.Name="自检诊断报告" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="系统体检" Style="{StaticResource AppCardTitleStyle}"
+                               AutomationProperties.AutomationId="ToolsHealthCheckCardTitle" />
+                    <TextBlock Text="只读检查游戏模式、后台录制、GPU 计划、内存完整性、待重启更新、Defender 状态、电源方案冲突与处理器拓扑；只呈现状态、影响与手动调整入口，不修改任何系统设置。"
+                               Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Command="{x:Bind ViewModel.RunHealthCheckCommand}" Content="开始体检"
+                                Style="{ThemeResource AccentButtonStyle}"
+                                AutomationProperties.AutomationId="ToolsHealthCheckButton"
+                                AutomationProperties.Name="开始只读系统体检" />
+                    </StackPanel>
+                    <ItemsControl ItemsSource="{x:Bind ViewModel.HealthLines, Mode=OneWay}"
+                                  Visibility="{x:Bind ToVisibility(ViewModel.HasHealthReport), Mode=OneWay}"
+                                  AutomationProperties.AutomationId="ToolsHealthCheckLines"
+                                  AutomationProperties.Name="系统体检结果">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <TextBlock Text="{x:Bind}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                           LineHeight="22" Margin="0,2" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </StackPanel>
             </Border>
 

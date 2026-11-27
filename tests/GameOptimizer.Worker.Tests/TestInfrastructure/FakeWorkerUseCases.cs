@@ -1,5 +1,6 @@
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Health;
 using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
@@ -68,7 +69,8 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
         DiagnosticsSection<IReadOnlyList<string>>? ifeoBackups = null,
         DiagnosticsSection<IfeoOwnershipDiagnostics>? ifeoOwnership = null,
         DataDirectoryAclStatus? acl = null,
-        DiagnosticsSection<SettingsDiagnostics>? settings = null) => new()
+        DiagnosticsSection<SettingsDiagnostics>? settings = null,
+        DiagnosticsSection<SystemHealthReport>? systemHealth = null) => new()
     {
         Version = "1.0.0",
         GeneratedAt = DateTimeOffset.Now,
@@ -133,6 +135,8 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
         },
         Settings = settings ?? DiagnosticsSection<SettingsDiagnostics>.Ok(
             new SettingsDiagnostics(SettingsSource.File, null, [], 1, 1)),
+        // FEAT-29：selfcheck 日志矩阵不消费体检分节，默认给空报告（专用用例注入逐项结论）。
+        SystemHealth = systemHealth ?? DiagnosticsSection<SystemHealthReport>.Ok(new SystemHealthReport([])),
     };
 
     public static RuntimeOptimizationResult OptimizationCompleted(params ProcessOptimizationResult[] items) =>
