@@ -4,6 +4,8 @@ using System.Text.Json;
 
 namespace GameOptimizer.UiSmoke;
 
+// TEST-06 分类说明：本文件的 6 处 Thread.Sleep 同为交互自动化驱动器的节奏控制（进程启动、
+// 首帧出现与收尾间隔），性质与 SmokeRunner.cs 头注一致——判定不落在 sleep 上，保留见档案。
 internal static class Program
 {
     [STAThread]

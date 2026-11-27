@@ -1,0 +1,71 @@
+name: Concurrency repetition
+
+# TEST-06：竞争 / 时序敏感用例的夜间重复门。带 `Trait("Category", "Concurrency")` 标记的用例
+# （Core 9 例：配置写锁释放竞争、替换重试窗口竞争、事件日志双写者竞争、跨进程日志轮转三进程竞争；
+# App 1 例：CI-06 / dev-spec 登记过的启动更新检查偶发抖动）在本工作流重复 20 次——
+# 偶发的竞争抖动在这里暴露并上传 trx 取证，而不是靠放宽断言或加固定 sleep 修平。
+# 本工作流不属于提交 / 发布门禁（quality.yml / build-release.yml / coverage.yml 互不改动）；
+# Windows / Worker / Architecture 三套件没有 Concurrency 标记用例（确定性互斥量与原语测试
+# 每例独立命名，不构成竞争），不参与本循环。
+on:
+  schedule:
+    - cron: "30 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repeat-concurrency:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: 安装 .NET SDK（global.json 固定版本）
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: 缓存 NuGet 包（~/.nuget/packages）
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', 'Directory.Packages.props') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      # 20 次迭代共享一次构建（--no-build）；每次迭代把 trx 落到独立目录，失败上传取证。
+      - name: 构建（Release）
+        shell: pwsh
+        run: |
+          dotnet build GameOptimizer.slnx -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: 竞争用例重复 20 次（Core + App）
+        shell: pwsh
+        run: |
+          $failed = @()
+          New-Item -ItemType Directory -Force -Path artifacts/concurrency | Out-Null
+          foreach ($i in 1..20) {
+            Write-Host "==> Iteration $i / 20"
+            foreach ($project in @('tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj', 'tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj')) {
+              $name = [IO.Path]::GetFileNameWithoutExtension($project)
+              $trx = "artifacts/concurrency/$name-it$i.trx"
+              dotnet test $project -c Release --no-build --nologo --filter "Category=Concurrency" --logger "trx;LogFileName=$name-it$i.trx" --results-directory artifacts/concurrency
+              if ($LASTEXITCODE -ne 0) { $failed += "$name#$i" }
+            }
+          }
+          if ($failed.Count -gt 0) {
+            Write-Host "::error::Concurrency repetition failures: $($failed -join ', ')"
+            exit 1
+          }
+
+      - name: 上传失败迭代的 trx 取证
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: concurrency-failure-trx
+          path: artifacts/concurrency/*.trx
+          if-no-files-found: ignore

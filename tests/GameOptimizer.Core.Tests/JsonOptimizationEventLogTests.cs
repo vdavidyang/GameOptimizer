@@ -229,6 +229,7 @@ public sealed class JsonOptimizationEventLogTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Concurrency")]
     public async Task Append_WaitsForACompetingWriterThatFinishesInTime()
     {
         var log = new JsonOptimizationEventLog(_filePath, appendAttempts: 100, appendRetryDelay: TimeSpan.FromMilliseconds(20));
@@ -248,6 +249,7 @@ public sealed class JsonOptimizationEventLogTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Concurrency")]
     public async Task Append_TwoInstancesConcurrently_KeepsEveryLineIntact()
     {
         // 两条回调命令可能同时触发（两个 Worker 进程各持一个实例）：既不能丢事件，也不能写出半行。

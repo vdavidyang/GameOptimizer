@@ -385,6 +385,7 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
 
     /// <summary>另一个写者持有配置写入锁时，等待有上限：超时即明确失败且不写盘。</summary>
     [Fact]
+    [Trait("Category", "Concurrency")]
     public void Save_WriteLockHeld_FailsAfterTheBoundedWait()
     {
         var store = new JsonGameSettingsStore(
@@ -404,6 +405,7 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
 
     /// <summary>写锁在等待窗口内释放：本次写入继续进行并成功（与读取重试同一取向，不把瞬时占用降级成失败）。</summary>
     [Fact]
+    [Trait("Category", "Concurrency")]
     public void Save_WriteLockReleasedWithinTheWaitWindow_Recovers()
     {
         // REL-02 远端 runner 取证：并行套件占满线程池时 Task.Delay 续体会饿过等待窗口
@@ -414,7 +416,8 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
         var lockHandle = new FileStream(_filePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var releaser = new Thread(() =>
         {
-            Thread.Sleep(30);
+            Thread.Sleep(30); // TEST-06：模拟外部阻塞（锁被别的进程持有一小段），不是等待结果——
+                              // 结果由写锁等待窗口与释放的实际时序自然决定。
             lockHandle.Dispose();
         })
         {
@@ -758,6 +761,7 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
     /// <summary>瞬时占用（扫描窗口）在重试内结束后必须恢复为正常读取，而不是降级成"不可用"。
     /// 重试间隔取宽余量（500 ms ≫ 20 ms 释放延迟）：全量套件并行负载下计时线程可能被饿，窄窗口会偶发误报。</summary>
     [Fact]
+    [Trait("Category", "Concurrency")]
     public async Task Load_TransientLockReleasedWithinRetryWindow_Recovers()
     {
         File.WriteAllText(_filePath, """
@@ -768,7 +772,8 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
         var lockHandle = new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.None);
         var releaser = new Thread(() =>
         {
-            Thread.Sleep(20);
+            Thread.Sleep(20); // TEST-06：模拟外部阻塞（读占用短占后释放），不是等待结果——
+                              // 结果由读取重试窗口与释放的实际时序自然决定。
             lockHandle.Dispose();
         })
         {

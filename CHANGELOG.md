@@ -11,6 +11,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Nightly repetition gate for race-sensitive tests (engineering review
+  TEST-06)**: all 35 `Thread.Sleep` call sites in the test projects are now
+  classified in the task archive (3 in the deterministic suites are deliberate
+  simulated-external-blocking fixtures from the earlier flakiness fixes and
+  now say so in their comments; 32 in the interactive UI-smoke driver are
+  automation pacing with a file-header rationale and stay untouched; the 5
+  production sites are the bounded-retry windows themselves and are out of
+  scope). The 10 genuinely race-sensitive cases — config-write-lock release
+  races, replace-retry window races, event-log concurrent appenders, the
+  three-process rotation race and the once-flaky startup update-check
+  preference test — now carry `Trait("Category", "Concurrency")`, and a new
+  `concurrency-repeat.yml` workflow (nightly + manual, not part of the
+  commit / release gates) repeats them 20× on a windows runner with trx
+  upload on failure. Local evidence: the filtered set (Core 9 / App 1) ran
+  20/20 green. `TimeProvider` was evaluated and deliberately not introduced:
+  rotation is byte-based, snapshot retention is count-based, the update-check
+  cache is per-process — no test seam currently waits on wall-clock
+  semantics.
+
 - **Automated guard for the frozen dependency direction (engineering review
   MAINT-14)**: a new `tests/GameOptimizer.Architecture.Tests` suite (in the
   solution, 9 cases) turns the one-way layering rule (AGENTS.md frozen
