@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using GameOptimizer.App.ViewModels;
 using GameOptimizer.App.Tests.TestInfrastructure;
 using GameOptimizer.Core.Events;
@@ -57,7 +58,7 @@ public sealed class EventsViewModelTests
             card.Items);
         Assert.Equal($"{Local(Base)} ~ {LocalClock(Base.AddSeconds(40))}", card.TimeRange);
         // FEAT-28：多事件会话的摘要行带覆盖时长（40 秒窗口 → 不足 1 分钟）。
-        Assert.Equal("反作弊 · SGuard · 英雄联盟 · 事件 3 条 · 成功 1 · 跳过 1 · 失败 1 · 覆盖不足 1 分钟", card.Summary);
+        Assert.Equal("反作弊 · SGuard · 英雄联盟 · 事件 3 条 · 成功 1 · 跳过 1 · 失败 1 · 涉及进程 2 · 覆盖不足 1 分钟", card.Summary);
         Assert.False(vm.IsBusy);
         Assert.False(harness.Tracker.IsBusy);
     }
@@ -104,7 +105,7 @@ public sealed class EventsViewModelTests
         var launch = vm.Sessions[1];
         Assert.Equal($"{Local(Base)} ~ {LocalClock(Base.AddSeconds(10))}", launch.TimeRange);
         // FEAT-28：10 秒窗口 → 覆盖不足 1 分钟。
-        Assert.Equal("游戏一 · SGuard · 事件 2 条 · 成功 2 · 覆盖不足 1 分钟", launch.Summary);
+        Assert.Equal("游戏一 · SGuard · 事件 2 条 · 成功 2 · 涉及进程 2 · 覆盖不足 1 分钟", launch.Summary);
         Assert.Equal(["SGuard", "游戏一"], launch.Items.Select(e => e.Target));
     }
 
@@ -192,7 +193,7 @@ public sealed class EventsViewModelTests
             [Local(Base.AddSeconds(20)), Local(Base.AddSeconds(10)), Local(Base)],
             card.Items.Select(e => e.Time));
         Assert.Equal(["游戏一", "SGuard", "游戏一"], card.Items.Select(e => e.Target));
-        Assert.Equal("游戏一 · SGuard · 事件 3 条 · 成功 3 · 覆盖不足 1 分钟", card.Summary);
+        Assert.Equal("游戏一 · SGuard · 事件 3 条 · 成功 3 · 涉及进程 3 · 覆盖不足 1 分钟", card.Summary);
     }
 
     [Fact]
@@ -396,7 +397,7 @@ public sealed class EventsViewModelTests
         Assert.Equal("近 30 天：事件 5 · 成功 3 · 跳过 1 · 失败 1（游戏退出还原 1（成功 1） · 反作弊优化 3（成功 2 · 失败 1） · 游戏相关性 1（跳过 1））", vm.StatsLines[1]);
         // 最近一次会话是近 7 天的四条（20 天前那条是更早的独立会话）；只有计数，不列目标。
         // FEAT-28：统计卡的最近会话行同样带覆盖时长（30 秒窗口 → 不足 1 分钟）。
-        Assert.Matches("^最近一次会话：.+ · 事件 4 条 · 成功 2 · 跳过 1 · 失败 1 · 覆盖不足 1 分钟$", vm.StatsLines[2]);
+        Assert.Matches("^最近一次会话：.+ · 事件 4 条 · 成功 2 · 跳过 1 · 失败 1（进程枚举失败 1） · 覆盖不足 1 分钟$", vm.StatsLines[2]);
         Assert.Contains("统计口径：基于最近 5 条事件（读取上限 200 条）", vm.StatsLines[3]);
         // 隐私口径：统计卡不含 PID 与目标名明细（保留在会话卡片层）。
         Assert.DoesNotContain(vm.StatsLines, line => line.Contains("4242") || line.Contains("SGuard") || line.Contains("英雄联盟"));
@@ -558,5 +559,154 @@ public sealed class EventsViewModelTests
 
         Assert.Equal(0, harness.EventNotificationPreferences.SaveCalls);
         Assert.Equal(0, harness.EventNotificationWatcher.StartCalls);
+    }
+
+    // —— 会话报告导出（FEAT-30）：内容与页面所见同源同折算，写入真实临时文件后按内容断言 ——
+
+    /// <summary>两条事件一个会话（不同目标 / 不同进程 / 一个枚举失败），覆盖摘要与逐条行的导出内容。</summary>
+    private static FakeOptimizationEventLog ExportFixture()
+    {
+        var events = new FakeOptimizationEventLog();
+        events.Events.AddRange([
+            Entry("optimize-game-affinity", "游戏一", 100, OperationStatus.Succeeded, offsetSeconds: 0),
+            Entry("optimize-anticheat", "SGuard", 200, OperationStatus.EnumerationFailed, offsetSeconds: 10),
+        ]);
+        return events;
+    }
+
+    [Fact]
+    public async Task SaveSessionReport_Markdown_WritesHeaderSessionsAndRows()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateEventsViewModel(ExportFixture(), new FakeGameDataLocations());
+        await vm.RefreshCommand.ExecuteAsync(null);
+        var target = Path.Combine(Path.GetTempPath(), $"GameOptimizer.Feat30.{Guid.NewGuid():N}", "report.md");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+
+        var error = await vm.SaveSessionReportAsync(target, asMarkdown: true);
+
+        Assert.Null(error);
+        var text = File.ReadAllText(target);
+        Assert.StartsWith("# 游戏优化会话报告", text);
+        Assert.Contains("记录来源：记录文件：", text);
+        Assert.Contains("汇总：1 个会话 · 事件 2 条 · 成功 1 · 失败 1（进程枚举失败 1）", text);
+        Assert.Contains("会话归组口径：约 2 分钟空闲窗口，规则 v1", text);
+        Assert.Contains("## 会话 1 · ", text);
+        // 摘要行与页面卡片同源（同一 DescribeSummary 折算）。
+        Assert.Contains("摘要：游戏一 · SGuard · 事件 2 条 · 成功 1 · 失败 1（进程枚举失败 1） · 涉及进程 2", text);
+        Assert.Contains("| 2026-10-08", text);
+        Assert.Contains("| 游戏相关性 | 游戏一 | 100 | 已应用 |", text);
+        Assert.Contains("| 反作弊优化 | SGuard | 200 | 进程枚举失败 |", text);
+        Assert.False(vm.IsBusy);
+        Assert.Contains(target, vm.LastMessage);
+    }
+
+    [Fact]
+    public async Task SaveSessionReport_Csv_EscapesSpecialCharactersAndCarriesSessionColumns()
+    {
+        var harness = new AppTestHarness();
+        var events = new FakeOptimizationEventLog();
+        events.Events.AddRange([
+            Entry("optimize-game-affinity", "目标,带逗号", 100, OperationStatus.Succeeded, offsetSeconds: 0),
+            Entry("optimize-anticheat", "引号\"目标", 200, OperationStatus.Succeeded, offsetSeconds: 10),
+        ]);
+        var vm = harness.CreateEventsViewModel(events, new FakeGameDataLocations());
+        await vm.RefreshCommand.ExecuteAsync(null);
+        var target = Path.Combine(Path.GetTempPath(), $"GameOptimizer.Feat30.{Guid.NewGuid():N}", "report.csv");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+
+        var error = await vm.SaveSessionReportAsync(target, asMarkdown: false);
+
+        Assert.Null(error);
+        var bytes = File.ReadAllBytes(target);
+        // CSV 的编码契约：带 BOM（表格软件双击打开不乱码）。
+        Assert.True(bytes.AsSpan(0, 3).SequenceEqual(new byte[] { 0xEF, 0xBB, 0xBF }));
+        var text = new UTF8Encoding(false).GetString(bytes[3..]);
+        Assert.StartsWith("会话,会话起止,时间,操作,目标,PID,结局", text);
+        // 含逗号 / 引号的字段按 RFC 4180 加引号、内部引号翻倍。
+        Assert.Contains("\"目标,带逗号\"", text);
+        Assert.Contains("\"引号\"\"目标\"", text);
+        Assert.Contains(",已应用", text);
+    }
+
+    [Fact]
+    public async Task SaveSessionReport_FollowsTheMaskToggleForPids()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateEventsViewModel(ExportFixture(), new FakeGameDataLocations());
+        await vm.RefreshCommand.ExecuteAsync(null);
+        var masked = Path.Combine(Path.GetTempPath(), $"GameOptimizer.Feat30.{Guid.NewGuid():N}", "masked.md");
+        Directory.CreateDirectory(Path.GetDirectoryName(masked)!);
+
+        vm.MaskSensitiveInfo = true;
+        await vm.SaveSessionReportAsync(masked, asMarkdown: true);
+
+        var text = File.ReadAllText(masked);
+        Assert.DoesNotContain("100", text.Split('|').First(line => line.Contains("游戏相关性")));
+        Assert.Contains("| 已隐藏 |", text);
+    }
+
+    [Fact]
+    public async Task SaveSessionReport_WithNoEvents_WritesNothingAndReportsHonestMessage()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateEventsViewModel(new FakeOptimizationEventLog(), new FakeGameDataLocations());
+        var directory = Path.Combine(Path.GetTempPath(), $"GameOptimizer.Feat30.{Guid.NewGuid():N}");
+
+        var error = await vm.SaveSessionReportAsync(Path.Combine(directory, "report.md"), asMarkdown: true);
+
+        Assert.Equal("无事件", error);
+        Assert.Equal("尚无事件记录，未导出", vm.LastMessage);
+        Assert.False(Directory.Exists(directory));
+    }
+
+    [Fact]
+    public async Task SaveSessionReport_WithoutPickedPath_WritesNothing()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateEventsViewModel(ExportFixture(), new FakeGameDataLocations());
+
+        var error = await vm.SaveSessionReportAsync(null, asMarkdown: true);
+
+        Assert.Equal("取消", error);
+        Assert.Equal("未选择保存位置，未写入任何文件", vm.LastMessage);
+    }
+
+    [Fact]
+    public async Task SaveSessionReport_WriteFailure_ReportsHonestMessageAndKeepsPageUsable()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateEventsViewModel(ExportFixture(), new FakeGameDataLocations());
+        await vm.RefreshCommand.ExecuteAsync(null);
+        // 目标目录不存在：临时文件创建阶段立即失败（原子写入单元），异常折算为页面提示。
+        var target = Path.Combine(Path.GetTempPath(), $"GameOptimizer.Feat30.missing.{Guid.NewGuid():N}", "report.md");
+
+        var error = await vm.SaveSessionReportAsync(target, asMarkdown: true);
+
+        Assert.NotNull(error);
+        Assert.StartsWith("导出会话报告失败：", vm.LastMessage);
+        Assert.False(vm.IsBusy);
+        Assert.False(File.Exists(target));
+    }
+
+    [Fact]
+    public async Task SaveSessionReport_WhileBusy_IsRejectedByTheSharedGate()
+    {
+        var harness = new AppTestHarness();
+        var events = ExportFixture();
+        events.ReadGate = new ManualResetEventSlim(false);
+        var vm = harness.CreateEventsViewModel(events, new FakeGameDataLocations());
+
+        var running = vm.RefreshCommand.ExecuteAsync(null);
+        await TestWait.UntilAsync(() => vm.IsBusy, "读取进入忙碌");
+
+        var exportError = await vm.SaveSessionReportAsync(
+            Path.Combine(Path.GetTempPath(), $"GameOptimizer.Feat30.{Guid.NewGuid():N}", "report.md"), asMarkdown: true);
+
+        Assert.Equal(ExclusiveOperationRunner.BusyRejectionMessage, exportError);
+
+        events.ReadGate.Set();
+        await running;
+        Assert.False(vm.IsBusy);
     }
 }

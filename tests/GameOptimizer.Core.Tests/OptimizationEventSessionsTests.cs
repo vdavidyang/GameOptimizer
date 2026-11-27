@@ -149,6 +149,109 @@ public sealed class OptimizationEventSessionsTests
         Assert.Equal(TimeSpan.FromSeconds(10), sessions[1].CoverageDuration);
     }
 
+    // —— 会话摘要（FEAT-30）：结构化字段的只读聚合 ——
+
+    [Fact]
+    public void Summarize_SingleEvent_CountsOneTargetAndOneProcess()
+    {
+        var session = Assert.Single(OptimizationEventSessions.Group([
+            new OptimizationEvent(Base, "optimize-game-affinity", "游戏一", 100, OperationStatus.Succeeded),
+        ]));
+
+        var summary = OptimizationEventSessions.Summarize(session);
+
+        Assert.Equal(new OptimizationEventSessionSummary(
+            Events: 1, Succeeded: 1, Skipped: 0, Failed: 0,
+            EnumerationFailed: 0, Targets: 1, CallbackWideEvents: 0, Processes: 1), summary);
+    }
+
+    [Fact]
+    public void Summarize_MultipleEvents_CountsDistinctPidsOnceEach()
+    {
+        // 同一进程（PID 100）的两次回调只计一个进程；第二个进程（PID 200）另计。
+        var session = Assert.Single(OptimizationEventSessions.Group([
+            new OptimizationEvent(Base, "optimize-game-affinity", "游戏一", 100, OperationStatus.Succeeded),
+            new OptimizationEvent(Base.AddSeconds(10), "optimize-anticheat", "SGuard", 100, OperationStatus.Succeeded),
+            new OptimizationEvent(Base.AddSeconds(20), "optimize-game-affinity", "游戏一", 200, OperationStatus.Succeeded),
+        ]));
+
+        var summary = OptimizationEventSessions.Summarize(session);
+
+        Assert.Equal(3, summary.Events);
+        Assert.Equal(2, summary.Targets);
+        Assert.Equal(2, summary.Processes);
+    }
+
+    [Fact]
+    public void Summarize_CallbackWideRows_AreSeparateFromTargetsAndProcesses()
+    {
+        // 回调整体行（目标为空）不计入目标数；未定位到进程的 PID 0 不计入进程数。
+        var session = Assert.Single(OptimizationEventSessions.Group([
+            new OptimizationEvent(Base, "restore-power-plan", string.Empty, 0, OperationStatus.Succeeded),
+        ]));
+
+        var summary = OptimizationEventSessions.Summarize(session);
+
+        Assert.Equal(0, summary.Targets);
+        Assert.Equal(0, summary.Processes);
+        Assert.Equal(1, summary.CallbackWideEvents);
+        Assert.Equal(1, summary.Events);
+    }
+
+    [Fact]
+    public void Summarize_EnumerationFailed_CountsIntoFailedAndAsItsOwnReason()
+    {
+        // ERR-02 口径：枚举失败计入失败，同时作为"原因分布"里唯一可聚合的原因位单列。
+        var session = Assert.Single(OptimizationEventSessions.Group([
+            new OptimizationEvent(Base, "optimize-anticheat", "SGuard", 0, OperationStatus.EnumerationFailed),
+            new OptimizationEvent(Base.AddSeconds(5), "optimize-game-affinity", "游戏一", 1, OperationStatus.Failed),
+            new OptimizationEvent(Base.AddSeconds(10), "optimize-game-affinity", "游戏一", 1, OperationStatus.Skipped),
+        ]));
+
+        var summary = OptimizationEventSessions.Summarize(session);
+
+        Assert.Equal(2, summary.Failed);
+        Assert.Equal(1, summary.EnumerationFailed);
+        Assert.Equal(1, summary.Skipped);
+    }
+
+    [Fact]
+    public void Summarize_ShuffledInput_AgreesWithChronologicalInput()
+    {
+        // 时钟回拨（写入顺序与时刻交错）：聚合只看字段、不看顺序 —— 与排序后输入同一结论。
+        var shuffled = new[]
+        {
+            new OptimizationEvent(Base.AddSeconds(20), "optimize-game-affinity", "游戏一", 3, OperationStatus.Succeeded),
+            new OptimizationEvent(Base, "optimize-game-affinity", "游戏一", 1, OperationStatus.Succeeded),
+            new OptimizationEvent(Base.AddSeconds(10), "optimize-anticheat", "SGuard", 2, OperationStatus.Skipped),
+        };
+        var chronological = shuffled.OrderBy(entry => entry.Timestamp).ToList();
+
+        var fromShuffled = OptimizationEventSessions.Summarize(Assert.Single(OptimizationEventSessions.Group(shuffled)));
+        var fromChronological = OptimizationEventSessions.Summarize(Assert.Single(OptimizationEventSessions.Group(chronological)));
+
+        Assert.Equal(fromChronological, fromShuffled);
+        Assert.Equal(2, fromShuffled.Targets);
+        Assert.Equal(3, fromShuffled.Processes);
+    }
+
+    [Fact]
+    public void Summarize_EmptySession_ReturnsZeroCounts()
+    {
+        // 会话由 Group 产生时非空；零计数仅供直接构造的空会话（防御性口径，不抛出）。
+        var summary = OptimizationEventSessions.Summarize(
+            new OptimizationEventSession(Base, Base, []));
+
+        Assert.Equal(new OptimizationEventSessionSummary(
+            0, 0, 0, 0, 0, 0, 0, 0), summary);
+    }
+
+    [Fact]
+    public void Summarize_NullSession_Throws()
+    {
+        Assert.Throws<ArgumentNullException>(() => OptimizationEventSessions.Summarize(null!));
+    }
+
     private static int OffsetSeconds(OptimizationEvent entry) =>
         (int)(entry.Timestamp - Base).TotalSeconds;
 }

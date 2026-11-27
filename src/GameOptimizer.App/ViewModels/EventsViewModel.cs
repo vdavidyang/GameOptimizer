@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using GameOptimizer.App.EventNotifications;
@@ -43,6 +44,7 @@ public partial class EventsViewModel : ObservableObject
     private readonly IOptimizationEventLog _eventLog;
     private readonly IEventNotificationPreferences _eventNotificationPreferences;
     private readonly IEventNotificationWatcher _eventNotificationWatcher;
+    private readonly SessionReportExporter _sessionReportExport;
     private readonly ExclusiveOperationRunner _runner;
     private readonly ILogger<EventsViewModel> _logger;
     private readonly string _sourcePrefix;
@@ -57,11 +59,13 @@ public partial class EventsViewModel : ObservableObject
         UiBusyTracker tracker,
         IEventNotificationPreferences eventNotificationPreferences,
         IEventNotificationWatcher eventNotificationWatcher,
+        SessionReportExporter sessionReportExport,
         ILogger<EventsViewModel> logger)
     {
         _eventLog = eventLog;
         _eventNotificationPreferences = eventNotificationPreferences;
         _eventNotificationWatcher = eventNotificationWatcher;
+        _sessionReportExport = sessionReportExport;
         _sourcePrefix = $"记录文件：{locations.OptimizationEventsPath}";
         EventSourceText = _sourcePrefix;
         _logger = logger;
@@ -194,6 +198,126 @@ public partial class EventsViewModel : ObservableObject
         _suppressEventNotificationWrite = false;
     }
 
+    /// <summary>
+    /// 导出会话报告（FEAT-30）：把当前已读尾部按会话导出为 Markdown / CSV 证据文件，写入用户
+    /// 选定路径，内容与页面所见同源同折算（操作 / 结局文案、PID 脱敏状态跟随页面开关）。
+    /// 尚无事件记录（未读取或零事件）时不落盘，如实提示；取消（未选位置）零写入；
+    /// 写入失败经独占执行模板折算为页面提示。返回值仅供页面日志（null = 已写入）。
+    /// </summary>
+    public async Task<string?> SaveSessionReportAsync(string? targetPath, bool asMarkdown)
+    {
+        if (string.IsNullOrWhiteSpace(targetPath))
+        {
+            LastMessage = "未选择保存位置，未写入任何文件";
+            _logger.LogInformation("会话报告导出取消：未选择保存位置（未写入任何文件）");
+            return "取消";
+        }
+
+        var error = await _runner.RunAsync(
+            asMarkdown ? "导出会话报告（Markdown）" : "导出会话报告（CSV）",
+            async () =>
+            {
+                if (_sessions.Count == 0)
+                {
+                    LastMessage = "尚无事件记录，未导出";
+                    return "无事件";
+                }
+
+                var text = await Task.Run(() => asMarkdown ? BuildMarkdownReport() : BuildCsvReport());
+                await Task.Run(() =>
+                {
+                    if (asMarkdown)
+                    {
+                        _sessionReportExport.SaveMarkdown(targetPath, text);
+                    }
+                    else
+                    {
+                        _sessionReportExport.SaveCsv(targetPath, text);
+                    }
+                });
+                LastMessage = $"会话报告已保存：{targetPath}";
+                return null;
+            },
+            failureMessage: message => $"导出会话报告失败：{message}");
+
+        _logger.LogInformation("会话报告导出（{Format}）{Target}：{Message}", asMarkdown ? "Markdown" : "CSV", targetPath, LastMessage);
+        return error;
+    }
+
+    /// <summary>
+    /// Markdown 报告（FEAT-30）：文件头（生成时刻 / 记录来源 / 总计数 / 归组口径）+ 按时间先后
+    /// 的逐会话小节（摘要行与页面卡片同源，事件表为该会话内旧→新的逐条行）。
+    /// 表格单元格内的竖线转义为 <c>\|</c>，避免目标名破坏表格结构。
+    /// </summary>
+    internal string BuildMarkdownReport()
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine("# 游戏优化会话报告");
+        builder.AppendLine();
+        builder.AppendLine($"- 生成时刻：{DateTimeOffset.Now.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}");
+        builder.AppendLine($"- 记录来源：{_sourcePrefix}（最近 {_loaded.Count} 条事件）");
+        builder.AppendLine($"- 汇总：{_sessions.Count} 个会话 · {DescribeOutcomeCounts(_loaded)}");
+        builder.AppendLine(
+            $"- 会话归组口径：约 {DescribeIdleWindow()} 分钟空闲窗口，规则 v{OptimizationEventSessions.GroupingRulesVersion}"
+            + "；会话按事件间隔近似，不推断游戏结束（不做精确游玩时长）。");
+        foreach (var (session, index) in _sessions.Select((session, index) => (session, index + 1)))
+        {
+            builder.AppendLine();
+            builder.AppendLine($"## 会话 {index} · {DescribeTimeRange(session)}");
+            builder.AppendLine();
+            builder.AppendLine($"摘要：{DescribeSummary(session)}");
+            builder.AppendLine();
+            builder.AppendLine("| 时间 | 操作 | 目标 | PID | 结局 |");
+            builder.AppendLine("| --- | --- | --- | --- | --- |");
+            foreach (var entry in session.Events.OrderBy(entry => entry.Timestamp))
+            {
+                var item = Map(entry);
+                builder.AppendLine(
+                    $"| {Md(item.Time)} | {Md(item.Operation)} | {Md(item.Target)} | {Md(item.ProcessId)} | {Md(item.Result)} |");
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// CSV 报告（FEAT-30）：一行一条事件，会话号与会话起止作为前两列（供按会话筛选）。
+    /// 含逗号 / 引号 / 换行的字段按 RFC 4180 加引号转义；行序与会话顺序同 Markdown（旧→新）。
+    /// </summary>
+    internal string BuildCsvReport()
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine("会话,会话起止,时间,操作,目标,PID,结局");
+        foreach (var (session, index) in _sessions.Select((session, index) => (session, index + 1)))
+        {
+            var timeRange = DescribeTimeRange(session);
+            foreach (var entry in session.Events.OrderBy(entry => entry.Timestamp))
+            {
+                var item = Map(entry);
+                builder.AppendLine(string.Join(
+                    ",",
+                    CsvField(index.ToString(CultureInfo.InvariantCulture)),
+                    CsvField(timeRange),
+                    CsvField(item.Time),
+                    CsvField(item.Operation),
+                    CsvField(item.Target),
+                    CsvField(item.ProcessId),
+                    CsvField(item.Result)));
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>CSV 字段转义（RFC 4180）：含逗号 / 引号 / 换行时整体加引号，内部引号翻倍。</summary>
+    private static string CsvField(string value) =>
+        value.Contains(',') || value.Contains('"') || value.Contains('\n') || value.Contains('\r')
+            ? $"\"{value.Replace("\"", "\"\"")}\""
+            : value;
+
+    /// <summary>Markdown 表格单元格转义：竖线改转义形式（目标名出现竖线时不破坏表格）。</summary>
+    private static string Md(string value) => value.Replace("|", "\\|");
+
     private void Render()
     {
         Sessions.Clear();
@@ -291,7 +415,11 @@ public partial class EventsViewModel : ObservableObject
         return details.Count == 0 ? label : $"{label}（{string.Join(" · ", details)}）";
     }
 
-    /// <summary>结局计数（事件数 / 成功 / 跳过 / 失败）的共用折算：会话卡片摘要与统计卡同口径（ERR-02）。</summary>
+    /// <summary>
+    /// 结局计数（事件数 / 成功 / 跳过 / 失败，失败里单列进程枚举失败）的共用折算：
+    /// 会话卡片摘要与统计卡同口径（ERR-02）。进程枚举失败是事件记录里唯一结构化的"原因位"，
+    /// 其余跳过 / 失败原因没有结构化字段，逐条见卡片行与 worker.log。
+    /// </summary>
     private static string DescribeOutcomeCounts(IReadOnlyList<OptimizationEvent> events)
     {
         var summary = $"事件 {events.Count} 条 · 成功 {events.Count(entry => entry.Status == OperationStatus.Succeeded)}";
@@ -302,7 +430,15 @@ public partial class EventsViewModel : ObservableObject
         }
 
         var failed = events.Count(entry => entry.Status.IsFailure());
-        return failed > 0 ? $"{summary} · 失败 {failed}" : summary;
+        if (failed == 0)
+        {
+            return summary;
+        }
+
+        var enumerationFailed = events.Count(entry => entry.Status == OperationStatus.EnumerationFailed);
+        return enumerationFailed > 0
+            ? $"{summary} · 失败 {failed}（进程枚举失败 {enumerationFailed}）"
+            : $"{summary} · 失败 {failed}";
     }
 
     private OptimizationEventItem Map(OptimizationEvent entry) =>
@@ -322,8 +458,10 @@ public partial class EventsViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 会话摘要只汇总结构化字段（目标聚类 / 事件数 / 结局计数），不解析任何消息文本。
-    /// 目标名直接列出，回答"这次启动对哪些目标做了什么"；回调整体行标为固定文案。
+    /// 会话摘要只汇总结构化字段（目标聚类 / 事件数 / 结局计数与原因分布 / 涉及进程数），
+    /// 不解析任何消息文本。目标名直接列出，回答"这次启动对哪些目标做了什么"；
+    /// 回调整体行标为固定文案；进程数是"不同的非零 PID"（Core 聚合），一个都没定位到时不显示
+    ///（涉及进程 0 是事实但无信息量，宁可不显示）。具体跳过 / 失败原因逐条见卡片行与 worker.log。
     /// </summary>
     private static string DescribeSummary(OptimizationEventSession session)
     {
@@ -331,6 +469,12 @@ public partial class EventsViewModel : ObservableObject
             " · ",
             session.TargetGroups.Select(group => string.IsNullOrEmpty(group.Target) ? CallbackWideTarget : group.Target));
         var summary = $"{targets} · {DescribeOutcomeCounts(session.Events.ToList())}";
+        var processes = OptimizationEventSessions.Summarize(session).Processes;
+        if (processes > 0)
+        {
+            summary += $" · 涉及进程 {processes}";
+        }
+
         var coverage = DescribeCoverage(session);
         return coverage is null ? summary : $"{summary} · {coverage}";
     }

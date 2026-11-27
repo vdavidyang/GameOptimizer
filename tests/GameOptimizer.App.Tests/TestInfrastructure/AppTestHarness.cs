@@ -72,6 +72,9 @@ internal sealed class AppTestHarness
 
     public FakeSystemHealthProbe SystemHealthProbe { get; }
     public DiagnosticsReportExporter ReportExport { get; }
+
+    /// <summary>FEAT-30：会话报告导出用例（真实写入单元，测试自选临时路径）。</summary>
+    public SessionReportExporter SessionReportExport { get; } = new();
     public HealthRepairService HealthRepair { get; }
     public StateSnapshotService Snapshots { get; }
     public StateSnapshotFileStore SnapshotFiles { get; }
@@ -185,7 +188,7 @@ internal sealed class AppTestHarness
         new(locations, Tracker, NullLogger<LogViewModel>.Instance);
 
     public EventsViewModel CreateEventsViewModel(IOptimizationEventLog events, IGameDataLocations locations) =>
-        new(events, locations, Tracker, EventNotificationPreferences, EventNotificationWatcher, NullLogger<EventsViewModel>.Instance);
+        new(events, locations, Tracker, EventNotificationPreferences, EventNotificationWatcher, SessionReportExport, NullLogger<EventsViewModel>.Instance);
 
     public AboutViewModel CreateAboutViewModel() =>
         new(Updates, UpdateCheckPreferences, NullLogger<AboutViewModel>.Instance);

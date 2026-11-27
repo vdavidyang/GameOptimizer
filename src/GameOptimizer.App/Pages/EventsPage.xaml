@@ -6,7 +6,8 @@
     xmlns:vm="using:GameOptimizer.App.ViewModels">
 
     <!-- 优化事件页（FEAT-01、FEAT-09）：无人值守 WMI 回调的最近结局，按"一次游戏启动"的
-         近似会话呈现。本页只读 —— 唯一的动作是读取机器级事件记录，没有任何写系统状态的入口。
+         近似会话呈现。本页只读系统状态 —— 动作只有读取机器级事件记录与会话报告导出
+         （FEAT-30，写用户自选文件，零系统写入）。
          UI-01 布局规则：文本列为加权星号列（窄窗 / 文本缩放时按比例收缩并省略号裁剪）。
          这里用 ItemsControl 而不是 ListView：ListViewItem 的默认内边距会让表头与行的列边界错位，
          而 ItemsControl 的条目直接由模板呈现，表头与行共用同一组星号列与同一个 12px 左边距，
@@ -27,28 +28,39 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <TextBlock Grid.Column="0" Text="优化事件" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center"
                        AutomationProperties.AutomationId="EventsPageTitle" />
             <Button Grid.Column="1" Command="{x:Bind ViewModel.RefreshCommand}" Content="刷新" VerticalAlignment="Center"
                     AutomationProperties.AutomationId="EventsRefreshButton" />
+            <!-- FEAT-30：会话报告导出（Markdown / CSV）。文件位置选择器留在呈现层（提升权限下
+                 Windows.Storage.Pickers 不可用，与诊断报告 / 配置导出同一选择器）；尚无事件记录时
+                 不落盘，由 ViewModel 如实提示（按钮不置灰：导出能力不依赖一次成功读取的状态同步）。 -->
+            <Button Grid.Column="2" Content="导出 Markdown" VerticalAlignment="Center" Click="OnExportMarkdownClicked"
+                    AutomationProperties.AutomationId="EventsExportMarkdownButton"
+                    AutomationProperties.Name="导出会话报告 Markdown" />
+            <Button Grid.Column="3" Content="导出 CSV" VerticalAlignment="Center" Click="OnExportCsvClicked"
+                    AutomationProperties.AutomationId="EventsExportCsvButton"
+                    AutomationProperties.Name="导出会话报告 CSV" />
             <!-- FEAT-25：新会话通知开关（opt-in 默认关）。回填经 VM 的强制通知，程序化回填不注册为用户编辑；
                  IsOn 只绑定 OneWay，用户切换经 Toggled 事件转发（与状态页策略开关同型）。 -->
-            <ToggleSwitch Grid.Column="2" IsOn="{x:Bind ViewModel.EventNotificationsEnabled, Mode=OneWay}"
+            <ToggleSwitch Grid.Column="4" IsOn="{x:Bind ViewModel.EventNotificationsEnabled, Mode=OneWay}"
                           OnContent="新会话通知" OffContent="新会话通知" FontSize="12" VerticalAlignment="Center"
                           AutomationProperties.AutomationId="EventsNotificationToggle"
                           AutomationProperties.Name="新会话通知"
                           Toggled="OnEventNotificationToggled"
                           ToolTipService.ToolTip="开启后，本应用运行期间检测到新的优化会话时，在窗口顶部提醒一次（同一会话不重复提醒；应用未运行时不会有通知）。通知只含操作与结果，不含 PID 与路径。" />
-            <ToggleSwitch Grid.Column="3" IsOn="{x:Bind ViewModel.MaskSensitiveInfo, Mode=TwoWay}"
+            <ToggleSwitch Grid.Column="5" IsOn="{x:Bind ViewModel.MaskSensitiveInfo, Mode=TwoWay}"
                           OnContent="隐藏 PID" OffContent="隐藏 PID" FontSize="12" VerticalAlignment="Center"
                           AutomationProperties.AutomationId="EventsMaskToggle"
                           AutomationProperties.Name="隐藏 PID" />
-            <ProgressRing Grid.Column="4" IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center"
+            <ProgressRing Grid.Column="6" IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center"
                           AutomationProperties.AutomationId="EventsProgressRing"
                           AutomationProperties.Name="优化事件读取进度" />
-            <TextBlock Grid.Column="5" Text="{x:Bind ViewModel.LastMessage, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
+            <TextBlock Grid.Column="7" Text="{x:Bind ViewModel.LastMessage, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
                        VerticalAlignment="Center" TextWrapping="Wrap"
                        AutomationProperties.AutomationId="EventsLastMessage"
                        AutomationProperties.Name="优化事件读取结果" />
