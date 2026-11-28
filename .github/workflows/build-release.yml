@@ -35,8 +35,7 @@ name: Build Release
 # * 与 build-winui.ps1 的同步口径（CI-05）：签名与 SBOM 是 CI 发布链的新增步骤，本地
 #   build-winui.ps1 不执行——本地分发 / 复验直接调用 scripts/sign-release.ps1（SBOM 可用
 #   dotnet-CycloneDX 复现）；本地构建的 Setup.exe 保持未签名，唯一分发形态是 CI 的 Release 附件。
-# * Worker 发布注意：本工作流的 Worker publish 未带 -p:PublishReadyToRun=true，与
-#   build-winui.ps1 的 PERF-02 优化存在分叉（开放风险条目 58，待发布链任务同步）。
+# * REL-04：Worker 与本地同样启用 PublishReadyToRun，并独立验证 PE 的 RTR native header。
 on:
   push:
     tags:
@@ -207,7 +206,9 @@ jobs:
         run: |
           dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=${{ steps.release_version.outputs.version }} -o artifacts/publish/app --nologo
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet publish src/GameOptimizer.Worker/GameOptimizer.Worker.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=${{ steps.release_version.outputs.version }} -o artifacts/publish/worker --nologo
+          dotnet publish src/GameOptimizer.Worker/GameOptimizer.Worker.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=${{ steps.release_version.outputs.version }} -p:PublishReadyToRun=true -o artifacts/publish/worker --nologo
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./scripts/verify-worker-readytorun.ps1
 
       # REL-03：签名证书是否已配置，决定签名 / 验证步骤是否运行；未配置时全部签名步骤跳过，
       # 在此如实标注"接入完成、签名待证书"——产物保持未签名，绝不伪造签名结果。

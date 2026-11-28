@@ -44,3 +44,5 @@
       （App / Worker 各一份，签名后生成——`GameOptimizer-<version>-{app,worker}-sbom.json`）已随
       Release 上传；SBOM 组件构成与发布版本一致（REL-03）。
 - [ ] [CHANGELOG.md](../CHANGELOG.md) 的 `[Unreleased]` 条目已并入本版本小节（如有版本小节维护约定）。
+
+- [ ] REL-04：同一发布 tag 的 Worker 通过 `scripts/verify-worker-readytorun.ps1`；记录 R2R 产物体积、版本与新进程启动样本。正式远端证据未具备前，开放风险 58 保持待验证。
