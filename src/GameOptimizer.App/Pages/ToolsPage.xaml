@@ -130,27 +130,27 @@
                                AutomationProperties.AutomationId="ToolsDeploymentCardTitle" />
                     <TextBlock Text="照着做就能确认部署成功：只读检查 Worker 与安装布局、数据目录 ACL、四条订阅完整性与 Defender 状态，逐面给出结论与处理说明；可选的自检演练用临时订阅验证这台机器能接受生产同型的订阅、Worker 能正常运行，结束后自动清理并核实零残留。"
                                Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
-                    <InfoBar IsOpen="{x:Bind ViewModel.ShowDeploymentPrompt, Mode=OneWay}"
+                    <InfoBar IsOpen="{x:Bind ViewModel.Deployment.ShowDeploymentPrompt, Mode=OneWay}"
                              IsClosable="False"
                              Severity="Informational"
                              Title="首次部署？"
                              Message="先跑一次部署体检，确认 Worker、数据目录与订阅都就绪。"
                              AutomationProperties.AutomationId="ToolsDeploymentPrompt" />
                     <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button Command="{x:Bind ViewModel.RunDeploymentCheckCommand}" Content="运行部署体检"
+                        <Button Command="{x:Bind ViewModel.Deployment.RunDeploymentCheckCommand}" Content="运行部署体检"
                                 Style="{ThemeResource AccentButtonStyle}"
                                 AutomationProperties.AutomationId="ToolsDeploymentCheckButton"
                                 AutomationProperties.Name="运行只读部署体检" />
                         <Button Click="RunDeploymentDrill_Click" Content="自检演练…"
                                 AutomationProperties.AutomationId="ToolsDeploymentDrillButton"
                                 AutomationProperties.Name="运行受控自检演练（先确认）" />
-                        <Button Command="{x:Bind ViewModel.DismissDeploymentPromptCommand}" Content="不再提示"
-                                Visibility="{x:Bind ToVisibility(ViewModel.ShowDeploymentPrompt), Mode=OneWay}"
+                        <Button Command="{x:Bind ViewModel.Deployment.DismissDeploymentPromptCommand}" Content="不再提示"
+                                Visibility="{x:Bind ToVisibility(ViewModel.Deployment.ShowDeploymentPrompt), Mode=OneWay}"
                                 AutomationProperties.AutomationId="ToolsDeploymentDismissButton"
                                 AutomationProperties.Name="关闭首次部署提示（机器级偏好）" />
                     </StackPanel>
-                    <ItemsControl ItemsSource="{x:Bind ViewModel.DeploymentLines, Mode=OneWay}"
-                                  Visibility="{x:Bind ToVisibility(ViewModel.HasDeploymentReport), Mode=OneWay}"
+                    <ItemsControl ItemsSource="{x:Bind ViewModel.Deployment.DeploymentLines, Mode=OneWay}"
+                                  Visibility="{x:Bind ToVisibility(ViewModel.Deployment.HasDeploymentReport), Mode=OneWay}"
                                   AutomationProperties.AutomationId="ToolsDeploymentLines"
                                   AutomationProperties.Name="部署体检结果">
                         <ItemsControl.ItemTemplate>
@@ -160,8 +160,8 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <ItemsControl ItemsSource="{x:Bind ViewModel.DrillLines, Mode=OneWay}"
-                                  Visibility="{x:Bind ToVisibility(ViewModel.HasDrillReport), Mode=OneWay}"
+                    <ItemsControl ItemsSource="{x:Bind ViewModel.Deployment.DrillLines, Mode=OneWay}"
+                                  Visibility="{x:Bind ToVisibility(ViewModel.Deployment.HasDrillReport), Mode=OneWay}"
                                   AutomationProperties.AutomationId="ToolsDeploymentDrillLines"
                                   AutomationProperties.Name="自检演练结果">
                         <ItemsControl.ItemTemplate>
