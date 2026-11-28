@@ -52,7 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `gui.log`), and the Status page's read-only card, the diagnostics report's
   `[IFEO ownership]` section and `selfcheck` share the same "last repair"
   aggregation. Switch off (default) = zero queries and zero writes during
-  startup maintenance, byte-identical to previous behavior.
+  startup maintenance, byte-identical to previous behavior. The initial-baseline
+  and target-admission guarantees were subsequently corrected by SEC-06; see
+  the Security entry below.
 - **Opt-in process scheduling hints (power-throttling opt-out and memory
   priority) in the optimization callbacks (engineering review FEAT-31)**: two
   new machine-level switches on the Auto-optimize page (default off) let the
@@ -947,6 +949,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   presentation over the already-read tail. Core +3 / App +2 tests.
 
 ### Changed
+
+- 工程文档修正内存优先级、启动顺序、发布版本语法与安全导入边界；VM 事件验收兼容 FEAT-34 v2 扩展，卸载批次核对四条订阅。决策索引、覆盖率历史与风险取证详情拆分到专页，移除已清空的 TODO 占位。
 
 - 现行工程文档对齐五套确定性测试、四层行 / 分支覆盖率门禁与 UI 发布条件（DOC-08）；文档检查直接对账解决方案测试项目和覆盖率 JSON，拦截数值 / 强制层 / 清单漂移；按 TRX 逐条结果纠正本轮 skipped 汇总并追加历史勘误。
 

@@ -206,7 +206,7 @@ Get-FileHash -Algorithm SHA256 .\GameOptimizer-<版本>-Setup.exe
 
 ```powershell
 dotnet build GameOptimizer.slnx -c Release --nologo     # 目标零警告；CI 用 -warnaserror 强制
-dotnet test  GameOptimizer.slnx -c Release --nologo     # Core / Windows / App / Worker 测试（集成组默认跳过）
+dotnet test  GameOptimizer.slnx -c Release --nologo     # Core / Architecture / Windows / App / Worker 测试（集成组默认跳过）
 
 # 一键全链路：build + test + publish（自包含 win-x64）+ NSIS 安装包
 pwsh scripts/build-winui.ps1
@@ -215,10 +215,11 @@ pwsh scripts/build-winui.ps1
 
 | 文件 | 作用 |
 | --- | --- |
-| `scripts/build-winui.ps1` | 构建 / 测试 / 发布 / 打包 NSIS（版本经 `scripts/resolve-release-version.ps1` 校验，只接受 `vX.Y.Z`，非法输入构建前失败；无 tag 回退 `1.0.0`，仅本地开发构建；打包后断言安装器与 App / Worker 版本一致） |
+| `scripts/build-winui.ps1` | 构建 / 测试 / 发布 / 打包 NSIS（版本经 `scripts/resolve-release-version.ps1` 校验，接受 `X.Y.Z` 或 `vX.Y.Z`（可选 `v`/`V` 前缀），非法输入构建前失败；无 tag 回退 `1.0.0`，仅本地开发构建；打包后断言安装器与 App / Worker 版本一致） |
 | `src/Installer/GameOptimizer.nsi` | NSIS 安装脚本：安装到 `$PROGRAMFILES64`（即 `C:\Program Files\GameOptimizer`，旧版覆盖升级沿用原目录）、加固 `%ProgramData%` ACL、运行中程序门禁、双视图注册表清理、升级迁移与卸载清理 |
 | `scripts/check-repo-hygiene.ps1` | 仓库卫生门禁（禁止提交构建产物 / 临时日志） |
 | `tests/GameOptimizer.Core.Tests` | 纯 .NET 单元测试（任何机器可跑） |
+| `tests/GameOptimizer.Architecture.Tests` | IL 元数据与项目引用守卫，验证 Core 零 Windows 依赖及分层边界 |
 | `tests/GameOptimizer.App.Tests` | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统 |
 | `tests/GameOptimizer.Windows.Tests` | 解析类单测默认运行；触碰真实 WMI/注册表/powercfg 的集成测试用 `GAMEOPTIMIZER_ITEST=1` 门控（隔离环境执行），未启用时报告为 skipped |
 | `tests/GameOptimizer.Worker.Tests` | Worker 命令路由与退出码矩阵：假 `IWorkerUseCases` 注入真实 `CommandRouter`，不触碰系统状态 |
@@ -243,7 +244,7 @@ A：说明当前页面出现了界面层没能自行处理的异常，页面状�
 A：在"日志"页查看错误信息（或 `%ProgramData%\GameOptimizer\logs\gui.log`），常见原因：杀软拦截、WMI 服务异常、电源计划被占用。也可尝试关闭系统上其他优化工具后重试。
 
 **Q：怎么知道有没有新版本？会偷偷联网吗？**  
-A：到"关于"页点"检查更新"即可，它只对 GitHub 上的公开发布列表发一次请求并比较版本号，不下载、不安装、不上传任何信息（请求里只有产品名与版本，无认证、无 Cookie、无机器标识）；可在同一页打开"启动时自动检查更新"开关（默认关闭，每进程最多检查一次）。检查期间可点"取消检查"立即中止，页面显示"已取消"而非失败。断网、代理异常或超时只会显示"无法检查更新"，不影响使用，也不会阻塞启动或关闭窗口。
+A：到"关于"页点"检查更新"即可，它只对 GitHub 上的公开发布列表发一次请求并比较版本号，不下载、不安装、不上传任何信息（请求只携带产品／版本信息和 GitHub API 所需的标准请求头，无认证、无 Cookie、无机器标识）；可在同一页打开"启动时自动检查更新"开关（默认关闭，每进程最多检查一次）。检查期间可点"取消检查"立即中止，页面显示"已取消"而非失败。断网、代理异常或超时只会显示"无法检查更新"，不影响使用，也不会阻塞启动或关闭窗口。
 
 **Q：旧版脚本（`启动优化工具.bat` / 菜单版）还能用吗？**  
 A：旧版入口已在新版本中移除；覆盖安装新版后所有功能都在图形界面里，WMI 订阅会自动迁移，游戏列表会自动合并，无需手动处理。

@@ -26,11 +26,12 @@ SYSTEM 上下文被 WMI 永久订阅回调。信任边界与已知攻击面：
 1. **高权限 App**：WinUI 渲染、JSON 解析、文件选择器均运行在管理员完整性级别——UI 层被攻破即
    获得管理员上下文。这是登记在案的长期收敛方向（开放风险条目 27：UI 降权 + 经窄接口提权执行
    系统写入），现行交付不变。
-2. **配置 JSON 输入面**：`games.json` / 导入文件是机器级配置的用户输入。来自不可信路径的导入被
-   `LegacySettingsImportPolicy` 限定（当前用户与安装目录之外需显式确认）；关键系统进程由
-   `ProcessTargetPolicy` 拒绝——永不写入、永不监控。导入文件本身不受签名 / MAC 校验保护：
-   能写 `%ProgramData%\GameOptimizer` 的本地攻击者即能影响优化目标，目录 ACL（Users 只读 +
-   继承禁用 + 每次启动校验修复）是当前防线。
+2. **配置 JSON 输入面**：`games.json` / 导入文件是机器级配置的用户输入。旧版用户配置的自动导入由
+   `LegacySettingsImportPolicy` 限定来源（当前用户与安装目录之外需显式确认）；手工导入则由用户选择文件，
+   经 `SettingsTransferService` 的大小、schema、结构、差异预览与 `ProcessTargetPolicy` 准入校验后确认写入，
+   不套用旧版导入的来源目录限制。关键系统进程由 `ProcessTargetPolicy` 拒绝——永不写入、永不监控。
+   导入文件本身不受签名 / MAC 校验保护：能写 `%ProgramData%\GameOptimizer` 的本地攻击者即能影响优化目标，
+   目录 ACL（Users 只读 + 继承禁用 + 每次启动校验修复）是当前防线。
 3. **WMI 回调命令行**：四个 WMI 永久订阅的 `CommandLineEventConsumer` 以固定对象名调用已安装
    的 `GameOptimizer.Worker.exe`；订阅写入收敛在跨进程互斥量与事务化替换（失败恢复快照）之下，
    删除只匹配精确对象名。
