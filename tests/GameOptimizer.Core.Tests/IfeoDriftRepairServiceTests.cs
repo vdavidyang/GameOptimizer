@@ -17,6 +17,62 @@ namespace GameOptimizer.Core.Tests;
 /// </summary>
 public sealed class IfeoDriftRepairServiceTests
 {
+    [Fact]
+    public void Repair_RecordsDecisionReasonsAndOneInvocationId_WithoutExtraWrites()
+    {
+        var priority = new FakePriorityStore();
+        priority.SetFailOn.Add("failed.exe");
+        priority.States["foreign.exe"] = new() { Process = "foreign.exe", CpuPresent = true, CpuValue = 1 };
+        priority.States["unreadable.exe"] = new() { Process = "unreadable.exe", QuerySucceeded = false, Error = @"C:\private\secret" };
+        var events = new FakeEventLog();
+        var service = new IfeoDriftRepairService(new FakePreferences(true),
+            new FakeStore(Load(Game("new.exe"), Game("failed.exe"), Game("foreign.exe"), Game("unreadable.exe"), Game("lsass.exe"))), priority, events);
+
+        var result = service.Repair();
+
+        Assert.Equal(2, priority.SetCalls.Count);
+        Assert.Equal([OptimizationReason.Applied, OptimizationReason.WriteFailed, OptimizationReason.ForeignOwned,
+            OptimizationReason.ReadFailed, OptimizationReason.TargetRejected], events.Appended.Select(row => row.Explanation?.Reason));
+        Assert.Single(events.Appended.Select(row => row.CorrelationId).Distinct());
+        Assert.All(events.Appended, row =>
+        {
+            Assert.Equal(OptimizationEventSource.App, row.Source);
+            Assert.NotNull(row.Explanation?.DurationMs);
+            Assert.DoesNotContain("secret", System.Text.Json.JsonSerializer.Serialize(row));
+        });
+        Assert.Equal(1, result.RewrittenCount);
+        Assert.Equal(1, result.FailedCount);
+    }
+
+    [Theory]
+    [InlineData(SettingsLoadOutcome.Corrupt)]
+    [InlineData(SettingsLoadOutcome.Transient)]
+    public void Repair_ConfigRefusalIsExplained_ButDisabledRunCreatesNoEvents(SettingsLoadOutcome outcome)
+    {
+        var store = new FakeStore(new() { Settings = new(), Outcome = outcome });
+        var priority = new FakePriorityStore();
+        var events = new FakeEventLog();
+        new IfeoDriftRepairService(new FakePreferences(false), store, priority, events).Repair();
+        Assert.Empty(events.Appended);
+        Assert.Equal(0, store.LoadCalls);
+        new IfeoDriftRepairService(new FakePreferences(true), store, priority, events).Repair();
+        Assert.Equal(OptimizationReason.ConfigUnavailable, Assert.Single(events.Appended).Explanation?.Reason);
+        Assert.Empty(priority.GetCalls);
+        Assert.Empty(priority.SetCalls);
+    }
+
+    [Fact]
+    public void LastRun_NewIdsSeparateNearbyInvocationsAndConfigFailureIsNotAWriteFailure()
+    {
+        var first = new OptimizationEventBatch(KnownIdentifiers.OptimizationEventOperationIfeoDriftRepair, OptimizationEventSource.App);
+        first.Add("a.exe", 0, OperationStatus.Succeeded, new() { Action = OptimizationAction.IfeoRepair, Reason = OptimizationReason.Applied });
+        var second = new OptimizationEventBatch(KnownIdentifiers.OptimizationEventOperationIfeoDriftRepair, OptimizationEventSource.App);
+        second.Add("", 0, OperationStatus.Failed, new() { Action = OptimizationAction.LoadConfiguration, Reason = OptimizationReason.ConfigUnavailable });
+        var run = IfeoDriftRepairEventQueries.LastRun([.. first.Complete(), .. second.Complete()]);
+        Assert.Equal(0, run!.Rewritten);
+        Assert.Equal(0, run.Failed);
+    }
+
     [Theory]
     [InlineData("svchost.exe")]
     [InlineData("LSASS.EXE")]
@@ -411,7 +467,7 @@ public sealed class IfeoDriftRepairServiceTests
     }
 
     [Fact]
-    public void Repair_NoRewrites_AppendsNoEventRows()
+    public void Repair_NoRewrites_ExplainsAlreadyOwnedWithoutWriting()
     {
         var game = Game("owned.exe", CpuPriority.High, IoPriority.High);
         var priority = new FakePriorityStore();
@@ -431,7 +487,7 @@ public sealed class IfeoDriftRepairServiceTests
         Assert.Equal(IfeoDriftRepairItemAction.NoActionOwned, Assert.Single(result.Items).Action);
         Assert.Equal(0, result.RewrittenCount);
         Assert.Equal(0, result.FailedCount);
-        Assert.Empty(eventLog.Appended);
+        Assert.Equal(OptimizationReason.AlreadyTarget, Assert.Single(eventLog.Appended).Explanation?.Reason);
         Assert.Null(result.EventAppendError);
     }
 

@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using GameOptimizer.Core.Events;
+
 namespace GameOptimizer.Core.Optimization;
 
 /// <summary>
@@ -13,7 +16,10 @@ public sealed record ProcessSchedulingHintItem(
     int ProcessId,
     ProcessSchedulingHintKind Hint,
     ProcessSchedulingHintOutcomeKind Outcome,
-    string? Error = null);
+    string? Error = null)
+{
+    public double? DurationMs { get; init; }
+}
 
 /// <summary>调度提示项（FEAT-31）。</summary>
 public enum ProcessSchedulingHintKind
@@ -67,6 +73,7 @@ public sealed class ProcessSchedulingHintService(
         var items = new List<ProcessSchedulingHintItem>(processIds.Count * 2);
         foreach (var processId in processIds)
         {
+            var started = Stopwatch.GetTimestamp();
             if (throttlingSupported)
             {
                 var throttling = powerThrottling.DisablePowerThrottling(processId);
@@ -79,6 +86,8 @@ public sealed class ProcessSchedulingHintService(
                 items.Add(new ProcessSchedulingHintItem(processId, ProcessSchedulingHintKind.PowerThrottling, ProcessSchedulingHintOutcomeKind.SkippedUnsupported));
             }
 
+            items[^1] = items[^1] with { DurationMs = OptimizationExplanation.ElapsedMilliseconds(started) };
+            started = Stopwatch.GetTimestamp();
             if (memorySupported)
             {
                 var memory = memoryPriority.RaiseToNormal(processId);
@@ -93,6 +102,7 @@ public sealed class ProcessSchedulingHintService(
             {
                 items.Add(new ProcessSchedulingHintItem(processId, ProcessSchedulingHintKind.MemoryPriority, ProcessSchedulingHintOutcomeKind.SkippedUnsupported));
             }
+            items[^1] = items[^1] with { DurationMs = OptimizationExplanation.ElapsedMilliseconds(started) };
         }
 
         return items;

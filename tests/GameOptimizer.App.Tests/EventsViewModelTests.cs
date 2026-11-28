@@ -16,6 +16,92 @@ namespace GameOptimizer.App.Tests;
 /// </summary>
 public sealed class EventsViewModelTests
 {
+    [Fact]
+    public async Task Explanation_FilterAndExportsShareFactsWithoutExposingMaskedPid()
+    {
+        var harness = new AppTestHarness();
+        var events = new FakeOptimizationEventLog();
+        var id = Guid.NewGuid();
+        events.Events.Add(Entry("optimize-game-affinity", "新游戏", 876543, OperationStatus.Skipped) with
+        {
+            Version = 2, Source = OptimizationEventSource.Worker, CorrelationId = id,
+            Explanation = new() { Action = OptimizationAction.VerifyIdentity, Reason = OptimizationReason.IdentityRejected, DurationMs = 0.25 },
+        });
+        events.Events.Add(Entry("optimize-anticheat", "旧游戏", 123456, OperationStatus.Succeeded));
+        var vm = harness.CreateEventsViewModel(events, new FakeGameDataLocations());
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Assert.Contains(Assert.Single(vm.Sessions).Items, item => item.Details == "历史记录未采集");
+        vm.MaskSensitiveInfo = true;
+        vm.FilterText = id.ToString("N");
+
+        var row = Assert.Single(Assert.Single(vm.Sessions).Items);
+        Assert.Contains("IdentityRejected", row.Details);
+        Assert.Contains("0.25 ms", row.Details);
+        Assert.Equal("已隐藏", row.ProcessId);
+        Assert.Contains(row.Details, vm.BuildMarkdownReport());
+        Assert.Contains(row.Details, vm.BuildCsvReport());
+        Assert.DoesNotContain("876543", vm.BuildMarkdownReport());
+        Assert.DoesNotContain("876543", vm.BuildCsvReport());
+        Assert.DoesNotContain("旧游戏", vm.BuildCsvReport());
+        vm.FilterText = "no-such-reason";
+        Assert.Empty(vm.Sessions);
+        Assert.Contains("没有匹配", vm.EventSourceText);
+        vm.FilterText = "";
+        Assert.Equal(2, Assert.Single(vm.Sessions).Items.Count);
+    }
+
+    [Theory]
+    [InlineData(null, "历史记录未采集")]
+    [InlineData(2, "原因未采集或未知")]
+    [InlineData(99, "未知事件版本")]
+    public void Explanation_MissingAndUnknownData_NeverGuessesFromPid(int? version, string expected)
+    {
+        var row = Entry("optimize-anticheat", "目标", 0, OperationStatus.Skipped) with { Version = version };
+        Assert.Contains(expected, OptimizationExplanationText.Build(row));
+    }
+
+    [Fact]
+    public void Explanation_ProducerCodesHaveReadableLabelsAndBoundedPolicyFacts()
+    {
+        foreach (var reason in Enum.GetValues<OptimizationReason>().Where(reason => reason != OptimizationReason.Unknown))
+        {
+            var row = Entry("optimize-game-affinity", "目标", 1, OperationStatus.Skipped) with
+            {
+                Version = 2, Source = OptimizationEventSource.App,
+                Explanation = new() { Action = OptimizationAction.IfeoRepair, Reason = reason, SchedulingPolicyReason = OptimizationReason.PolicyOff },
+            };
+            var text = OptimizationExplanationText.Build(row);
+            Assert.Contains(reason.ToString(), text);
+            Assert.DoesNotContain("原因未采集或未知", text);
+            Assert.Contains("策略关闭", text);
+        }
+        foreach (var action in Enum.GetValues<OptimizationAction>())
+        {
+            var row = Entry("optimize-game-affinity", "目标", 1, OperationStatus.Skipped) with
+            {
+                Version = 2, Explanation = new() { Action = action, Reason = OptimizationReason.Applied },
+            };
+            Assert.DoesNotContain("动作：未采集或未知", OptimizationExplanationText.Build(row));
+        }
+        foreach (var source in Enum.GetValues<OptimizationPolicySource>())
+        foreach (var fallback in Enum.GetValues<AffinityFallbackCode>())
+        {
+            var row = Entry("optimize-game-affinity", "目标", 1, OperationStatus.Succeeded) with
+            {
+                Version = 2, Explanation = new()
+                {
+                    Reason = OptimizationReason.AffinityFallback, PolicySource = source, Fallback = fallback,
+                    RequestedPolicy = Core.Optimization.AffinityPolicy.HybridAware,
+                    AppliedPolicy = Core.Optimization.AffinityPolicy.Standard, OmittedEvents = 20,
+                },
+            };
+            var text = OptimizationExplanationText.Build(row);
+            Assert.Contains("HybridAware → Standard", text);
+            Assert.Contains("保守回退", text);
+            Assert.Contains("省略动作：20", text);
+        }
+    }
+
     private static readonly DateTimeOffset Base = new(2026, 10, 8, 9, 0, 0, TimeSpan.FromHours(8));
 
     private static OptimizationEvent Entry(
@@ -51,9 +137,9 @@ public sealed class EventsViewModelTests
         var card = Assert.Single(vm.Sessions);
         Assert.Equal(
             [
-                new OptimizationEventItem(Local(Base.AddSeconds(40)), "游戏相关性", "英雄联盟", "—", "跳过"),
-                new OptimizationEventItem(Local(Base.AddSeconds(20)), "反作弊优化", "SGuard", "300", "失败"),
-                new OptimizationEventItem(Local(Base), "反作弊优化", "反作弊", "100", "已应用"),
+                new OptimizationEventItem(Local(Base.AddSeconds(40)), "游戏相关性", "英雄联盟", "—", "跳过") { Details = "历史记录未采集" },
+                new OptimizationEventItem(Local(Base.AddSeconds(20)), "反作弊优化", "SGuard", "300", "失败") { Details = "历史记录未采集" },
+                new OptimizationEventItem(Local(Base), "反作弊优化", "反作弊", "100", "已应用") { Details = "历史记录未采集" },
             ],
             card.Items);
         Assert.Equal($"{Local(Base)} ~ {LocalClock(Base.AddSeconds(40))}", card.TimeRange);

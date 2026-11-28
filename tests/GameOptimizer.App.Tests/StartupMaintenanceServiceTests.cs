@@ -274,6 +274,7 @@ public sealed class StartupMaintenanceServiceTests
         var harness = CreateRepairHarness();
         harness.SettingsStore.Outcome = outcome;
         harness.SettingsStore.FallbackReason = "配置损坏";
+        harness.Events.AppendError = "diagnostic disk failure";
         var service = CreateService(harness);
         var logger = new RecordingLogger();
         var seedWrites = harness.PriorityStore.SetCalls.Count;
@@ -282,6 +283,7 @@ public sealed class StartupMaintenanceServiceTests
 
         Assert.Contains(logger.Entries, e => e.Message.Contains("配置不可读，零写入"));
         Assert.Contains(logger.Entries, e => e.Message.Contains("配置损坏"));
+        Assert.Contains(logger.Entries, e => e.Message.Contains("diagnostic disk failure"));
         // 漂移条目在此场景下存在，但 CFG-01 拒绝后一个写都不发生（播种的写入不计）。
         Assert.Equal(seedWrites, harness.PriorityStore.SetCalls.Count);
     }
@@ -311,10 +313,11 @@ public sealed class StartupMaintenanceServiceTests
         Assert.Equal(
             ["missing.exe", "drifted.exe", "failing.exe"],
             harness.PriorityStore.SetCalls.Skip(seedWrites).Select(call => call.Process).ToList());
-        // 事件行：每次"尝试重写"一行（2 成功 + 1 失败），跳过面不产生行。
-        Assert.Equal(3, harness.Events.Appended.Count);
+        // FEAT-34：三次尝试保留原结局，另外两条说明为何保守跳过。
+        Assert.Equal(5, harness.Events.Appended.Count);
         Assert.Equal(OperationStatus.Succeeded, harness.Events.Appended[0].Status);
         Assert.Equal(OperationStatus.Succeeded, harness.Events.Appended[1].Status);
-        Assert.Equal(OperationStatus.Failed, harness.Events.Appended[2].Status);
+        Assert.Equal(OperationStatus.Failed, Assert.Single(harness.Events.Appended, entry => entry.Target == "failing.exe").Status);
+        Assert.Equal(2, harness.Events.Appended.Count(entry => entry.Status == OperationStatus.Skipped));
     }
 }

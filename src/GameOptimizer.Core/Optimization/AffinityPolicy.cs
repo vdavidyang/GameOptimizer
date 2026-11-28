@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Status;
+using GameOptimizer.Core.Events;
 
 namespace GameOptimizer.Core.Optimization;
 
@@ -32,6 +33,7 @@ public sealed record AffinityPolicyResolution(
     long PerformanceCoreMask,
     long EfficiencyCoreMask)
 {
+    public AffinityFallbackCode? FallbackCode { get; init; }
     /// <summary>按现行冻结规则执行（请求即标准，或混合策略回退后的共用结局）。</summary>
     public static AffinityPolicyResolution Standard { get; } = new(AffinityPolicy.Standard, null, 0, 0);
 }
@@ -55,32 +57,32 @@ public static class AffinityPolicyResolver
     {
         if (topology is null)
         {
-            return new(AffinityPolicy.Standard, "处理器拓扑不可用", 0, 0);
+            return new(AffinityPolicy.Standard, "处理器拓扑不可用", 0, 0) { FallbackCode = AffinityFallbackCode.TopologyUnavailable };
         }
 
         if (!topology.QuerySucceeded)
         {
-            return new(AffinityPolicy.Standard, $"处理器拓扑查询失败（{topology.Error ?? "未知原因"}）", 0, 0);
+            return new(AffinityPolicy.Standard, $"处理器拓扑查询失败（{topology.Error ?? "未知原因"}）", 0, 0) { FallbackCode = AffinityFallbackCode.TopologyReadFailed };
         }
 
         if (topology.PhysicalCoreCount <= 0)
         {
-            return new(AffinityPolicy.Standard, "处理器拓扑不完整", 0, 0);
+            return new(AffinityPolicy.Standard, "处理器拓扑不完整", 0, 0) { FallbackCode = AffinityFallbackCode.TopologyIncomplete };
         }
 
         if (!topology.IsHybrid)
         {
-            return new(AffinityPolicy.Standard, "当前处理器为非混合架构", 0, 0);
+            return new(AffinityPolicy.Standard, "当前处理器为非混合架构", 0, 0) { FallbackCode = AffinityFallbackCode.NotHybrid };
         }
 
         if (topology.ProcessorGroupCount > 1)
         {
-            return new(AffinityPolicy.Standard, "存在多个处理器组，混合策略只在单处理器组内可用", 0, 0);
+            return new(AffinityPolicy.Standard, "存在多个处理器组，混合策略只在单处理器组内可用", 0, 0) { FallbackCode = AffinityFallbackCode.MultipleGroups };
         }
 
         if (topology.PerformanceCoreGroupMask == 0 || topology.EfficiencyCoreGroupMask == 0)
         {
-            return new(AffinityPolicy.Standard, "处理器组内的性能核 / 能效核掩码不可用", 0, 0);
+            return new(AffinityPolicy.Standard, "处理器组内的性能核 / 能效核掩码不可用", 0, 0) { FallbackCode = AffinityFallbackCode.EmptyMasks };
         }
 
         return new(

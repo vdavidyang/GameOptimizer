@@ -1,3 +1,4 @@
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Windows.IO;
@@ -45,8 +46,12 @@ public sealed class WorkerUseCasesTests
             new ProgramDataLocations(Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerUseCaseTests")),
             schedulingPolicy: new FixedSchedulingPolicy(new ProcessSchedulingPolicy(false, true)));
 
-        Assert.Empty(useCases.OptimizeAntiCheat([]).SchedulingHints);
-        Assert.Empty(useCases.OptimizeGameAffinity([]).SchedulingHints);
+        var antiCheat = useCases.OptimizeAntiCheat([]);
+        var game = useCases.OptimizeGameAffinity([]);
+        Assert.Empty(antiCheat.SchedulingHints);
+        Assert.Empty(game.SchedulingHints);
+        Assert.Equal(OptimizationReason.PolicyOff, antiCheat.SchedulingPolicyReason);
+        Assert.Equal(OptimizationReason.PolicyOff, game.SchedulingPolicyReason);
     }
 
     /// <summary>FEAT-31：策略开启 + 空目标（无成功优化条目）同样零附加 —— 真实控制器从不被构造。</summary>

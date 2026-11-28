@@ -1,3 +1,4 @@
+using GameOptimizer.Core.Events;
 using System.Diagnostics;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
@@ -286,6 +287,29 @@ public sealed class AffinityPolicyTests
         // 回退现行冻结规则：只清 bit 0。
         Assert.Contains("affinity:200:254", controller.Log);
         Assert.NotNull(result.PolicyNote);
+    }
+
+    [Theory]
+    [InlineData(GameAffinityPolicyOverride.Inherit, OptimizationPolicySource.Inherited)]
+    [InlineData(GameAffinityPolicyOverride.HybridAware, OptimizationPolicySource.Override)]
+    public void Timeline_RecordsPolicyOriginAndFallbackWithoutErrorText(
+        GameAffinityPolicyOverride policy, OptimizationPolicySource expectedSource)
+    {
+        var controller = new PolicyFakeController();
+        controller.AddProcess("game1", 200, 255);
+        var service = new GameAffinityService(controller,
+            new FixedPolicyPreferences(AffinityPolicy.HybridAware), new FixedHardware(FailedTopology()));
+        var game = new GameDefinition { Name = "游戏一", Process = "game1.exe", AffinityPolicyOverride = policy };
+
+        var result = service.OptimizeRunningGames([game]);
+
+        var detail = Assert.Single(Assert.Single(result.Items).Actions).Explanation;
+        Assert.Equal(expectedSource, detail.PolicySource);
+        Assert.Equal(AffinityPolicy.HybridAware, detail.RequestedPolicy);
+        Assert.Equal(AffinityPolicy.Standard, detail.AppliedPolicy);
+        Assert.Equal(AffinityFallbackCode.TopologyReadFailed, detail.Fallback);
+        Assert.Equal(OptimizationReason.AffinityFallback, detail.Reason);
+        Assert.Contains("affinity:200:254", controller.Log);
     }
 
     // ---- 假件 ----

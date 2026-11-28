@@ -393,7 +393,8 @@ public sealed class JsonOptimizationEventLogTests : IDisposable
         var batch = Enumerable.Range(0, 900)
             .Select(i => new OptimizationEvent(Stamp, Operation, filler + i, i, OperationStatus.Succeeded))
             .ToList();
-        Assert.True(log.Append(batch).Succeeded);
+        File.WriteAllLines(_filePath, batch.Select(entry => System.Text.Json.JsonSerializer.Serialize(new
+        { timestamp = entry.Timestamp, operation = entry.Operation, target = entry.Target, processId = entry.ProcessId, status = entry.Status.ToString() })));
         Assert.True(new FileInfo(_filePath).Length > JsonOptimizationEventLog.MaxBytes);
 
         Assert.True(log.Append([Event()]).Succeeded);
@@ -410,10 +411,7 @@ public sealed class JsonOptimizationEventLogTests : IDisposable
         // .1 被占成目录：File.Move 必然失败。政策与统一日志一致 —— 继续追加，宁可暂时超出上限，
         // 也不丢掉这次回调的事件（两条命令同时触发时 .1 正在被搬走就是这一形态）。
         var log = new JsonOptimizationEventLog(_filePath);
-        var filler = new string('字', 2_000);
-        Assert.True(log.Append(Enumerable.Range(0, 900)
-            .Select(i => new OptimizationEvent(Stamp, Operation, filler + i, i, OperationStatus.Succeeded))
-            .ToList()).Succeeded);
+        File.WriteAllText(_filePath, new string('x', (int)JsonOptimizationEventLog.MaxBytes + 1) + "\n");
         Directory.CreateDirectory($"{_filePath}.1");
 
         var result = log.Append([Event()]);
@@ -425,4 +423,98 @@ public sealed class JsonOptimizationEventLogTests : IDisposable
 
     private static OptimizationEvent Event(int offset = 0) =>
         new(Stamp.AddSeconds(offset), Operation, "反作弊", 4021 + offset, OperationStatus.Succeeded);
+
+    [Fact]
+    public void ExtendedAndHistoricalRows_RoundTripWithoutInventingMissingFacts()
+    {
+        var batch = new OptimizationEventBatch(Operation, OptimizationEventSource.Worker);
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        batch.Add("反作弊", 4021, OperationStatus.Succeeded,
+            OptimizationExplanation.Measured(OptimizationAction.Priority, OptimizationReason.Applied, started));
+        var row = Assert.Single(batch.Complete());
+        var log = new JsonOptimizationEventLog(_filePath);
+        Assert.True(log.Append([Event(), row]).Succeeded);
+
+        var read = log.ReadRecent(10);
+        Assert.Null(read[0].Version);
+        Assert.Null(read[0].Explanation);
+        Assert.Equal(row, read[1]);
+        Assert.InRange(read[1].Explanation!.DurationMs!.Value, 0, 86_400_000);
+        // Wall-clock timestamps can move in either direction; persisted action duration stays identical.
+        Assert.True(log.Append([row with { Timestamp = Stamp.AddYears(-1) }]).Succeeded);
+        Assert.Equal(row.Explanation!.DurationMs, log.ReadRecent(1)[0].Explanation!.DurationMs);
+        var json = File.ReadAllLines(_filePath)[1];
+        Assert.Contains("\"version\":2", json);
+        Assert.Contains("\"reason\":\"Applied\"", json);
+    }
+
+    [Theory]
+    [InlineData("\"version\":2", false)]
+    [InlineData("\"version\":999,\"explanation\":{\"reason\":\"Applied\"}", false)]
+    [InlineData("\"version\":2,\"explanation\":{\"reason\":\"FutureReason\"}", false)]
+    [InlineData("\"version\":2,\"explanation\":{\"action\":\"FutureAction\"}", false)]
+    [InlineData("\"version\":2,\"explanation\":[]", false)]
+    [InlineData("\"version\":2,\"source\":\"9\",\"correlationId\":\"invalid\",\"explanation\":{\"durationMs\":-1,\"omittedEvents\":0}", true)]
+    [InlineData("\"version\":2,\"explanation\":{\"reason\":\"Applied\",\"future\":\"ignored\"}", true)]
+    public void FutureOrIncompleteExtensions_KeepBaseOutcome(string extension, bool hasDetail)
+    {
+        File.WriteAllLines(_filePath, [ValidLine, ValidLine[..^1] + "," + extension + "}", "not-json", "{\"timestamp\":"]);
+        var read = new JsonOptimizationEventLog(_filePath).ReadRecent(10);
+        Assert.Equal(2, read.Count);
+        Assert.Equal(OperationStatus.Succeeded, read[1].Status);
+        Assert.Equal(4021, read[1].ProcessId);
+        Assert.Equal(hasDetail, read[1].Explanation is not null);
+        Assert.Null(read[1].Source);
+        Assert.Null(read[1].CorrelationId);
+        Assert.Null(read[1].Explanation?.DurationMs);
+    }
+
+    [Fact]
+    public void BatchAndLineLimits_FailWithoutWriting_AndProducerReportsOmission()
+    {
+        var log = new JsonOptimizationEventLog(_filePath);
+        Assert.False(log.Append(Enumerable.Repeat(Event(), 257).ToList()).Succeeded);
+        Assert.False(log.Append([Event(), Event() with { Target = new string('字', 4096) }]).Succeeded);
+        Assert.False(File.Exists(_filePath));
+
+        var batch = new OptimizationEventBatch(Operation, OptimizationEventSource.Worker);
+        for (var i = 0; i < 300; i++)
+        {
+            batch.Add("目标", i, OperationStatus.Succeeded, new() { Reason = OptimizationReason.Applied });
+        }
+        var rows = batch.Complete();
+        Assert.Equal(256, rows.Count);
+        Assert.Equal(45, rows[^1].Explanation?.OmittedEvents);
+        Assert.Equal(OptimizationReason.LimitReached, rows[^1].Explanation?.Reason);
+        Assert.True(log.Append(rows).Succeeded);
+        Assert.All(File.ReadAllLines(_filePath), line => Assert.True(System.Text.Encoding.UTF8.GetByteCount(line) <= 4096));
+    }
+
+    [Fact]
+    public void GiantTruncatedTail_IsBoundedAndDoesNotInventAnEvent()
+    {
+        File.WriteAllText(_filePath, ValidLine + "\n" + new string('x', JsonOptimizationEventLog.MaxTailBytes + 8192));
+        Assert.Empty(new JsonOptimizationEventLog(_filePath).ReadRecent(int.MaxValue));
+    }
+
+    [Fact]
+    public async Task ConcurrentExtendedBatches_AcrossRotation_PreserveCorrelationAndDetails()
+    {
+        File.WriteAllText(_filePath, new string('x', (int)JsonOptimizationEventLog.MaxBytes + 1) + "\n");
+        var a = new OptimizationEventBatch(Operation, OptimizationEventSource.Worker);
+        var b = new OptimizationEventBatch(Operation, OptimizationEventSource.Worker);
+        foreach (var batch in new[] { a, b })
+        {
+            batch.Add("目标", 123, OperationStatus.Succeeded, new() { Action = OptimizationAction.Priority, Reason = OptimizationReason.Applied });
+            batch.Add("目标", 123, OperationStatus.Failed, new() { Action = OptimizationAction.Affinity, Reason = OptimizationReason.AccessFailed });
+        }
+        Assert.NotEqual(a.CorrelationId, b.CorrelationId);
+        var writes = await Task.WhenAll(new[] { a, b }.Select(batch => Task.Run(() =>
+            new JsonOptimizationEventLog(_filePath, 100, TimeSpan.FromMilliseconds(5)).Append(batch.Complete()))));
+        Assert.All(writes, write => Assert.True(write.Succeeded, write.Error));
+        var rows = new JsonOptimizationEventLog(_filePath).ReadRecent(4);
+        Assert.Equal(4, rows.Count);
+        Assert.All(rows.GroupBy(row => row.CorrelationId), group => Assert.Equal(2, group.Count()));
+        Assert.Equal(2, rows.Count(row => row.Explanation?.Reason == OptimizationReason.AccessFailed));
+    }
 }

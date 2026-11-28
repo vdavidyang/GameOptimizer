@@ -66,8 +66,13 @@
                        AutomationProperties.Name="优化事件读取结果" />
         </Grid>
 
-        <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.EventSourceText, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
-                   TextWrapping="Wrap" />
+        <StackPanel Grid.Row="1" Spacing="6">
+            <TextBlock Text="{x:Bind ViewModel.EventSourceText, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
+                       TextWrapping="Wrap" />
+            <TextBox Text="{x:Bind ViewModel.FilterText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                     PlaceholderText="筛选目标、动作、原因或调用关联（导出跟随筛选）"
+                     AutomationProperties.Name="筛选优化事件" AutomationProperties.AutomationId="EventsFilter" />
+        </StackPanel>
 
         <!-- 优化效果摘要卡（FEAT-22）：与上方会话卡片同源（同一批已读尾部）的时间窗统计，
              只含计数与命令名，PID 与目标明细保留在下方会话卡片层（截图友好）。
@@ -120,6 +125,7 @@
                                 <ItemsControl ItemsSource="{x:Bind Items}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="vm:OptimizationEventItem">
+                                            <StackPanel Spacing="4">
                                             <Grid ColumnSpacing="12" Padding="0,2">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="1.5*" />
@@ -139,6 +145,12 @@
                                                 <TextBlock Grid.Column="4" Text="{x:Bind Result}" FontSize="12" VerticalAlignment="Center"
                                                            TextTrimming="CharacterEllipsis" />
                                             </Grid>
+                                            <Expander Header="事件详情" HorizontalAlignment="Stretch"
+                                                      HorizontalContentAlignment="Stretch" AutomationProperties.Name="事件详情">
+                                                <TextBlock Text="{x:Bind Details}" TextWrapping="Wrap"
+                                                           Style="{StaticResource AppSecondaryTextStyle}" />
+                                            </Expander>
+                                            </StackPanel>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>

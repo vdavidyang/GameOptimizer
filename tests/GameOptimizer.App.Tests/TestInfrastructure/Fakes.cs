@@ -763,6 +763,7 @@ internal sealed class FakeGameDataLocations : IGameDataLocations
 /// </summary>
 internal sealed class FakeOptimizationEventLog : IOptimizationEventLog
 {
+    public string? AppendError { get; set; }
     public List<OptimizationEvent> Events { get; } = [];
 
     public int ReadCalls { get; private set; }
@@ -785,7 +786,7 @@ internal sealed class FakeOptimizationEventLog : IOptimizationEventLog
     {
         AppendCalls++;
         Appended.AddRange(events);
-        return OptimizationEventAppendResult.Ok;
+        return AppendError is null ? OptimizationEventAppendResult.Ok : new(false, AppendError);
     }
 
     public IReadOnlyList<OptimizationEvent> ReadRecent(int maxCount)

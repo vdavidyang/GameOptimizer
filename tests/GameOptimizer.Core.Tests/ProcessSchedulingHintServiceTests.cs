@@ -52,7 +52,8 @@ public sealed class ProcessSchedulingHintServiceTests
             new ProcessSchedulingHintItem(100, ProcessSchedulingHintKind.MemoryPriority, ProcessSchedulingHintOutcomeKind.Applied),
             new ProcessSchedulingHintItem(200, ProcessSchedulingHintKind.PowerThrottling, ProcessSchedulingHintOutcomeKind.Applied),
             new ProcessSchedulingHintItem(200, ProcessSchedulingHintKind.MemoryPriority, ProcessSchedulingHintOutcomeKind.Applied),
-        ], items);
+        ], items.Select(item => item with { DurationMs = null }));
+        Assert.All(items, item => Assert.InRange(item.DurationMs!.Value, 0, 86_400_000));
         Assert.Equal([100, 200], throttling.DisabledProcessIds);
         Assert.Equal([100, 200], memory.RaisedProcessIds);
     }

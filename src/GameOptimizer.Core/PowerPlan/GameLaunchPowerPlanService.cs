@@ -1,3 +1,4 @@
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Domain;
 
 namespace GameOptimizer.Core.PowerPlan;
@@ -28,6 +29,15 @@ public sealed record GameLaunchPowerPlanResult(
     string? ActivatedSchemeGuid = null,
     IReadOnlyList<string>? Warnings = null)
 {
+    public OptimizationReason? FailureReason { get; init; }
+    public OptimizationReason Reason => FailureReason ?? Outcome switch
+    {
+        GameLaunchPowerPlanOutcome.Activated => OptimizationReason.Applied,
+        GameLaunchPowerPlanOutcome.SkippedPlanMissing => OptimizationReason.PlanMissing,
+        GameLaunchPowerPlanOutcome.SkippedPlanAlreadyActive => OptimizationReason.AlreadyTarget,
+        _ => OptimizationReason.Unknown,
+    };
+
     public IReadOnlyList<string> WarningList { get; init; } = Warnings ?? [];
 
     /// <summary>回调流程是否完成（激活成功或确认无需处理）。仅 <see cref="GameLaunchPowerPlanOutcome.Failed"/> 为 false。</summary>
@@ -77,7 +87,7 @@ public sealed class GameLaunchPowerPlanService
         {
             return new(
                 GameLaunchPowerPlanOutcome.Failed,
-                $"枚举电源方案失败：{schemes.Error}；保持现状，未做任何写入");
+                $"枚举电源方案失败：{schemes.Error}；保持现状，未做任何写入") { FailureReason = OptimizationReason.ReadFailed };
         }
 
         var plan = schemes.FindByGuid(KnownIdentifiers.GamePowerPlanGuid);
@@ -94,7 +104,7 @@ public sealed class GameLaunchPowerPlanService
             // 无法确认当前方案时不做任何写入：无法记录"游戏前的方案"，退出还原将没有依据。
             return new(
                 GameLaunchPowerPlanOutcome.Failed,
-                $"无法确认当前活动电源方案：{active.Error ?? "输出中没有方案 GUID"}；保持现状，未做任何写入");
+                $"无法确认当前活动电源方案：{active.Error ?? "输出中没有方案 GUID"}；保持现状，未做任何写入") { FailureReason = OptimizationReason.ReadFailed };
         }
 
         if (string.Equals(active.Guid, KnownIdentifiers.GamePowerPlanGuid, StringComparison.OrdinalIgnoreCase))
@@ -125,6 +135,6 @@ public sealed class GameLaunchPowerPlanService
                 GameLaunchPowerPlanOutcome.Failed,
                 $"激活游戏电源计划失败：{activate.Error}；保持现状",
                 null,
-                warnings);
+                warnings) { FailureReason = OptimizationReason.WriteFailed };
     }
 }

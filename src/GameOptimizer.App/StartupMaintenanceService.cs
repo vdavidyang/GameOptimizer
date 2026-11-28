@@ -176,6 +176,11 @@ public sealed class StartupMaintenanceService(
                 return;
             }
 
+            if (result.EventAppendError is { } appendError)
+            {
+                logger?.LogWarning("IFEO 自愈事件追加失败（修复本身不受影响）：{Error}", appendError);
+            }
+
             if (!result.ConfigUsable)
             {
                 logger?.LogWarning("IFEO 漂移自愈：配置不可读，零写入（{Reason}）", result.RefusalReason);
@@ -229,10 +234,6 @@ public sealed class StartupMaintenanceService(
                 result.FailedCount,
                 result.Items.Count(item => item.Action == IfeoDriftRepairItemAction.SkippedForeign));
 
-            if (result.EventAppendError is { } appendError)
-            {
-                logger?.LogWarning("IFEO 自愈事件追加失败（修复本身不受影响）：{Error}", appendError);
-            }
         }
         catch (Exception ex)
         {

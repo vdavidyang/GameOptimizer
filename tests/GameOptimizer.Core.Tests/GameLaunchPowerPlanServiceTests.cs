@@ -1,3 +1,4 @@
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.PowerPlan;
@@ -159,6 +160,7 @@ public sealed class GameLaunchPowerPlanServiceTests
         Assert.Equal(GameLaunchPowerPlanOutcome.Failed, result.Outcome);
         Assert.False(result.Succeeded);
         Assert.Contains("枚举电源方案失败", result.Message);
+        Assert.Equal(OptimizationReason.ReadFailed, result.Reason);
         Assert.Empty(adapter.SetActiveCalls);
         Assert.Equal(0, store.SaveCalls);
     }
@@ -174,6 +176,7 @@ public sealed class GameLaunchPowerPlanServiceTests
         Assert.Equal(GameLaunchPowerPlanOutcome.Failed, result.Outcome);
         Assert.False(result.Succeeded);
         Assert.Contains("无法确认当前活动电源方案", result.Message);
+        Assert.Equal(OptimizationReason.ReadFailed, result.Reason);
         Assert.Empty(adapter.SetActiveCalls);
         Assert.Equal(0, store.SaveCalls);
     }
@@ -189,6 +192,7 @@ public sealed class GameLaunchPowerPlanServiceTests
         Assert.Equal(GameLaunchPowerPlanOutcome.Failed, result.Outcome);
         Assert.False(result.Succeeded);
         Assert.Contains("激活游戏电源计划失败", result.Message);
+        Assert.Equal(OptimizationReason.WriteFailed, result.Reason);
         // 记录已经写下：退出还原届时按记录恢复（不因激活失败而清掉）。
         Assert.Equal(KnownIdentifiers.BalancedPowerPlanGuid, store.Recorded);
     }

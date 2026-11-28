@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Settings;
 
@@ -33,11 +35,13 @@ internal static class ProcessIdentityGate
             return true;
         }
 
+        var started = Stopwatch.GetTimestamp();
         if (verifier is null)
         {
             items.Add(new ProcessOptimizationResult(
                 displayName, processId, OperationStatus.Skipped,
-                "已配置安装目录约束，但当前环境无法核验进程映像路径；按约束保守跳过（不按进程名优化）"));
+                "已配置安装目录约束，但当前环境无法核验进程映像路径；按约束保守跳过（不按进程名优化）")
+                .Explain(OptimizationAction.VerifyIdentity, OptimizationReason.IdentityUnavailable, started));
             return false;
         }
 
@@ -46,7 +50,8 @@ internal static class ProcessIdentityGate
         {
             items.Add(new ProcessOptimizationResult(
                 displayName, processId, OperationStatus.Skipped,
-                $"无法读取进程映像路径（{query.Error}）；按安装目录约束保守跳过（不按进程名优化）"));
+                $"无法读取进程映像路径（{query.Error}）；按安装目录约束保守跳过（不按进程名优化）")
+                .Explain(OptimizationAction.VerifyIdentity, OptimizationReason.AccessFailed, started));
             return false;
         }
 
@@ -57,7 +62,8 @@ internal static class ProcessIdentityGate
 
         items.Add(new ProcessOptimizationResult(
             displayName, processId, OperationStatus.Skipped,
-            "进程映像路径不在配置的安装目录内（身份约束不匹配），未做优化"));
+            "进程映像路径不在配置的安装目录内（身份约束不匹配），未做优化")
+            .Explain(OptimizationAction.VerifyIdentity, OptimizationReason.IdentityRejected, started));
         return false;
     }
 }

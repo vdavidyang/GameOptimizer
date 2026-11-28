@@ -748,6 +748,9 @@ public sealed class CommandRouterTests
             string.Join(" | ", logger.Entries));
 
         var entry = Assert.Single(events.Appended);
+        Assert.Equal(OptimizationReason.ConfigUnavailable, entry.Explanation?.Reason);
+        Assert.Equal(OptimizationEventSource.Worker, entry.Source);
+        Assert.NotNull(entry.CorrelationId);
         Assert.Equal(command, entry.Operation);
         Assert.Equal(string.Empty, entry.Target);
         Assert.Equal(0, entry.ProcessId);
@@ -779,7 +782,7 @@ public sealed class CommandRouterTests
 
     /// <summary>FEAT-31：调度提示结局只逐条留痕 —— 不改退出码、不进事件记录（事件行仍等于优化条目数）。</summary>
     [Fact]
-    public void CallbackCommand_SchedulingHints_AreLoggedPerItemWithoutTouchingOutcomeOrEvents()
+    public void CallbackCommand_SchedulingHints_AreLoggedAsActionsWithoutChangingExitCode()
     {
         var useCases = new FakeWorkerUseCases
         {
@@ -806,7 +809,11 @@ public sealed class CommandRouterTests
         Assert.True(logger.Has(LogLevel.Information, "反作弊优化调度提示[不支持（跳过）]：电源节流关断（PID 200）"), string.Join(" | ", logger.Entries));
         Assert.True(logger.Has(LogLevel.Warning, "反作弊优化调度提示[失败]：内存优先级提升（PID 300）：OpenProcess(300) 失败（Win32 错误码 87）"), string.Join(" | ", logger.Entries));
         // 事件记录不承载调度提示（仍每优化条目一行）。
-        var entry = Assert.Single(events.Appended);
+        var entry = events.Appended[0];
+        Assert.Equal(5, events.Appended.Count);
+        Assert.Equal([OptimizationReason.Applied, OptimizationReason.AlreadyTarget, OptimizationReason.Unsupported, OptimizationReason.AccessFailed],
+            events.Appended.Skip(1).Select(e => e.Explanation?.Reason));
+        Assert.Single(events.Appended.Select(e => e.CorrelationId).Distinct());
         Assert.Equal("反作弊A", entry.Target);
     }
 

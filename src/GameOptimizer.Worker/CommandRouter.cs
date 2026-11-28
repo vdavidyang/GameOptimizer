@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Logging;
@@ -186,6 +187,8 @@ internal sealed class CommandRouter
     /// </summary>
     private int RunCallback(CallbackKind kind)
     {
+        var batch = new OptimizationEventBatch(kind.EventOperation, OptimizationEventSource.Worker);
+        var started = Stopwatch.GetTimestamp();
         var load = _useCases.LoadSettings();
         LogSettingsLoad(load);
 
@@ -195,23 +198,25 @@ internal sealed class CommandRouter
                 "{Operation}未执行：配置不可作为系统写入依据（{Outcome}：{Reason}）。本次回调未触碰任何系统状态；"
                 + "请检查 {Path} 后重新保存配置，下一次回调会重新收敛",
                 kind.LogOperation, load.Outcome.Describe(), load.FallbackReason, _locations.GamesJsonPath);
-            RecordCallbackFailure(kind.EventOperation);
+            batch.Add(string.Empty, 0, OperationStatus.Failed,
+                OptimizationExplanation.Measured(OptimizationAction.LoadConfiguration, OptimizationReason.ConfigUnavailable, started));
+            AppendEvents(batch.Complete());
             return WorkerExitCodes.Failure;
         }
 
         if (kind == CallbackKind.AntiCheat)
         {
-            return RunOptimization(kind, _useCases.OptimizeAntiCheat(load.Settings.AntiCheat));
+            return RunOptimization(kind, _useCases.OptimizeAntiCheat(load.Settings.AntiCheat), batch, started);
         }
 
         if (kind == CallbackKind.GameAffinity)
         {
-            return RunOptimization(kind, _useCases.OptimizeGameAffinity(load.Settings.Games));
+            return RunOptimization(kind, _useCases.OptimizeGameAffinity(load.Settings.Games), batch, started);
         }
 
         return kind == CallbackKind.RestorePowerPlan
-            ? RunPowerPlanRestore(kind, load.Settings.Games)
-            : RunPowerPlanActivation(kind);
+            ? RunPowerPlanRestore(kind, load.Settings.Games, batch)
+            : RunPowerPlanActivation(kind, batch);
     }
 
     /// <summary>
@@ -219,9 +224,11 @@ internal sealed class CommandRouter
     /// 这里只做留痕与退出码折算 —— 恢复成功 / 确认无需处理 → 0，安全检查或写入失败 → 1。
     /// 逐条警告（原方案记录不可用、回退“平衡”等）如实写入日志，事件记录只留结构化结局。
     /// </summary>
-    private int RunPowerPlanRestore(CallbackKind kind, IReadOnlyList<GameDefinition> games)
+    private int RunPowerPlanRestore(CallbackKind kind, IReadOnlyList<GameDefinition> games, OptimizationEventBatch batch)
     {
+        var started = Stopwatch.GetTimestamp();
         var result = _useCases.RestorePowerPlanOnGameExit(games);
+        var duration = OptimizationExplanation.Measured(OptimizationAction.RestorePowerPlan, result.Reason, started);
 
         foreach (var warning in result.WarningList)
         {
@@ -239,9 +246,7 @@ internal sealed class CommandRouter
                 kind.LogOperation, result.Outcome, result.Message);
         }
 
-        AppendEvents([new OptimizationEvent(
-            DateTimeOffset.Now,
-            kind.EventOperation,
+        batch.Add(
             string.Empty,
             0,
             result.Outcome switch
@@ -250,7 +255,8 @@ internal sealed class CommandRouter
                 GameExitPowerPlanOutcome.Restored or GameExitPowerPlanOutcome.RestoredBalanced
                     => OperationStatus.Succeeded,
                 _ => OperationStatus.Skipped,
-            })]);
+            }, duration);
+        AppendEvents(batch.Complete());
 
         return result.Succeeded ? WorkerExitCodes.Success : WorkerExitCodes.Failure;
     }
@@ -261,9 +267,11 @@ internal sealed class CommandRouter
     /// 逐条警告（原方案记录失败等）如实写入日志，事件记录只留结构化结局。
     /// 激活失败不重试、不阻塞游戏：下一次启动事件重新收敛（FEAT-13 定案）。
     /// </summary>
-    private int RunPowerPlanActivation(CallbackKind kind)
+    private int RunPowerPlanActivation(CallbackKind kind, OptimizationEventBatch batch)
     {
+        var started = Stopwatch.GetTimestamp();
         var result = _useCases.ActivatePowerPlanOnGameLaunch();
+        var duration = OptimizationExplanation.Measured(OptimizationAction.ActivatePowerPlan, result.Reason, started);
 
         foreach (var warning in result.WarningList)
         {
@@ -281,9 +289,7 @@ internal sealed class CommandRouter
                 kind.LogOperation, result.Outcome, result.Message);
         }
 
-        AppendEvents([new OptimizationEvent(
-            DateTimeOffset.Now,
-            kind.EventOperation,
+        batch.Add(
             string.Empty,
             0,
             result.Outcome switch
@@ -291,7 +297,8 @@ internal sealed class CommandRouter
                 GameLaunchPowerPlanOutcome.Failed => OperationStatus.Failed,
                 GameLaunchPowerPlanOutcome.Activated => OperationStatus.Succeeded,
                 _ => OperationStatus.Skipped,
-            })]);
+            }, duration);
+        AppendEvents(batch.Complete());
 
         return result.Succeeded ? WorkerExitCodes.Success : WorkerExitCodes.Failure;
     }
@@ -302,7 +309,7 @@ internal sealed class CommandRouter
     /// 现两分支同一路径——环境结构性拒绝即本次回调未完成任何优化 → 执行失败并记录原因。
     /// 结果同时写入优化事件记录（FEAT-01）供界面呈现。
     /// </summary>
-    private int RunOptimization(CallbackKind kind, RuntimeOptimizationResult result)
+    private int RunOptimization(CallbackKind kind, RuntimeOptimizationResult result, OptimizationEventBatch batch, long started)
     {
         var operation = kind.LogOperation;
         LogOptimizationItems(_logger, operation, result.Items);
@@ -338,7 +345,7 @@ internal sealed class CommandRouter
             result.Items.Count(i => i.Status == OperationStatus.Skipped),
             result.Items.Count(i => i.Status.IsFailure()));
 
-        RecordEvents(kind.EventOperation, result);
+        RecordEvents(result, batch, started);
 
         if (!result.EnvironmentSupported)
         {
@@ -357,35 +364,64 @@ internal sealed class CommandRouter
     /// （目标为空），否则面板无法把"回调没跑"与"回调跑了但被环境拒绝"分开。
     /// 事件文件只是 <c>worker.log</c> 的镜像：写失败如实留痕，不改退出码。
     /// </summary>
-    private void RecordEvents(string callbackCommand, RuntimeOptimizationResult result)
+    private void RecordEvents(RuntimeOptimizationResult result, OptimizationEventBatch batch, long started)
     {
-        var entries = new List<OptimizationEvent>(result.Items.Count);
-        if (result.EnvironmentSupported)
+        if (!result.EnvironmentSupported)
         {
-            entries.AddRange(result.Items.Select(item =>
-                new OptimizationEvent(DateTimeOffset.Now, callbackCommand, item.Target, item.ProcessId, item.Status)));
+            batch.Add(string.Empty, 0, OperationStatus.Failed,
+                OptimizationExplanation.Measured(OptimizationAction.Callback, OptimizationReason.Unsupported, started));
         }
         else
         {
-            entries.Add(new OptimizationEvent(DateTimeOffset.Now, callbackCommand, string.Empty, 0, OperationStatus.Failed));
+            foreach (var item in result.Items)
+            {
+                if (item.Actions.Count == 0)
+                {
+                    // A custom/older producer supplied only an outcome. Do not guess its reason.
+                    batch.Add(item.Target, item.ProcessId, item.Status, new() { SchedulingPolicyReason = result.SchedulingPolicyReason });
+                }
+                foreach (var action in item.Actions)
+                {
+                    batch.Add(item.Target, item.ProcessId, action.Status,
+                        action.Explanation with { SchedulingPolicyReason = result.SchedulingPolicyReason });
+                }
+            }
+            foreach (var hint in result.SchedulingHints)
+            {
+                batch.Add(result.Items.FirstOrDefault(item => item.ProcessId == hint.ProcessId)?.Target ?? string.Empty, hint.ProcessId,
+                    hint.Outcome == ProcessSchedulingHintOutcomeKind.Applied ? OperationStatus.Succeeded
+                        : hint.Outcome == ProcessSchedulingHintOutcomeKind.Failed ? OperationStatus.Failed : OperationStatus.Skipped,
+                    new()
+                    {
+                        Action = hint.Hint == ProcessSchedulingHintKind.PowerThrottling ? OptimizationAction.PowerThrottling : OptimizationAction.MemoryPriority,
+                        Reason = hint.Outcome switch
+                        {
+                            ProcessSchedulingHintOutcomeKind.Applied => OptimizationReason.Applied,
+                            ProcessSchedulingHintOutcomeKind.SkippedAlreadyNormal => OptimizationReason.AlreadyTarget,
+                            ProcessSchedulingHintOutcomeKind.SkippedUnsupported => OptimizationReason.Unsupported,
+                            _ => OptimizationReason.AccessFailed,
+                        },
+                        DurationMs = hint.DurationMs,
+                        PolicySource = OptimizationPolicySource.Global,
+                    });
+            }
         }
-
-        AppendEvents(entries);
+        AppendEvents(batch.Complete());
     }
-
-    /// <summary>
-    /// 回调在触碰任何进程之前被跳过（CFG-01 配置不可用）时记一条"回调整体"失败事件：
-    /// 与结构性拒绝同形（目标为空、PID 为 0），面板据此能把"回调没跑"与"回调跑了但没动任何进程"分开。
-    /// </summary>
-    private void RecordCallbackFailure(string callbackCommand) =>
-        AppendEvents([new OptimizationEvent(DateTimeOffset.Now, callbackCommand, string.Empty, 0, OperationStatus.Failed)]);
 
     private void AppendEvents(IReadOnlyList<OptimizationEvent> entries)
     {
-        var append = _events.Append(entries);
-        if (!append.Succeeded)
+        try
         {
-            _logger.LogWarning("优化事件记录写入失败（不影响本次回调结局）：{Error}", append.Error);
+            var append = _events.Append(entries);
+            if (!append.Succeeded)
+            {
+                _logger.LogWarning("优化事件记录写入失败（不影响本次回调结局）：{Error}", append.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "优化事件记录写入失败（不影响本次回调结局）");
         }
     }
 

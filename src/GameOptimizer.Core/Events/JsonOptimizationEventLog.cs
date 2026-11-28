@@ -35,7 +35,13 @@ public sealed class JsonOptimizationEventLog : IOptimizationEventLog
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new JsonStringEnumConverter(allowIntegerValues: false) },
     };
+
+    public const int MaxEventBytes = 4096;
+    internal const int MaxTailBytes = 4 * 1024 * 1024;
 
     private readonly string _filePath;
     private readonly ReliableFileAppender _appender;
@@ -65,10 +71,22 @@ public sealed class JsonOptimizationEventLog : IOptimizationEventLog
             return OptimizationEventAppendResult.Ok;
         }
 
+        if (events.Count > OptimizationEventBatch.MaxEvents)
+        {
+            return new(false, "优化事件批次超过 256 条上限");
+        }
         var lines = new string[events.Count];
         for (var i = 0; i < events.Count; i++)
         {
+            if (events[i].Operation.Length > 128 || events[i].Target.Length > 512)
+            {
+                return new(false, "优化事件操作名或目标名过长（整批未写入）");
+            }
             lines[i] = SerializeLine(events[i]);
+            if (Encoding.UTF8.GetByteCount(lines[i]) > MaxEventBytes)
+            {
+                return new(false, "优化事件单行超过 4096 字节上限（整批未写入）");
+            }
         }
 
         var outcome = _appender.Append(lines);
@@ -83,6 +101,7 @@ public sealed class JsonOptimizationEventLog : IOptimizationEventLog
         {
             return [];
         }
+        maxCount = Math.Min(maxCount, 10_000);
 
         // PERF-03：尾部块读，只取最后 maxCount 行；当前文件不足时补读 .1 轮转备份的尾部
         // （轮转刚发生时面板不再只看到新文件的少量事件；.2 及更早的备份超出"最近事件"面板
@@ -137,7 +156,7 @@ public sealed class JsonOptimizationEventLog : IOptimizationEventLog
         var totalBytes = 0L;
         var newlineCount = 0;
         var reachedStart = false;
-        while (newlineCount <= maxCount && !reachedStart)
+        while (newlineCount <= maxCount && !reachedStart && totalBytes < MaxTailBytes)
         {
             var size = (int)Math.Min(TailReadBlockSize, readEnd);
             var block = new byte[size];
@@ -196,6 +215,10 @@ public sealed class JsonOptimizationEventLog : IOptimizationEventLog
                 Target = entry.Target,
                 ProcessId = entry.ProcessId,
                 Status = entry.Status.ToString(),
+                Version = entry.Version,
+                Source = entry.Source?.ToString(),
+                CorrelationId = entry.CorrelationId?.ToString("N"),
+                Explanation = entry.Explanation is null ? null : JsonSerializer.SerializeToElement(entry.Explanation, SerializerOptions),
             },
             SerializerOptions);
 
@@ -238,8 +261,42 @@ public sealed class JsonOptimizationEventLog : IOptimizationEventLog
             parsed.Operation,
             parsed.Target ?? string.Empty,
             parsed.ProcessId,
-            status);
+            status)
+        {
+            Version = parsed.Version,
+            Source = parsed.Version == 2 && Enum.TryParse<OptimizationEventSource>(parsed.Source, out var source)
+                && Enum.IsDefined(source) && source.ToString() == parsed.Source ? source : null,
+            CorrelationId = parsed.Version == 2 && Guid.TryParseExact(parsed.CorrelationId, "N", out var id) ? id : null,
+            Explanation = ReadExplanation(parsed),
+        };
     }
+
+    private static OptimizationExplanation? ReadExplanation(EventLine parsed)
+    {
+        if (parsed.Version != 2 || parsed.Explanation is not { ValueKind: JsonValueKind.Object } json)
+        {
+            return null;
+        }
+        try
+        {
+            var detail = json.Deserialize<OptimizationExplanation>(SerializerOptions);
+            return detail is null || !Known(detail.Action) || !Known(detail.Reason) || !Known(detail.PolicySource)
+                || !Known(detail.RequestedPolicy) || !Known(detail.AppliedPolicy) || !Known(detail.Fallback)
+                || !Known(detail.SchedulingPolicyReason) ? null : detail with
+            {
+                DurationMs = detail.DurationMs is >= 0 and <= 86_400_000 ? detail.DurationMs : null,
+                OmittedEvents = detail.OmittedEvents is > 0 ? detail.OmittedEvents : null,
+            };
+        }
+        catch (JsonException)
+        {
+            // Future reason / policy codes or malformed optional fields: retain the five-field event,
+            // explicitly show unknown details instead of guessing or hiding the original outcome.
+            return null;
+        }
+    }
+
+    private static bool Known<T>(T? value) where T : struct, Enum => value is null || Enum.IsDefined(value.Value);
 
     /// <summary>文件行格式（字段名是机器级数据契约，改名即改格式，见 docs/data-and-migrations.md）。</summary>
     private sealed class EventLine
@@ -258,5 +315,10 @@ public sealed class JsonOptimizationEventLog : IOptimizationEventLog
 
         [JsonPropertyName("status")]
         public string Status { get; set; } = string.Empty;
+
+        public int? Version { get; set; }
+        public string? Source { get; set; }
+        public string? CorrelationId { get; set; }
+        public JsonElement? Explanation { get; set; }
     }
 }

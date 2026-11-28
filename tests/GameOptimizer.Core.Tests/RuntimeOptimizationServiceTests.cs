@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
@@ -129,6 +130,7 @@ public sealed class RuntimeOptimizationServiceTests
         var item = Assert.Single(result.Items);
         Assert.Equal(OperationStatus.Skipped, item.Status);
         Assert.Contains("未找到进程", item.Message);
+        Assert.Equal(OptimizationReason.ProcessNotRunning, Assert.Single(item.Actions).Explanation.Reason);
     }
 
     /// <summary>
@@ -145,6 +147,7 @@ public sealed class RuntimeOptimizationServiceTests
 
         var item = Assert.Single(result.Items);
         Assert.Equal(OperationStatus.EnumerationFailed, item.Status);
+        Assert.Equal(OptimizationReason.EnumerationFailed, Assert.Single(item.Actions).Explanation.Reason);
         Assert.Contains("进程枚举失败", item.Message);
         Assert.Contains("拒绝访问", item.Message);
         Assert.DoesNotContain("未找到", item.Message);
@@ -189,6 +192,9 @@ public sealed class RuntimeOptimizationServiceTests
         Assert.Contains("拒绝访问", item.Message);
         // 进程已退出形态：优先级已设置但亲和性失败 → 仍如实报告失败。
         Assert.Contains(controller.Log, l => l.StartsWith("priority:100", StringComparison.Ordinal));
+        Assert.Equal([OptimizationAction.Priority, OptimizationAction.Affinity], item.Actions.Select(a => a.Explanation.Action));
+        Assert.Equal([OptimizationReason.Applied, OptimizationReason.AccessFailed], item.Actions.Select(a => a.Explanation.Reason));
+        Assert.All(item.Actions, action => Assert.InRange(action.Explanation.DurationMs!.Value, 0, 86_400_000));
     }
 
     [Fact]
@@ -229,6 +235,7 @@ public sealed class RuntimeOptimizationServiceTests
         var item = Assert.Single(result.Items);
         Assert.Equal(OperationStatus.Skipped, item.Status);
         Assert.Contains("仅绑定核心0", item.Message);
+        Assert.Equal(OptimizationReason.EmptyAffinity, Assert.Single(item.Actions).Explanation.Reason);
     }
 
     /// <summary>相关性分支与反作弊分支同一状态语义：枚举失败不是"未找到"（ERR-01）。</summary>
@@ -242,6 +249,7 @@ public sealed class RuntimeOptimizationServiceTests
 
         var item = Assert.Single(result.Items);
         Assert.Equal(OperationStatus.EnumerationFailed, item.Status);
+        Assert.Equal(OptimizationReason.EnumerationFailed, Assert.Single(item.Actions).Explanation.Reason);
         Assert.Contains("进程枚举失败", item.Message);
         Assert.DoesNotContain("未找到", item.Message);
         Assert.True(result.EnvironmentSupported);
@@ -316,6 +324,7 @@ public sealed class RuntimeOptimizationServiceTests
         var item = Assert.Single(result.Items);
         Assert.Equal(OperationStatus.Failed, item.Status);
         Assert.Contains("关键系统进程", item.Message);
+        Assert.Equal(OptimizationReason.TargetRejected, Assert.Single(item.Actions).Explanation.Reason);
         Assert.Empty(controller.Log);
     }
 

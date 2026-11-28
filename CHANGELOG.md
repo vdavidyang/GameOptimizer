@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- FEAT-34：优化事件兼容扩展来源、独立调用关联、稳定原因、策略来源／回退与单调动作耗时；事件页支持展开详情、筛选与一致的 Markdown / CSV 导出，历史记录明确未采集，写入和尾读均有界。
+
 - **Deployment check wizard with a controlled callback drill (engineering
   review FEAT-33)**: a new Tools-page card gives a "follow this to confirm the
   deployment works" entry point - a read-only check over four deployment

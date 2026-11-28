@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Optimization;
@@ -108,13 +109,13 @@ public sealed record IfeoDriftRepairResult
 
 /// <summary>
 /// 事件记录尾部里"最近一次自愈运行"的聚合结果（FEAT-32）。记录本身不携带修复前后值
-/// （字段是冻结契约），呈现层只陈述"何时 + 重写 / 失败计数"；前后值在调用方日志逐项行里。
+/// （FEAT-34 扩展仍不含原始值），呈现层只陈述"何时 + 重写 / 失败计数"；前后值在调用方日志逐项行里。
 /// </summary>
 public sealed record IfeoDriftRepairEventRun(DateTimeOffset StartedAt, int Rewritten, int Failed);
 
 /// <summary>
 /// 自愈事件行的消费侧聚合（FEAT-32）：从事件记录尾部筛出自愈行，按会话空闲窗口取最新一段 ——
-/// 同一次启动维护的多条自愈行彼此间隔远小于窗口，构成"一次运行"。纯函数，供诊断报告与状态页共用。
+/// FEAT-34 新行使用独立调用 ID；仅历史行沿用时间窗近似。纯函数，供诊断报告与状态页共用。
 /// </summary>
 public static class IfeoDriftRepairEventQueries
 {
@@ -130,12 +131,17 @@ public static class IfeoDriftRepairEventQueries
             return null;
         }
 
-        var lastRun = OptimizationEventSessions.Group(repairs)[^1];
-        var events = lastRun.Events.ToList();
+        // New records have exact invocation identity. Historical records retain the approximate window.
+        var correlation = repairs[^1].CorrelationId;
+        var events = correlation is { } id
+            ? repairs.Where(entry => entry.CorrelationId == id).ToList()
+            : OptimizationEventSessions.Group(repairs)[^1].Events.ToList();
+        var writes = events.Where(entry => entry.Version is null or 1
+            || entry.Explanation?.Action == OptimizationAction.IfeoRepair).ToList();
         return new IfeoDriftRepairEventRun(
-            lastRun.StartedAt,
-            events.Count(entry => entry.Status == OperationStatus.Succeeded),
-            events.Count(entry => entry.Status.IsFailure()));
+            events.Min(entry => entry.Timestamp),
+            writes.Count(entry => entry.Status == OperationStatus.Succeeded),
+            writes.Count(entry => entry.Status.IsFailure()));
     }
 }
 
@@ -146,8 +152,8 @@ public static class IfeoDriftRepairEventQueries
 /// Missing 的新写入把"原始不存在"记进备份，Drift 的重写保留最初备份记录）。
 /// <see cref="IfeoPriorityOwnership.Foreign"/>（外部写入）只报告、绝不接管；查询失败保守跳过；
 /// 单项失败不中断其他条目。CFG-01：配置不可读（Corrupt / Transient）时零查询零写入。
-/// 每次重写向优化事件记录追加一条结构化行（operation = <see cref="KnownIdentifiers.OptimizationEventOperationIfeoDriftRepair"/>，
-/// App 侧写入者，事件记录格式零改动）；修复前后值随逐项记录进调用方日志，不进事件行（记录无明细字段，FEAT-30 同一口径：不发明结构）。
+/// 启用后的每个判断向优化事件记录追加有界结构化行（operation = <see cref="KnownIdentifiers.OptimizationEventOperationIfeoDriftRepair"/>，
+/// App 侧写入者，FEAT-34 可选扩展携带原因 / 关联 / 耗时）；修复前后值随逐项记录进调用方日志，不进事件行。
 /// </summary>
 public sealed class IfeoDriftRepairService(
     IIfeoDriftRepairPreferences preferences,
@@ -165,26 +171,31 @@ public sealed class IfeoDriftRepairService(
         }
 
         // CFG-01：配置不可作为写入依据时不逐项检查（兜底列表只是展示值，不能当作用户配置去修系统）。
+        var batch = new OptimizationEventBatch(KnownIdentifiers.OptimizationEventOperationIfeoDriftRepair, OptimizationEventSource.App);
+        var started = Stopwatch.GetTimestamp();
         var load = settingsStore.Load();
         if (!load.CanApplyToSystem)
         {
+            batch.Add(string.Empty, 0, OperationStatus.Failed,
+                OptimizationExplanation.Measured(OptimizationAction.LoadConfiguration, OptimizationReason.ConfigUnavailable, started));
             return new IfeoDriftRepairResult
             {
                 EnabledRun = true,
                 ConfigUsable = false,
                 RefusalReason = load.FallbackReason ?? load.Outcome.Describe(),
+                EventAppendError = AppendEvents(batch.Complete()),
             };
         }
 
         var items = new List<IfeoDriftRepairItem>();
-        var eventRows = new List<OptimizationEvent>();
-        var now = DateTimeOffset.Now;
+
         BaselineSnapshotEnsureResult? baseline = null;
         foreach (var game in load.Settings.Games)
         {
+            started = Stopwatch.GetTimestamp();
             if (ProcessTargetPolicy.DescribeRejection(game.Process) is { } rejection)
             {
-                items.Add(new IfeoDriftRepairItem
+                Record(new IfeoDriftRepairItem
                 {
                     Process = game.Process,
                     Action = IfeoDriftRepairItemAction.SkippedTargetRejected,
@@ -200,7 +211,7 @@ public sealed class IfeoDriftRepairService(
             }
             catch (Exception ex)
             {
-                items.Add(new IfeoDriftRepairItem
+                Record(new IfeoDriftRepairItem
                 {
                     Process = game.Process,
                     Action = IfeoDriftRepairItemAction.SkippedQueryFailed,
@@ -211,7 +222,7 @@ public sealed class IfeoDriftRepairService(
 
             if (!before.QuerySucceeded)
             {
-                items.Add(new IfeoDriftRepairItem
+                Record(new IfeoDriftRepairItem
                 {
                     Process = game.Process,
                     Action = IfeoDriftRepairItemAction.SkippedQueryFailed,
@@ -224,7 +235,7 @@ public sealed class IfeoDriftRepairService(
             switch (classified.Ownership)
             {
                 case IfeoPriorityOwnership.Owned:
-                    items.Add(new IfeoDriftRepairItem
+                    Record(new IfeoDriftRepairItem
                     {
                         Process = game.Process,
                         Action = IfeoDriftRepairItemAction.NoActionOwned,
@@ -234,7 +245,7 @@ public sealed class IfeoDriftRepairService(
 
                 case IfeoPriorityOwnership.Foreign:
                     // 外部写入（有值无备份）：只报告，绝不接管 —— 写入会覆盖他人的原始值。
-                    items.Add(new IfeoDriftRepairItem
+                    Record(new IfeoDriftRepairItem
                     {
                         Process = game.Process,
                         Action = IfeoDriftRepairItemAction.SkippedForeign,
@@ -248,20 +259,18 @@ public sealed class IfeoDriftRepairService(
             var write = priorityStore.SetPriority(game.Process, game.Cpu, game.Io);
             if (!write.Succeeded)
             {
-                items.Add(new IfeoDriftRepairItem
+                Record(new IfeoDriftRepairItem
                 {
                     Process = game.Process,
                     Action = IfeoDriftRepairItemAction.RewriteFailed,
                     Before = classified,
                     Error = write.Error,
                 });
-                eventRows.Add(new OptimizationEvent(
-                    now, KnownIdentifiers.OptimizationEventOperationIfeoDriftRepair, game.Process, 0, OperationStatus.Failed));
                 continue;
             }
 
             var (after, note) = VerifyAfter(game);
-            items.Add(new IfeoDriftRepairItem
+            Record(new IfeoDriftRepairItem
             {
                 Process = game.Process,
                 Action = IfeoDriftRepairItemAction.Rewritten,
@@ -269,15 +278,23 @@ public sealed class IfeoDriftRepairService(
                 After = after,
                 Note = note,
             });
-            eventRows.Add(new OptimizationEvent(
-                now, KnownIdentifiers.OptimizationEventOperationIfeoDriftRepair, game.Process, 0, OperationStatus.Succeeded));
         }
 
-        string? appendError = null;
-        if (eventLog is not null && eventRows.Count > 0)
+        void Record(IfeoDriftRepairItem item)
         {
-            var appended = eventLog.Append(eventRows);
-            appendError = appended.Succeeded ? null : appended.Error;
+            items.Add(item);
+            var reason = item.Action switch
+            {
+                IfeoDriftRepairItemAction.NoActionOwned => OptimizationReason.AlreadyTarget,
+                IfeoDriftRepairItemAction.SkippedForeign => OptimizationReason.ForeignOwned,
+                IfeoDriftRepairItemAction.SkippedTargetRejected => OptimizationReason.TargetRejected,
+                IfeoDriftRepairItemAction.SkippedQueryFailed => OptimizationReason.ReadFailed,
+                IfeoDriftRepairItemAction.Rewritten => OptimizationReason.Applied,
+                _ => OptimizationReason.WriteFailed,
+            };
+            var status = item.Action == IfeoDriftRepairItemAction.Rewritten ? OperationStatus.Succeeded
+                : item.Action == IfeoDriftRepairItemAction.RewriteFailed ? OperationStatus.Failed : OperationStatus.Skipped;
+            batch.Add(item.Action == IfeoDriftRepairItemAction.SkippedTargetRejected ? string.Empty : item.Process, 0, status, OptimizationExplanation.Measured(OptimizationAction.IfeoRepair, reason, started));
         }
 
         return new IfeoDriftRepairResult
@@ -285,9 +302,26 @@ public sealed class IfeoDriftRepairService(
             EnabledRun = true,
             ConfigUsable = true,
             Items = items,
-            EventAppendError = appendError,
+            EventAppendError = AppendEvents(batch.Complete()),
             Baseline = baseline,
         };
+    }
+
+    private string? AppendEvents(IReadOnlyList<OptimizationEvent> rows)
+    {
+        if (eventLog is null || rows.Count == 0)
+        {
+            return null;
+        }
+        try
+        {
+            var appended = eventLog.Append(rows);
+            return appended.Succeeded ? null : appended.Error;
+        }
+        catch (Exception ex)
+        {
+            return ex.Message; // caller logs EventAppendError; diagnostic failure never changes a write outcome
+        }
     }
 
     /// <summary>重写后的现网复核：读取失败 / 仍与配置不一致都不改变"已写入"的结局，只以 Note 如实说明。
