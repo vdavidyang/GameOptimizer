@@ -3,6 +3,7 @@ using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
 
 namespace GameOptimizer.Core.Maintenance;
@@ -37,6 +38,9 @@ public enum IfeoDriftRepairItemAction
 
     /// <summary>重写失败：只记该项，不中断其他条目。</summary>
     RewriteFailed,
+
+    /// <summary>目标准入拒绝（与常规 IFEO 写入共用规则），零查询零写入。</summary>
+    SkippedTargetRejected,
 }
 
 /// <summary>单个配置条目的自愈记录（IFEO-01 同一归类口径；前后值是结构化事实，不做文案拼装）。</summary>
@@ -97,6 +101,9 @@ public sealed record IfeoDriftRepairResult
 
     /// <summary>结构化事件追加失败的原因（追加从不打断修复流程，失败只留痕）。</summary>
     public string? EventAppendError { get; init; }
+
+    /// <summary>首次实际写入前的基线结局；失败留痕但不阻断既有写入。</summary>
+    public BaselineSnapshotEnsureResult? Baseline { get; init; }
 }
 
 /// <summary>
@@ -146,7 +153,8 @@ public sealed class IfeoDriftRepairService(
     IIfeoDriftRepairPreferences preferences,
     IGameSettingsStore settingsStore,
     IProcessPriorityStore priorityStore,
-    IOptimizationEventLog? eventLog = null)
+    IOptimizationEventLog? eventLog = null,
+    BaselineSnapshotGuard? baselineGuard = null)
 {
     public IfeoDriftRepairResult Repair()
     {
@@ -171,8 +179,20 @@ public sealed class IfeoDriftRepairService(
         var items = new List<IfeoDriftRepairItem>();
         var eventRows = new List<OptimizationEvent>();
         var now = DateTimeOffset.Now;
+        BaselineSnapshotEnsureResult? baseline = null;
         foreach (var game in load.Settings.Games)
         {
+            if (ProcessTargetPolicy.DescribeRejection(game.Process) is { } rejection)
+            {
+                items.Add(new IfeoDriftRepairItem
+                {
+                    Process = game.Process,
+                    Action = IfeoDriftRepairItemAction.SkippedTargetRejected,
+                    Error = rejection,
+                });
+                continue;
+            }
+
             GamePriorityStatus before;
             try
             {
@@ -224,6 +244,7 @@ public sealed class IfeoDriftRepairService(
             }
 
             // Missing / Drift：经既有写入路径重写（SetPriority 自带"已有备份则保留最初记录"的快照语义）。
+            baseline ??= baselineGuard?.Ensure();
             var write = priorityStore.SetPriority(game.Process, game.Cpu, game.Io);
             if (!write.Succeeded)
             {
@@ -265,6 +286,7 @@ public sealed class IfeoDriftRepairService(
             ConfigUsable = true,
             Items = items,
             EventAppendError = appendError,
+            Baseline = baseline,
         };
     }
 

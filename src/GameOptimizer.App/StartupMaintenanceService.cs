@@ -210,11 +210,20 @@ public sealed class StartupMaintenanceService(
                     case IfeoDriftRepairItemAction.SkippedQueryFailed:
                         logger?.LogWarning("IFEO 自愈[{Process}]：现网事实读不到，保守跳过：{Error}", item.Process, item.Error);
                         break;
+
+                    case IfeoDriftRepairItemAction.SkippedTargetRejected:
+                        logger?.LogWarning("IFEO 自愈[{Process}]：目标准入拒绝：{Error}", item.Process, item.Error);
+                        break;
                 }
             }
 
+            if (result.Baseline is { } baseline)
+            {
+                logger?.LogInformation("IFEO 自愈触发自动基线快照：{Note}", ViewModelText.BaselineNote(baseline));
+            }
+
             logger?.LogInformation(
-                "IFEO 漂移自愈完成：归类 {Total} 项，重写 {Rewritten} 项（失败 {Failed} 项），外部值 {Foreign} 项未接管，其余与配置一致",
+                "IFEO 漂移自愈完成：归类 {Total} 项，重写 {Rewritten} 项（失败 {Failed} 项），外部值 {Foreign} 项未接管；其余见逐项结果",
                 result.Items.Count,
                 result.RewrittenCount,
                 result.FailedCount,

@@ -2663,6 +2663,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- IFEO drift repair now shares process target admission and ensures the initial baseline before its first write, reporting rejected targets and snapshot failures (SEC-06).
+
 - **Every P/Invoke declaration is source-generated and resolves only from
   System32 (engineering review SEC-04)**: the five hand-written `[DllImport]`
   declarations — `PowerWriteACValueIndex` / `PowerWriteDCValueIndex` /

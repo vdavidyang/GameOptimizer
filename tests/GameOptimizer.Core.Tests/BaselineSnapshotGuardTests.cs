@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
@@ -59,6 +60,47 @@ public sealed class BaselineSnapshotGuardTests : IDisposable
             : [];
 
     // ---- 闸自身语义 ----
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IfeoRepair_EnsuresBaselineBeforeWriting_AndReportsFailure(bool failCapture)
+    {
+        if (failCapture)
+        {
+            Directory.CreateDirectory(_directory);
+            File.WriteAllText(_files.DirectoryPath, "blocked");
+        }
+
+        var ifeo = new FakeIfeo
+        {
+            OnWrite = () => Assert.Equal(!failCapture, BaselineFiles().Length == 1),
+        };
+        var result = new IfeoDriftRepairService(new RepairPreferences(), SettingsStore(), ifeo,
+            baselineGuard: CreateGuard(ifeo: ifeo)).Repair();
+
+        Assert.NotNull(result.Baseline);
+        Assert.Equal(failCapture, result.Baseline.Failed);
+        Assert.True(result.RewrittenCount > 0);
+    }
+
+    [Fact]
+    public void IfeoRepair_AllCandidatesSkipped_DoesNotCreateBaseline()
+    {
+        var ifeo = new FakeIfeo { Foreign = true };
+        var result = new IfeoDriftRepairService(new RepairPreferences(), SettingsStore(), ifeo,
+            baselineGuard: CreateGuard(ifeo: ifeo)).Repair();
+
+        Assert.Null(result.Baseline);
+        Assert.Empty(BaselineFiles());
+        Assert.All(result.Items, item => Assert.Equal(IfeoDriftRepairItemAction.SkippedForeign, item.Action));
+    }
+
+    private sealed class RepairPreferences : IIfeoDriftRepairPreferences
+    {
+        public bool GetEnabled() => true;
+        public void Save(bool enabled) => throw new NotSupportedException();
+    }
 
     [Fact]
     public void Ensure_FirstCall_CreatesBaselineWithPreChangeState()
@@ -288,13 +330,20 @@ public sealed class BaselineSnapshotGuardTests : IDisposable
 
     private sealed class FakeIfeo : IProcessPriorityStore
     {
-        public OperationResult SetPriority(string processName, CpuPriority cpu, IoPriority io) => OperationResult.Ok;
+        public Action? OnWrite { get; init; }
+        public bool Foreign { get; init; }
+
+        public OperationResult SetPriority(string processName, CpuPriority cpu, IoPriority io)
+        {
+            OnWrite?.Invoke();
+            return OperationResult.Ok;
+        }
 
         public PriorityRemovalResult RemovePriority(string processName) => PriorityRemovalResult.Removed;
 
         public IReadOnlyList<string> GetBackedUpProcessNames() => [];
 
-        public GamePriorityStatus GetPriorityState(string processName) => new() { Process = processName };
+        public GamePriorityStatus GetPriorityState(string processName) => new() { Process = processName, CpuPresent = Foreign };
     }
 
     private sealed class FakeWmi : IWmiSubscriptionManager

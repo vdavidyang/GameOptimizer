@@ -17,6 +17,24 @@ namespace GameOptimizer.Core.Tests;
 /// </summary>
 public sealed class IfeoDriftRepairServiceTests
 {
+    [Theory]
+    [InlineData("svchost.exe")]
+    [InlineData("LSASS.EXE")]
+    [InlineData(@"C:\games\game.exe")]
+    [InlineData("")]
+    public void Repair_RejectedTarget_MatchesNormalEntryAndNeverQueriesOrWrites(string process)
+    {
+        var priority = new FakePriorityStore();
+        var game = Game(process);
+        Assert.Equal(OperationStatus.Failed, new GamePriorityService(priority).SetSingle(game).Status);
+
+        var result = new IfeoDriftRepairService(new FakePreferences(true), new FakeStore(Load(game)), priority).Repair();
+
+        Assert.Empty(priority.GetCalls);
+        Assert.Empty(priority.SetCalls);
+        Assert.NotNull(Assert.Single(result.Items).Error);
+    }
+
     private static GameDefinition Game(string process, CpuPriority cpu = CpuPriority.High, IoPriority io = IoPriority.High) =>
         new() { Name = process, Process = process, Cpu = cpu, Io = io };
 
