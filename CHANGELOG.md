@@ -946,6 +946,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- MAINT-17：工具页部署体检与自检演练独立为 DeploymentPanelViewModel，继续共用页面忙碌门、关闭保护与脱敏语义。
+
 - Align CI Worker publishing with the local ReadyToRun settings and verify the native RTR header before packaging; official release artifact validation remains pending (REL-04).
 
 - Add independent Win32 payload layout assertions and expand target admission, baseline ordering and unusable-configuration matrices across IFEO, startup maintenance and all Worker callbacks (TEST-08).

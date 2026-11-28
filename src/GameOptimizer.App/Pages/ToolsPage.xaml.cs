@@ -198,7 +198,7 @@ public sealed partial class ToolsPage : AppPageBase
 
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
         {
-            ViewModel.RunCallbackDrillCommand.Execute(null);
+            ViewModel.Deployment.RunCallbackDrillCommand.Execute(null);
         }
     }
 }

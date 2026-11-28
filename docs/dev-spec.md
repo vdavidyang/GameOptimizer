@@ -21,16 +21,16 @@
 
 ## 当前测试基线
 
-维护规则：本表是唯一维护当前确定性门禁计数的地方。当前基线更新于 2026-11-28（本轮 TEST-08：Release 零警告构建与解决方案测试通过；全库 **1942 通过 + 0 skipped**，净增 +16）。逐次证据见[测试基线历史](development/test-baseline-history.md)；交互式 UI 冒烟与门控系统检查单列，跳过不等于通过。
+维护规则：本表是唯一维护当前确定性门禁计数的地方。当前基线更新于 2026-11-28（本轮 MAINT-17：Release 零警告构建与解决方案测试通过；全库 **1945 通过 + 0 skipped**，净增 +3）。逐次证据见[测试基线历史](development/test-baseline-history.md)；交互式 UI 冒烟与门控系统检查单列，跳过不等于通过。
 
 | 测试项目 | 用例数 | 说明 |
 | --- | --- | --- |
 | `GameOptimizer.Core.Tests` | 999 | 纯 .NET 确定性单元测试，任何机器可运行；逐任务的用例构成见各轮任务档案。 |
 | `GameOptimizer.Architecture.Tests` | 9 | 冻结依赖方向的守卫（MAINT-14）：IL 元数据断言（NetArchTest）+ csproj 包 / 项目引用断言，违规注入三例转红；不进覆盖率分层。 |
-| `GameOptimizer.App.Tests` | 388 | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统；逐任务用例见各轮任务档案。 |
+| `GameOptimizer.App.Tests` | 391 | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统；逐任务用例见各轮任务档案。 |
 | `GameOptimizer.Windows.Tests` | 424 | 适配器解析、受控文件系统与进程间原语测试；另有 `GAMEOPTIMIZER_ITEST=1` 门控的真实系统集成检查 12 例（IFEO-03 起含 1 例真实注册表写入判别），未设置时报告为 skipped、不计入本基线。 |
 | `GameOptimizer.Worker.Tests` | 122 | Worker 命令路由与退出码矩阵：假用例注入真实 `CommandRouter`，不触碰系统状态。 |
-| **合计** | **1942** | 999 + 9 + 388 + 424 + 122；交互式 UI 冒烟不计入本表。 |
+| **合计** | **1945** | 999 + 9 + 391 + 424 + 122；交互式 UI 冒烟不计入本表。 |
 
 > 逐任务的用例构成、构建门禁与“行为不变”证据统一记录在[测试基线历史](development/test-baseline-history.md)与各轮[任务档案](development/review-tasks/README.md)；本表只维护当前门禁计数，避免与任务档案重复维护。
 
