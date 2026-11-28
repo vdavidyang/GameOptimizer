@@ -90,12 +90,10 @@ CI-02 起，构建 job 设 60 分钟超时；NuGet 还原缓存 `~/.nuget/packag
 TEST-05 起，代码覆盖率由 `pwsh scripts/coverage.ps1`（CI 为独立的 `.github/workflows/coverage.yml`，
 push main / PR / 手动触发）机控：`coverlet.collector` 为四组确定性测试各产出一份 cobertura，脚本按
 「程序集 + 绝对源文件 + 行号」取并集得到 Core / Windows / App / Worker 四层覆盖率，与
-`docs/development/coverage-baseline.json` 比对后对**强制层（Core / Worker / App，TEST-07 起）**执行 ratchet——行覆盖与
+`docs/development/coverage-baseline.json` 比对后对**强制层（Core / Worker / App / Windows，CI-10 起）**执行 ratchet——行覆盖与
 分支覆盖（CI-06）都只允许持平或上升，行下降超过 0.1、分支下降超过 0.25 百分点即退出 `1`（容差只吸收
 并发 / 时钟相关用例的抖动，不用于掩盖真实下降；分支容差按实测定值——同一提交树 Core 分支存在
-±0.14 百分点抖动，竞态用例走向所致，行覆盖无此现象）。Windows 只记录：CI-06 的纳入评估
-结论为暂不——其确定性单测默认全跑、分支抖动实测为零，但当前行 / 分支覆盖已低于 2026-11-07 记录值
-（分母因 FEAT-16 / FEAT-18 增长 22%），纳入需显式下调已记录基线，待覆盖率回升后重新评估。App 自
+±0.14 百分点抖动，竞态用例走向所致，行覆盖无此现象）。Windows 在 CI-10 固定代码复测稳定后纳入行 / 分支强制门禁，基线未下调、容差未扩大；真实系统集成仍按环境门控单列。App 自
 TEST-07 进入强制层：合并与分组表都排除 XAML / WinRT 源生成器产物（`obj/` 下的生成文件——
 任务边界"不追求 XAML 生成代码的覆盖率"，生成代码无法被确定性 ViewModel 测试覆盖），手写
 code-behind（`*.xaml.cs`）保留在分母；基线以 `-UpdateBaseline` 显式上移并说明。UI 冒烟自

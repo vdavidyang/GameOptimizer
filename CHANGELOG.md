@@ -948,6 +948,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Windows 层在固定代码连续采集稳定后纳入行 / 分支覆盖率强制门禁（CI-10）；基线上移至 67.43% / 63.08%，其他层基线与既有容差保持不变，行 / 分支失败注入均已阻断。
+
 - MAINT-17：工具页部署体检与自检演练独立为 DeploymentPanelViewModel，继续共用页面忙碌门、关闭保护与脱敏语义。
 
 - Align CI Worker publishing with the local ReadyToRun settings and verify the native RTR header before packaging; official release artifact validation remains pending (REL-04).

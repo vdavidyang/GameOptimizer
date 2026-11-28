@@ -53,7 +53,7 @@ TEST-07 起 App 层分母排除 XAML / WinRT 源生成器产物（`obj/` 下的�
 | 层 | 程序集 | 基线行覆盖（ratchet 下限） | 已覆盖 / 有效行 | 基线分支覆盖（ratchet 下限） | ratchet |
 | --- | --- | --- | --- | --- | --- |
 | Core | `GameOptimizer.Core` | 93.32% | 4737 / 5076 | 82.85% | **强制**：行与分支都只允许持平或上升 |
-| Windows | `GameOptimizer.Windows` | 62.57% | 1309 / 2092 | 60.11% | 仅记录：纳入评估见 CI-06（当前低于 2026-11-07 记录值，待回升后再评估） |
+| Windows | `GameOptimizer.Windows` | 67.43% | 1689 / 2505 | 63.08% | **强制**（CI-10）：固定代码复测稳定后纳入，未下调基线 |
 | App | `GameOptimizer.App` | 73.10% | 2641 / 3613 | 64.06% | **强制**（TEST-07 起）：分母已排除 obj/ 下的 XAML / WinRT 源生成器产物，手写 code-behind 保留在分母 |
 | Worker | `GameOptimizer.Worker` | 85.64% | 477 / 557 | 81.02% | **强制**：行与分支都只允许持平或上升（分支下限维持 2026-11-07 记录值，当前 80.95% 以分支容差通过） |
 
