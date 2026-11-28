@@ -29,6 +29,70 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void Load_DirectoryAtFilePath_IsUnusableInsteadOfMissing()
+    {
+        Directory.CreateDirectory(_filePath);
+        var result = new JsonGameSettingsStore(_filePath, TimeSpan.Zero).Load();
+        Assert.Equal(SettingsLoadOutcome.Transient, result.Outcome);
+        Assert.False(result.CanApplyToSystem);
+    }
+
+    [Fact]
+    public void Load_InvalidPath_IsUnusableInsteadOfMissing()
+    {
+        var result = new JsonGameSettingsStore(_filePath + "\0", TimeSpan.Zero).Load();
+        Assert.Equal(SettingsLoadOutcome.Transient, result.Outcome);
+        Assert.False(result.CanApplyToSystem);
+    }
+
+    [Fact]
+    public void Load_FileReplacedByDirectory_PreservesLastKnownGoodWithoutWritePermission()
+    {
+        File.WriteAllText(_filePath, """{"games":[{"Name":"Mine","Process":"mine.exe","Cpu":3,"Io":2}]}""");
+        var store = new JsonGameSettingsStore(_filePath, TimeSpan.Zero);
+        Assert.Equal(SettingsLoadOutcome.Ok, store.Load().Outcome);
+        File.Delete(_filePath);
+        Directory.CreateDirectory(_filePath);
+
+        var result = store.Load();
+
+        Assert.Equal(SettingsSource.LastKnownGood, result.Source);
+        Assert.False(result.CanApplyToSystem);
+        Assert.Equal("mine.exe", Assert.Single(result.Settings.Games).Process);
+    }
+
+    [Fact]
+    public void Load_ParentIsUnavailable_DoesNotAuthorizeDefaultWrites()
+    {
+        var result = new JsonGameSettingsStore(Path.Combine(_directory, "absent", "games.json"), TimeSpan.Zero).Load();
+        Assert.Equal(SettingsLoadOutcome.Transient, result.Outcome);
+        Assert.False(result.CanApplyToSystem);
+    }
+
+    [Fact]
+    public void Load_FileRemovedDuringRetry_IsConfirmedMissing()
+    {
+        File.WriteAllText(_filePath, "locked");
+        using var handle = new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.None);
+        var remover = new Thread(() =>
+        {
+            Thread.Sleep(20); // 模拟读取已开始后文件被移除；与既有锁释放用例相同的外部时序。
+            handle.Dispose();
+            File.Delete(_filePath);
+        });
+        var store = new JsonGameSettingsStore(_filePath, TimeSpan.FromSeconds(1));
+        try
+        {
+            remover.Start();
+            Assert.Equal(SettingsLoadOutcome.Missing, store.Load().Outcome);
+        }
+        finally
+        {
+            Assert.True(remover.Join(TimeSpan.FromSeconds(5)));
+        }
+    }
+
+    [Fact]
     public void Load_MissingFile_FallsBackToDefaults()
     {
         var store = new JsonGameSettingsStore(_filePath);

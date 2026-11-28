@@ -78,13 +78,28 @@ public sealed class WorkerUseCasesTests
     [Fact]
     public void LoadSettings_MissingGamesFile_FoldsToMissingBaseline()
     {
-        var useCases = new WorkerUseCases(new ProgramDataLocations(
-            Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerUseCaseTests", "missing-baseline")));
+        var directory = Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerUseCaseTests", Guid.NewGuid().ToString("N"));
+        // Program.Main supplies the data directory before loading configuration.
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var result = new WorkerUseCases(new ProgramDataLocations(directory)).LoadSettings();
+            Assert.Equal(SettingsLoadOutcome.Missing, result.Outcome);
+            Assert.True(result.CanApplyToSystem);
+        }
+        finally
+        {
+            Directory.Delete(directory);
+        }
+    }
 
-        var result = useCases.LoadSettings();
-
-        Assert.Equal(SettingsLoadOutcome.Missing, result.Outcome);
-        Assert.True(result.CanApplyToSystem);
+    [Fact]
+    public void LoadSettings_UnavailableDataDirectory_DoesNotAuthorizeDefaultWrites()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerUseCaseTests", Guid.NewGuid().ToString("N"));
+        var result = new WorkerUseCases(new ProgramDataLocations(directory)).LoadSettings();
+        Assert.Equal(SettingsLoadOutcome.Transient, result.Outcome);
+        Assert.False(result.CanApplyToSystem);
     }
 
     /// <summary>固定偏好假件（Worker 装配 smoke 用：GetPolicy 返回注入值，Save 不被调用）。</summary>

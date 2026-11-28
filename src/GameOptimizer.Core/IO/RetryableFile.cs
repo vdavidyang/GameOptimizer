@@ -15,10 +15,10 @@ public static class RetryableFile
     /// 读取文件的有限重试：可重试异常（共享冲突 / 文件系统抖动 / 瞬时权限）跨过等待窗口再试，
     /// 其余异常立即定性为读取失败（不再等待）。文件在重试期间消失由调用方按缺失处理。
     /// </summary>
-    /// <returns>成功时 <c>(内容, null)</c>；失败时 <c>(null, 最后一次异常消息)</c>。</returns>
-    public static (string? Text, string? Error) ReadTextWithRetry(string path, int attempts, TimeSpan delay)
+    /// <returns>成功时 <c>(内容, null)</c>；失败保留最后一次异常类型，供调用方区分缺失与不可读。</returns>
+    public static (string? Text, Exception? Error) ReadTextWithRetry(string path, int attempts, TimeSpan delay)
     {
-        string? lastError = null;
+        Exception? lastError = null;
         for (var attempt = 1; attempt <= attempts; attempt++)
         {
             try
@@ -27,7 +27,7 @@ public static class RetryableFile
             }
             catch (Exception ex) when (IsRetryable(ex))
             {
-                lastError = ex.Message;
+                lastError = ex;
                 if (attempt < attempts && delay > TimeSpan.Zero)
                 {
                     Thread.Sleep(delay);
@@ -35,7 +35,7 @@ public static class RetryableFile
             }
             catch (Exception ex)
             {
-                lastError = ex.Message;
+                lastError = ex;
                 break;
             }
         }

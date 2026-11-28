@@ -377,8 +377,11 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
 
     /// <summary>读取文件并做有限重试（MAINT-07：共享实现见 <see cref="RetryableFile.ReadTextWithRetry"/>）；
     /// 文件在重试期间消失由调用方按缺失处理。</summary>
-    private (string? Text, string? Error) ReadWithRetry() =>
-        RetryableFile.ReadTextWithRetry(_filePath, ReadAttempts, _readRetryDelay);
+    private (string? Text, string? Error) ReadWithRetry()
+    {
+        var (text, error) = RetryableFile.ReadTextWithRetry(_filePath, ReadAttempts, _readRetryDelay);
+        return (text, error?.Message);
+    }
 
     private static ScenarioProfileLoadResult Missing() => new()
     {
