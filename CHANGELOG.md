@@ -946,6 +946,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Add independent Win32 payload layout assertions and expand target admission, baseline ordering and unusable-configuration matrices across IFEO, startup maintenance and all Worker callbacks (TEST-08).
+
 - Run release UI smoke for product behavior and shared dependency changes; unavailable history or a failed diff conservatively requires smoke, with a regular selector regression matrix (CI-09).
 
 - Execute architecture boundary tests in regular quality builds, release builds and the local packaging workflow, preserving failure exit codes and TRX evidence (CI-08).

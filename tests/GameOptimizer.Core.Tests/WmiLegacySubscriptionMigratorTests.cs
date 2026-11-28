@@ -194,10 +194,12 @@ public sealed class WmiLegacySubscriptionMigratorTests
     /// CFG-01：配置存在但读不到 / 损坏时不得用内置默认列表重建订阅 —— 那会把用户已删除的条目
     /// 重新监控起来；旧订阅保留（旧链路仍可用）并如实失败。
     /// </summary>
-    [Fact]
-    public void Migrate_SettingsUnavailable_KeepsLegacySubscriptionAndReportsFailure()
+    [Theory]
+    [InlineData(SettingsLoadOutcome.Corrupt)]
+    [InlineData(SettingsLoadOutcome.Transient)]
+    public void Migrate_SettingsUnavailable_KeepsLegacySubscriptionAndReportsFailure(SettingsLoadOutcome outcome)
     {
-        var (migrator, manager, finder, remover) = CreateMigrator(SettingsLoadOutcome.Corrupt);
+        var (migrator, manager, finder, remover) = CreateMigrator(outcome);
         manager.States[(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName)] =
             CompleteState(LegacyCommandLine);
         finder.Results.Enqueue([]);
