@@ -271,6 +271,15 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
             return null;
         }
 
+        var warningCount = warnings.Count;
+        var games = ReadGames(settingsElement, trimmedName, warnings);
+        var antiCheat = ReadAntiCheat(settingsElement, trimmedName, warnings);
+        if (games.Count == 0 && antiCheat.Count == 0 && warnings.Count > warningCount)
+        {
+            warnings.Add($"档案 {trimmedName} 的内嵌配置全部无效，已跳过（不作为空配置应用）");
+            return null;
+        }
+
         return new ScenarioProfile
         {
             Id = id,
@@ -279,8 +288,8 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
             Settings = new OptimizerSettings
             {
                 SchemaVersion = OptimizerSettings.CurrentSchemaVersion,
-                Games = ReadGames(settingsElement, trimmedName, warnings),
-                AntiCheat = ReadAntiCheat(settingsElement, trimmedName, warnings),
+                Games = games,
+                AntiCheat = antiCheat,
             },
         };
     }
