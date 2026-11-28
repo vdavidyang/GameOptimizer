@@ -1,3 +1,4 @@
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.PowerPlan;
@@ -207,6 +208,7 @@ public sealed class GameExitPowerPlanServiceTests
 
         Assert.Equal(GameExitPowerPlanOutcome.Failed, result.Outcome);
         Assert.False(result.Succeeded);
+        Assert.Equal(OptimizationReason.EnumerationFailed, result.Reason);
         Assert.Contains("访问被拒绝", result.Message);
         Assert.Contains("未做任何写入", result.Message);
         Assert.Empty(adapter.SetActiveCalls);
@@ -236,6 +238,7 @@ public sealed class GameExitPowerPlanServiceTests
 
         Assert.Equal(GameExitPowerPlanOutcome.Failed, result.Outcome);
         Assert.Contains("枚举电源方案失败", result.Message);
+        Assert.Equal(OptimizationReason.ReadFailed, result.Reason);
         Assert.Contains("枚举失败", result.Message);
         Assert.Empty(adapter.SetActiveCalls);
         Assert.Equal(KnownIdentifiers.GamePowerPlanGuid, adapter.ActiveGuid);
@@ -361,6 +364,7 @@ public sealed class GameExitPowerPlanServiceTests
 
         Assert.Equal(GameExitPowerPlanOutcome.Failed, result.Outcome);
         Assert.Contains("还原电源方案失败", result.Message);
+        Assert.Equal(OptimizationReason.WriteFailed, result.Reason);
         Assert.Equal(KnownIdentifiers.GamePowerPlanGuid, adapter.ActiveGuid);
     }
 

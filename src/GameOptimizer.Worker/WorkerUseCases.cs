@@ -75,14 +75,14 @@ internal sealed class WorkerUseCases : IWorkerUseCases
     /// 不发起任何调用（连能力探测都不发生）；只对"本次成功优化过的进程"（身份门与写入都通过的
     /// 去重 PID）应用 —— 身份门拒绝 / 未找到 / 写失败的进程不应用（身份未确认或进程可能已退出）。
     /// 调度提示是建议性写：单进程失败不改变 <see cref="RuntimeOptimizationResult"/> 的任何结局，
-    /// 只随结果逐条留痕（CommandRouter 日志），事件记录不新增字段。
+    /// 只随结果逐条留痕（CommandRouter 日志与 FEAT-34 事件扩展）。
     /// </summary>
     private RuntimeOptimizationResult ApplySchedulingHints(RuntimeOptimizationResult result, ProcessSchedulingHintTarget target)
     {
         var policy = (_schedulingPolicy ?? new RegistryProcessSchedulingPolicyPreferences()).GetPolicy();
         if (!policy.AppliesTo(target))
         {
-            return result;
+            return result with { SchedulingPolicyReason = OptimizationReason.PolicyOff };
         }
 
         var processIds = result.Items

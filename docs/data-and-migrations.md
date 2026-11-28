@@ -2,7 +2,7 @@
 
 本文说明机器级配置、备份行为和从旧 PowerShell / WPF 版本升级的路径。主要实现位于 `GameOptimizer.Core`（`Settings` / `Profiles` / `Snapshot` / `Events` / `Logging` 命名空间）与 `GameOptimizer.Windows` 的 `GameOptimizer.Windows.IO` 命名空间（文件系统适配器）。
 
-> 最后核对：2026-11-28（FEAT-32 IFEO 漂移自愈：优化事件记录登记 App 侧写入方与 `ifeo-drift-repair` 操作名，格式零变化）。
+> 最后核对：2026-11-28（FEAT-34：兼容事件扩展、动作粒度、原因码与有界诊断）。
 
 ## 数据位置与所有权
 
@@ -30,7 +30,7 @@
 
 ## 优化事件记录（FEAT-01）
 
-无人值守回调的结局除了写在 `worker.log` 的中文文本行里，还追加一份**结构化**记录，供"优化事件"页只读呈现。格式是一行一条 JSON（UTF-8 无 BOM、非 ASCII 不转义），字段固定为五个：
+无人值守回调的结局除了写在 `worker.log` 的中文文本行里，还追加一份**结构化**记录，供"优化事件"页只读呈现。格式是一行一条 JSON（UTF-8 无 BOM、非 ASCII 不转义），保留原五个基础字段；FEAT-34 以 version=2 和可选扩展兼容演进，旧行无需重写：
 
 ```json
 {"timestamp":"2026-10-08T16:20:31.0000000+08:00","operation":"optimize-anticheat","target":"SGuard","processId":4021,"status":"Succeeded"}
@@ -39,7 +39,7 @@
 | 字段 | 取值 | 说明 |
 | --- | --- | --- |
 | `timestamp` | 往返格式（含本地偏移） | 事件写入时刻 |
-| `operation` | `optimize-anticheat` / `optimize-game-affinity` / `restore-power-plan` / `activate-power-plan` / `ifeo-drift-repair` | 前四者即 `KnownIdentifiers` 里的回调命令名，字节稳定、与区域无关；两条电源计划回调（FEAT-08 / FEAT-13）各只写一条回调整体行。`ifeo-drift-repair`（FEAT-32）**不是 Worker 命令**——是 App 启动维护的 IFEO 漂移自愈对每次"尝试重写"追加的行（跳过面不产生行），登记于 `KnownIdentifiers` 并注明写入方 |
+| `operation` | `optimize-anticheat` / `optimize-game-affinity` / `restore-power-plan` / `activate-power-plan` / `ifeo-drift-repair` | 前四者即 `KnownIdentifiers` 里的回调命令名，字节稳定、与区域无关；两条电源计划回调（FEAT-08 / FEAT-13）各只写一条回调整体行。`ifeo-drift-repair`（FEAT-32）**不是 Worker 命令**——是 App 启动维护的 IFEO 漂移自愈启用后对每项判断追加的行（默认关闭仍零查询、零事件），登记于 `KnownIdentifiers` 并注明写入方 |
 | `target` | 配置条目名 | 空串表示"本次回调整体"（整体拒绝：环境结构性不支持或配置不可读 CFG-01，均未触碰任何进程；游戏退出还原与游戏启动激活固定为空串） |
 | `processId` | 整数 | 未定位到进程时为 `0`（两条电源计划回调固定为 `0`） |
 | `status` | `OperationStatus` 成员名 | `Succeeded` / `Skipped` / `Failed` / `EnumerationFailed`；两条电源计划回调按结局映射：恢复成功（含回退“平衡”）与激活成功记 `Succeeded`，各类跳过（含方案缺失 / 已是活动方案）记 `Skipped`，检查或写入失败记 `Failed` |
@@ -54,7 +54,32 @@
 - 格式由 `GameOptimizer.Core.Events.JsonOptimizationEventLog` 拥有（与 `JsonGameSettingsStore` 同一形态：Core 掌握格式与文件读写，路径来自 `IGameDataLocations`）。字段名是机器级数据契约，改名即改格式。
 - **读侧会话分组不改文件（FEAT-09）**：`OptimizationEventSessions` 只对调用方传入的已读尾部事件做纯函数分组，规则版本为 `GroupingRulesVersion = 1`，空闲窗口 120 秒。规则是"时间窗切段 + 会话内目标聚类"：相邻事件间隔超过窗口即新会话，会话内按目标首次出现顺序聚类；回调整体行（目标为空）归入它落入的会话。分组不解析消息文本、不推断"游戏结束"、不回填历史，界面如实标注"约"与规则版本。文件格式与写入路径零变化。
 - **读侧时间窗统计不改文件（FEAT-22）**：`OptimizationEventStatistics.Summarize` 对同一批已读尾部事件做纯函数聚合（近 7 / 30 天按回调命令分列的结局计数 + 复用 FEAT-09 分组取"最近一次会话"），失败计数沿用 `IsFailure` 口径（ERR-02）。统计只覆盖传入尾部（不回填历史），窗口边界含端点；呈现层（优化效果摘要卡）只含计数与命令名，PID 与目标明细保留在会话卡片层（FEAT-28：最近会话行附覆盖时长——会话模型自身的派生事实，不新增记录字段）。文件格式与写入路径零变化、不新增文件或字段。
-- **读侧会话摘要与会话报告导出不改文件（FEAT-30）**：`OptimizationEventSessions.Summarize` 对单个会话做纯函数聚合（结局计数与枚举失败单列、非空目标数、不同非零 PID 的"涉及进程数"、回调整体行数；"跳过 / 失败"的具体原因在记录里没有结构化字段，逐条见卡片行与 worker.log），不改分组规则（`GroupingRulesVersion` 仍为 1）。导出把当前已读尾部按会话写成 Markdown（UTF-8 无 BOM）或 CSV（UTF-8 带 BOM）的用户自选文件——内容与页面所见同源（PID 脱敏跟随页面开关），写入经共享原子写入单元（FILE-01），零系统写入、尚无事件记录不落盘。记录格式零变化、不新增字段或文件。
+- **读侧会话摘要与会话报告导出不改文件（FEAT-30）**：`OptimizationEventSessions.Summarize` 对单个会话做纯函数聚合（结局计数与枚举失败单列、非空目标数、不同非零 PID 的"涉及进程数"、回调整体行数；原因与策略来自 FEAT-34 可选扩展，历史行显示未采集），不改分组规则（`GroupingRulesVersion` 仍为 1）。导出把当前已读尾部按会话写成 Markdown（UTF-8 无 BOM）或 CSV（UTF-8 带 BOM）的用户自选文件——内容与页面所见同源（PID 脱敏跟随页面开关），写入经共享原子写入单元（FILE-01），零系统写入、尚无事件记录不落盘。导出跟随当前筛选并增补详情列，不新增机器级文件。
+
+### 可解释时间线扩展（FEAT-34）
+
+基础字段名与 status 含义不变；新生产者显式写 `version: 2`，可选 `source`（Worker / App）、`correlationId`（每次调用随机 GUID，32 位 N 格式）、`explanation`。旧读取器忽略新增字段，仍能读取动作结局，但无法解释原因、关联或耗时；新读取器保留旧行、缺字段不补造。未知 version 保留基础五字段而忽略扩展；未知原因 / 动作码或损坏的 explanation 将整块详情降为未知，基础结局保留；基础格式坏行与截断尾行跳过。没有日志迁移或影子事件库。
+
+`explanation` 只允许结构化枚举与数值，无错误消息、完整路径、用户名、命令行或凭据：
+
+| 字段 | 固定语义 |
+| --- | --- |
+| `action` | Callback / LoadConfiguration / LocateProcess / VerifyIdentity / Priority / Affinity / PowerThrottling / MemoryPriority / RestorePowerPlan / ActivatePowerPlan / IfeoRepair / Truncated |
+| `reason` | 稳定原因码，来源于决策位置，见下文；缺失或 Unknown 不能按 PID 或 status 猜测 |
+| `durationMs` | 单调 Stopwatch 动作耗时，毫秒，最多三位小数，0..86400000；未采集为 null，不是游戏时长或性能收益 |
+| `policySource` | Global（反作弊 / 调度提示）/ Inherited（游戏继承）/ Override（单游戏覆盖） |
+| `requestedPolicy` / `appliedPolicy` | Standard / HybridAware；只记录已有策略，不新增算法 |
+| `fallback` | TopologyUnavailable / TopologyReadFailed / TopologyIncomplete / NotHybrid / MultipleGroups / EmptyMasks |
+| `schedulingPolicyReason` | 已有回调读到调度提示关闭时，在原动作行上附 PolicyOff；不为关闭功能制造动作或能力探测 |
+| `omittedEvents` | 超过批次上限时被省略的动作数，只在 Truncated 行出现 |
+
+原因码：Applied、ConfigUnavailable、TargetRejected、IdentityRejected、IdentityUnavailable、EnumerationFailed、AccessFailed、Unsupported、PolicyOff、AlreadyTarget、AffinityFallback、ProcessNotRunning、EmptyAffinity、NoEligibleTargets、ForeignOwned、GameStillRunning、PlanNotActive、PlanMissing、ReadFailed、WriteFailed、BalancedFallback、LimitReached、Unknown。各码含义由命名对应的实际分支固定；显示文案可演进，禁止解析本地化日志生成原因。
+
+动作粒度：反作弊优先级与亲和性分别记录（可观察先成功后失败）；游戏亲和性一条；进程定位 / 身份拒绝独立说明；启用的调度提示每 PID 两项；两条电源计划回调各一项（包含已有安全检查）；App IFEO 自愈每项判断一条。关联标识覆盖整次调用，独立于 PID、事件时间、目标名；120 秒近似会话规则仍为 v1。事件数是动作数，不能与旧版本的逐目标条数直接当作优化次数比较。
+
+每次调用最多 256 条，超限后最后一槽替换为省略计数，系统操作继续；单行 UTF-8 至多 4096 字节（操作名至多 128 字符、目标至多 512 字符），超限整批拒写并沿既有日志通道报错。单次尾读最多 10000 行槽、每文件最多 4 MiB（当前 + .1）；超过字节窗口的旧行不保证可见。保留 8 KiB 倒读块、5 MB 轮转、两份备份、ACL 和跨进程追加锁。日志失败不改变优化结果、调用顺序或 Worker 退出码，不重试优化。
+
+页面详情与 Markdown / CSV 共用呈现，筛选按目标、动作、原因、关联标识匹配；隐藏 PID 同时应用于页面与两种导出。缺失信息显示“历史记录未采集”或“未采集或未知”，不声称已经知道跳过原因。默认关闭的 IFEO 自愈仍不读取配置、IFEO 或写事件。
 
 ## 当前 `games.json` 格式
 

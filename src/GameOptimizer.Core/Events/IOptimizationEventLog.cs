@@ -18,7 +18,14 @@ public sealed record OptimizationEvent(
     string Operation,
     string Target,
     int ProcessId,
-    OperationStatus Status);
+    OperationStatus Status)
+{
+    /// <summary>缺失为历史五字段记录；未知版本只使用五个基础字段。</summary>
+    public int? Version { get; init; }
+    public OptimizationEventSource? Source { get; init; }
+    public Guid? CorrelationId { get; init; }
+    public OptimizationExplanation? Explanation { get; init; }
+}
 
 /// <summary>事件追加结果（诊断面写入失败如实报告，但从不打断回调流程）。</summary>
 public sealed record OptimizationEventAppendResult(bool Succeeded, string? Error = null)

@@ -1,3 +1,4 @@
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
 
@@ -35,6 +36,17 @@ public sealed record GameExitPowerPlanResult(
     string? RestoredSchemeGuid = null,
     IReadOnlyList<string>? Warnings = null)
 {
+    public OptimizationReason? FailureReason { get; init; }
+    public OptimizationReason Reason => FailureReason ?? Outcome switch
+    {
+        GameExitPowerPlanOutcome.Restored => OptimizationReason.Applied,
+        GameExitPowerPlanOutcome.RestoredBalanced => OptimizationReason.BalancedFallback,
+        GameExitPowerPlanOutcome.SkippedGameStillRunning => OptimizationReason.GameStillRunning,
+        GameExitPowerPlanOutcome.SkippedPlanNotActive => OptimizationReason.PlanNotActive,
+        GameExitPowerPlanOutcome.SkippedNoConfiguredGames => OptimizationReason.NoEligibleTargets,
+        _ => OptimizationReason.Unknown,
+    };
+
     public IReadOnlyList<string> WarningList { get; init; } = Warnings ?? [];
 
     /// <summary>回调流程是否完成（恢复成功或确认无需处理）。仅 <see cref="GameExitPowerPlanOutcome.Failed"/> 为 false。</summary>
@@ -101,7 +113,7 @@ public sealed class GameExitPowerPlanService
             // 无法确认当前方案时不做任何写入：盲切可能把用户手动选择的方案替换掉。
             return new(
                 GameExitPowerPlanOutcome.Failed,
-                $"无法确认当前活动电源方案：{active.Error ?? "输出中没有方案 GUID"}；保持现状，未做任何写入");
+                $"无法确认当前活动电源方案：{active.Error ?? "输出中没有方案 GUID"}；保持现状，未做任何写入") { FailureReason = OptimizationReason.ReadFailed };
         }
 
         if (!string.Equals(active.Guid, KnownIdentifiers.GamePowerPlanGuid, StringComparison.OrdinalIgnoreCase))
@@ -133,7 +145,7 @@ public sealed class GameExitPowerPlanService
                 // 枚举失败不能折算成"已退出"：无法确认时保持现状，不做任何写入（ERR-01 同一口径）。
                 return new(
                     GameExitPowerPlanOutcome.Failed,
-                    $"无法确认游戏进程 {game.Process} 是否已退出：{ex.Message}；保持当前电源方案，未做任何写入");
+                    $"无法确认游戏进程 {game.Process} 是否已退出：{ex.Message}；保持当前电源方案，未做任何写入") { FailureReason = OptimizationReason.EnumerationFailed };
             }
 
             if (running.Count > 0)
@@ -159,7 +171,7 @@ public sealed class GameExitPowerPlanService
         {
             return new(
                 GameExitPowerPlanOutcome.Failed,
-                $"枚举电源方案失败：{schemes.Error}；保持现状，未做任何写入");
+                $"枚举电源方案失败：{schemes.Error}；保持现状，未做任何写入") { FailureReason = OptimizationReason.ReadFailed };
         }
 
         var warnings = new List<string>();
@@ -201,6 +213,6 @@ public sealed class GameExitPowerPlanService
                 GameExitPowerPlanOutcome.Failed,
                 $"还原电源方案失败（记录 {recorded ?? "无"}，回退“平衡”也失败：{fallback.Error}）；保持现状",
                 null,
-                warnings);
+                warnings) { FailureReason = OptimizationReason.WriteFailed };
     }
 }

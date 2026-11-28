@@ -16,7 +16,10 @@ namespace GameOptimizer.App.ViewModels;
 /// 面板一行：全部是已折算好的呈现文本（时间、操作、目标、PID、结局），
 /// 行内容随刷新整批重建，因此是不可变记录，不做逐格通知。
 /// </summary>
-public sealed record OptimizationEventItem(string Time, string Operation, string Target, string ProcessId, string Result);
+public sealed record OptimizationEventItem(string Time, string Operation, string Target, string ProcessId, string Result)
+{
+    public string Details { get; init; } = string.Empty;
+}
 
 /// <summary>
 /// 会话卡片（FEAT-09）：一次"游戏启动"近似会话的呈现——时间范围、目标与结局汇总，
@@ -98,6 +101,32 @@ public partial class EventsViewModel : ObservableObject
 
     /// <summary>切换脱敏不重新读文件，只按已加载的事件重画。</summary>
     partial void OnMaskSensitiveInfoChanged(bool value) => Render();
+
+    [ObservableProperty]
+    public partial string FilterText { get; set; } = string.Empty;
+
+    partial void OnFilterTextChanged(string value) => Render();
+
+    private IEnumerable<OptimizationEventSession> VisibleSessions() => _sessions
+        .Select(session => session with
+        {
+            TargetGroups = session.TargetGroups.Select(group => group with
+            {
+                Events = group.Events.Where(MatchesFilter).ToList(),
+            }).Where(group => group.Events.Count > 0).ToList(),
+        }).Where(session => session.TargetGroups.Count > 0);
+
+    private bool MatchesFilter(OptimizationEvent entry)
+    {
+        var query = FilterText.Trim();
+        if (query.Length == 0)
+        {
+            return true;
+        }
+        var item = Map(entry);
+        return $"{item.Operation} {item.Target} {item.Result} {item.Details}"
+            .Contains(query, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>新会话通知开关（FEAT-25，opt-in 默认关）：程序化回填经 <see cref="ForceEventNotificationToggle"/>，不注册为用户编辑。</summary>
     [ObservableProperty]
@@ -219,7 +248,7 @@ public partial class EventsViewModel : ObservableObject
             {
                 if (_sessions.Count == 0)
                 {
-                    LastMessage = "尚无事件记录，未导出";
+                    LastMessage = _loaded.Count == 0 ? "尚无事件记录，未导出" : "没有匹配筛选的事件，未导出";
                     return "无事件";
                 }
 
@@ -256,24 +285,24 @@ public partial class EventsViewModel : ObservableObject
         builder.AppendLine();
         builder.AppendLine($"- 生成时刻：{DateTimeOffset.Now.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}");
         builder.AppendLine($"- 记录来源：{_sourcePrefix}（最近 {_loaded.Count} 条事件）");
-        builder.AppendLine($"- 汇总：{_sessions.Count} 个会话 · {DescribeOutcomeCounts(_loaded)}");
+        builder.AppendLine($"- 汇总：{VisibleSessions().Count()} 个会话 · {DescribeOutcomeCounts(VisibleSessions().SelectMany(session => session.Events).ToList())}");
         builder.AppendLine(
             $"- 会话归组口径：约 {DescribeIdleWindow()} 分钟空闲窗口，规则 v{OptimizationEventSessions.GroupingRulesVersion}"
             + "；会话按事件间隔近似，不推断游戏结束（不做精确游玩时长）。");
-        foreach (var (session, index) in _sessions.Select((session, index) => (session, index + 1)))
+        foreach (var (session, index) in VisibleSessions().Select((session, index) => (session, index + 1)))
         {
             builder.AppendLine();
             builder.AppendLine($"## 会话 {index} · {DescribeTimeRange(session)}");
             builder.AppendLine();
             builder.AppendLine($"摘要：{DescribeSummary(session)}");
             builder.AppendLine();
-            builder.AppendLine("| 时间 | 操作 | 目标 | PID | 结局 |");
-            builder.AppendLine("| --- | --- | --- | --- | --- |");
+            builder.AppendLine("| 时间 | 操作 | 目标 | PID | 结局 | 详情 |");
+            builder.AppendLine("| --- | --- | --- | --- | --- | --- |");
             foreach (var entry in session.Events.OrderBy(entry => entry.Timestamp))
             {
                 var item = Map(entry);
                 builder.AppendLine(
-                    $"| {Md(item.Time)} | {Md(item.Operation)} | {Md(item.Target)} | {Md(item.ProcessId)} | {Md(item.Result)} |");
+                    $"| {Md(item.Time)} | {Md(item.Operation)} | {Md(item.Target)} | {Md(item.ProcessId)} | {Md(item.Result)} | {Md(item.Details)} |");
             }
         }
 
@@ -287,8 +316,8 @@ public partial class EventsViewModel : ObservableObject
     internal string BuildCsvReport()
     {
         var builder = new StringBuilder();
-        builder.AppendLine("会话,会话起止,时间,操作,目标,PID,结局");
-        foreach (var (session, index) in _sessions.Select((session, index) => (session, index + 1)))
+        builder.AppendLine("会话,会话起止,时间,操作,目标,PID,结局,详情");
+        foreach (var (session, index) in VisibleSessions().Select((session, index) => (session, index + 1)))
         {
             var timeRange = DescribeTimeRange(session);
             foreach (var entry in session.Events.OrderBy(entry => entry.Timestamp))
@@ -302,7 +331,8 @@ public partial class EventsViewModel : ObservableObject
                     CsvField(item.Operation),
                     CsvField(item.Target),
                     CsvField(item.ProcessId),
-                    CsvField(item.Result)));
+                    CsvField(item.Result),
+                    CsvField(item.Details)));
             }
         }
 
@@ -324,7 +354,7 @@ public partial class EventsViewModel : ObservableObject
         // 会话最新在前；会话内逐条事件最新在前（同一批回调的时间戳可能相同，
         // 并列项保持写入顺序 —— OrderByDescending 是稳定排序）。
         // 目标聚类体现在卡片摘要里：一次启动涉及哪些目标、各自成败一跳可见。
-        foreach (var session in _sessions.Reverse())
+        foreach (var session in VisibleSessions().Reverse())
         {
             var items = session.Events
                 .OrderByDescending(entry => entry.Timestamp)
@@ -335,7 +365,12 @@ public partial class EventsViewModel : ObservableObject
 
         EventSourceText = _sessions.Count == 0
             ? $"{_sourcePrefix} · 尚无事件记录"
-            : $"{_sourcePrefix} · 最近 {_loaded.Count} 条事件，归为 {_sessions.Count} 个会话 · 约 {DescribeIdleWindow()} 分钟窗口归组，规则 v{OptimizationEventSessions.GroupingRulesVersion} · 逐条原因见 worker.log";
+            : $"{_sourcePrefix} · 最近 {_loaded.Count} 条事件，归为 {_sessions.Count} 个会话 · 约 {DescribeIdleWindow()} 分钟窗口归组，规则 v{OptimizationEventSessions.GroupingRulesVersion} · 展开事件查看原因与调用关联；动作耗时不是游戏时长";
+
+        if (_loaded.Count > 0 && Sessions.Count == 0)
+        {
+            EventSourceText += " · 没有匹配筛选的事件";
+        }
 
         // 统计卡（FEAT-22）：与上方会话卡片同源（同一批已读尾部），只在成功读取后出现；
         // 文件缺失按"尚无事件记录"折算（IOptimizationEventLog 契约），读取失败不动本卡
@@ -417,8 +452,7 @@ public partial class EventsViewModel : ObservableObject
 
     /// <summary>
     /// 结局计数（事件数 / 成功 / 跳过 / 失败，失败里单列进程枚举失败）的共用折算：
-    /// 会话卡片摘要与统计卡同口径（ERR-02）。进程枚举失败是事件记录里唯一结构化的"原因位"，
-    /// 其余跳过 / 失败原因没有结构化字段，逐条见卡片行与 worker.log。
+    /// 会话卡片摘要与统计卡同口径（ERR-02）。FEAT-34 的具体原因在事件详情中呈现。
     /// </summary>
     private static string DescribeOutcomeCounts(IReadOnlyList<OptimizationEvent> events)
     {
@@ -447,7 +481,7 @@ public partial class EventsViewModel : ObservableObject
             DescribeOperation(entry.Operation),
             string.IsNullOrEmpty(entry.Target) ? CallbackWideTarget : entry.Target,
             DescribeProcessId(entry.ProcessId),
-            DescribeResult(entry));
+            DescribeResult(entry)) { Details = OptimizationExplanationText.Build(entry) };
 
     private static string DescribeTimeRange(OptimizationEventSession session)
     {

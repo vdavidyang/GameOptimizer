@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
@@ -6,7 +7,24 @@ using GameOptimizer.Core.Status;
 namespace GameOptimizer.Core.Optimization;
 
 /// <summary>单个进程的即时优化结局。</summary>
-public sealed record ProcessOptimizationResult(string Target, int ProcessId, Operations.OperationStatus Status, string? Message = null);
+public sealed record ProcessOptimizationResult(string Target, int ProcessId, Operations.OperationStatus Status, string? Message = null)
+{
+    public IReadOnlyList<OptimizationActionOutcome> Actions { get; init; } = [];
+
+    internal ProcessOptimizationResult Explain(OptimizationAction action, OptimizationReason reason, long started,
+        AffinityPolicyResolution? policy = null, OptimizationPolicySource? source = null) => this with
+    {
+        Actions = [new(Status, OptimizationExplanation.Measured(action, reason, started) with
+        {
+            PolicySource = source,
+            RequestedPolicy = policy is null ? null : policy.FallbackCode is not null ? AffinityPolicy.HybridAware : policy.Applied,
+            AppliedPolicy = policy?.Applied,
+            Fallback = policy?.FallbackCode,
+        })],
+    };
+}
+
+public sealed record OptimizationActionOutcome(Operations.OperationStatus Status, OptimizationExplanation Explanation);
 
 /// <summary>
 /// 即时进程优化结果：环境不支持时 <see cref="EnvironmentSupported"/>=false 且不触碰任何进程；
@@ -32,6 +50,7 @@ public sealed record RuntimeOptimizationResult(
 
     /// <summary>调度提示的逐进程结局（FEAT-31）：默认空 —— 只有 Worker 装配层按策略附加后才非空。</summary>
     public IReadOnlyList<ProcessSchedulingHintItem> SchedulingHints { get; init; } = [];
+    public OptimizationReason? SchedulingPolicyReason { get; init; }
 }
 
 /// <summary>
@@ -96,10 +115,12 @@ public sealed class RuntimeOptimizationService
 
         foreach (var target in targets)
         {
+            var locateStarted = Stopwatch.GetTimestamp();
             // SEC-05 纵深防御：手工编辑 games.json 留下的受保护进程 / 路径形态进程名，也绝不调整其优先级与亲和性。
             if (ProcessTargetPolicy.DescribeRejection(target.Process) is { } rejection)
             {
-                items.Add(new ProcessOptimizationResult(target.Name, 0, Operations.OperationStatus.Failed, rejection));
+                items.Add(new ProcessOptimizationResult(target.Name, 0, Operations.OperationStatus.Failed, rejection)
+                    .Explain(OptimizationAction.LocateProcess, OptimizationReason.TargetRejected, locateStarted));
                 continue;
             }
 
@@ -113,13 +134,15 @@ public sealed class RuntimeOptimizationService
             {
                 // 访问失败不能折算成"进程不存在"（ERR-01）。
                 items.Add(new ProcessOptimizationResult(
-                    target.Name, 0, Operations.OperationStatus.EnumerationFailed, $"进程枚举失败：{ex.Message}"));
+                    target.Name, 0, Operations.OperationStatus.EnumerationFailed, $"进程枚举失败：{ex.Message}")
+                    .Explain(OptimizationAction.LocateProcess, OptimizationReason.EnumerationFailed, locateStarted));
                 continue;
             }
 
             if (running.Count == 0)
             {
-                items.Add(new ProcessOptimizationResult(target.Name, 0, Operations.OperationStatus.Skipped, $"未找到进程 {processName}"));
+                items.Add(new ProcessOptimizationResult(target.Name, 0, Operations.OperationStatus.Skipped, $"未找到进程 {processName}")
+                    .Explain(OptimizationAction.LocateProcess, OptimizationReason.ProcessNotRunning, locateStarted));
                 continue;
             }
 
@@ -132,27 +155,35 @@ public sealed class RuntimeOptimizationService
                     continue;
                 }
 
+                var actions = new List<OptimizationActionOutcome>(2);
+                var action = OptimizationAction.Priority;
+                var started = Stopwatch.GetTimestamp();
                 try
                 {
                     _processes.SetPriority(process.Id, ToProcessPriorityClass(target.Priority));
-                    if (hybridMasks)
-                    {
-                        _processes.SetAffinityMask(process.Id, resolution.EfficiencyCoreMask);
-                        items.Add(new ProcessOptimizationResult(
-                            target.Name, process.Id, Operations.OperationStatus.Succeeded,
-                            $"优先级={PriorityNames.AntiCheat(target.Priority)}，CPU 相关性：能效核（混合架构感知策略）"));
-                    }
-                    else
-                    {
-                        _processes.SetAffinityMask(process.Id, lastCoreMask);
-                        items.Add(new ProcessOptimizationResult(
-                            target.Name, process.Id, Operations.OperationStatus.Succeeded,
-                            $"优先级={PriorityNames.AntiCheat(target.Priority)}，CPU 相关性：最后一个核心"));
-                    }
+                    actions.Add(new(Operations.OperationStatus.Succeeded,
+                        OptimizationExplanation.Measured(action, OptimizationReason.Applied, started)));
+                    action = OptimizationAction.Affinity;
+                    started = Stopwatch.GetTimestamp();
+                    _processes.SetAffinityMask(process.Id, hybridMasks ? resolution.EfficiencyCoreMask : lastCoreMask);
+                    var affinity = new ProcessOptimizationResult(target.Name, process.Id, Operations.OperationStatus.Succeeded)
+                        .Explain(action, resolution.FallbackCode is null ? OptimizationReason.Applied : OptimizationReason.AffinityFallback,
+                            started, resolution, OptimizationPolicySource.Global);
+                    actions.AddRange(affinity.Actions);
+                    items.Add(new ProcessOptimizationResult(
+                        target.Name, process.Id, Operations.OperationStatus.Succeeded,
+                        hybridMasks
+                            ? $"优先级={PriorityNames.AntiCheat(target.Priority)}，CPU 相关性：能效核（混合架构感知策略）"
+                            : $"优先级={PriorityNames.AntiCheat(target.Priority)}，CPU 相关性：最后一个核心") { Actions = actions });
                 }
                 catch (Exception ex)
                 {
-                    items.Add(new ProcessOptimizationResult(target.Name, process.Id, Operations.OperationStatus.Failed, ex.Message));
+                    actions.AddRange(new ProcessOptimizationResult(target.Name, process.Id, Operations.OperationStatus.Failed)
+                        .Explain(action, OptimizationReason.AccessFailed, started,
+                            action == OptimizationAction.Affinity ? resolution : null,
+                            action == OptimizationAction.Affinity ? OptimizationPolicySource.Global : null).Actions);
+                    items.Add(new ProcessOptimizationResult(target.Name, process.Id, Operations.OperationStatus.Failed, ex.Message)
+                        { Actions = actions });
                 }
             }
         }

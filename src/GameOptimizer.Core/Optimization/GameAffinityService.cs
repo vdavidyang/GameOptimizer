@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
@@ -57,10 +59,12 @@ public sealed class GameAffinityService
 
         foreach (var game in games)
         {
+            var started = Stopwatch.GetTimestamp();
             // SEC-05 纵深防御：手工编辑 games.json 留下的受保护进程 / 路径形态进程名，也绝不调整其亲和性。
             if (ProcessTargetPolicy.DescribeRejection(game.Process) is { } rejection)
             {
-                items.Add(new ProcessOptimizationResult(game.Name, 0, Operations.OperationStatus.Failed, rejection));
+                items.Add(new ProcessOptimizationResult(game.Name, 0, Operations.OperationStatus.Failed, rejection)
+                    .Explain(OptimizationAction.LocateProcess, OptimizationReason.TargetRejected, started));
                 continue;
             }
 
@@ -141,6 +145,7 @@ public sealed class GameAffinityService
         string processName,
         List<ProcessOptimizationResult> items)
     {
+        var started = Stopwatch.GetTimestamp();
         IReadOnlyList<RunningProcess> running;
         try
         {
@@ -149,13 +154,15 @@ public sealed class GameAffinityService
         catch (Exception ex)
         {
             items.Add(new ProcessOptimizationResult(
-                game.Name, 0, Operations.OperationStatus.EnumerationFailed, $"进程枚举失败：{ex.Message}"));
+                game.Name, 0, Operations.OperationStatus.EnumerationFailed, $"进程枚举失败：{ex.Message}")
+                .Explain(OptimizationAction.LocateProcess, OptimizationReason.EnumerationFailed, started));
             return null;
         }
 
         if (running.Count == 0)
         {
-            items.Add(new ProcessOptimizationResult(game.Name, 0, Operations.OperationStatus.Skipped, $"未找到运行中的进程 {processName}"));
+            items.Add(new ProcessOptimizationResult(game.Name, 0, Operations.OperationStatus.Skipped, $"未找到运行中的进程 {processName}")
+                .Explain(OptimizationAction.LocateProcess, OptimizationReason.ProcessNotRunning, started));
             return null;
         }
 
@@ -169,6 +176,9 @@ public sealed class GameAffinityService
         AffinityPolicyResolution resolution,
         List<ProcessOptimizationResult> items)
     {
+        var started = Stopwatch.GetTimestamp();
+        var source = game.AffinityPolicyOverride == GameAffinityPolicyOverride.Inherit
+            ? OptimizationPolicySource.Inherited : OptimizationPolicySource.Override;
         var hybridMasks = resolution.Applied == AffinityPolicy.HybridAware;
         try
         {
@@ -193,17 +203,20 @@ public sealed class GameAffinityService
             if (newMask == 0)
             {
                 items.Add(new ProcessOptimizationResult(
-                    game.Name, process.Id, Operations.OperationStatus.Skipped, emptyMessage));
+                    game.Name, process.Id, Operations.OperationStatus.Skipped, emptyMessage)
+                    .Explain(OptimizationAction.Affinity, OptimizationReason.EmptyAffinity, started, resolution, source));
                 return;
             }
 
             _processes.SetAffinityMask(process.Id, newMask);
             items.Add(new ProcessOptimizationResult(
-                game.Name, process.Id, Operations.OperationStatus.Succeeded, successMessage));
+                game.Name, process.Id, Operations.OperationStatus.Succeeded, successMessage)
+                .Explain(OptimizationAction.Affinity, resolution.FallbackCode is null ? OptimizationReason.Applied : OptimizationReason.AffinityFallback, started, resolution, source));
         }
         catch (Exception ex)
         {
-            items.Add(new ProcessOptimizationResult(game.Name, process.Id, Operations.OperationStatus.Failed, ex.Message));
+            items.Add(new ProcessOptimizationResult(game.Name, process.Id, Operations.OperationStatus.Failed, ex.Message)
+                .Explain(OptimizationAction.Affinity, OptimizationReason.AccessFailed, started, resolution, source));
         }
     }
 }

@@ -1,3 +1,4 @@
+using GameOptimizer.Core.Events;
 using System.Diagnostics;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
@@ -160,6 +161,7 @@ public sealed class ProcessIdentityConstraintTests
         var item = Assert.Single(result.Items);
         Assert.Equal(OperationStatus.Skipped, item.Status);
         Assert.Contains("身份约束不匹配", item.Message);
+        Assert.Equal(OptimizationReason.IdentityRejected, Assert.Single(item.Actions).Explanation.Reason);
         Assert.DoesNotContain("C:\\Other", item.Message); // 跳过说明不回显路径（不给事件记录新增路径泄露面）
     }
 
@@ -178,6 +180,7 @@ public sealed class ProcessIdentityConstraintTests
         var item = Assert.Single(result.Items);
         Assert.Equal(OperationStatus.Skipped, item.Status);
         Assert.Contains("无法读取进程映像路径", item.Message);
+        Assert.Equal(OptimizationReason.AccessFailed, Assert.Single(item.Actions).Explanation.Reason);
     }
 
     [Fact]
