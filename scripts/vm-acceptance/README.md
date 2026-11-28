@@ -10,13 +10,14 @@ WMI / IFEO / 电源计划 / 迁移 / 卸载行为，都可复用本目录在隔�
 ```
 scripts/vm-acceptance/
 ├── README.md                       # 本文件
+├── EventContract.ps1                 # 优化事件五字段基础契约与 FEAT-34 v2 扩展的纯校验
 ├── AcceptanceHarness/              # 验收驱动 CLI（不进解决方案、不参与 CI 构建）
 │   ├── AcceptanceHarness.csproj    #   引用 Core + Windows，net10.0-windows10.0.19041.0 x64
 │   └── Program.cs
 ├── batch1-install-uninstall.ps1    # 全新安装：目录/ACL/快捷方式/Worker 自检退出码/App 启动冒烟 + 静默卸载
 ├── batch2-upgrade.ps1              # 旧版升级成功：安装期迁移 + 首次启动导入 + WQL 收敛（MIG-01）
 ├── batch3-subs-ifeo-power-cross.ps1# 订阅三件套与第三方保护 / IFEO 精确还原 / 电源计划生命周期 / Cross 清理 / §5 配置导出导入（FEAT-03）
-├── batch4-callbacks.ps1            # WMI 回调端到端：Idle+末核 / 清 bit 0 / 仅核 0 跳过 / Session 0 证据 / §6b 优化事件记录（FEAT-01）
+├── batch4-callbacks.ps1            # WMI 回调端到端：Idle+末核 / 清 bit 0 / 仅核 0 跳过 / Session 0 证据 / §6b 优化事件记录（FEAT-01 / FEAT-34）
 ├── batch5-failure-injection.ps1    # 升级失败注入：WMI 停服 → 门禁保留旧文件 → 重试成功 → 幂等
 ├── batch6g-observer.ps1            # 卸载决定性观察：NSIS 临时副本监视 + 静默卸载弹窗行为取证
 └── batch7-install-uninstall-gate.ps1 # INS-01：运行中程序门禁 / 卸载失败保留 Worker / 双视图清理 / /FORCE
@@ -73,5 +74,5 @@ pwsh scripts/vm-acceptance/batch1-install-uninstall.ps1   # 依批次顺序 1 �
 - 卸载清理失败（停 WMI 注入）：卸载器以退出码 `1` 中止并**保留全部安装文件与 Worker**，
   卸载注册表项与快捷方式同样保留（用户可"程序和功能"重试）；WMI 恢复后两条创建事件订阅仍完整
   （batch7 只启用这两条；退出还原订阅默认关闭，不在该批次内）。
-- 卸载后校验：再次卸载退出码 `0`，三条订阅名均确认不存在（含未启用的退出还原），32 / 64 位注册表视图均无残留壳。
+- 卸载后校验：再次卸载退出码 `0`，四条订阅名均确认不存在（含未启用的退出还原与启动激活），32 / 64 位注册表视图均无残留壳。
 - `/FORCE`：同一注入下退出码 `0` 并删除安装文件（放弃残留订阅的修复能力），收尾按精确名移除订阅。

@@ -5,7 +5,7 @@
 #      无法自动断言，属人工核对项）；退出码 0 且安装目录完整。
 #   B. 模拟 `uninstall` 失败（停 WMI 服务）：卸载器退出码 1，**安装文件与 Worker 全部保留**、卸载注册表项与
 #      快捷方式保留（用户可"程序和功能"重试），worker.log 记录失败；WMI 恢复后两条订阅仍完整（回调链路未断）。
-#   C. 卸载后校验与注册表双视图：重试卸载退出码 0，安装目录删除，两条订阅移除，32 / 64 位视图均无残留壳。
+#   C. 卸载后校验与注册表双视图：重试卸载退出码 0，安装目录删除，四条订阅移除，32 / 64 位视图均无残留壳。
 #   D. 显式 /FORCE：同一失败注入下卸载器退出码 0 并删除安装文件（放弃残留订阅的修复能力）。
 #   INS-04（2026-11-24）：$inst\Uninstall.exe 改为可传播退出码的启动器，真正的卸载逻辑在
 #   UninstallCore.exe；§3 的"退出码 1"断言即覆盖退出码传播，§2 / §3 额外断言两个文件齐全。
@@ -59,6 +59,7 @@ if (-not $inst) { throw "未检测到 GameOptimizer 安装目录（批次前置�
 $data = "$env:ProgramData\GameOptimizer"
 $worker = "$inst\Worker\GameOptimizer.Worker.exe"
 $uninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer'
+$ownedFilterNames = @('SGuardProcessCreated', 'GameProcessCreated', 'GameProcessExited', 'GameProcessLaunched')
 $appShortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\GameOptimizer\GameOptimizer.lnk"
 $setup = Get-ChildItem "$repo\dist\GameOptimizer-*-Setup.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 $harness = "$PSScriptRoot\AcceptanceHarness\bin\Release\net10.0-windows10.0.19041.0\AcceptanceHarness.exe"
@@ -164,8 +165,8 @@ Check '开始菜单快捷方式已删除' (-not (Test-Path $appShortcut))
 Check '64 位视图无残留键' (($null -eq (Get-Reg64 'SOFTWARE\GameOptimizer')) -and ($null -eq (Get-Reg64 $uninstallKey)))
 Check '32 位视图无残留壳' (($null -eq (Get-Reg32 'SOFTWARE\GameOptimizer')) -and ($null -eq (Get-Reg32 $uninstallKey)))
 $filters = Get-CimInstance -Namespace root/subscription -ClassName __EventFilter |
-    Where-Object { $_.Name -in 'SGuardProcessCreated', 'GameProcessCreated' }
-Check '两条订阅已移除' ($null -eq $filters) "残留：$($filters.Name -join ',')"
+    Where-Object { $_.Name -in $ownedFilterNames }
+Check '四条订阅已移除' ($null -eq $filters) "残留：$($filters.Name -join ',')"
 
 Section '6. /FORCE 路径：同一失败注入下强制卸载（退出码 0，放弃残留订阅的修复能力）'
 $p2 = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
@@ -195,8 +196,8 @@ try {
     & $harness disable-anticheat | ForEach-Object { Write-Output "  disable-anticheat: $_" }
     & $harness disable-affinity  | ForEach-Object { Write-Output "  disable-affinity: $_" }
     $left = Get-CimInstance -Namespace root/subscription -ClassName __EventFilter |
-        Where-Object { $_.Name -in 'SGuardProcessCreated', 'GameProcessCreated' }
-    Check '收尾后两条订阅已移除（批次可重复运行）' ($null -eq $left) "残留：$($left.Name -join ',')"
+        Where-Object { $_.Name -in $ownedFilterNames }
+    Check '收尾后四条订阅已移除（批次可重复运行）' ($null -eq $left) "残留：$($left.Name -join ',')"
 }
 
 Section '批次7 结束'

@@ -97,7 +97,7 @@ Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造�
 - IFEO 优先级在进程启动时生效；修改 IFEO 不会追溯改变已经运行的进程。WMI 回调是另一个面向新进程创建事件的即时路径。
 - **回调结局另写一份结构化事件（FEAT-01 形态 B 定案）**：四条回调命令在写 `worker.log` 的同时，把结局追加进 `%ProgramData%\GameOptimizer\logs\optimize-events.jsonl`；格式、轮转与 ACL 见[数据与迁移](data-and-migrations.md)。
   - 两条优化回调按逐目标写，游戏退出还原与游戏启动激活各按回调整体写一条（`target` 为空串、PID 0）。
-  - 字段只有 `timestamp` / `operation`（回调命令名）/ `target`（配置条目名）/ `processId` / `status`（`OperationStatus` 成员名），**不含用例返回的中文消息** —— 呈现文案由 App 侧从结构化字段映射，因此这份记录不构成对 Core 文案的程序化消费（COPY-01 判据不成立）。
+  - 基础字段为 `timestamp` / `operation`（回调命令名）/ `target`（配置条目名）/ `processId` / `status`（`OperationStatus` 成员名），**不含用例返回的中文消息** —— 呈现文案由 App 侧从结构化字段映射，因此这份记录不构成对 Core 文案的程序化消费（COPY-01 判据不成立）。FEAT-34 在此基础上允许 `version: 2` 与 `source` / `correlationId` / `explanation` 可选扩展，完整兼容契约见[数据与迁移](data-and-migrations.md#可解释时间线扩展feat-34)。
   - 环境结构性拒绝没有逐目标条目，记一条目标为空串的“回调整体”事件，否则界面无法把“回调没跑”与“回调跑了但被环境拒绝”分开。
   - 事件文件只是日志的镜像：追加失败写一条 Warning 后继续，退出码折算不变（`Worker.Tests` 锁定）。
   - 界面把已读尾部按约 2 分钟空闲窗口归成“一次游戏启动”的近似会话卡片（FEAT-09，规则 v1）——纯读侧、不写任何东西、不回填历史、不推断“游戏结束”，页头标注“约”与规则版本；卡片摘要与统计卡的最近会话行附覆盖时长（FEAT-28：会话首末事件时间差的派生事实，分钟数向下取整、单事件会话不显示——回调覆盖窗口而非精确游玩时长）。
@@ -146,7 +146,7 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<
 - 若原方案记录缺失、已不存在或切换失败，移除流程会回退到内置“平衡”方案；恢复 / 切换成功后才删除本工具方案。
 - 设置应用与激活经 **Power API**（`PowerWriteACValueIndex` / `PowerWriteDCValueIndex` / `PowerSetActiveScheme`，powrprof.dll）进程内完成（PWR-02）：应用一次优化设置不再启动 24 个 `powercfg` 子进程（启用一次方案合计约 4 个）。枚举 / 复制 / 改名 / 删除仍走 `powercfg` 子进程，每条命令检查退出码并把 stderr 并入失败详情；子进程超过 30 秒未退出时终止整个进程树并返回明确错误，不留残留进程；输出按**系统** OEM 代码页（`GetOEMCP`，与用户文化无关）解码，SYSTEM 上下文与中文方案名不受用户语言影响。PowerWrite* 的改动在方案**重新激活**时生效——两条启用路径都在设置写入之后调用激活，刷新时序不变。
 - `powercfg` 以固定全路径 `%WINDIR%\System32\powercfg.exe` 启动、参数逐项经 `ArgumentList` 传递（PWR-03）：不按 PATH / 工作目录解析（SYSTEM 上下文无歧义），方案名即使含 `"` 也作为单个参数原样到达。超时杀树后在确认进程退出的前提下等待异步输出回调排空，再返回已产生的 stdout / stderr，尾部输出不丢。
-- 原生调用统一硬化（SEC-04）：全库 P/Invoke 声明均为 `[LibraryImport]` 源生成封送并带 `[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]`——powrprof（`PowerWriteACValueIndex` / `PowerWriteDCValueIndex` / `PowerSetActiveScheme`）、kernel32（`GetOEMCP`）、user32（`MessageBoxW`）共 5 个声明；不依赖默认 DLL 搜索顺序（含工作目录等），`unsafe` 只存在于源生成桩内。签名、入口点与错误码语义不变；`MessageBoxW` 仍是启动期致命错误的可见报错路径。
+- 原生调用统一硬化（SEC-04）：全库 P/Invoke 声明均为 `[LibraryImport]` 源生成封送并带 `[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]`，覆盖 powrprof、kernel32 与 user32 的电源、进程、硬件和启动报错入口；不依赖默认 DLL 搜索顺序（含工作目录等），`unsafe` 只存在于源生成桩内。签名、入口点与错误码语义不变；`MessageBoxW` 仍是启动期致命错误的可见报错路径。
 - 方案解析使用 GUID，不依赖本地化显示名称。
 - 状态查询（`PowerPlanInspector`）与用例同一口径：存在性按固定 GUID 判定，`Name` / `NameMatches` 说明当前显示名称，同名外部方案记为 `ForeignSameNameGuid`（不接管、不删除）。查询失败（退出码非 0 / 超时 / 进程无法启动）返回 `QuerySucceeded=false` 的结构化结果而不是抛异常（PWR-03），状态页与诊断报告因此与适配器共用同一错误通道；进入 Power API 前先校验 GUID，非法值折算为结构化失败且零写入。
 
@@ -211,7 +211,7 @@ GUI 的“其他工具”页快照卡片**不调用 Worker 进程**：App 组合
 
 迁移器清理散落旧订阅时遵守同一保留承诺（MIG-02）：两条稳定命名订阅（反作弊 / 游戏亲和性）逐条记录结局，**`Failed` 的稳定命名订阅按其消费者名跳过清理**——配置不可读而拒绝重建、或创建失败后事务已按快照恢复时，旧订阅是唯一可用的优化链路，按脚本引用一刀切会把它删掉。清理只作用于非稳定命名的散落副本；清理后的终验保留，仍有消费者引用旧脚本（含被保留的稳定命名旧订阅）即如实失败并返回非零退出码。
 
-App 启动时，程序在窗口显示前导入旧用户设置（仅当机器级配置不存在），随后后台执行旧 WMI 迁移，并按最终配置核对已启用订阅 —— WQL 与回调命令行一致时只读跳过，不一致时重建；每次启动都执行（MIG-01 定案）。因此 WMI 迁移分两层：安装器执行的是**安全门迁移**（查询可能基于内置默认，仅用于保住回调链路并门控旧入口文件删除），App 启动按导入 → 迁移 → 核对的冻结顺序收敛，保证最终 WQL 与最终配置一致。契约详见[数据与迁移](data-and-migrations.md)。
+App 启动时，程序在窗口显示前导入旧用户设置（仅当机器级配置不存在），随后后台执行旧 WMI 迁移、按最终配置核对已启用订阅，最后执行默认关闭的 IFEO 漂移自愈。订阅 WQL 与回调命令行一致时只读跳过，不一致时重建；IFEO 自愈开启时才查询现网并在 `Drift` / `Missing` 时复用既有快照与写入路径。每次启动都执行这条启动维护编排（MIG-01 / FEAT-32 定案）。因此 WMI 迁移分两层：安装器执行的是**安全门迁移**（查询可能基于内置默认，仅用于保住回调链路并门控旧入口文件删除），App 启动按导入 → 迁移 → 核对 → 自愈的冻结顺序收敛，保证最终 WQL 与最终配置一致。契约详见[数据与迁移](data-and-migrations.md)。
 
 删除安装文件前，NSIS 调用 `Worker.exe uninstall`。Worker 先移除本工具四条订阅、还原本工具拥有的 IFEO 值并删除本工具电源计划，最后**独立复核**四条订阅都不存在于 `root\subscription`（`UninstallCleanupService` 的收尾步骤，INS-01 定案）：移除调用报成功不等于现网干净，残留或查询失败（"无法确认"）都计入失败。全部步骤成功才退出 `0`；安装器再删除程序并询问是否删除 ProgramData 配置与日志，用户选择保留时数据保留。
 

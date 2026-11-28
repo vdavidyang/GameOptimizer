@@ -5,6 +5,7 @@
 #   - 捕获 Worker 进程的属主与 SessionId（Session 0 / SYSTEM 证据）
 $ErrorActionPreference = 'Continue'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+. (Join-Path $PSScriptRoot 'EventContract.ps1')
 $evd  = "$repo\temp\vmevidence"
 Start-Transcript -Path "$evd\batch4-callbacks.log" -Force | Out-Null
 
@@ -132,9 +133,11 @@ if (Test-Path $eventsFile) {
     Check '事件含反作弊回调命令名' (@($rows | Where-Object { $_.operation -eq 'optimize-anticheat' }).Count -ge 1)
     Check '事件含游戏相关性回调命令名' (@($rows | Where-Object { $_.operation -eq 'optimize-game-affinity' }).Count -ge 1)
     Check '仅核0进程按 Skipped 记录' (@($rows | Where-Object { $_.status -eq 'Skipped' }).Count -ge 1)
-    # 契约面：只有五个结构化字段（中文文案不落进事件文件，呈现文案在界面侧）。
-    $fields = (@($rows | Get-Member -MemberType NoteProperty).Name | Sort-Object) -join ','
-    Check '事件字段为结构化五项' ($fields -eq 'operation,processId,status,target,timestamp') "实际=$fields"
+    # 基础五字段保持稳定；FEAT-34 起允许 version=2 的可选扩展，新旧记录可混读。
+    $contract = Test-OptimizationEventContract -Rows $rows
+    Check '事件字段符合基础契约或 v2 兼容扩展' ($contract.IsValid) ($contract.Errors -join '; ')
+    $fields = (@($rows | Get-Member -MemberType NoteProperty).Name | Sort-Object -Unique) -join ','
+    Write-Output "事件字段并集：$fields"
     Write-Output '--- 事件文件 ACL（应与数据目录同一加固口径）---'
     (Get-Acl $eventsFile).Access | Format-Table IdentityReference, FileSystemRights, AccessControlType -AutoSize | Out-String
 }

@@ -30,9 +30,9 @@
 | [故障排查](troubleshooting.md) | 症状、日志位置、只读诊断和后续处理 | 现行 |
 | [开发规格（dev-spec）](dev-spec.md) | 当前测试基线、文档事实来源归属、评审定案索引 | 现行 |
 | [开放风险登记表](development/open-risks.md) | 条件触发与已接受风险的统一检索面（条件条目带严重度 S1–S3 与取证窗口，S1 为发布门禁——DOC-06） | 现行 |
+| [风险取证详情](development/open-risk-evidence.md) | 开放风险逐项的长取证步骤与处置方向；现行状态以风险登记表为准 | 现行 |
 | [CHANGELOG](../CHANGELOG.md) | 版本变更（Keep a Changelog；新条目写入 `[Unreleased]`） | 现行 |
 | [CLAUDE.md](../CLAUDE.md) | 指向 `AGENTS.md` 的指针 | 现行 |
-| [TODO](../TODO.md) | 已确认、尚未执行的文档维护项 | 现行 |
 | [工程评审执行计划 2026-11-28](engineering-review-execution-plan-2026-11-28.md) | 14 项问题与工程任务（P1 3 + P2 11）的证据、修复方向与验收，以及唯一直接立项功能 FEAT-34「可解释的优化时间线」 | 进行中，已落地 13 / 15 |
 | [工程评审执行计划 2026-11-24](archive/engineering-review-execution-plan-2026-11-24.md) | 本轮 13 项问题任务（P0 2 + P1 3 + P2 8）与 5 项直接立项功能（FEAT-29 ～ FEAT-33）的定义、验收矩阵与执行顺序 | 已归档（已收口 18 / 18，2026-11-28） |
 
@@ -59,6 +59,8 @@
 | --- | --- | --- |
 | [VM-01 全链路验收记录（2026-10-07）](vm-acceptance-2026-10-07.md) | 开发机全链路验收矩阵结果、验收期间修复的缺陷、未验收项 | 历史快照 |
 | [测试基线历史](development/test-baseline-history.md) | 各次变更后的测试计数、构建门禁与“行为不变”证据 | 历史记录 |
+| [覆盖率测量历史](development/coverage-history.md) | 按日期保留的覆盖率测量、容差决策与重录背景；现行基线见 dev-spec | 历史记录 |
+| [评审定案历史](development/decision-history.md) | 各轮历史决策及后续替代指针；不作为现行行为规范 | 历史记录 |
 | [工程评审执行计划 2026-11-22](archive/engineering-review-execution-plan-2026-11-22.md) | 14 项问题任务（P1 1 + P2 4 + P3 9）与 2 项功能候选（FEAT-27 / FEAT-28，直接立项）的轮次骨架与执行顺序；16 / 16 收口后归档 | 已归档 |
 | [工程评审执行计划 2026-11-20](archive/engineering-review-execution-plan-2026-11-20.md) | 14 项问题任务（P2 3 + P3 11）与 7 项功能候选（FEAT-20 ~ FEAT-26）的轮次骨架与执行顺序；21/21 收口后归档 | 已归档 |
 | [工程评审执行计划 2026-11-17](archive/engineering-review-execution-plan-2026-11-17.md) | 7 项问题任务（P1 2 + P2 5）与 2 项功能候选（FEAT-18 / FEAT-19）的轮次骨架与执行顺序；9/9 收口后归档 | 已归档 |
