@@ -1,4 +1,5 @@
 using Microsoft.Win32;
+using System.Runtime.InteropServices;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Windows.IO;
 using GameOptimizer.Windows.SystemInterop;
@@ -15,7 +16,78 @@ namespace GameOptimizer.Windows.Tests;
 /// </summary>
 public sealed class WindowsProcessSchedulingControllerTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Interfaces_ProbeTheirOwnCapabilitiesAndCacheIndependently(bool throttling, bool memory)
+    {
+        var (controller, fake) = Create(new Win32Fake { ThrottlingSupported = throttling, MemorySupported = memory });
+        var power = (IProcessPowerThrottlingController)controller;
+        var ram = (IProcessMemoryPriorityController)controller;
+        Assert.Equal(memory, ram.IsSupported());
+        Assert.Empty(fake.ThrottlingProbeHandles);
+        Assert.Equal(throttling, power.IsSupported());
+        Assert.Equal(memory, ram.IsSupported());
+        Assert.Equal(throttling, power.IsSupported());
+        var results = new ProcessSchedulingHintService(controller, controller).Apply([7, 8]);
+        Assert.Single(fake.MemoryProbeHandles);
+        Assert.Single(fake.ThrottlingProbeHandles);
+        Assert.All(results.Where(item => item.Hint == ProcessSchedulingHintKind.MemoryPriority),
+            item => Assert.Equal(memory ? ProcessSchedulingHintOutcomeKind.Applied : ProcessSchedulingHintOutcomeKind.SkippedUnsupported, item.Outcome));
+        Assert.All(results.Where(item => item.Hint == ProcessSchedulingHintKind.PowerThrottling),
+            item => Assert.Equal(throttling ? ProcessSchedulingHintOutcomeKind.Applied : ProcessSchedulingHintOutcomeKind.SkippedUnsupported, item.Outcome));
+    }
+
     private const uint QueryLimited = 0x1000;
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void ProbeFailure_IsReportedSeparatelyAndDoesNotBlockOtherCapability(bool powerFails, bool throws)
+    {
+        var fake = new Win32Fake { ProbeFailureCode = 5 };
+        if (powerFails)
+        {
+            fake.ThrottlingSupported = false;
+            if (throws) fake.ThrottlingProbeException = new UnauthorizedAccessException("denied");
+        }
+        else
+        {
+            fake.MemorySupported = false;
+            if (throws) fake.MemoryProbeException = new UnauthorizedAccessException("denied");
+        }
+        var (controller, _) = Create(fake);
+        var results = new ProcessSchedulingHintService(controller, controller).Apply([7, 8]);
+        var failedHint = powerFails ? ProcessSchedulingHintKind.PowerThrottling : ProcessSchedulingHintKind.MemoryPriority;
+        Assert.All(results.Where(item => item.Hint == failedHint), item =>
+        {
+            Assert.Equal(ProcessSchedulingHintOutcomeKind.Failed, item.Outcome);
+            Assert.Contains("探测失败", item.Error);
+        });
+        Assert.All(results.Where(item => item.Hint != failedHint), item => Assert.Equal(ProcessSchedulingHintOutcomeKind.Applied, item.Outcome));
+        Assert.Single(fake.ThrottlingProbeHandles);
+        Assert.Single(fake.MemoryProbeHandles);
+    }
+
+    [Fact]
+    public void MissingApi_IsUnsupportedAndEmptyApplyDoesNotProbe()
+    {
+        var (controller, fake) = Create(new Win32Fake
+        {
+            ThrottlingProbeException = new EntryPointNotFoundException(),
+            MemoryProbeException = new EntryPointNotFoundException(),
+        });
+        var service = new ProcessSchedulingHintService(controller, controller);
+        Assert.Empty(service.Apply([]));
+        Assert.Empty(fake.ThrottlingProbeHandles);
+        Assert.Empty(fake.MemoryProbeHandles);
+        Assert.All(service.Apply([7]), item => Assert.Equal(ProcessSchedulingHintOutcomeKind.SkippedUnsupported, item.Outcome));
+        Assert.Empty(fake.OpenCalls);
+    }
     private const uint SetInformation = 0x0200;
     private const uint ProcessPowerThrottlingClass = 4;
     private const uint ProcessMemoryPriorityClass = 0;
@@ -36,6 +108,9 @@ public sealed class WindowsProcessSchedulingControllerTests
         public bool ThrottlingSetFails;
         public bool MemoryGetFails;
         public bool MemorySetFails;
+        public int ProbeFailureCode = 87;
+        public Exception? ThrottlingProbeException;
+        public Exception? MemoryProbeException;
         public uint CurrentMemoryPriority = 2;
 
         public nint Open(uint access, bool inheritHandle, int processId)
@@ -56,6 +131,8 @@ public sealed class WindowsProcessSchedulingControllerTests
             {
                 // 自身进程的探测调用：能力支持与否只由 ThrottlingSupported 决定（SetFails 只作用于目标）。
                 ThrottlingProbeHandles.Add(handle);
+                if (ThrottlingProbeException is { } error) throw error;
+                if (!ThrottlingSupported) Marshal.SetLastPInvokeError(ProbeFailureCode);
                 return ThrottlingSupported;
             }
 
@@ -74,10 +151,12 @@ public sealed class WindowsProcessSchedulingControllerTests
             if (handle == (nint)(-1))
             {
                 MemoryProbeHandles.Add(handle);
+                if (MemoryProbeException is { } error) throw error;
             }
 
             if (!MemorySupported || (MemoryGetFails && handle != (nint)(-1)))
             {
+                Marshal.SetLastPInvokeError(ProbeFailureCode);
                 return false;
             }
 
@@ -224,8 +303,8 @@ public sealed class WindowsProcessSchedulingControllerTests
     {
         var (controller, fake) = Create();
 
-        Assert.True(controller.IsSupported());
-        Assert.True(controller.IsSupported());
+        Assert.True(((IProcessPowerThrottlingController)controller).IsSupported());
+        Assert.True(((IProcessPowerThrottlingController)controller).IsSupported());
         _ = controller.RaiseToNormal(1);
 
         // 探测各一次（缓存），都落在自身进程的伪句柄上（-1）。

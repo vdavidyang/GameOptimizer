@@ -50,7 +50,7 @@ public interface IProcessPowerThrottlingController
     /// <summary>
     /// 能力探测：`ProcessPowerThrottling` 信息类不可用（如较旧的 Windows）返回 false。
     /// 该信息类不支持 GetProcessInformation，探测以自身进程的一次 opt-out 写完成
-    /// （Worker 自身进程局部状态、退出即消失）。实现应缓存结果（每回调实例至多探测一次）。
+    /// （Worker 自身进程局部状态、退出即消失）。实现应独立缓存结果（每回调实例至多探测一次）；非能力缺失的探测错误由动作结果返回失败，不误报不支持。
     /// </summary>
     bool IsSupported();
 
@@ -66,13 +66,13 @@ public interface IProcessMemoryPriorityController
 {
     /// <summary>
     /// 能力探测：`ProcessMemoryPriority` 信息类不可用返回 false。探测以自身进程的一次
-    /// 纯读完成（GetProcessInformation）。实现应缓存结果（每回调实例至多探测一次）。
+    /// 纯读完成（GetProcessInformation）。实现应独立缓存结果（每回调实例至多探测一次）；非能力缺失的探测错误由动作结果返回失败，不误报不支持。
     /// </summary>
     bool IsSupported();
 
     /// <summary>
     /// 把指定进程的内存优先级提到 Normal（5）：先读当前值，**已是 5 则零写入跳过**
-    /// （最小写入纪律）；低于 4 才写。
+    /// （最小写入纪律）；低于 5 才写。
     /// </summary>
     ProcessMemoryPriorityOutcome RaiseToNormal(int processId);
 }
