@@ -58,6 +58,7 @@ try {
     # App 不启用 —— WinUI 窗口子类化对发布形态敏感（单文件禁令前科），待发布取证后单独评估。
     dotnet publish src/GameOptimizer.Worker/GameOptimizer.Worker.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=$Version -p:PublishReadyToRun=true -o artifacts/publish/worker --nologo
     if ($LASTEXITCODE -ne 0) { throw "worker publish failed" }
+    & (Join-Path $PSScriptRoot 'verify-worker-readytorun.ps1')
     $appSize = [math]::Round((Get-ChildItem artifacts/publish/app -Recurse | Measure-Object Length -Sum).Sum / 1MB)
     $workerSize = [math]::Round((Get-ChildItem artifacts/publish/worker -Recurse | Measure-Object Length -Sum).Sum / 1MB)
     Write-Host ("    publish sizes: app={0} MB, worker={1} MB" -f $appSize, $workerSize) -ForegroundColor Green

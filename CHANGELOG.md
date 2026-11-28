@@ -946,6 +946,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Align CI Worker publishing with the local ReadyToRun settings and verify the native RTR header before packaging; official release artifact validation remains pending (REL-04).
+
 - Add independent Win32 payload layout assertions and expand target admission, baseline ordering and unusable-configuration matrices across IFEO, startup maintenance and all Worker callbacks (TEST-08).
 
 - Run release UI smoke for product behavior and shared dependency changes; unavailable history or a failed diff conservatively requires smoke, with a regular selector regression matrix (CI-09).
