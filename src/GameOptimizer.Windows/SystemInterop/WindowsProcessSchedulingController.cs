@@ -66,6 +66,8 @@ public sealed partial class WindowsProcessSchedulingController
     private readonly Func<nint, bool> _closeHandle;
     private bool? _throttlingSupported;
     private bool? _memoryPrioritySupported;
+    private string? _throttlingProbeError;
+    private string? _memoryProbeError;
 
     public WindowsProcessSchedulingController()
         : this(
@@ -92,13 +94,20 @@ public sealed partial class WindowsProcessSchedulingController
         _closeHandle = closeHandle;
     }
 
-    public bool IsSupported() => ProbeThrottling();
+    bool IProcessPowerThrottlingController.IsSupported() => ProbeThrottling();
+
+    bool IProcessMemoryPriorityController.IsSupported() => ProbeMemoryPriority();
 
     public ProcessThrottlingOutcome DisablePowerThrottling(int processId)
     {
         if (!ProbeThrottling())
         {
             return ProcessThrottlingOutcome.Failure("系统不支持电源节流控制（ProcessPowerThrottling 信息类不可用）");
+        }
+
+        if (_throttlingProbeError is { } probeError)
+        {
+            return ProcessThrottlingOutcome.Failure(probeError);
         }
 
         var handle = _openProcess(ProcessQueryLimitedInformation | ProcessSetInformation, false, processId);
@@ -135,6 +144,11 @@ public sealed partial class WindowsProcessSchedulingController
         if (!ProbeMemoryPriority())
         {
             return ProcessMemoryPriorityOutcome.Failure("系统不支持内存优先级控制（ProcessMemoryPriority 信息类不可用）");
+        }
+
+        if (_memoryProbeError is { } probeError)
+        {
+            return ProcessMemoryPriorityOutcome.Failure(probeError);
         }
 
         var handle = _openProcess(ProcessQueryLimitedInformation | ProcessSetInformation, false, processId);
@@ -175,7 +189,7 @@ public sealed partial class WindowsProcessSchedulingController
     }
 
     /// <summary>能力探测（每实例至多一次，结果缓存）：以自身进程的 opt-out 写探测（进程局部、退出即消失）。
-    /// 探测失败一律按"不支持"折算 —— 保守方向是零调用，不是硬失败。</summary>
+    /// 只有信息类 / API 不可用才是不支持；其他探测失败缓存并由动作结果报告，零目标写入。</summary>
     private bool ProbeThrottling() => (_throttlingSupported ??= ProbeThrottlingCore());
 
     private bool ProbeThrottlingCore()
@@ -188,15 +202,22 @@ public sealed partial class WindowsProcessSchedulingController
                 ControlMask = PowerThrottlingExecutionSpeed,
                 StateMask = 0,
             };
-            return _setThrottlingState(GetCurrentProcess(), ProcessPowerThrottlingClass, ref state, ThrottlingStateSize);
+            return ClassifyProbe(_setThrottlingState(GetCurrentProcess(), ProcessPowerThrottlingClass, ref state, ThrottlingStateSize),
+                "电源节流", out _throttlingProbeError);
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException or PlatformNotSupportedException)
         {
+            // API 不存在：通过 IsSupported=false 产生结构化 Unsupported。
             return false;
+        }
+        catch (Exception ex)
+        {
+            _throttlingProbeError = $"电源节流能力探测失败：{ex.Message}";
+            return true; // 不误报不支持；动作返回缓存的失败，不触碰目标。
         }
     }
 
-    /// <summary>能力探测（每实例至多一次）：以自身进程的一次纯读探测；失败按"不支持"折算。</summary>
+    /// <summary>独立的内存能力缓存：只读自身进程；失败与不支持分列。</summary>
     private bool ProbeMemoryPriority() => (_memoryPrioritySupported ??= ProbeMemoryPriorityCore());
 
     private bool ProbeMemoryPriorityCore()
@@ -204,12 +225,30 @@ public sealed partial class WindowsProcessSchedulingController
         try
         {
             var value = uint.MaxValue;
-            return _getUint(GetCurrentProcess(), ProcessMemoryPriorityClass, ref value, sizeof(uint));
+            return ClassifyProbe(_getUint(GetCurrentProcess(), ProcessMemoryPriorityClass, ref value, sizeof(uint)),
+                "内存优先级", out _memoryProbeError);
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException or PlatformNotSupportedException)
         {
+            // API 不存在：通过 IsSupported=false 产生结构化 Unsupported。
             return false;
         }
+        catch (Exception ex)
+        {
+            _memoryProbeError = $"内存优先级能力探测失败：{ex.Message}";
+            return true;
+        }
+    }
+
+    private static bool ClassifyProbe(bool succeeded, string capability, out string? error)
+    {
+        error = null;
+        if (succeeded) return true;
+        var code = Marshal.GetLastWin32Error();
+        // ERROR_NOT_SUPPORTED / INVALID_PARAMETER / CALL_NOT_IMPLEMENTED。
+        if (code is 50 or 87 or 120) return false;
+        error = $"{capability}能力探测失败（Win32 错误码 {code}）";
+        return true;
     }
 
     [LibraryImport("kernel32.dll", SetLastError = true, EntryPoint = "OpenProcess")]
