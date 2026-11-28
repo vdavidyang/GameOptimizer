@@ -65,21 +65,16 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
 
     public SettingsLoadResult Load()
     {
-        if (!File.Exists(_filePath))
-        {
-            return Defaults("games.json 不存在（已回退内置默认列表）", SettingsLoadOutcome.Missing);
-        }
-
         var (raw, readError) = ReadWithRetry();
         if (raw is null)
         {
-            // 文件在重试期间被删除：非"读不到"，按缺失处理（默认列表是合法基线）。
-            if (!File.Exists(_filePath))
+            // 只有实际打开确认文件缺失才授权默认配置；路径不可达、目录占位及权限错误均不可写。
+            if (readError is FileNotFoundException)
             {
                 return Defaults("games.json 不存在（已回退内置默认列表）", SettingsLoadOutcome.Missing);
             }
 
-            return Unreadable($"读取 games.json 失败：{readError}");
+            return Unreadable($"读取 games.json 失败：{readError?.Message}");
         }
 
         SettingsLoadResult result;
@@ -119,7 +114,7 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
     /// 杀软扫描、并发原子替换、临时锁都可能让一次读取瞬时失败，重试能跨过这些窗口而不必把结果
     /// 降级成"不可用"。文件在重试期间消失由调用方按缺失处理。
     /// </summary>
-    private (string? Text, string? Error) ReadWithRetry() =>
+    private (string? Text, Exception? Error) ReadWithRetry() =>
         RetryableFile.ReadTextWithRetry(_filePath, ReadAttempts, _readRetryDelay);
 
     /// <summary>

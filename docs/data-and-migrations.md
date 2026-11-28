@@ -109,6 +109,8 @@
 信息，配置导出**原样保留**（继承语义由导入方按自己的全局开关解读）；`profiles.json` 内嵌配置与状态
 快照同原样保留。运行时优化（反作弊 / 游戏相关性）不受参与排除影响，仍覆盖全部已配置游戏。
 
+CFG-03：`games.json` 以实际读取异常分类，不用 `File.Exists` 授权默认配置。仅明确的 `FileNotFoundException` 为 Missing；目录占位、拒绝访问、父路径不可达（含 `DirectoryNotFoundException`）、非法路径及持续 I/O 冲突均为 Transient。重试保留最后异常；上次有效设置只供显示，不恢复系统写入权限。
+
 ## 场景配置档 `profiles.json`（FEAT-11）
 
 档案是 `games.json` **之上的薄层**：它不改变机器级配置的格式与读写方，只额外保存“切到这一档时配置与五个开关应该是什么”。

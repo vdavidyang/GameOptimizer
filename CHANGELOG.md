@@ -1639,6 +1639,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Classify games.json from actual read failures: only confirmed file absence enables defaults; access denial, directories, invalid or unavailable paths remain unusable (CFG-03).
+
 - Correct the Win32 memory priority Normal value to 5; preserve normal processes and independently verify the result on an owned child process (SYS-02).
 
 - **`migrate-wmi` no longer deletes the stable-named legacy subscriptions it

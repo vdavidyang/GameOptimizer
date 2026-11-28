@@ -60,7 +60,7 @@ public sealed class RetryableFileTests : IDisposable
         var (text, error) = RetryableFile.ReadTextWithRetry(path, attempts: 3, TimeSpan.FromMilliseconds(30));
 
         Assert.Null(text);
-        Assert.False(string.IsNullOrEmpty(error));
+        Assert.IsType<FileNotFoundException>(error);
         Assert.True(watch.ElapsedMilliseconds >= 60, $"重试窗口两次等待未发生：实测 {watch.ElapsedMilliseconds} ms");
     }
 
