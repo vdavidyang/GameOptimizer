@@ -17,7 +17,7 @@ internal interface ICrossFileSystem
     /// <summary>文件字节数；不可读时抛出。</summary>
     long GetFileLength(string path);
 
-    /// <summary>递归删除目录（实现不得跟随 reparse point）。</summary>
+    /// <summary>只删除空目录（禁止递归整树删除）。</summary>
     void DeleteDirectory(string path);
 
     /// <summary>删除单个文件。</summary>
@@ -36,7 +36,7 @@ internal sealed class PhysicalCrossFileSystem : ICrossFileSystem
 
     public long GetFileLength(string path) => new FileInfo(path).Length;
 
-    public void DeleteDirectory(string path) => Directory.Delete(path, recursive: true);
+    public void DeleteDirectory(string path) => Directory.Delete(path, recursive: false);
 
     public void DeleteFile(string path) => File.Delete(path);
 }

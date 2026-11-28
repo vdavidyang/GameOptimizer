@@ -232,7 +232,7 @@ App 启动时，程序在窗口显示前导入旧用户设置（仅当机器级�
 
 目标必须同时通过四道校验（CROSS-01）：绝对路径且叶子目录名为 `Cross`、目录存在、**目标自身不是 reparse point**（junction / symlink 会把递归删除引向别处）、**父级是英雄联盟安装目录**（含 `LeagueClient.exe` 或 `Game\League of Legends.exe`，按精确文件名判定）。盘符根 / UNC 共享根一律拒绝。
 
-删除是两阶段的：`Confirmed=false` 的调用是 dry-run —— 解析并校验目标、枚举顶层条目、递归求和字节数，返回 `RequiresConfirmation` / `EntryCount` / `TotalBytes` / `SkippedReparsePoints` / `UnreadableItems` 且**不删除任何文件**；只有 `Confirmed=true` 的调用才在重新校验后删除。目录内的 reparse point 不跟随、不删除并逐条上报（确认阶段逐项复核属性，预览到确认之间被换成链接的条目同样跳过），属性读不到的条目也不删除；两者与"删除失败项"分开呈现。运行中的英雄联盟进程仍会阻断清理，"忽略占用"只解除进程阻断，不跳过确认。
+删除是两阶段的：`Confirmed=false` 的调用是 dry-run —— 解析并校验目标、逐层枚举可清理条目、汇总字节数（CROSS-02：文件与空目录逐项计数，包含深层项），返回 `RequiresConfirmation` / `EntryCount` / `TotalBytes` / `SkippedReparsePoints` / `UnreadableItems` 且**不删除任何文件**；只有 `Confirmed=true` 的调用才在重新校验后删除。目录内的 reparse point 不跟随、不删除并逐条上报（确认阶段逐项复核属性，预览到确认之间被换成链接的条目同样跳过），属性、目录枚举或大小读不到的条目也不删除，保留项的父目录同样保留；确认按后序逐项清理，每次复查从 Cross 根到目标的父路径，目录只用非递归删除，禁止整树删除。两者与"删除失败项"分开呈现。运行中的英雄联盟进程仍会阻断清理，"忽略占用"只解除进程阻断，不跳过确认。
 
 该文件操作与调度、WMI、IFEO 和电源计划分开。界面必须明确显示目标、条目数与大小并在确认后才删除；不得扩展到游戏安装目录或配置目录。
 

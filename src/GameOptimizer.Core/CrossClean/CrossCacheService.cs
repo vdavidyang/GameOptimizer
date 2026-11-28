@@ -113,126 +113,139 @@ public sealed class CrossCacheService : ICrossCacheCleaner
         return Delete(crossPath, plan);
     }
 
-    /// <summary>预览：统计可删条目、跳过的链接与总字节数（不跟随 reparse point）。</summary>
+    /// <summary>逐层建立后序计划；链接 / 不可读项及其父目录保留。</summary>
     private CrossCleanPlan BuildPlan(string crossPath)
     {
         var entries = new List<string>();
-        var skipped = new List<string>();
-        var unreadable = new List<string>();
+        var skipped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var unreadable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var retained = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         long totalBytes = 0;
-
-        // 枚举顺序由文件系统决定，排一次序让预览与删除顺序可复现。
-        foreach (var entry in _fileSystem.EnumerateEntries(crossPath).OrderBy(e => e, StringComparer.OrdinalIgnoreCase))
+        var pending = new Stack<(string Path, bool Finish)>();
+        if (TryInspect(crossPath, crossPath, skipped, unreadable, out _))
         {
-            FileAttributes attributes;
+            foreach (var entry in _fileSystem.EnumerateEntries(crossPath).OrderDescending(StringComparer.OrdinalIgnoreCase))
+            {
+                pending.Push((entry, false));
+            }
+        }
+
+        while (pending.TryPop(out var item))
+        {
+            if (item.Finish)
+            {
+                if (!retained.Contains(item.Path))
+                {
+                    entries.Add(item.Path);
+                }
+                continue;
+            }
+
+            if (!TryInspect(item.Path, crossPath, skipped, unreadable, out var attributes))
+            {
+                PreserveParents(item.Path, crossPath, retained);
+                continue;
+            }
+
             try
             {
-                attributes = _fileSystem.GetAttributes(entry);
+                if (attributes.HasFlag(FileAttributes.Directory))
+                {
+                    var children = _fileSystem.EnumerateEntries(item.Path);
+                    pending.Push((item.Path, true));
+                    foreach (var child in children.OrderDescending(StringComparer.OrdinalIgnoreCase))
+                    {
+                        pending.Push((child, false));
+                    }
+                }
+                else
+                {
+                    totalBytes += _fileSystem.GetFileLength(item.Path);
+                    entries.Add(item.Path);
+                }
             }
             catch (Exception)
             {
-                // 属性读不到就无法判断是不是链接：不删除，如实列出。
-                unreadable.Add(entry);
-                continue;
+                // 无法枚举或测量的项不删除；结果携带具体路径，与删除失败分列。
+                unreadable.Add(item.Path);
+                PreserveParents(item.Path, crossPath, retained);
+            }
+        }
+
+        return new CrossCleanPlan(entries, [.. skipped], [.. unreadable], totalBytes);
+    }
+
+    /// <summary>从 Cross 根到条目逐层复查，避免父目录在扫描后变成链接时访问外部目标。</summary>
+    private bool TryInspect(string path, string crossPath, HashSet<string> skipped, HashSet<string> unreadable,
+        out FileAttributes attributes)
+    {
+        attributes = default;
+        var chain = new Stack<string>();
+        for (var current = path; current is not null; current = Path.GetDirectoryName(current))
+        {
+            chain.Push(current);
+            if (string.Equals(current, crossPath, StringComparison.OrdinalIgnoreCase))
+            {
+                break;
+            }
+        }
+
+        foreach (var current in chain)
+        {
+            try
+            {
+                attributes = _fileSystem.GetAttributes(current);
+            }
+            catch (Exception)
+            {
+                unreadable.Add(current);
+                return false;
             }
 
             if (IsReparsePointAttribute(attributes))
             {
-                skipped.Add(entry);
-                continue;
+                skipped.Add(current);
+                return false;
             }
-
-            entries.Add(entry);
-            totalBytes += Measure(entry, attributes);
         }
 
-        return new CrossCleanPlan(entries, skipped, unreadable, totalBytes);
+        return true;
     }
 
-    /// <summary>递归求字节数：不跟随 reparse point，单条目读取失败只跳过（大小是最小上界，不阻断预览）。</summary>
-    private long Measure(string path, FileAttributes attributes)
+    private static void PreserveParents(string path, string crossPath, HashSet<string> retained)
     {
-        if (!attributes.HasFlag(FileAttributes.Directory))
+        for (var parent = Path.GetDirectoryName(path);
+             parent is not null && !string.Equals(parent, crossPath, StringComparison.OrdinalIgnoreCase);
+             parent = Path.GetDirectoryName(parent))
         {
-            return TryGetFileLength(path);
-        }
-
-        long total = 0;
-        var pending = new Stack<string>();
-        pending.Push(path);
-        while (pending.Count > 0)
-        {
-            string[] children;
-            try
-            {
-                children = [.. _fileSystem.EnumerateEntries(pending.Pop())];
-            }
-            catch (Exception)
-            {
-                continue;
-            }
-
-            foreach (var child in children)
-            {
-                FileAttributes childAttributes;
-                try
-                {
-                    childAttributes = _fileSystem.GetAttributes(child);
-                }
-                catch (Exception)
-                {
-                    continue;
-                }
-
-                if (IsReparsePointAttribute(childAttributes))
-                {
-                    continue;
-                }
-
-                if (childAttributes.HasFlag(FileAttributes.Directory))
-                {
-                    pending.Push(child);
-                }
-                else
-                {
-                    total += TryGetFileLength(child);
-                }
-            }
-        }
-
-        return total;
-    }
-
-    private long TryGetFileLength(string path)
-    {
-        try
-        {
-            return _fileSystem.GetFileLength(path);
-        }
-        catch (Exception)
-        {
-            return 0;
+            retained.Add(parent);
         }
     }
 
-    /// <summary>确认后的删除：逐项复核属性（预览到确认之间条目可能被换成链接），失败逐项上报。</summary>
+    /// <summary>后序逐项删除；父目录只用非递归删除，任何保留子项都使父目录保留。</summary>
     private CrossCleanResult Delete(string crossPath, CrossCleanPlan plan)
     {
         var failedItems = new List<string>();
-        var skipped = new List<string>(plan.SkippedEntries);
+        var skipped = new HashSet<string>(plan.SkippedEntries, StringComparer.OrdinalIgnoreCase);
+        var unreadable = new HashSet<string>(plan.UnreadableEntries, StringComparer.OrdinalIgnoreCase);
+        var retained = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var deletedCount = 0;
 
         foreach (var entry in plan.Entries)
         {
+            if (retained.Contains(entry))
+            {
+                continue;
+            }
+
+            if (!TryInspect(entry, crossPath, skipped, unreadable, out var attributes))
+            {
+                PreserveParents(entry, crossPath, retained);
+                continue;
+            }
+
             try
             {
-                var attributes = _fileSystem.GetAttributes(entry);
-                if (IsReparsePointAttribute(attributes))
-                {
-                    skipped.Add(entry);
-                    continue;
-                }
-
                 if (attributes.HasFlag(FileAttributes.Directory))
                 {
                     _fileSystem.DeleteDirectory(entry);
@@ -241,42 +254,29 @@ public sealed class CrossCacheService : ICrossCacheCleaner
                 {
                     _fileSystem.DeleteFile(entry);
                 }
-
                 deletedCount++;
             }
             catch (Exception)
             {
                 failedItems.Add(entry);
+                PreserveParents(entry, crossPath, retained);
             }
-        }
-
-        if (failedItems.Count > 0)
-        {
-            return new CrossCleanResult
-            {
-                Succeeded = false,
-                Error = $"有 {failedItems.Count} 个项目删除失败（请以管理员身份运行，并确认游戏/客户端已完全关闭后重试）",
-                CrossPath = crossPath,
-                FailedItems = failedItems,
-                EntryCount = plan.Entries.Count,
-                TotalBytes = plan.TotalBytes,
-                SkippedReparsePoints = skipped,
-                UnreadableItems = plan.UnreadableEntries,
-                DeletedCount = deletedCount,
-            };
         }
 
         return new CrossCleanResult
         {
-            Succeeded = true,
+            Succeeded = failedItems.Count == 0,
+            Error = failedItems.Count == 0 ? null : $"有 {failedItems.Count} 个项目删除失败（请以管理员身份运行，并确认游戏/客户端已完全关闭后重试）",
             CrossPath = crossPath,
+            FailedItems = failedItems,
             EntryCount = plan.Entries.Count,
             TotalBytes = plan.TotalBytes,
-            SkippedReparsePoints = skipped,
-            UnreadableItems = plan.UnreadableEntries,
+            SkippedReparsePoints = [.. skipped],
+            UnreadableItems = [.. unreadable],
             DeletedCount = deletedCount,
         };
     }
+
 
     /// <summary>目标四道校验（结构 → 链接 → 父级标记）；通过返回 null，否则返回拒绝原因。</summary>
     private string? ValidateTarget(string installRoot, string crossPath)
@@ -354,7 +354,7 @@ public sealed class CrossCacheService : ICrossCacheCleaner
         return !string.IsNullOrEmpty(root) && string.Equals(trimmed, root, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>预览计划：可删条目、跳过的链接、属性不可读条目与总字节数（均为顶层条目口径）。</summary>
+    /// <summary>预览计划：可删条目、跳过的链接、属性不可读条目与总字节数（文件与空目录逐项计数，含深层项）。</summary>
     private sealed record CrossCleanPlan(
         IReadOnlyList<string> Entries,
         IReadOnlyList<string> SkippedEntries,

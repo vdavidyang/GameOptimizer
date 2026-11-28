@@ -24,7 +24,7 @@ public sealed record CrossCleanRequest
 /// <remarks>
 /// 三种成功形态必须分开读：<see cref="WasEmpty"/>（没有条目，未删除任何东西）、
 /// <see cref="RequiresConfirmation"/>（预览完成，**尚未删除**，等待用户确认）、
-/// 其余成功（已按计划删除，<see cref="DeletedCount"/> 为实际删除的顶层条目数）。
+/// 其余成功（已按计划删除，<see cref="DeletedCount"/> 为实际删除的条目数（文件与空目录逐项计数，含深层项））。
 /// </remarks>
 public sealed record CrossCleanResult
 {
@@ -48,7 +48,7 @@ public sealed record CrossCleanResult
     /// <summary>预览（dry-run）结果：目标已校验、待删内容已统计，**未删除任何文件**，等待用户确认。</summary>
     public bool RequiresConfirmation { get; init; }
 
-    /// <summary>待删除 / 已删除的顶层条目数。</summary>
+    /// <summary>待删除 / 已删除的条目数（文件与空目录逐项计数，含深层项）。</summary>
     public int EntryCount { get; init; }
 
     /// <summary>待删除内容的字节数（递归求和；不跟随 reparse point，不可读项不计入）。</summary>
@@ -57,10 +57,10 @@ public sealed record CrossCleanResult
     /// <summary>被跳过的链接（reparse point）条目：不跟随、不删除。</summary>
     public IReadOnlyList<string> SkippedReparsePoints { get; init; } = [];
 
-    /// <summary>读不到属性的条目：无法安全判断是否为链接，因此不删除。</summary>
+    /// <summary>无法读取属性、枚举或测量的条目：不删除，父目录同样保留。</summary>
     public IReadOnlyList<string> UnreadableItems { get; init; } = [];
 
-    /// <summary>确认后实际删除的顶层条目数。</summary>
+    /// <summary>确认后实际删除的条目数（文件与空目录逐项计数，含深层项）。</summary>
     public int DeletedCount { get; init; }
 
     public static CrossCleanResult Fail(string error) => new() { Succeeded = false, Error = error };

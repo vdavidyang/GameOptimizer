@@ -144,6 +144,98 @@ public sealed class CrossCacheServiceTests : IDisposable
     }
 
     [Fact]
+    public void Clean_EmptyNestedDirectories_AreDeletedBottomUp()
+    {
+        var cross = CreateLeagueInstall();
+        var nested = Path.Combine(cross, "nested");
+        var empty = Path.Combine(nested, "empty");
+        Directory.CreateDirectory(empty);
+        var result = _service.Clean(new CrossCleanRequest { Confirmed = true });
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(3, result.DeletedCount);
+        Assert.False(Directory.Exists(nested));
+        Assert.True(_fileSystem.DeleteCalls.FindIndex(call => call.Path == empty)
+            < _fileSystem.DeleteCalls.FindIndex(call => call.Path == nested));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Clean_UnreadableNestedContent_IsRetainedAndClassified(bool enumeration)
+    {
+        var cross = CreateLeagueInstall();
+        var nested = Path.Combine(cross, "nested");
+        Directory.CreateDirectory(nested);
+        var file = Path.Combine(nested, "unreadable");
+        File.WriteAllText(file, "keep");
+        var blocked = enumeration ? nested : file;
+        if (enumeration) _fileSystem.EnumerationDenied.Add(blocked);
+        else _fileSystem.LengthDenied.Add(blocked);
+        var result = _service.Clean(new CrossCleanRequest { Confirmed = true });
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Contains(blocked, result.UnreadableItems);
+        Assert.Empty(result.FailedItems);
+        Assert.True(File.Exists(file));
+        Assert.False(File.Exists(Path.Combine(cross, "cache.bin")));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Clean_AttributesChangeAfterPlanning_RechecksParentsAndRetains(bool link)
+    {
+        var cross = CreateLeagueInstall();
+        var nested = Path.Combine(cross, "nested");
+        Directory.CreateDirectory(nested);
+        var file = Path.Combine(nested, "sentinel");
+        File.WriteAllText(file, "keep");
+        _fileSystem.OnMeasured = path =>
+        {
+            if (path == file)
+            {
+                if (link) _fileSystem.ReparsePoints.Add(nested);
+                else _fileSystem.Unreadable.Add(file);
+            }
+        };
+        var result = _service.Clean(new CrossCleanRequest { Confirmed = true });
+        Assert.True(result.Succeeded, result.Error);
+        Assert.True(File.Exists(file));
+        Assert.Empty(result.FailedItems);
+        if (link) Assert.Equal([nested], result.SkippedReparsePoints);
+        else Assert.Equal([file], result.UnreadableItems);
+    }
+
+    [Fact]
+    public void Clean_NestedReparsePointAndUnreadableFile_AreReportedAndRetained()
+    {
+        var cross = CreateLeagueInstall();
+        var nested = Path.Combine(cross, "nested");
+        var link = Path.Combine(nested, "link");
+        Directory.CreateDirectory(link);
+        File.WriteAllText(Path.Combine(link, "sentinel"), "keep");
+        var denied = Path.Combine(nested, "denied");
+        File.WriteAllText(denied, "keep");
+        var normal = Path.Combine(nested, "normal");
+        File.WriteAllText(normal, "remove");
+        _fileSystem.ReparsePoints.Add(link);
+        _fileSystem.Unreadable.Add(denied);
+
+        var preview = _service.Clean(new CrossCleanRequest());
+        Assert.Contains(link, preview.SkippedReparsePoints);
+        Assert.Contains(denied, preview.UnreadableItems);
+        Assert.Empty(_fileSystem.DeleteCalls);
+        var result = _service.Clean(new CrossCleanRequest { Confirmed = true });
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Contains(link, result.SkippedReparsePoints);
+        Assert.Contains(denied, result.UnreadableItems);
+        Assert.Empty(result.FailedItems);
+        Assert.True(Directory.Exists(link));
+        Assert.True(File.Exists(denied));
+        Assert.False(File.Exists(normal));
+        Assert.True(File.Exists(Path.Combine(link, "sentinel")));
+    }
+
+    [Fact]
     public void Clean_ReparsePointEntry_SkippedAndReported()
     {
         var cross = CreateLeagueInstall();
@@ -202,7 +294,7 @@ public sealed class CrossCacheServiceTests : IDisposable
         Assert.True(result.Succeeded, result.Error);
         Assert.True(result.RequiresConfirmation);
         Assert.Equal(cross, result.CrossPath);
-        Assert.Equal(3, result.EntryCount);
+        Assert.Equal(4, result.EntryCount);
         Assert.Equal(1 + 5 + 8, result.TotalBytes);
         Assert.Equal(0, result.DeletedCount);
         Assert.Empty(_fileSystem.DeleteCalls);
@@ -212,7 +304,7 @@ public sealed class CrossCacheServiceTests : IDisposable
 
         Assert.True(confirmed.Succeeded, confirmed.Error);
         Assert.False(confirmed.RequiresConfirmation);
-        Assert.Equal(3, confirmed.DeletedCount);
+        Assert.Equal(4, confirmed.DeletedCount);
         Assert.Empty(Directory.GetFileSystemEntries(cross));
     }
 
@@ -366,11 +458,15 @@ public sealed class CrossCacheServiceTests : IDisposable
         public HashSet<string> ReparsePoints { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public HashSet<string> Unreadable { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> EnumerationDenied { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> LengthDenied { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Action<string>? OnMeasured { get; set; }
 
         public List<(string Path, bool Recursive)> DeleteCalls { get; } = [];
 
-        public IReadOnlyList<string> EnumerateEntries(string directoryPath) =>
-            Directory.GetFileSystemEntries(directoryPath);
+        public IReadOnlyList<string> EnumerateEntries(string directoryPath) => EnumerationDenied.Contains(directoryPath)
+            ? throw new UnauthorizedAccessException("枚举被拒绝")
+            : Directory.GetFileSystemEntries(directoryPath);
 
         public FileAttributes GetAttributes(string path)
         {
@@ -383,12 +479,18 @@ public sealed class CrossCacheServiceTests : IDisposable
             return ReparsePoints.Contains(path) ? attributes | FileAttributes.ReparsePoint : attributes;
         }
 
-        public long GetFileLength(string path) => new FileInfo(path).Length;
+        public long GetFileLength(string path)
+        {
+            if (LengthDenied.Contains(path)) throw new UnauthorizedAccessException("测量被拒绝");
+            var length = new FileInfo(path).Length;
+            OnMeasured?.Invoke(path);
+            return length;
+        }
 
         public void DeleteDirectory(string path)
         {
-            DeleteCalls.Add((path, true));
-            Directory.Delete(path, recursive: true);
+            DeleteCalls.Add((path, false));
+            Directory.Delete(path, recursive: false);
         }
 
         public void DeleteFile(string path)

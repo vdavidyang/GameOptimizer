@@ -1639,6 +1639,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Clean Cross cache entries bottom-up without recursive directory deletion; preserve and report nested links, unreadable entries and their parent directories, including paths changed after planning (CROSS-02).
+
 - Reject malformed JSON entry and priority types through the shared settings codec, preserving valid entries and preventing invalid profile content from becoming an empty configuration (SET-06).
 
 - Classify games.json from actual read failures: only confirmed file absence enables defaults; access denial, directories, invalid or unavailable paths remain unusable (CFG-03).
