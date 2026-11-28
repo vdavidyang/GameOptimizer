@@ -19,8 +19,7 @@
       - **已通过**：`scripts/ui-smoke.ps1` 最近一次运行（本地交互会话、`ui-smoke.yml` 周期 / 手动触发、
         或 `build-release.yml` 的 `ui-smoke` job）在该发布 tag 对应代码上通过；给出运行时间与 report.json 摘要。
       - **未运行**：`build-release.yml` 的 `ui-smoke` job 因"自上一发布 tag 起 UI 面无变更"
-        （`src/GameOptimizer.App/**.xaml` / `*.xaml.cs` / `*.csproj`、`tests/GameOptimizer.UiSmoke/`、
-        `scripts/ui-smoke.ps1` 的 diff 为空）而跳过；或运行环境不可用（此时**必须**注明原因，
+        （CI-09：`src/` 全部产品行为、App 测试 / UiSmoke、根共享 props / targets / global.json / NuGet.Config / slnx 及冒烟脚本和工作流均无变化；选择器见 `scripts/detect-ui-changes.ps1`，历史不可达或 diff 失败必须运行）而跳过；或运行环境不可用（此时**必须**注明原因，
         且自上次通过的冒烟以来不允许有 UI 行为变更记录）。
 - [ ] 冒烟失败（或未运行且存在 UI 行为变更）时：不发布，先修复 / 补跑。
 

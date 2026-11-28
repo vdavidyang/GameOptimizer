@@ -33,6 +33,10 @@ jobs:
         shell: pwsh
         run: ./scripts/check-repo-hygiene.ps1
 
+      - name: UI 冒烟选择器回归矩阵
+        shell: pwsh
+        run: ./scripts/test-ui-change-selector.ps1
+
       - name: 文档检查（相对链接 / 锚点 / 代码围栏）
         shell: pwsh
         run: ./scripts/check-doc-links.ps1

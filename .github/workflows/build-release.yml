@@ -19,7 +19,7 @@ name: Build Release
 # 周更收敛。
 #
 # TEST-07（2026-11-28）：发布前置新增 UI 冒烟门——ui-smoke job 在上一发布 tag 之后有
-# UI 面变更（App 的 .xaml / .xaml.cs / csproj、UiSmoke 套件或冒烟脚本）时运行交互式冒烟
+# UI 面变更（全部 src、App 测试 / UiSmoke、共享构建与依赖配置或冒烟门禁）时运行交互式冒烟
 # （scripts/ui-smoke.ps1，与 ui-smoke.yml 的每周 / 手动通道同一脚本），无 UI 变更则跳过；
 # build job 以 needs 门控——冒烟失败不发布，跳过视为通过（结论如实写入发布检查单）。
 #
@@ -66,29 +66,10 @@ jobs:
       - name: 判定是否有 UI 面变更（自上一发布 tag 起）
         id: ui_changes
         shell: pwsh
-        run: |
-          # 上一发布 tag = 按创建时间倒序的第一个 != 当前 ref 的 tag（tag push 时当前 tag 指向
-          # 本提交，describe 会取到它自己，不能用）；无任何历史 tag 时保守起见运行冒烟。
-          $previous = git tag --sort=-creatordate | Where-Object { $_ -ne "${{ github.ref_name }}" } | Select-Object -First 1
-          if (-not $previous) {
-            Write-Host "no previous release tag found -> running smoke"
-            echo "smoke=true" >> $env:GITHUB_OUTPUT
-            exit 0
-          }
-
-          $diff = git diff --name-only "$previous..${{ github.sha }}"
-          Write-Host "changed files since $previous :"
-          $diff | ForEach-Object { Write-Host "  $_" }
-          $pattern = '^(src/GameOptimizer.App/.*\.(xaml|xaml\.cs|csproj)$|tests/GameOptimizer.UiSmoke/|scripts/ui-smoke\.ps1$)'
-          $uiChanged = @($diff | Where-Object { $_ -match $pattern })
-          if ($uiChanged.Count -gt 0) {
-            Write-Host "UI surface changed:"
-            $uiChanged | ForEach-Object { Write-Host "  $_" }
-            echo "smoke=true" >> $env:GITHUB_OUTPUT
-          } else {
-            Write-Host "no UI surface change -> skip smoke"
-            echo "smoke=false" >> $env:GITHUB_OUTPUT
-          }
+        env:
+          GO_RELEASE_REF: ${{ github.ref_name }}
+          GO_RELEASE_SHA: ${{ github.sha }}
+        run: ./scripts/detect-ui-changes.ps1 -CurrentRef "$env:GO_RELEASE_REF" -Head "$env:GO_RELEASE_SHA"
 
       - name: 安装 .NET SDK（global.json 固定版本）
         if: steps.ui_changes.outputs.smoke == 'true'
