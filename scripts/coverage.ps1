@@ -9,10 +9,9 @@
   得到四个产品层的行 / 分支覆盖率，写入 artifacts/coverage/summary.md|json。
 
   ratchet：读取 docs/development/coverage-baseline.json，对 `enforced` 列出的层
-  （TEST-07 起为 Core / Worker / App）要求行覆盖率**与分支覆盖率**都只允许持平或上升；
+  （CI-10 起为 Core / Worker / App / Windows）要求行覆盖率**与分支覆盖率**都只允许持平或上升；
   行下降超过 -Tolerance、分支下降超过 -BranchTolerance 个百分点时脚本退出 1（CI 变红）。
-  Windows 只记录不强制（CI-06 评估：分支抖动实测为零、纳入技术上可行，但其当前覆盖率已低于
-  已记录基线——纳入需要显式下调基线，与任务边界冲突，待覆盖率回升后重新评估）。
+  CI-10 在固定代码基线上复测后纳入 Windows（行与分支），历史 CI-06 暂缓理由已解除。
   App 层的分母在合并时排除 XAML 生成代码（obj/ 下的 *.g.cs 与 WinRT 源生成器产物）：
   TEST-07 边界"不追求 XAML 生成代码的覆盖率"，生成代码无法被确定性 ViewModel 测试覆盖，
   留在分母里数字与测试面脱钩（手写 code-behind *.xaml.cs 仍是真实代码，保留在分母）。
