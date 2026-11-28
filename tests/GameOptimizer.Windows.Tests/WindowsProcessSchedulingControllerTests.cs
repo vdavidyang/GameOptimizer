@@ -35,6 +35,7 @@ public sealed class WindowsProcessSchedulingControllerTests
         public bool OpenFails;
         public bool ThrottlingSetFails;
         public bool MemoryGetFails;
+        public bool MemorySetFails;
         public uint CurrentMemoryPriority = 2;
 
         public nint Open(uint access, bool inheritHandle, int processId)
@@ -64,7 +65,7 @@ public sealed class WindowsProcessSchedulingControllerTests
         public bool SetUint(nint handle, uint infoClass, ref uint value, uint size)
         {
             UintSetCalls.Add((handle, infoClass, value, size));
-            return true;
+            return !MemorySetFails;
         }
 
         public bool GetUint(nint handle, uint infoClass, ref uint value, uint size)
@@ -145,11 +146,15 @@ public sealed class WindowsProcessSchedulingControllerTests
         Assert.Contains((nint)1042, fake.ClosedHandles);
     }
 
-    [Fact]
-    public void RaiseToNormal_LowerPriority_IsWrittenToNormalFour()
+    [Theory]
+    [InlineData(1u)]
+    [InlineData(2u)]
+    [InlineData(3u)]
+    [InlineData(4u)]
+    public void RaiseToNormal_LowerPriority_IsWrittenToWin32NormalFive(uint current)
     {
         var (controller, fake) = Create();
-        fake.CurrentMemoryPriority = 2;
+        fake.CurrentMemoryPriority = current;
 
         var outcome = controller.RaiseToNormal(7);
 
@@ -160,8 +165,8 @@ public sealed class WindowsProcessSchedulingControllerTests
         Assert.Contains(fake.GetCalls, call => call.Class == ProcessMemoryPriorityClass);
         var call = Assert.Single(fake.UintSetCalls);
         Assert.Equal(ProcessMemoryPriorityClass, call.Class);
-        // 写入目标值 = MEMORY_PRIORITY_NORMAL（4，系统默认值）。
-        Assert.Equal(4u, call.Value);
+        // 独立于产品常量：processthreadsapi.h 的 MEMORY_PRIORITY_NORMAL = 5。
+        Assert.Equal(5u, call.Value);
         Assert.Equal(4u, call.Size);
     }
 
@@ -169,7 +174,7 @@ public sealed class WindowsProcessSchedulingControllerTests
     public void RaiseToNormal_AlreadyNormal_IsZeroWriteSkip()
     {
         var (controller, fake) = Create();
-        fake.CurrentMemoryPriority = 4;
+        fake.CurrentMemoryPriority = 5;
 
         var outcome = controller.RaiseToNormal(7);
 
@@ -189,6 +194,16 @@ public sealed class WindowsProcessSchedulingControllerTests
         Assert.Equal(ProcessMemoryPriorityOutcomeKind.Failed, outcome.Kind);
         Assert.Contains("GetProcessInformation(7, ProcessMemoryPriority) 失败", outcome.Error);
         Assert.Empty(fake.UintSetCalls);
+    }
+
+    [Fact]
+    public void RaiseToNormal_SetFailure_IsStructuredFailureAndClosesHandle()
+    {
+        var (controller, fake) = Create(new Win32Fake { MemorySetFails = true });
+        var outcome = controller.RaiseToNormal(7);
+        Assert.Equal(ProcessMemoryPriorityOutcomeKind.Failed, outcome.Kind);
+        Assert.Contains("SetProcessInformation", outcome.Error);
+        Assert.Contains((nint)1007, fake.ClosedHandles);
     }
 
     [Fact]

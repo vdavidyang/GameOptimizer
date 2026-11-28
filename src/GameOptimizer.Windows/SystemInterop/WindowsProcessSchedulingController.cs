@@ -12,7 +12,7 @@ namespace GameOptimizer.Windows.SystemInterop;
 /// ControlMask=EXECUTION_SPEED(0x1), StateMask=0 }</c>（StateMask 置位才是"节流"，控制位置位 +
 /// StateMask 清零 = 明确 opt-out）。该信息类不支持 GetProcessInformation，"已关断"无法读取
 /// 确认，每次应用都是一次写。</item>
-/// <item>内存优先级提升到 Normal（4，系统默认值）：先读当前值，已是 4 则零写入跳过
+/// <item>内存优先级提升到 Normal（5，系统默认值）：先读当前值，已是 5 则零写入跳过
 /// （最小写入纪律），低于 4 才写。</item>
 /// </list>
 /// 能力探测以自身进程完成（节流 = 一次 opt-out 写、Worker 自身进程局部状态退出即消失；
@@ -39,8 +39,8 @@ public sealed partial class WindowsProcessSchedulingController
     internal const uint PowerThrottlingCurrentVersion = 1;
     internal const uint PowerThrottlingExecutionSpeed = 0x1;
 
-    // MEMORY_PRIORITY 枚举：0 VeryLow / 1 Low / 2 Medium / 3 BelowNormal / 4 Normal（系统默认值）。
-    internal const uint MemoryPriorityNormal = 4;
+    // processthreadsapi.h：1 VeryLow / 2 Low / 3 Medium / 4 BelowNormal / 5 Normal。
+    internal const uint MemoryPriorityNormal = 5;
 
     // sizeof(非基元结构体) 需要 unsafe 上下文 —— 结构体是 blittable 的 uint × 3，大小恒为 12 字节
     //（布局测试锁定字段值与大小口径）。

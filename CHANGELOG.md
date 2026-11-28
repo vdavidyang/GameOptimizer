@@ -1639,6 +1639,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Correct the Win32 memory priority Normal value to 5; preserve normal processes and independently verify the result on an owned child process (SYS-02).
+
 - **`migrate-wmi` no longer deletes the stable-named legacy subscriptions it
   failed to migrate (engineering review MIG-02)**: the stray cleanup matched
   legacy-script references regardless of the consumer name, so a CFG-01 refusal
