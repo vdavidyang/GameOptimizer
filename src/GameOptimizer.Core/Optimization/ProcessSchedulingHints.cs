@@ -3,7 +3,7 @@ namespace GameOptimizer.Core.Optimization;
 /// <summary>
 /// 进程调度提示策略（FEAT-31）：机器级 opt-in（默认关）。开启后 Worker 回调对已定位的
 /// 目标进程应用两类**建议性**调度提示 —— 关断电源节流（EcoQoS 规避）与把内存优先级
-/// 提到 Normal（4，系统默认值）。这是对目标进程调度行为的提示，不是本工具的持久系统
+/// 提到 Normal（5，系统默认值）。这是对目标进程调度行为的提示，不是本工具的持久系统
 /// 状态：进程退出即消失，没有还原对象。
 /// </summary>
 /// <param name="Enabled">总开关（默认关：关 = 回调对本特性零调用）。</param>
@@ -71,7 +71,7 @@ public interface IProcessMemoryPriorityController
     bool IsSupported();
 
     /// <summary>
-    /// 把指定进程的内存优先级提到 Normal（4）：先读当前值，**已是 4 则零写入跳过**
+    /// 把指定进程的内存优先级提到 Normal（5）：先读当前值，**已是 5 则零写入跳过**
     /// （最小写入纪律）；低于 4 才写。
     /// </summary>
     ProcessMemoryPriorityOutcome RaiseToNormal(int processId);
@@ -96,7 +96,7 @@ public sealed record ProcessThrottlingOutcome(ProcessThrottlingOutcomeKind Kind,
 /// <summary>单个进程的内存优先级提升结局（FEAT-31）。</summary>
 public enum ProcessMemoryPriorityOutcomeKind
 {
-    /// <summary>写入成功（原值低于 Normal 4）。</summary>
+    /// <summary>写入成功（原值低于 Normal 5）。</summary>
     Raised,
 
     /// <summary>已是 Normal，零写入跳过（最小写入纪律）。</summary>
