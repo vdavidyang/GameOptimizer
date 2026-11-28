@@ -1,6 +1,6 @@
 # 架构总览
 
-> 最后核对：2026-11-28（FEAT-33：新增部署体检向导的 Core 用例与 Windows 适配器文件行）。
+> 最后核对：2026-11-28（DOC-08：核对解决方案项目、CI-08 / CI-09 / CI-10 门禁及 FEAT-34 事件路径）。
 
 ## 项目定位
 
@@ -38,12 +38,13 @@ App 和 Worker 在组合根中将 Core 服务与 Windows 适配器接线；Core 
 | `GameOptimizer.App` | `net10.0-windows10.0.19041.0`，`win-x64` | 非 MSIX（`WindowsPackageType=None`）、`WindowsAppSDKSelfContained` 自包含、清单 `requireAdministrator` 的 WinUI 3 应用；直接引用 WinUI 拆分包 `Microsoft.WindowsAppSDK.WinUI`（跳过元包连带 AI/ML 载荷，P2）；组合根、NavigationView 外壳、页面和 ViewModel |
 | `GameOptimizer.Worker` | `net10.0-windows10.0.19041.0`，`win-x64` | WMI 回调、旧版迁移、卸载清理、自检、状态快照导出 / 恢复 / 核对（FEAT-06）和版本输出的无界面 WinExe |
 | `GameOptimizer.Core.Tests` | `net10.0` | 不依赖系统状态的 Core 单元测试 |
+| `GameOptimizer.Architecture.Tests` | `net10.0-windows10.0.19041.0` | IL 元数据与项目引用守卫，验证冻结依赖方向；常规质量门禁和发布前实际执行，不进产品覆盖率分层 |
 | `GameOptimizer.App.Tests` | `net10.0-windows10.0.19041.0` | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统 |
-| `GameOptimizer.Windows.Tests` | `net10.0-windows10.0.19041.0` | 适配器解析 / 文件系统测试，以及可选的只读系统集成检查 |
+| `GameOptimizer.Windows.Tests` | `net10.0-windows10.0.19041.0` | 适配器解析、受控文件系统 / 自建进程测试，以及按环境门控的只读与写入系统集成检查 |
 | `GameOptimizer.Worker.Tests` | `net10.0-windows10.0.19041.0` | Worker 命令路由与退出码矩阵的确定性回归：假接缝注入真实 `CommandRouter`，不触碰系统状态 |
-| `GameOptimizer.UiSmoke` | `net10.0-windows10.0.19041.0` | 交互式 UI 自动化冒烟（FlaUI / UIA3，UI-02）：驱动真实 WinUI 窗口做七页导航、窄窗 / 200% 文本缩放 / 高对比度与可访问性断言；独立运行，不在 `GameOptimizer.slnx`、确定性计数或 CI 内 |
+| `GameOptimizer.UiSmoke` | `net10.0-windows10.0.19041.0` | 交互式 UI 自动化冒烟（FlaUI / UIA3，UI-02）：驱动真实 WinUI 窗口做七页导航、窄窗 / 200% 文本缩放 / 高对比度与可访问性断言；独立运行，不在 `GameOptimizer.slnx` 或确定性计数内；`ui-smoke.yml` 周期 / 手动运行，发布工作流按 CI-09 变更范围选择并阻断失败 |
 
-App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用 Core。四个确定性测试项目分别引用被测项目，这些项目引用位于 `GameOptimizer.slnx` 和各自的 `.csproj` 中；交互式 UI 冒烟项目独立于解决方案，经 `pwsh scripts/ui-smoke.ps1` 启动。
+App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用 Core。五个确定性测试项目引用被测项目，其中 Architecture 跨产品程序集验证依赖约束，这些项目引用位于 `GameOptimizer.slnx` 和各自的 `.csproj` 中；交互式 UI 冒烟项目独立于解决方案，经 `pwsh scripts/ui-smoke.ps1` 启动。
 
 ## App 组合根与导航
 
@@ -196,18 +197,18 @@ sequenceDiagram
 | `scripts/verify-release-version.ps1` | 打包后版本一致性断言（REL-01）：App / Worker / 安装器的版本资源与 Worker `--version` 的标准输出必须全部等于解析出的发布版本，不一致不产出 SHA-256 清单 |
 | `scripts/build-release-checksums.ps1` | 发布产物 SHA-256 校验清单（`SHA256SUMS.txt`）生成，tag Release workflow 与 build-winui.ps1 共用 |
 | `.github/workflows/build-release.yml` | CI 构建与 tag Release 打包（`SHA256SUMS.txt` 随 Release 附件发布）；版本单一入口（REL-01）：手动触发必须显式输入版本，非法 tag 在构建前失败，`-p:Version` 与 NSIS `/DVERSION` 同源，打包后断言一致性 |
-| `.github/workflows/quality.yml` | 常规 push / PR 质量门禁（CI-04）：仓库卫生与文档检查无条件运行，代码变更（`scripts/detect-code-changes.ps1` 分类）时额外执行 Release `-warnaserror` 构建；测试与覆盖率不在其内 |
-| `.github/workflows/coverage.yml` | 覆盖率采集与 ratchet 门禁（强制层 Core / Worker，TEST-05；见 [dev-spec](dev-spec.md#覆盖率基线)） |
+| `.github/workflows/quality.yml` | 常规 push / PR 质量门禁（CI-04）：仓库卫生与文档检查无条件运行，代码变更（`scripts/detect-code-changes.ps1` 分类）时额外执行 Release `-warnaserror` 构建及 Architecture.Tests（CI-08）；产品测试与覆盖率由 coverage 工作流执行，UI 选择器回归在常规质量门禁执行（CI-09） |
+| `.github/workflows/coverage.yml` | 覆盖率采集与 ratchet 门禁（Core / Worker / App / Windows 四层行与分支均强制，CI-10；见 [dev-spec](dev-spec.md#覆盖率基线)） |
 | `.github/workflows/codeql.yml` | CodeQL（csharp）安全静态分析（CI-03）：定时 + PR + push main 触发，手动构建模式显式 `dotnet build`，告警进 Security 标签页分诊、不作 PR 门禁 |
 | `.github/workflows/ui-smoke.yml` | 交互式 UI 冒烟的 CI / VM 触发通道（UI-03）：手动 + 每周定时，交互式 windows runner，不混入默认确定性门禁 |
 | `.github/dependabot.yml` | Dependabot 依赖更新自动化（CI-03）：nuget（周更，minor / patch 分组）与 github-actions 两生态只提 PR，版本变更仍须显式评审（MAINT-01） |
 | `global.json` | .NET SDK 基线（10.0.400 及配置的 roll-forward） |
 | `Directory.Build.props` | 统一语言版本、Nullable、确定性构建和 x64 设置 |
 | `Directory.Packages.props` | 中央 NuGet 包版本（MAINT-01）：新增包只在此登记 `PackageVersion`，csproj 的 `PackageReference` 只带 id；版本变更须经显式评审（Dependabot 只提 PR，CI-03） |
-| `GameOptimizer.slnx` | 解决方案：4 个 src 工程 + 4 个测试工程（UiSmoke 不在内） |
+| `GameOptimizer.slnx` | 解决方案：4 个 src 工程 + 5 个测试工程（UiSmoke 不在内） |
 | `scripts/coverage.ps1` | 覆盖率采集 + 分层并集 + ratchet 门禁的一条本地命令（TEST-05；基线与采集口径见 [dev-spec](dev-spec.md#覆盖率基线)） |
 | `scripts/check-repo-hygiene.ps1` | 仓库卫生门禁：扫描 `git ls-files` 中被跟踪的构建产物 / 日志 / 发布目录（镜像 `.gitignore`） |
-| `scripts/check-doc-links.ps1` | 文档门禁：相对链接与 `#锚点` 可解析、代码围栏配平、每文档一个 H1、标题层级不跳级，并点查 README / 使用指南 / 故障排查的易漂移计数短语（扫描已跟踪 + 尚未新增的文档） |
+| `scripts/check-doc-links.ps1` | 文档门禁：相对链接与 `#锚点` 可解析、代码围栏配平、每文档一个 H1、标题层级不跳级，点查 README / 使用指南 / 故障排查的易漂移计数短语，并将 dev-spec 测试项目与 slnx、覆盖率表与 JSON 基线对账（扫描已跟踪 + 尚未新增的文档） |
 | `scripts/ui-smoke.ps1` | 交互式 UI 冒烟启动器（UI-02 / UI-03，自提升）：缺 App / harness 时先构建，运行后还原用户的文本缩放 / 主题 / 高对比度，证据写入被忽略的 `artifacts/ui-smoke/`；`-ExpectDpiPercent` 断言非 100% 缩放会话 |
 | `src/GameOptimizer.App/Assets/AppIcon.ico` | exe 文件图标 + 窗口图标（`AppWindow.SetIcon` 按绝对路径加载；经 `Link` `Content` 项发布到应用根目录） |
 

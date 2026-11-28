@@ -182,7 +182,7 @@ makensis.exe /DVERSION=x.y.z /DROOT=<repo-root> src\Installer\GameOptimizer.nsi
 
 ### Test Suite Roles & Verification Policy
 
-The four deterministic suites, the interactive UI smoke, the `GAMEOPTIMIZER_ITEST=1` gate and the
+The five deterministic suites, the interactive UI smoke, the `GAMEOPTIMIZER_ITEST=1` gate and the
 coverage pipeline are specified once in [testing-and-vm-acceptance.md](docs/testing-and-vm-acceptance.md)
 — do not duplicate their role descriptions here. Verification discipline ("run the smallest thing
 that can catch the mistake; re-running a green suite on unchanged code produces no new information"):
