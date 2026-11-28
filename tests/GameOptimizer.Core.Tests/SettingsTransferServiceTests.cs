@@ -59,6 +59,17 @@ public sealed class SettingsTransferServiceTests : IDisposable
     // ---- 导出：schema 与写盘 ----
 
     [Fact]
+    public void PreviewImport_MalformedEntryShapes_ReturnsPerEntryFailuresWithoutWriting()
+    {
+        File.WriteAllText(_importPath, """{"schemaVersion":1,"games":[42,null,[],{"Name":"valid","Process":"valid.exe","Cpu":3,"Io":2}],"antiCheat":[{"Name":"ac","Process":"ac.exe","Priority":false}]}""");
+        var preview = _service.PreviewImport(_importPath);
+        Assert.True(preview.Succeeded);
+        Assert.Equal(4, preview.InvalidCount);
+        Assert.Single(preview.Candidate.Games);
+        Assert.False(File.Exists(_settingsPath));
+    }
+
+    [Fact]
     public void BuildExportContent_UsesTheGamesJsonSchemaByteForByte()
     {
         var content = _service.BuildExportContent(Sample());

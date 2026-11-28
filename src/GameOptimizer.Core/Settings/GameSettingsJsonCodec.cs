@@ -228,16 +228,21 @@ internal static class GameSettingsJsonCodec
     /// </summary>
     internal static GameDefinition? MapGame(JsonElement item)
     {
+        if (item.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
         string? name = item.TryGetProperty("Name", out var nameElement) && nameElement.ValueKind == JsonValueKind.String
             ? nameElement.GetString()
             : null;
         string? process = item.TryGetProperty("Process", out var processElement) && processElement.ValueKind == JsonValueKind.String
             ? processElement.GetString()
             : null;
-        CpuPriority? cpu = item.TryGetProperty("Cpu", out var cpuElement) && cpuElement.TryGetInt32(out var cpuValue)
+        CpuPriority? cpu = item.TryGetProperty("Cpu", out var cpuElement) && cpuElement.ValueKind == JsonValueKind.Number && cpuElement.TryGetInt32(out var cpuValue)
             ? MapEnum(cpuValue, CpuPriority.Idle, CpuPriority.AboveNormal, v => (CpuPriority)v)
             : null;
-        IoPriority? io = item.TryGetProperty("Io", out var ioElement) && ioElement.TryGetInt32(out var ioValue)
+        IoPriority? io = item.TryGetProperty("Io", out var ioElement) && ioElement.ValueKind == JsonValueKind.Number && ioElement.TryGetInt32(out var ioValue)
             ? MapEnum(ioValue, IoPriority.VeryLow, IoPriority.High, v => (IoPriority)v)
             : null;
 
@@ -312,6 +317,11 @@ internal static class GameSettingsJsonCodec
     /// </summary>
     internal static AntiCheatDefinition? MapAntiCheat(JsonElement item)
     {
+        if (item.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
         string? name = item.TryGetProperty("Name", out var nameElement) && nameElement.ValueKind == JsonValueKind.String
             ? nameElement.GetString()
             : null;
@@ -324,7 +334,7 @@ internal static class GameSettingsJsonCodec
         {
             priority = priorityElement.ValueKind == JsonValueKind.String
                 ? Enum.TryParse(priorityElement.GetString(), ignoreCase: true, out AntiCheatPriority parsedName) ? parsedName : null
-                : priorityElement.TryGetInt32(out var priorityValue)
+                : priorityElement.ValueKind == JsonValueKind.Number && priorityElement.TryGetInt32(out var priorityValue)
                     ? MapEnum(priorityValue, AntiCheatPriority.Idle, AntiCheatPriority.High, v => (AntiCheatPriority)v)
                     : null;
         }
@@ -346,6 +356,11 @@ internal static class GameSettingsJsonCodec
     /// </summary>
     private static AntiCheatDefinition? MapLegacyAntiCheat(JsonElement item)
     {
+        if (item.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
         string? process = item.TryGetProperty("Process", out var processElement) && processElement.ValueKind == JsonValueKind.String
             ? processElement.GetString()
             : null;
@@ -354,7 +369,7 @@ internal static class GameSettingsJsonCodec
         {
             priority = priorityElement.ValueKind == JsonValueKind.String
                 ? Enum.TryParse(priorityElement.GetString(), ignoreCase: true, out AntiCheatPriority parsedName) ? parsedName : null
-                : priorityElement.TryGetInt32(out var priorityValue)
+                : priorityElement.ValueKind == JsonValueKind.Number && priorityElement.TryGetInt32(out var priorityValue)
                     ? MapEnum(priorityValue, AntiCheatPriority.Idle, AntiCheatPriority.High, v => (AntiCheatPriority)v)
                     : null;
         }

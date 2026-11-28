@@ -1639,6 +1639,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Reject malformed JSON entry and priority types through the shared settings codec, preserving valid entries and preventing invalid profile content from becoming an empty configuration (SET-06).
+
 - Classify games.json from actual read failures: only confirmed file absence enables defaults; access denial, directories, invalid or unavailable paths remain unusable (CFG-03).
 
 - Correct the Win32 memory priority Normal value to 5; preserve normal processes and independently verify the result on an owned child process (SYS-02).
