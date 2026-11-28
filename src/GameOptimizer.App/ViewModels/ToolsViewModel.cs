@@ -687,7 +687,7 @@ public partial class ToolsViewModel : ObservableObject
 
         if (result.UnreadableItems.Count > 0)
         {
-            parts.Add($"{result.UnreadableItems.Count} 项无法读取属性");
+            parts.Add($"{result.UnreadableItems.Count} 项无法读取");
         }
 
         return parts.Count == 0 ? null : string.Join("、", parts);
