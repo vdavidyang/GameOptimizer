@@ -169,11 +169,13 @@ public sealed class StartupMaintenanceServiceTests
     }
 
     /// <summary>CFG-01 门禁拒绝：失败说明直接消费协调器 FailureNotes 的单源文案，零写入。</summary>
-    [Fact]
-    public void Refresh_ConfigUnreadable_LogsCoordinatorFailureNoteVerbatim()
+    [Theory]
+    [InlineData(SettingsLoadOutcome.Corrupt)]
+    [InlineData(SettingsLoadOutcome.Transient)]
+    public void Refresh_ConfigUnreadable_LogsCoordinatorFailureNoteVerbatim(SettingsLoadOutcome outcome)
     {
         var harness = new AppTestHarness();
-        harness.SettingsStore.Outcome = SettingsLoadOutcome.Corrupt;
+        harness.SettingsStore.Outcome = outcome;
         harness.SettingsStore.FallbackReason = "games.json 解析失败（注入）";
         var service = CreateService(harness);
         var logger = new RecordingLogger();
@@ -264,11 +266,13 @@ public sealed class StartupMaintenanceServiceTests
         Assert.Empty(harness.Events.Appended);
     }
 
-    [Fact]
-    public void RepairIfeoDrift_ConfigUnusable_RefusesWithZeroWrites()
+    [Theory]
+    [InlineData(SettingsLoadOutcome.Corrupt)]
+    [InlineData(SettingsLoadOutcome.Transient)]
+    public void RepairIfeoDrift_ConfigUnusable_RefusesWithZeroWrites(SettingsLoadOutcome outcome)
     {
         var harness = CreateRepairHarness();
-        harness.SettingsStore.Outcome = SettingsLoadOutcome.Corrupt;
+        harness.SettingsStore.Outcome = outcome;
         harness.SettingsStore.FallbackReason = "配置损坏";
         var service = CreateService(harness);
         var logger = new RecordingLogger();

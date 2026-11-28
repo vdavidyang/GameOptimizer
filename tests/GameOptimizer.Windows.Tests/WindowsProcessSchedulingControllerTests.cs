@@ -16,6 +16,16 @@ namespace GameOptimizer.Windows.Tests;
 /// </summary>
 public sealed class WindowsProcessSchedulingControllerTests
 {
+    [Fact]
+    public void Win32ThrottlingPayload_MatchesSdkLayoutIndependently()
+    {
+        // processthreadsapi.h: three ULONG fields, sequential offsets 0 / 4 / 8, size 12.
+        Assert.Equal(12, Marshal.SizeOf<WindowsProcessSchedulingController.ProcessPowerThrottlingState>());
+        Assert.Equal((nint)0, Marshal.OffsetOf<WindowsProcessSchedulingController.ProcessPowerThrottlingState>("Version"));
+        Assert.Equal((nint)4, Marshal.OffsetOf<WindowsProcessSchedulingController.ProcessPowerThrottlingState>("ControlMask"));
+        Assert.Equal((nint)8, Marshal.OffsetOf<WindowsProcessSchedulingController.ProcessPowerThrottlingState>("StateMask"));
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]

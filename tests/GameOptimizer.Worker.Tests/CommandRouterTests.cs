@@ -706,7 +706,13 @@ public sealed class CommandRouterTests
     /// </summary>
     [Theory]
     [InlineData(AntiCheatCommand, SettingsLoadOutcome.Corrupt, "配置损坏")]
+    [InlineData(AntiCheatCommand, SettingsLoadOutcome.Transient, "配置读取失败")]
+    [InlineData(GameAffinityCommand, SettingsLoadOutcome.Corrupt, "配置损坏")]
     [InlineData(GameAffinityCommand, SettingsLoadOutcome.Transient, "配置读取失败")]
+    [InlineData(RestorePowerPlanCommand, SettingsLoadOutcome.Corrupt, "配置损坏")]
+    [InlineData(RestorePowerPlanCommand, SettingsLoadOutcome.Transient, "配置读取失败")]
+    [InlineData(ActivatePowerPlanCommand, SettingsLoadOutcome.Corrupt, "配置损坏")]
+    [InlineData(ActivatePowerPlanCommand, SettingsLoadOutcome.Transient, "配置读取失败")]
     public void CallbackCommand_UnusableSettings_SkipsOptimizationAndFails(
         string command, SettingsLoadOutcome outcome, string outcomeText)
     {
@@ -730,7 +736,13 @@ public sealed class CommandRouterTests
         Assert.Null(useCases.ReceivedAntiCheatTargets);
         Assert.Null(useCases.ReceivedGames);
 
-        var label = command == AntiCheatCommand ? "反作弊优化" : "游戏相关性";
+        var label = command switch
+        {
+            AntiCheatCommand => "反作弊优化",
+            GameAffinityCommand => "游戏相关性",
+            RestorePowerPlanCommand => "游戏退出还原",
+            _ => "游戏启动激活",
+        };
         Assert.True(
             logger.Has(LogLevel.Error, $"{label}未执行：配置不可作为系统写入依据（{outcomeText}：注入的配置读取失败）"),
             string.Join(" | ", logger.Entries));

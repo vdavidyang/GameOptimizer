@@ -26,7 +26,10 @@ public sealed class IfeoDriftRepairServiceTests
     {
         var priority = new FakePriorityStore();
         var game = Game(process);
-        Assert.Equal(OperationStatus.Failed, new GamePriorityService(priority).SetSingle(game).Status);
+        var normal = new GamePriorityService(priority);
+        Assert.Equal(OperationStatus.Failed, normal.SetSingle(game).Status);
+        Assert.Equal(OperationStatus.Failed, Assert.Single(normal.SetAll([game]).Items).Status);
+        Assert.Equal(OperationStatus.Failed, normal.SetCustom(process, game.Cpu, game.Io).Status);
 
         var result = new IfeoDriftRepairService(new FakePreferences(true), new FakeStore(Load(game)), priority).Repair();
 

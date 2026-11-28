@@ -62,9 +62,15 @@ public sealed class BaselineSnapshotGuardTests : IDisposable
     // ---- 闸自身语义 ----
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void IfeoRepair_EnsuresBaselineBeforeWriting_AndReportsFailure(bool failCapture)
+    [InlineData(false, "repair")]
+    [InlineData(true, "repair")]
+    [InlineData(false, "single")]
+    [InlineData(true, "single")]
+    [InlineData(false, "all")]
+    [InlineData(true, "all")]
+    [InlineData(false, "custom")]
+    [InlineData(true, "custom")]
+    public void IfeoEntries_EnsureBaselineBeforeWriting_AndReportFailure(bool failCapture, string entry)
     {
         if (failCapture)
         {
@@ -72,16 +78,28 @@ public sealed class BaselineSnapshotGuardTests : IDisposable
             File.WriteAllText(_files.DirectoryPath, "blocked");
         }
 
+        var writes = 0;
         var ifeo = new FakeIfeo
         {
-            OnWrite = () => Assert.Equal(!failCapture, BaselineFiles().Length == 1),
+            OnWrite = () =>
+            {
+                writes++;
+                Assert.Equal(!failCapture, BaselineFiles().Length == 1);
+            },
         };
-        var result = new IfeoDriftRepairService(new RepairPreferences(), SettingsStore(), ifeo,
-            baselineGuard: CreateGuard(ifeo: ifeo)).Repair();
-
-        Assert.NotNull(result.Baseline);
-        Assert.Equal(failCapture, result.Baseline.Failed);
-        Assert.True(result.RewrittenCount > 0);
+        var guard = CreateGuard(ifeo: ifeo);
+        var normal = new GamePriorityService(ifeo, guard);
+        var game = SettingsStore().Load().Settings.Games[0];
+        var baseline = entry switch
+        {
+            "single" => normal.SetSingle(game).Baseline,
+            "all" => normal.SetAll([game]).Baseline,
+            "custom" => normal.SetCustom(game.Process, game.Cpu, game.Io).Baseline,
+            _ => new IfeoDriftRepairService(new RepairPreferences(), SettingsStore(), ifeo, baselineGuard: guard).Repair().Baseline,
+        };
+        Assert.NotNull(baseline);
+        Assert.Equal(failCapture, baseline.Failed);
+        Assert.Equal(1, writes);
     }
 
     [Fact]
