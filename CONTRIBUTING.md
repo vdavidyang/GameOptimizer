@@ -29,7 +29,7 @@ cd GameOptimizer
 
 dotnet build GameOptimizer.slnx -c Release --nologo   # 提交门禁：必须零警告零错误（CI 用 -warnaserror 机控，见下文）
 dotnet test  GameOptimizer.slnx -c Release --nologo   # 提交门禁：Core / Architecture / App / Windows / Worker 测试
-pwsh scripts/coverage.ps1                        # 覆盖率采集 + ratchet（强制层 Core / Worker）
+pwsh scripts/coverage.ps1                        # 覆盖率采集 + ratchet（强制层 Core / Worker / App / Windows）
 pwsh scripts/check-repo-hygiene.ps1              # 仓库卫生门禁
 pwsh scripts/check-doc-links.ps1                 # 文档链接 / 锚点 / 代码围栏门禁
 pwsh scripts/ui-smoke.ps1                        # 交互式 UI 冒烟（自提升；不计入确定性测试；桌面需无人操作）
@@ -44,7 +44,7 @@ CI 的构建步骤单独带 `-warnaserror` 把警告折算为错误并以 `$LAST
 
 ## 集成测试与隔离 VM
 
-- 四个确定性测试套件与交互式 UI 冒烟（`tests/GameOptimizer.UiSmoke`）的职责、门控（`GAMEOPTIMIZER_ITEST=1`）与验收政策统一维护在 [testing-and-vm-acceptance.md](docs/testing-and-vm-acceptance.md)，本文不复述套件角色（2026-11-22 起，专文是唯一规范本体）。
+- 五个确定性测试套件与交互式 UI 冒烟（`tests/GameOptimizer.UiSmoke`）的职责、门控（`GAMEOPTIMIZER_ITEST=1`）与验收政策统一维护在 [testing-and-vm-acceptance.md](docs/testing-and-vm-acceptance.md)，本文不复述套件角色（2026-11-22 起，专文是唯一规范本体）。
 - 涉及 WMI / 注册表 / 电源计划的改动：记录隔离 VM 验收结果；未做的在提交说明中如实写明"留待隔离 VM"及原因。
 
 ## 修改流程
@@ -66,7 +66,7 @@ CI 的构建步骤单独带 `-warnaserror` 把警告折算为错误并以 `$LAST
 2. 该轮 [任务档案索引](docs/development/review-tasks/README.md) 的 `INDEX.md`（逐项状态行）
 3. [任务档案](docs/development/review-tasks/README.md) 轮次行的"已建档案 N"计数
 4. [文档导航](docs/README.md) 的文档索引（该轮 INDEX 行；计划收口后把计划行状态改为"已归档"并移入 `docs/archive/`，不再维护"当前计划"行）
-5. [dev-spec](docs/dev-spec.md) 的当前测试基线段落（总数与净增）与 [测试基线历史](docs/development/test-baseline-history.md) 的追加记录——两处计数必须一致（`check-doc-links.ps1` 的基线计数一致性探针会拦截"段落总数 ≠ 套件行合计"）
+5. [dev-spec](docs/dev-spec.md) 的当前测试基线段落（总数与净增）与 [测试基线历史](docs/development/test-baseline-history.md) 的追加记录——两处计数必须一致（`check-doc-links.ps1` 核对解决方案测试项目清单、段落 / 表格总数与套件行合计，并将覆盖率表的数值和强制层与 JSON 基线对账）
 
 任务编号在轮次内唯一，新增任务不得复用已有编号；跨轮重号必须登记在[任务档案索引](docs/development/review-tasks/README.md)。`check-doc-links.ps1` 会校验 INDEX 登记、已收口计划归档与新增重号。
 
@@ -121,7 +121,7 @@ chore(ci): build the winui stack only
 提交前检查：
 
 - 一次 `dotnet build GameOptimizer.slnx -c Release` 与 `dotnet test GameOptimizer.slnx -c Release` 在待提交的代码状态上通过（目标零警告零错误；CI 用 `-warnaserror` 强制，本地可加同名参数复现）；代码未变化时不必为提交重复运行
-- 触及测试或产品代码时：`pwsh scripts/coverage.ps1` 通过——强制层（Core / Worker）行覆盖不得低于 [覆盖率基线](docs/development/coverage-baseline.json)；覆盖率变化只能持平或上升，确需下调时用 `-UpdateBaseline` 并在提交说明写明理由（采集口径见 [dev-spec 覆盖率基线](docs/dev-spec.md#覆盖率基线)）
+- 触及测试或产品代码时：`pwsh scripts/coverage.ps1` 通过——强制层（Core / Worker / App / Windows）的行与分支覆盖不得低于 [覆盖率基线](docs/development/coverage-baseline.json)；覆盖率变化只能持平或上升，确需下调时用 `-UpdateBaseline` 并在提交说明写明理由（采集口径见 [dev-spec 覆盖率基线](docs/dev-spec.md#覆盖率基线)）
 - 触及 WMI / 注册表 / 电源计划的改动：隔离 VM 验收结果单独记录（未做时如实说明"留待隔离 VM"及原因），矩阵见 [testing-and-vm-acceptance](docs/testing-and-vm-acceptance.md)
 - 触及 XAML / 页面交互的改动：`dotnet test tests/GameOptimizer.App.Tests` 通过；有交互提升会话时运行 `pwsh scripts/ui-smoke.ps1`（未运行需如实说明，该套件不属于确定性门禁）
 - 没有意外的 `bin/`、`obj/`、`artifacts/`、`dist/`、`temp/` 或临时日志（`pwsh scripts/check-repo-hygiene.ps1` 校验）
@@ -143,7 +143,7 @@ git push
 - [ ] 已说明变更范围和动机
 - [ ] 已补充或更新测试
 - [ ] 已在最终代码状态上跑过一次 `dotnet build` + `dotnet test`，失败与 flaky 处理如实记录
-- [ ] 覆盖率 ratchet 未下降（`pwsh scripts/coverage.ps1`；强制层 Core / Worker，基线见 [coverage-baseline.json](docs/development/coverage-baseline.json)）
+- [ ] 覆盖率 ratchet 未下降（`pwsh scripts/coverage.ps1`；强制层 Core / Worker / App / Windows，基线见 [coverage-baseline.json](docs/development/coverage-baseline.json)）
 - [ ] 未违反分层边界（Core 不引用 WinUI/WMI/注册表；界面不直接触碰系统 API）
 - [ ] 系统对象所有权语义（WMI 三要素与精确名称、IFEO 快照/精确恢复、电源计划原方案恢复）未被破坏
 - [ ] 文档与 CHANGELOG 已更新

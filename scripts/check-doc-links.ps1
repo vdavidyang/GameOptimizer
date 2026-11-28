@@ -18,12 +18,11 @@
 #      subscription cards). Historical documents (dev-spec decision rows, task
 #      archives, changelog, archive/) are deliberately NOT scanned: dated
 #      records may legitimately use the counts of their time.
-#   7. docs/dev-spec.md's baseline prose total ("全库 N 通过 + M skipped") equals
-#      the sum of the four per-suite counts in the same file's baseline table —
-#      prose paragraph and table are the single source of truth and must be
-#      updated in the same close-out (updating only one of them is exactly the
-#      drift this probe guards against). Only dev-spec is probed: other docs
-#      deliberately keep no current totals.
+#   7. docs/dev-spec.md's current test table matches GameOptimizer.slnx's test
+#      projects (each exactly once), and both totals equal the per-suite sum.
+#      Its coverage table matches coverage-baseline.json's assemblies, line /
+#      branch rates, line counts and enforced flags. Only current sections are
+#      probed: dated snapshots and archived task records retain their meaning.
 #   8. review-round governance: every docs/development/review-tasks/<round>/INDEX.md
 #      has a row in docs/README.md, every closed plan has moved to docs/archive/,
 #      and task IDs are unique across rounds. The two historical cross-round
@@ -64,11 +63,11 @@
 #   pwsh -NoProfile -File scripts/check-doc-links.ps1
 #
 # Exit codes:
-#   0  all links, anchors, code fences, headings, tables, dev-spec baseline counts,
+#   0  all links, anchors, code fences, headings, tables, dev-spec baseline facts,
 #      and review-round governance checks are valid
 #   1  broken link / broken anchor / unbalanced fence / structure or table problem
 #      / stale count phrase in a live user-facing doc / dev-spec baseline prose
-#      total ≠ suite-table sum / missing INDEX row / unarchived closed plan /
+#      total ≠ suite-table sum / suite or coverage drift / missing INDEX row / unarchived closed plan /
 #      round row contradicting the plan's status header / unregistered duplicate
 #      task ID / not a git working tree
 
@@ -318,27 +317,69 @@ foreach ($file in $staleCountFiles) {
     }
 }
 
-# --- pass 5: dev-spec baseline prose total vs per-suite table sum -------------
+# --- pass 5: current dev-spec facts vs machine sources (DOC-08) --------------
 $baselineMismatches = [System.Collections.Generic.List[string]]::new()
 $devSpecRel = 'docs/dev-spec.md'
 if ($files -contains $devSpecRel) {
-    $proseTotal = $null
-    $suiteSum = 0
-    $suiteRows = 0
-    $inFence = $false
-    foreach ($line in (Get-Content -LiteralPath (Join-Path $repoRoot $devSpecRel))) {
-        if ($line -match '^\s*(```|~~~)') { $inFence = -not $inFence; continue }
-        if ($inFence) { continue }
-        if ($null -eq $proseTotal -and $line -match '全库\s*(\d+)\s*通过\s*\+\s*(\d+)\s*skipped') {
-            $proseTotal = [int]$matches[1]
-        }
-        if ($line -match '^\|\s*`GameOptimizer\.(Core|Windows|App|Worker)\.Tests`\s*\|\s*(\d+)\s*\|') {
-            $suiteSum += [int]$matches[2]
-            $suiteRows++
+    # Ignore bold markers so formatting cannot silently disable the check.
+    $devSpec = (Get-Content -LiteralPath (Join-Path $repoRoot $devSpecRel) -Raw).Replace('**', '')
+    $testSection = [regex]::Match($devSpec, '(?ms)^## 当前测试基线\r?\n(.*?)(?=^#{1,3} |\z)').Groups[1].Value
+    [xml]$solution = Get-Content -LiteralPath (Join-Path $repoRoot 'GameOptimizer.slnx') -Raw
+    $expectedSuites = @($solution.SelectNodes('//Project') | Where-Object { $_.Path -like 'tests/*.csproj' } |
+        ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_.Path) })
+    $suiteRows = @([regex]::Matches($testSection, '(?m)^\|\s*`(GameOptimizer\.[^`|]+\.Tests)`\s*\|\s*(\d+)\s*\|'))
+    foreach ($suite in $expectedSuites) {
+        if (@($suiteRows | Where-Object { $_.Groups[1].Value -eq $suite }).Count -ne 1) {
+            $baselineMismatches.Add("$devSpecRel -> 测试项目 $suite 必须恰好出现一次（来源 GameOptimizer.slnx）")
         }
     }
-    if ($null -ne $proseTotal -and $suiteRows -eq 4 -and $proseTotal -ne $suiteSum) {
-        $baselineMismatches.Add("docs/dev-spec.md -> 基线段落总数（全库 $proseTotal 通过）与四个套件行合计（$suiteSum）不一致——总述段落与套件表必须在同一次收口同步更新")
+    $suiteSum = 0
+    foreach ($row in $suiteRows) {
+        $suiteSum += [int]$row.Groups[2].Value
+        if ($row.Groups[1].Value -notin $expectedSuites) {
+            $baselineMismatches.Add("$devSpecRel -> 测试表含解决方案外项目 $($row.Groups[1].Value)")
+        }
+    }
+    $proseTotals = [regex]::Matches($testSection, '全库\s*(\d+)\s*通过\s*\+\s*\d+\s*skipped')
+    $tableTotals = [regex]::Matches($testSection, '(?m)^\|\s*合计\s*\|\s*(\d+)\s*\|')
+    if ($proseTotals.Count -ne 1 -or $tableTotals.Count -ne 1) {
+        $baselineMismatches.Add("$devSpecRel -> 当前测试基线必须含一个全库总数和一个表格合计")
+    }
+    elseif ([int]$proseTotals[0].Groups[1].Value -ne $suiteSum -or [int]$tableTotals[0].Groups[1].Value -ne $suiteSum) {
+        $baselineMismatches.Add("$devSpecRel -> 基线段落 / 表格总数与套件行合计（$suiteSum）不一致")
+    }
+
+    $coverageBaseline = Get-Content -LiteralPath (Join-Path $repoRoot 'docs/development/coverage-baseline.json') -Raw | ConvertFrom-Json
+    $coverageSection = [regex]::Match($devSpec, '(?ms)^### 覆盖率基线\r?\n(.*?)(?=^#{1,3} |\z)').Groups[1].Value
+    $coverageRows = @([regex]::Matches($coverageSection,
+        '(?m)^\|\s*(\w+)\s*\|\s*`([^`]+)`\s*\|\s*(\d+(?:\.\d+)?)%\s*\|\s*(\d+)\s*/\s*(\d+)\s*\|\s*(\d+(?:\.\d+)?)%\s*\|\s*([^|]+)\|'))
+    $layerNames = @($coverageBaseline.layers.PSObject.Properties.Name)
+    foreach ($layer in $layerNames) {
+        $rows = @($coverageRows | Where-Object { $_.Groups[1].Value -eq $layer })
+        if ($rows.Count -ne 1) {
+            $baselineMismatches.Add("$devSpecRel -> 覆盖率层 $layer 必须恰好出现一次（来源 coverage-baseline.json）")
+            continue
+        }
+        $cells = $rows[0].Groups
+        $expected = $coverageBaseline.layers.$layer
+        $culture = [System.Globalization.CultureInfo]::InvariantCulture
+        if ($cells[2].Value -ne $expected.assembly -or
+            [double]::Parse($cells[3].Value, $culture) -ne [double]$expected.lineRate -or
+            [int]$cells[4].Value -ne $expected.linesCovered -or
+            [int]$cells[5].Value -ne $expected.linesValid -or
+            [double]::Parse($cells[6].Value, $culture) -ne [double]$expected.branchRate) {
+            $baselineMismatches.Add("$devSpecRel -> $layer 程序集 / 行覆盖 / 分支覆盖 / 行计数与 coverage-baseline.json 不一致")
+        }
+        $enforced = $layer -in $coverageBaseline.enforced
+        $scope = $cells[7].Value.Trim()
+        if ($scope -notmatch '^(强制|仅记录)(?:[：:（(]|$)' -or ($matches[1] -eq '强制') -ne $enforced) {
+            $baselineMismatches.Add("$devSpecRel -> $layer 强制层声明与 coverage-baseline.json 的 enforced 不一致")
+        }
+    }
+    foreach ($row in $coverageRows) {
+        if ($row.Groups[1].Value -notin $layerNames) {
+            $baselineMismatches.Add("$devSpecRel -> 覆盖率表含 JSON 未登记层 $($row.Groups[1].Value)")
+        }
     }
 }
 
@@ -534,7 +575,7 @@ if ($staleCounts.Count -gt 0) {
     $staleCounts | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
 }
 if ($baselineMismatches.Count -gt 0) {
-    Write-Host 'dev-spec baseline count mismatches:' -ForegroundColor Red
+    Write-Host 'dev-spec baseline fact mismatches:' -ForegroundColor Red
     $baselineMismatches | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
 }
 if ($governance.Count -gt 0) {
@@ -553,5 +594,5 @@ if ($failed) {
     exit 1
 }
 
-Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) + $tableCount table(s) + $scriptPathRefCount fenced scripts-path reference(s) across $($files.Count) Markdown file(s); dev-spec baseline prose total = suite table sum; review-round governance OK" -ForegroundColor Green
+Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) + $tableCount table(s) + $scriptPathRefCount fenced scripts-path reference(s) across $($files.Count) Markdown file(s); dev-spec totals, solution suites and coverage baseline agree; review-round governance OK" -ForegroundColor Green
 exit 0

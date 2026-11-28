@@ -948,6 +948,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- 现行工程文档对齐五套确定性测试、四层行 / 分支覆盖率门禁与 UI 发布条件（DOC-08）；文档检查直接对账解决方案测试项目和覆盖率 JSON，拦截数值 / 强制层 / 清单漂移；按 TRX 逐条结果纠正本轮 skipped 汇总并追加历史勘误。
+
 - Windows 层在固定代码连续采集稳定后纳入行 / 分支覆盖率强制门禁（CI-10）；基线上移至 67.43% / 63.08%，其他层基线与既有容差保持不变，行 / 分支失败注入均已阻断。
 
 - MAINT-17：工具页部署体检与自检演练独立为 DeploymentPanelViewModel，继续共用页面忙碌门、关闭保护与脱敏语义。

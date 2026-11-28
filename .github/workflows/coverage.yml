@@ -1,7 +1,7 @@
 name: Coverage
 
 # 代码覆盖率门禁（TEST-05）：四组确定性测试各自产出 cobertura，合并成分层摘要，
-# 并对 enforced 层（Core / Worker）执行 ratchet——行覆盖率只允许持平或上升。
+# 并对 JSON enforced 层（Core / Worker / App / Windows，CI-10）执行行 / 分支双 ratchet。
 # 与 build-release.yml 完全独立：发布流水线的步骤、缓存键与产物零修改。
 on:
   push:

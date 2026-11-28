@@ -2,7 +2,7 @@
 
 GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常规门禁应与真实注册表 / WMI / 电源计划写入隔离；安装及系统行为须在一次性 Windows VM 中验证。
 
-> 最后核对：2026-11-28（MAINT-14：新增架构守卫测试层级与聚焦命令）。
+> 最后核对：2026-11-28（DOC-08：核对五套测试、四层覆盖率强制门禁与 UI 发布条件）。
 
 ## 测试层级
 
@@ -11,13 +11,15 @@ GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常
 | Core 单元测试 | `tests/GameOptimizer.Core.Tests` | 确定性运行，不要求 Windows 系统状态；含优化事件记录的格式 / 尾部读取 / 5 MB 轮转 / 残行容错（用例自建临时目录，不碰 `%ProgramData%`）、配置导出 / 导入的 schema 逐字节同形 / 差异四类 / 确认前不写盘 / 写前必备份 / 合并语义 / 导入后订阅核对（同样用例自建临时目录） |
 | 架构守卫测试 | `tests/GameOptimizer.Architecture.Tests` | 冻结依赖方向的自动化守卫（MAINT-14，AGENTS.md 冻结约束 1）：IL 元数据断言（NetArchTest，编译产物）——Core 不触碰 Windows API 类型、App 的 ViewModel 与页面 / 对话框代码后置不依赖 `GameOptimizer.Windows`、Worker 不依赖 App、Windows 不依赖 App / Worker；csproj 断言——Core 的包引用不含 Windows API 包、项目引用只允许既定方向。全绿为基线态；违规注入（Core 加 `System.Management` 包、ViewModel 引用 Windows 适配器）实测三例转红。不做源码正则扫描；不进覆盖率分层（对产品程序集的覆盖已由各自套件计入分母） |
 | App ViewModel 交互回归 | `tests/GameOptimizer.App.Tests` | 引用 WinUI App 工程但不实例化 XAML：内存假件驱动真实 Core 用例装配 ViewModel，确定性锁定状态回填、忙碌门控、订阅开关、一键全开/撤销、游戏编辑校验、优化事件面板的映射 / 排序 / 脱敏 / 只读边界、配置导出 / 导入的门控 / 结果文案 / 导入后订阅重建，以及自检诊断报告的渲染 / 脱敏只重画不重读 / 门控 / 零系统写（不触碰 WMI / 注册表 / powercfg）。csproj 设 `CopyLocalLockFileAssemblies=true`：`UseWinUI=true` 使测试工程保持 Library、包运行时资产默认不复制（testhost 启动即崩），显式开启后复制 |
-| Windows 适配器测试 | `tests/GameOptimizer.Windows.Tests` | 解析、受控文件系统与进程间原语（命名互斥量：跨进程锁 / 单实例，每例独立名字、不触 WMI / 注册表 / powercfg）测试默认运行 |
+| Windows 适配器测试 | `tests/GameOptimizer.Windows.Tests` | 解析、受控文件系统 / 自建进程与进程间原语（命名互斥量：跨进程锁 / 单实例，每例独立名字、不触 WMI / 注册表 / powercfg）测试默认运行 |
 | Worker 命令路由测试 | `tests/GameOptimizer.Worker.Tests` | 确定性运行：假 `IWorkerUseCases` 与假 `IOptimizationEventLog` 注入真实 `CommandRouter`，锁定命令 × 关键分支的退出码矩阵（含三个快照命令的参数形态与旗标）与固定命令约定，并锁定回调结局 → 事件字段的折算（不触碰 WMI / 注册表 / powercfg / 真实进程）；另含 `SelfCheckReportLogger` 的直接渲染用例（注入结构化诊断报告断言日志行，MAINT-04） |
 | Windows 集成检查 | `tests/GameOptimizer.Windows.Tests` | 检查当前 Windows 环境的测试要求 `GAMEOPTIMIZER_ITEST=1`；未设置时在测试报告中显示为 skipped（`IntegrationFactAttribute` 发现期置 `Skip`，不混入通过数——TEST-04），设置后 12 例真实执行：`SystemIntegrationTests` 9 例是只读冒烟检查（FEAT-16 起含本机游戏安装扫描的真机只读冒烟），`WmiMigrationIntegrationTests` 2 例含 WMI 写入（自建唯一命名对象并清理），`IfeoExpandSzRestoreIntegrationTests` 1 例含真实注册表写入（IFEO-03 判别：外部 REG_EXPAND_SZ 接管 → 还原 → 未展开原文逐字写回；专用测试进程名 + finally 确定性清理）；均不等于完整安装 / 升级验收 |
-| 交互式 UI 自动化冒烟 | `tests/GameOptimizer.UiSmoke`（经 `pwsh scripts/ui-smoke.ps1`） | **需无人操作的可交互提升会话，不在解决方案与默认计数中**；CI / VM 触发通道为 `.github/workflows/ui-smoke.yml`（手动 + 每周，交互式 windows runner，不混入确定性门禁）。FlaUI / UIA3 只读驱动真实 App：七页 × 1040×720 / 800×600、200% 文本缩放、深色主题、高对比度，断言导航 / 标题 / 可访问名称 / 键盘焦点 / 关键控件水平边界 / 刷新后开关状态可读 / 忙碌禁用 / 错误 InfoBar、只读对话框路径（编辑 / 预设 / 导出 / 导入取消、快照两阶段门控与 dry-run 预览）与“关键说明文本不得裁切 / 不得被挤成竖排”探测点，截图与结构化节点证据写入被忽略的 `artifacts/ui-smoke/`；不改系统显示缩放（非 100% 会话用 `--expect-dpi-percent` 断言），文本缩放 / 主题 / 高对比度含崩溃标记还原。覆盖范围与未覆盖项见 [UI-03 档案](development/review-tasks/2026-11-07/UI-03.md)；讲述人端到端朗读与人工视觉走查仍属人工 / 后续工作（开放风险条目 8） |
+| 交互式 UI 自动化冒烟 | `tests/GameOptimizer.UiSmoke`（经 `pwsh scripts/ui-smoke.ps1`） | **需无人操作的可交互提升会话，不在解决方案与默认计数中**；CI / VM 触发通道为 `.github/workflows/ui-smoke.yml`（手动 + 每周，交互式 windows runner，不混入确定性门禁），另由 `build-release.yml` 按 CI-09 变更范围在发布前运行。FlaUI / UIA3 只读驱动真实 App：七页 × 1040×720 / 800×600、200% 文本缩放、深色主题、高对比度，断言导航 / 标题 / 可访问名称 / 键盘焦点 / 关键控件水平边界 / 刷新后开关状态可读 / 忙碌禁用 / 错误 InfoBar、只读对话框路径（编辑 / 预设 / 导出 / 导入取消、快照两阶段门控与 dry-run 预览）与“关键说明文本不得裁切 / 不得被挤成竖排”探测点，截图与结构化节点证据写入被忽略的 `artifacts/ui-smoke/`；不改系统显示缩放（非 100% 会话用 `--expect-dpi-percent` 断言），文本缩放 / 主题 / 高对比度含崩溃标记还原。覆盖范围与未覆盖项见 [UI-03 档案](development/review-tasks/2026-11-07/UI-03.md)；讲述人端到端朗读与人工视觉走查仍属人工 / 后续工作（开放风险条目 8） |
 | 安装与系统行为 | 隔离 Windows 10/11 x64 VM | 更改 WMI、IFEO、电源计划、迁移、ACL 或卸载行为时需要验证 |
 
 设置 `GAMEOPTIMIZER_ITEST=1` 前，先检查集成测试源码，并只在适合的测试机上运行。修改系统状态的验收使用可还原快照的 VM。隔离 VM 批次运行 `dotnet test` 时把确定性用例与 12 例集成检查**分开计数**（报告中的 `skipped` 不混入通过数，未设置环境变量的运行不得记为"集成检查已执行"）。
+
+Windows 的 Cross symlink 用例另按提升身份门控，与 `GAMEOPTIMIZER_ITEST` 无关；缺少权限时报告 skipped。汇总时按 TRX 的逐条 `UnitTestResult outcome` 计数，不能仅依赖可能与条目不一致的 `Counters.notExecuted`。
 
 ## 仓库门禁
 
@@ -40,7 +42,7 @@ $env:GAMEOPTIMIZER_ITEST = '1'
 dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
 Remove-Item Env:GAMEOPTIMIZER_ITEST
 
-# 代码覆盖率：四组 cobertura + 分层并集摘要 + ratchet（强制层 Core / Worker，行 + 分支双口径）
+# 代码覆盖率：四组 cobertura + 分层并集摘要 + ratchet（强制层 Core / Worker / App / Windows，行 + 分支双口径）
 # 产物：artifacts/coverage/summary.md、summary.json 与四份 coverage.cobertura.xml
 # 基线：docs/development/coverage-baseline.json（用 -UpdateBaseline 显式重定）
 pwsh scripts/coverage.ps1
@@ -67,7 +69,9 @@ pwsh scripts/check-doc-links.ps1
 
 该门禁同时校验页内与跨文件锚点（按 GitHub slug 规则：小写、去标点与 emoji、空格转 `-`）、HTML `id` / `name` 显式锚点、代码围栏配平、每份文档唯一 H1 与标题层级不跳级；`{#id}` 不是 GitHub 锚点语法，会被判为断链。脚本还会扫描尚未 `git add` 的新文档，并对 README / 使用指南 / 故障排查三份用户文档点查易漂移计数短语（如"四个开关 / 三张系统状态卡"）——这三份文档只描述当前形态，出现即失败。2026-11-20 起，门禁还会校验表格分隔行（表头后直接跟数据行会失败）、每轮 `review-tasks/<轮次>/INDEX.md` 是否在 [docs/README.md](README.md) 登记、已收口计划是否移入 `archive/`，以及任务编号是否跨轮重复（历史重号 `MAINT-06` / `UI-03` 已在[任务档案总索引](development/review-tasks/README.md)登记，新增重号失败）。2026-11-22 起，门禁还会校验 docs/README.md 轮次行状态与对应计划状态头的一致性（轮次行标记进行中而计划已收口即失败）、archive/ 计划行的状态列必须是“已归档”；现行文档的「最后核对 / 更新于」日期戳早于该文件最后一次提交时打印非失败提示（刷新戳或复核内容即消除）。
 
-`scripts/build-winui.ps1` 会构建、运行四个测试项目、自包含发布 App 和 Worker 的 `win-x64` 目录，并在未跳过时调用 NSIS。CI 也会执行构建、测试、发布和安装包打包。门禁规则见 [AGENTS.md](../AGENTS.md)，开发流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
+DOC-08 起文档门禁还核对 dev-spec 的当前测试项目清单与 `GameOptimizer.slnx`、段落和表格总数与各套件合计，以及覆盖率表的程序集、行 / 分支百分比、行计数和强制标记与 `coverage-baseline.json`；缺失、重复或漂移均失败，历史快照不回写。
+
+`scripts/build-winui.ps1` 会构建、运行五个测试项目（Core / Architecture / App / Windows / Worker）、自包含发布 App 和 Worker 的 `win-x64` 目录，并在未跳过时调用 NSIS。CI 也会执行构建、测试、发布和安装包打包。门禁规则见 [AGENTS.md](../AGENTS.md)，开发流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 
 "零警告"自工程评审 CI-01 起由流水线机控而非评审记忆：CI 构建步骤单独带 `-warnaserror`，并以
 `if ($LASTEXITCODE -ne 0) { exit 1 }` 守卫退出（`dotnet build` 的警告本身不产生非零退出码，且 Actions
@@ -77,15 +81,15 @@ pwsh scripts/check-doc-links.ps1
 CI-04（2026-11-18）闭合：新增 `.github/workflows/quality.yml`，仓库卫生与文档检查在每次
 push main / PR 无条件运行，代码变更（由 `scripts/detect-code-changes.ps1` 分类——全部变更为
 Markdown / `docs/**` / `LICENSE` 时判 docs-only，判定不可定一律按代码处理）时额外执行同一款
-Release `-warnaserror` 构建，带警告的常规提交自此在流水线变红。测试与覆盖率仍由 `coverage.yml`
-独占（该工作流的 `paths-ignore` 只影响它自己，不再意味着文档变更绕过一切门禁）；tag 发布门禁仍由
+Release `-warnaserror` 构建，带警告的常规提交自此在流水线变红。CI-08 起 quality 在代码变更时还执行
+Architecture.Tests；四个产品测试项目及其覆盖率由 `coverage.yml` 执行（该工作流的 `paths-ignore` 只影响它自己，不再意味着文档变更绕过一切门禁）；tag 发布门禁仍由
 `build-release.yml` 独占。怀疑某分支带警告时，对 `quality.yml` 执行一次 `workflow_dispatch`
 （无 paths 过滤、分类 fail-safe 按代码处理）即可得到红/绿结论。
 
 CI-02 起，构建 job 设 60 分钟超时；NuGet 还原缓存 `~/.nuget/packages`（键为 `global.json` +
 `Directory.Packages.props` 的内容哈希，未命中或缓存损坏时照常全量还原，正确性不依赖缓存）；四段测试
 逐项目写 trx，失败时上传 `test-results` 产物（保留 7 天，成功运行不上传）；NSIS 固定 Chocolatey 版本
-`3.13.0`。远端 `workflow_dispatch` 的实际缓存命中与产物上传待在可运行的远端复核（开放风险条目 34）。
+`3.13.0`。CI-08 起发布链增加 Architecture，现为五段测试并独立保留 TRX。远端 `workflow_dispatch` 的实际缓存命中与产物上传待在可运行的远端复核（开放风险条目 34）。
 
 TEST-05 起，代码覆盖率由 `pwsh scripts/coverage.ps1`（CI 为独立的 `.github/workflows/coverage.yml`，
 push main / PR / 手动触发）机控：`coverlet.collector` 为四组确定性测试各产出一份 cobertura，脚本按

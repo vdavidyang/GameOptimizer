@@ -8,9 +8,9 @@
 ## 1. 确定性门禁（CI 机控，人工核对结论）
 
 - [ ] `dotnet build GameOptimizer.slnx -c Release`（CI 为 `-warnaserror`）0 警告 0 错误。
-- [ ] 四套确定性测试全绿（Core / App / Windows / Worker；`GAMEOPTIMIZER_ITEST=1` 集成组按声明执行或如实注明跳过）。
+- [ ] 五套确定性测试全绿（Core / Architecture / App / Windows / Worker；`GAMEOPTIMIZER_ITEST=1` 集成组按声明执行或如实注明跳过）。
 - [ ] `pwsh scripts/check-repo-hygiene.ps1` / `scripts/check-doc-links.ps1` 通过。
-- [ ] `pwsh scripts/coverage.ps1` 通过：强制层（Core / Worker / App）行 + 分支覆盖率不低于基线
+- [ ] `pwsh scripts/coverage.ps1` 通过：强制层（Core / Worker / App / Windows）行 + 分支覆盖率不低于基线
       （App 分母排除 XAML / WinRT 源生成器产物，见 [coverage-baseline.json](development/coverage-baseline.json)）。
 
 ## 2. UI 冒烟结论（TEST-07）
