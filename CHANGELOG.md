@@ -946,6 +946,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Execute architecture boundary tests in regular quality builds, release builds and the local packaging workflow, preserving failure exit codes and TRX evidence (CI-08).
+
 - **Event log reads the tail block instead of the whole file (engineering
   review PERF-03)**: `JsonOptimizationEventLog.ReadRecent` walked the file
   from the start line by line keeping a queue of the last N lines (5 MB
