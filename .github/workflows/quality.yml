@@ -92,3 +92,17 @@ jobs:
         run: |
           dotnet build GameOptimizer.slnx -c Release --nologo -warnaserror
           if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: 架构守卫（独立于产品覆盖率）
+        shell: pwsh
+        run: |
+          dotnet test tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj -c Release --nologo --logger "trx;LogFileName=architecture-tests.trx" --results-directory artifacts/test-results
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: 上传架构守卫结果
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: architecture-tests
+          path: artifacts/test-results/*.trx
+          if-no-files-found: warn

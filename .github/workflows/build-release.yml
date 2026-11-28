@@ -206,6 +206,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo --logger "trx;LogFileName=worker-tests.trx" --results-directory artifacts/test-results
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          dotnet test tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj -c Release --nologo --logger "trx;LogFileName=architecture-tests.trx" --results-directory artifacts/test-results
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       # 测试失败时只有控制台日志不够：上传 trx 供逐用例定位（CI-02）。
       - name: 上传测试结果（失败时）

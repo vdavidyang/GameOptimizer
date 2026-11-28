@@ -5,7 +5,7 @@
   1. Resolve the release version once (REL-01 single entry, scripts/resolve-release-version.ps1).
   2. dotnet build (Release) - zero warnings/errors expected; -p:Version carries the
      resolved version into every assembly.
-  3. dotnet test (Core.Tests + App.Tests + Worker.Tests always; Windows.Tests gated by GAMEOPTIMIZER_ITEST=1 internally).
+  3. dotnet test (Core / Architecture / App / Windows / Worker; only real-system Windows cases require GAMEOPTIMIZER_ITEST=1).
   4. dotnet publish App + Worker (self-contained, win-x64) with -p:Version, so the
      assembly / file versions match the installer version.
   5. Build the NSIS installer (scripts/..\src\Installer\GameOptimizer.nsi) with makensis;
@@ -48,6 +48,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "windows tests failed" }
     dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo
     if ($LASTEXITCODE -ne 0) { throw "worker tests failed" }
+    dotnet test tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj -c Release --nologo --logger "trx;LogFileName=architecture-tests.trx" --results-directory artifacts/test-results
+    if ($LASTEXITCODE -ne 0) { throw "architecture tests failed" }
 
     Write-Host "==> [3/5] Publish (self-contained win-x64, version $Version)" -ForegroundColor Cyan
     dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=$Version -o artifacts/publish/app --nologo
