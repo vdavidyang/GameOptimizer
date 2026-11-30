@@ -1,5 +1,7 @@
 # 开放风险登记表
 
+> 最后核对：2026-11-30（文档审计：覆盖率数值改为引用 dev-spec 单一来源；历史 VM-02 状态块加历史标识）。
+>
 > 建立日期：2026-10-07（2026-10-06 工程 Review 轮收口后建立）。
 > 初稿来源：[2026-10-06 轮计划 §9 剩余风险](../archive/engineering-review-execution-plan-2026-10-06.md)
 > 与 [VM-01 验收记录](../vm-acceptance-2026-10-07.md)"未验收项"的逐条提取与分诊。
@@ -30,7 +32,7 @@
 
 ## 开放风险主表
 
-> **2026-11-07 VM-02 批次状态**（执行记录见 [VM-02 档案](review-tasks/2026-11-07/VM-02.md)）：
+> **历史状态（2026-11-07 VM-02 批次，仅供追溯；当前逐条状态以下方主表为准）**（执行记录见 [VM-02 档案](review-tasks/2026-11-07/VM-02.md)）：
 > 本表中 23 条"下一次隔离 VM 验收批次"的条目已统一取证——本机无本地虚拟化，按用户授权以开发机
 > 替代一次性隔离 VM（同 VM-01 先例），因此**没有快照回滚**，破坏性最强的安装 / 卸载轮次未执行。
 > - **闭环**（已移入已接受表）：17、22、26。
@@ -121,7 +123,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 9 | `AutoOptimizeViewModel` 编排治理 | S3 | MAINT-01 条件①②③任一成立：持续增长 / 第二消费方 / 同类变更频繁冲突 | App ViewModel | MAINT-01 再触发判据成立时 | [MAINT-01](review-tasks/2026-10-06/MAINT-01.md) | [取证详情](open-risk-evidence.md#risk-9) |
 | 10 | Core 用户文案隔离 | S3 | COPY-01 再触发判据任一成立时；FEAT-01 / FEAT-04 已覆盖判据①，维持挂起 | Core 用例 + App / Worker 呈现层 | COPY-01 再触发判据成立时 | [COPY-01 档案](review-tasks/2026-10-07/COPY-01.md)、[FEAT-01 档案](review-tasks/2026-10-07/FEAT-01.md)、[dev-spec 评审定案索引](../dev-spec.md#评审定案索引) | [取证详情](open-risk-evidence.md#risk-10) |
-| 44 | 代码覆盖率度量与远端证据 | S3 | 现行基线：Core 93.81% / 83.83%、Windows 67.43% / 63.08%、App 73.10% / 64.06%、Worker 86.27% / 81.97%（行 / 分支），四层均强制行 + 分支 ratchet；剩余：按现行逐文件数据补测实际低覆盖文件，并取得远端 coverage workflow 首跑 / 缓存 / 产物 / 摘要 / 覆盖率下降红灯证据 | Core / Windows / App / Worker 测试 + CI 工作流 | 补测试立项；远端流水线可用时（⑤） | [TEST-05 档案](review-tasks/2026-11-07/TEST-05.md) | [取证详情](open-risk-evidence.md#risk-44) |
+| 44 | 代码覆盖率度量与远端证据 | S3 | 现行行 / 分支 ratchet 下限以 [dev-spec 覆盖率基线](../dev-spec.md#覆盖率基线) 为单一来源，四层均强制行 + 分支 ratchet；剩余：按现行逐文件数据补测实际低覆盖文件，并取得远端 coverage workflow 首跑 / 缓存 / 产物 / 摘要 / 覆盖率下降红灯证据 | Core / Windows / App / Worker 测试 + CI 工作流 | 补测试立项；远端流水线可用时（⑤） | [TEST-05 档案](review-tasks/2026-11-07/TEST-05.md) | [取证详情](open-risk-evidence.md#risk-44) |
 
 ## 已接受表
 

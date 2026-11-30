@@ -32,9 +32,9 @@
 | `GameOptimizer.Worker.Tests` | 133 | Worker 命令路由与退出码矩阵：假用例注入真实 `CommandRouter`，不触碰系统状态。 |
 | **合计** | **1978** | 1016 + 9 + 396 + 424 + 133；交互式 UI 冒烟不计入本表。 |
 
-> 逐任务的用例构成、构建门禁与“行为不变”证据统一记录在[测试基线历史](development/test-baseline-history.md)与各轮[任务档案](development/review-tasks/README.md)；本表只维护当前门禁计数，避免与任务档案重复维护。
+> 逐任务的用例构成、构建门禁与“行为不变”证据统一记录在[测试基线历史索引](development/test-baseline-history.md)及其[完整原文归档](archive/test-baseline-history-detail-2026-11-30.md)；本表只维护当前门禁计数，避免与任务档案重复维护。
 
-- 逐次基线记录（WORKER-01 起的计数、构建门禁与"行为不变"证据）见 [测试基线历史](development/test-baseline-history.md)；本表只维护当前计数。
+- 逐次基线记录（WORKER-01 起的计数、构建门禁与"行为不变"证据）见 [测试基线历史索引](development/test-baseline-history.md)与[完整原文归档](archive/test-baseline-history-detail-2026-11-30.md)；本表只维护当前计数。
 - 只读集成检查与隔离 VM 验收政策、环境门控说明见 [testing-and-vm-acceptance.md](testing-and-vm-acceptance.md)。
 
 ### 覆盖率基线
