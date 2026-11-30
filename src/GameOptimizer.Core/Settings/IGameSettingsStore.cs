@@ -15,17 +15,20 @@ public sealed record SettingsSaveResult(bool Succeeded, string? Error = null)
     /// </summary>
     public bool BackupFailed { get; init; }
 
-    /// <summary>本次写入前生成的备份路径（<c>games.json.&lt;原因&gt;-&lt;时间戳&gt;.bak</c>）；未要求备份或原文件不存在时为 null。</summary>
+    /// <summary>本次写入前生成的备份路径（<c>games.json.&lt;原因&gt;-&lt;时间戳&gt;.bak</c>）；原文件不存在（首次保存）时为 null。</summary>
     public string? BackupPath { get; init; }
 }
 
 /// <summary>配置写入工作单元的可选项（SET-03）。</summary>
 public sealed record SettingsWriteOptions
 {
-    /// <summary>不备份的默认写入（页面保存、旧配置导入等既有语义）。</summary>
+    /// <summary>
+    /// 未显式指定备份原因的普通写入（页面保存等）：替换既有文件时仍按默认原因 <c>Save</c>
+    /// 生成写前备份（CFG-04，备份保留策略由后续功能承担）。
+    /// </summary>
     public static SettingsWriteOptions None { get; } = new();
 
-    /// <summary>写前备份的命名原因；null 表示本次写入不生成备份。</summary>
+    /// <summary>写前备份的命名原因；null = 使用默认原因 <c>Save</c>（替换既有文件时总会备份）。</summary>
     public string? BackupReason { get; init; }
 }
 
@@ -46,9 +49,9 @@ public interface IGameSettingsStore
 
     /// <summary>
     /// 配置写入工作单元（SET-03）：跨进程串行 → 写前备份 → 唯一临时文件 → 原子替换。
-    /// 与 <see cref="Save(OptimizerSettings)"/> 是同一个写入实现，只按 <paramref name="options"/> 增加
-    /// "备份在锁内、写回之前完成"这一步；备份失败即取消写回（<see cref="SettingsSaveResult.BackupFailed"/>），
-    /// 原文件保持可恢复。需要写前备份的入口（配置导入 / 配置档切换 / 快照恢复 / 旧格式迁移）必须经过本重载。
+    /// 替换既有文件时写前备份是**默认行为**（CFG-04：未指定原因时记作 <c>Save</c>），备份失败即取消写回
+    /// （<see cref="SettingsSaveResult.BackupFailed"/>），原文件保持可恢复；原文件不存在（首次保存）不产生备份。
+    /// 导入 / 配置档切换 / 快照恢复 / 旧格式迁移各自传入明确原因。
     /// </summary>
     SettingsSaveResult Save(OptimizerSettings settings, SettingsWriteOptions options);
 }

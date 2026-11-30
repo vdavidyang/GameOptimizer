@@ -86,4 +86,17 @@ public sealed class SettingsLoadResult
     /// IFEO / WMI / 电源计划写入并留下明确日志，不得按内置默认列表执行。
     /// </summary>
     public bool CanApplyToSystem => Outcome.CanApplyToSystem();
+
+    /// <summary>
+    /// 不能作为编辑 / 写入基准时的用户可读原因（CFG-04）：结局描述 + 恢复指引。
+    /// 页面保存、批量添加与整包保存共用这一份措辞，避免各入口各自发明"配置不可用"的文案。
+    /// </summary>
+    public string DescribeUnavailable() => Outcome switch
+    {
+        SettingsLoadOutcome.Corrupt =>
+            $"配置损坏（{FallbackReason}）；本次未改写 games.json。请修复该文件，或从数据目录中的 .Invalid-*.bak 备份恢复后重试",
+        SettingsLoadOutcome.Transient =>
+            $"配置读取失败（{FallbackReason}）；本次未改写 games.json。请确认该文件未被占用、当前账户可读后重试",
+        _ => $"{Outcome.Describe()}（{FallbackReason}）；本次未改写 games.json",
+    };
 }

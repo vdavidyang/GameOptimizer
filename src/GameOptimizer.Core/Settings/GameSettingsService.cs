@@ -7,6 +7,8 @@ namespace GameOptimizer.Core.Settings;
 /// 游戏 / 反作弊列表用例（P3-1，反作弊增补与批量形态为 FEAT-02）：所有变更先经统一校验，
 /// 再经 <see cref="IGameSettingsStore"/> 原子持久化。校验失败与重复进程名返回明确错误，不做静默修正。
 /// 批量形态一次读取、逐条在内存中校验去重、至多一次原子保存（SET-01），逐条折算结果。
+/// <para>CFG-04：只有 <c>Ok</c> / <c>Missing</c> 的加载结果可作为编辑基准 —— 配置损坏 / 暂不可读时
+/// 所有变更入口返回结构化失败（结局 + 恢复指引）、零写盘，不再以"内置默认 ± 本次编辑"整体覆盖用户文件。</para>
 /// </summary>
 public sealed class GameSettingsService
 {
@@ -97,6 +99,16 @@ public sealed class GameSettingsService
         }
 
         var loaded = _store.Load();
+        if (!loaded.CanApplyToSystem)
+        {
+            // CFG-04：配置存在但不可用时，内置默认只是展示回退 —— 不能以它为编辑起点整体覆盖用户文件。
+            var reason = loaded.DescribeUnavailable();
+            return new BatchOperationResult(
+                games.Select(game => OperationItemResult.Failure(BatchTarget(game.Name, game.Process), reason))
+                    .Concat(antiCheats.Select(entry => OperationItemResult.Failure(BatchTarget(entry.Name, entry.Process), reason)))
+                    .ToList());
+        }
+
         var settings = loaded.Settings;
         var items = new List<OperationItemResult>(games.Count + antiCheats.Count);
         items.AddRange(games.Select(game => ApplyNewGame(settings, game)));
@@ -119,6 +131,10 @@ public sealed class GameSettingsService
                 : item)
             .ToList());
     }
+
+    /// <summary>批量条目在门禁拒绝时的定位名（与逐条成功 / 跳过使用同一口径）。</summary>
+    private static string BatchTarget(string name, string process) =>
+        string.IsNullOrWhiteSpace(name) ? process : name;
 
     /// <summary>批量条目的逐条折算：无效 → 失败、进程名已存在（现有列表或批内先到条目）→ 跳过、其余加入列表 → 成功。</summary>
     private static OperationItemResult ApplyNewGame(OptimizerSettings settings, GameDefinition game)
@@ -235,8 +251,14 @@ public sealed class GameSettingsService
         });
     }
 
-    /// <summary>整体保存（含反作弊段；调用方自行校验后传入）。</summary>
-    public SettingsSaveResult SaveSettings(OptimizerSettings settings) => _store.Save(settings);
+    /// <summary>整体保存（含反作弊段；调用方自行校验后传入）。配置不可用时拒绝整体覆盖（CFG-04）。</summary>
+    public SettingsSaveResult SaveSettings(OptimizerSettings settings)
+    {
+        var loaded = _store.Load();
+        return loaded.CanApplyToSystem
+            ? _store.Save(settings)
+            : SettingsSaveResult.Fail(loaded.DescribeUnavailable());
+    }
 
     private static bool HasProcess(IReadOnlyList<GameDefinition> games, string process) =>
         games.Any(game => string.Equals(game.Process, process, StringComparison.OrdinalIgnoreCase));
@@ -246,8 +268,15 @@ public sealed class GameSettingsService
 
     private SettingsSaveResult UpdateCurrent(Func<OptimizerSettings, SettingsSaveResult> mutate)
     {
-        // 回退默认时以默认列表为编辑起点，首次保存自然落盘（FallbackReason 由 Load 结果透出）。
+        // CFG-04：只有 Ok / Missing 可作为编辑基准。Corrupt / Transient 时 loaded.Settings 只是本进程的
+        // 显示回退（内置默认或 last-known-good），以它为起点保存会把用户真实配置整体覆盖掉 —— 返回
+        // 结构化失败（含结局与恢复指引），零写盘。
         var loaded = _store.Load();
+        if (!loaded.CanApplyToSystem)
+        {
+            return SettingsSaveResult.Fail(loaded.DescribeUnavailable());
+        }
+
         var result = mutate(loaded.Settings);
         if (!result.Succeeded)
         {

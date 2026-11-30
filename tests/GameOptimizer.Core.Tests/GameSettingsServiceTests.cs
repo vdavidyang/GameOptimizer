@@ -426,6 +426,9 @@ public sealed class GameSettingsServiceTests : IDisposable
     {
         public bool SaveFails { get; init; }
 
+        /// <summary>加载结局注入（CFG-04 门禁用例）：非 Ok / Missing 时用例必须零写盘。</summary>
+        public SettingsLoadOutcome Outcome { get; init; } = SettingsLoadOutcome.Ok;
+
         public int LoadCalls { get; private set; }
 
         public int SaveCalls { get; private set; }
@@ -433,7 +436,12 @@ public sealed class GameSettingsServiceTests : IDisposable
         public SettingsLoadResult Load()
         {
             LoadCalls++;
-            return new SettingsLoadResult { Settings = new OptimizerSettings() };
+            return new SettingsLoadResult
+            {
+                Settings = DefaultSettings.Create(),
+                Outcome = Outcome,
+                FallbackReason = Outcome == SettingsLoadOutcome.Ok ? null : "注入的不可用结局",
+            };
         }
 
         public SettingsSaveResult Save(OptimizerSettings settings)
@@ -443,5 +451,79 @@ public sealed class GameSettingsServiceTests : IDisposable
         }
 
         public SettingsSaveResult Save(OptimizerSettings settings, SettingsWriteOptions options) => Save(settings);
+    }
+
+    // ---------- CFG-04：配置不可用时所有变更入口零写盘 ----------
+
+    [Theory]
+    [InlineData(SettingsLoadOutcome.Corrupt, "配置损坏")]
+    [InlineData(SettingsLoadOutcome.Transient, "配置读取失败")]
+    public void Mutations_WhenConfigurationUnavailable_RefuseWithoutSaving(SettingsLoadOutcome outcome, string expected)
+    {
+        var store = new FakeStore { Outcome = outcome };
+        var service = new GameSettingsService(store);
+
+        var add = service.AddGame(new GameDefinition { Name = "新增", Process = "new.exe", Cpu = CpuPriority.Normal, Io = IoPriority.Normal });
+        var antiCheat = service.AddAntiCheat(new AntiCheatDefinition { Name = "反作弊", Process = "ac.exe", Priority = AntiCheatPriority.Idle });
+        var update = service.UpdateGame("any.exe", new GameDefinition { Name = "改", Process = "any.exe", Cpu = CpuPriority.Normal, Io = IoPriority.Normal });
+        var remove = service.RemoveGame("any.exe");
+        var whole = service.SaveSettings(new OptimizerSettings());
+
+        foreach (var result in new[] { add, antiCheat, update, remove, whole })
+        {
+            Assert.False(result.Succeeded);
+            Assert.Contains(expected, result.Error);
+            Assert.Contains("本次未改写 games.json", result.Error);
+        }
+
+        Assert.Equal(0, store.SaveCalls);
+    }
+
+    [Fact]
+    public void BatchAdd_WhenConfigurationUnavailable_FailsEveryItemWithoutSaving()
+    {
+        var store = new FakeStore { Outcome = SettingsLoadOutcome.Corrupt };
+        var service = new GameSettingsService(store);
+
+        var batch = service.AddGamesAndAntiCheats(
+            [new GameDefinition { Name = "新增", Process = "new.exe", Cpu = CpuPriority.Normal, Io = IoPriority.Normal }],
+            [new AntiCheatDefinition { Name = "反作弊", Process = "ac.exe", Priority = AntiCheatPriority.Idle }]);
+
+        Assert.Equal([OperationStatus.Failed, OperationStatus.Failed], batch.Items.Select(item => item.Status));
+        Assert.All(batch.Items, item => Assert.Contains("配置损坏", item.Message));
+        Assert.Equal(0, store.SaveCalls);
+    }
+
+    /// <summary>真实文件回归：损坏的 games.json 在编辑被拒绝后逐字节不变（不被"内置默认 ± 编辑"覆盖）。</summary>
+    [Fact]
+    public void AddGame_WhenFileIsCorrupt_LeavesTheFileByteIdentical()
+    {
+        const string corrupt = "{ this is not valid json";
+        File.WriteAllText(_filePath, corrupt);
+
+        var save = _service.AddGame(new GameDefinition { Name = "新增", Process = "new.exe", Cpu = CpuPriority.Normal, Io = IoPriority.Normal });
+
+        Assert.False(save.Succeeded);
+        Assert.Contains("配置损坏", save.Error);
+        Assert.Equal(corrupt, File.ReadAllText(_filePath));
+    }
+
+    /// <summary>瞬时读取失败（文件被独占）同样拒绝编辑；释放锁后文件内容保持原样。</summary>
+    [Fact]
+    public void AddGame_WhenFileIsLocked_RefusesAndKeepsTheFile()
+    {
+        const string original = """{"schemaVersion":1,"games":[{"Name":"原配置","Process":"original.exe","Cpu":3,"Io":3}],"antiCheat":[]}""";
+        File.WriteAllText(_filePath, original);
+        var service = new GameSettingsService(new JsonGameSettingsStore(_filePath, TimeSpan.Zero));
+
+        using (new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var save = service.AddGame(new GameDefinition { Name = "新增", Process = "new.exe", Cpu = CpuPriority.Normal, Io = IoPriority.Normal });
+
+            Assert.False(save.Succeeded);
+            Assert.Contains("配置读取失败", save.Error);
+        }
+
+        Assert.Equal(original, File.ReadAllText(_filePath));
     }
 }
