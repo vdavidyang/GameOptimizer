@@ -295,10 +295,10 @@ foreach ($file in $files) {
     }
 }
 
-# --- pass 4: stale feature-count phrases in the live user-facing docs ---------
+# --- pass 4: stale feature-count / retired-behavior phrases in user docs ------
 $staleCountFiles = @('README.md', 'docs/使用指南.md', 'docs/troubleshooting.md')
 $staleCountPatterns = @('四个开关', '三张系统状态卡', '三张状态卡', '两条订阅 + 游戏电源计划',
-    '第四开关', '第五开关')
+    '第四开关', '第五开关', '拓扑只用于呈现', 'Windows 节能默认值', '待 SYS-01 评审')
 $staleCounts = [System.Collections.Generic.List[string]]::new()
 foreach ($file in $staleCountFiles) {
     if ($files -notcontains $file) { continue }
@@ -311,7 +311,7 @@ foreach ($file in $staleCountFiles) {
         if ($inFence) { continue }
         foreach ($p in $staleCountPatterns) {
             if ($line.Contains($p)) {
-                $staleCounts.Add("$file -> 第 $lineNo 行：出现易漂移计数短语「$p」（该文档只描述当前形态，请对照代码核对最新计数）")
+                $staleCounts.Add("$file -> 第 $lineNo 行：出现易漂移短语「$p」（该文档只描述当前形态，请对照代码核对最新行为 / 计数）")
             }
         }
     }
