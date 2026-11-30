@@ -352,16 +352,23 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
         Assert.Equal(3, result.Warnings.Count);
     }
 
+    /// <summary>
+    /// CFG-05：两段都是显式空数组 = 用户主动清空列表，是合法配置（可驱动系统写入，订阅随之禁用）；
+    /// 不再是"内容不可用"，否则删空列表后自动优化会永久暂停。
+    /// </summary>
     [Fact]
-    public void Load_EmptyArrays_FallsBackToDefaults()
+    public void Load_ExplicitEmptyArrays_IsOkAndApplicableEmptyConfiguration()
     {
         File.WriteAllText(_filePath, """{ "schemaVersion": 1, "games": [], "antiCheat": [] }""");
         var store = new JsonGameSettingsStore(_filePath);
 
         var result = store.Load();
 
-        Assert.Equal(SettingsSource.Defaults, result.Source);
-        Assert.NotNull(result.FallbackReason);
+        Assert.Equal(SettingsLoadOutcome.Ok, result.Outcome);
+        Assert.True(result.CanApplyToSystem);
+        Assert.Equal(SettingsSource.File, result.Source);
+        Assert.Empty(result.Settings.Games);
+        Assert.Empty(result.Settings.AntiCheat);
     }
 
     // ---------- P3：保存与迁移 ----------
@@ -757,11 +764,12 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
         Assert.Equal(SettingsSource.Defaults, result.Source);
     }
 
-    /// <summary>内容不可用（损坏 / 根节点不支持 / 无有效条目）不算可写入：内置默认只是兜底展示值。</summary>
+    /// <summary>内容不可用（语法损坏 / 根节点不支持 / 条目存在但全部无效）不算可写入：内置默认只是兜底展示值。</summary>
     [Theory]
     [InlineData("{ not valid json !!!")]
     [InlineData("42")]
-    [InlineData("""{ "schemaVersion": 1, "games": [], "antiCheat": [] }""")]
+    [InlineData("""{ "schemaVersion": 1, "games": [ { "Name": "", "Process": "" } ], "antiCheat": [] }""")]
+    [InlineData("""{ "schemaVersion": 1 }""")]
     public void Load_UnusableContent_OutcomeIsCorruptAndNotApplicable(string content)
     {
         File.WriteAllText(_filePath, content);
@@ -770,6 +778,35 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
 
         Assert.Equal(SettingsLoadOutcome.Corrupt, result.Outcome);
         Assert.False(result.CanApplyToSystem);
+    }
+
+    /// <summary>CFG-05 边界：一段显式为空、另一段缺失不算"两段都是空数组"（不猜用户意图），仍按内容不可用处理。</summary>
+    [Fact]
+    public void Load_EmptyArrayWithMissingOtherSection_RemainsCorrupt()
+    {
+        File.WriteAllText(_filePath, """{ "schemaVersion": 1, "games": [] }""");
+
+        var result = new JsonGameSettingsStore(_filePath).Load();
+
+        Assert.Equal(SettingsLoadOutcome.Corrupt, result.Outcome);
+        Assert.False(result.CanApplyToSystem);
+    }
+
+    /// <summary>CFG-05 边界：空列表保存后再次加载仍为 Ok（写出的正是两段空数组，语义闭合）。</summary>
+    [Fact]
+    public void Save_EmptyConfiguration_RoundTripsAsOk()
+    {
+        var store = new JsonGameSettingsStore(_filePath);
+        var empty = new OptimizerSettings();
+
+        var save = store.Save(empty);
+        var reload = new JsonGameSettingsStore(_filePath).Load();
+
+        Assert.True(save.Succeeded);
+        Assert.Equal(SettingsLoadOutcome.Ok, reload.Outcome);
+        Assert.True(reload.CanApplyToSystem);
+        Assert.Empty(reload.Settings.Games);
+        Assert.Empty(reload.Settings.AntiCheat);
     }
 
     /// <summary>

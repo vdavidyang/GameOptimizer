@@ -32,7 +32,10 @@ public enum SettingsLoadOutcome
     /// <summary>games.json 不存在（全新安装 / 尚未保存）：内置默认列表是合法基线。</summary>
     Missing,
 
-    /// <summary>games.json 存在但内容不可用：语法损坏、根节点不受支持或解析后无有效条目。</summary>
+    /// <summary>
+    /// games.json 存在但内容不可用：语法损坏、根节点不受支持、段缺失或"条目存在但全部无效"。
+    /// 用户主动清空的显式空数组（<c>games: []</c> / <c>antiCheat: []</c>）是合法配置，属于 <see cref="Ok"/>（CFG-05）。
+    /// </summary>
     Corrupt,
 
     /// <summary>games.json 存在但本次读取失败（IO / 共享冲突 / 权限），已做有限重试。</summary>
