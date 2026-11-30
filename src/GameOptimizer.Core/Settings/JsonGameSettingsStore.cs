@@ -118,8 +118,9 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         RetryableFile.ReadTextWithRetry(_filePath, ReadAttempts, _readRetryDelay);
 
     /// <summary>
-    /// 根对象格式解析：schemaVersion 兼容性警告 + games / antiCheat 两段逐条映射（无效条目跳过并警告），
-    /// 两段皆无有效条目时回退内置默认并记为"内容不可用"（文件在，但按它不是用户配置）。
+    /// 根对象格式解析：schemaVersion 兼容性警告 + games / antiCheat 两段逐条映射（无效条目跳过并警告）。
+    /// 两段都是显式空数组时是合法空配置（CFG-05：用户主动清空，订阅随之禁用）；
+    /// 段缺失或"条目存在但全部无效"仍回退内置默认并记为"内容不可用"（文件在，但按它不是用户配置）。
     /// </summary>
     private SettingsLoadResult ParseRootObject(JsonElement root)
     {
@@ -136,7 +137,12 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
 
         if (games.Count == 0 && antiCheat.Count == 0)
         {
-            return Defaults("games.json 解析后无有效条目（已回退内置默认列表）", SettingsLoadOutcome.Corrupt, warnings);
+            // CFG-05：两段都以显式空数组声明 = 用户主动清空列表，是合法配置（空列表意味着订阅应被禁用，
+            // 而不是"配置不可用"）。"条目存在但全部无效"（数组非空、映射后为空）与段缺失仍按内容不可用处理。
+            if (!IsExplicitlyEmptyArray(root, "games") || !IsExplicitlyEmptyArray(root, "antiCheat"))
+            {
+                return Defaults("games.json 解析后无有效条目（已回退内置默认列表）", SettingsLoadOutcome.Corrupt, warnings);
+            }
         }
 
         return new SettingsLoadResult
@@ -152,6 +158,12 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             Warnings = warnings,
         };
     }
+
+    /// <summary>段存在、是数组且长度为 0（CFG-05 的"合法空配置"判定；段缺失不算——旧格式 / 手编对象仍按不可用处理）。</summary>
+    private static bool IsExplicitlyEmptyArray(JsonElement root, string propertyName) =>
+        root.TryGetProperty(propertyName, out var element)
+        && element.ValueKind == JsonValueKind.Array
+        && element.GetArrayLength() == 0;
 
     public SettingsSaveResult Save(OptimizerSettings settings) => Save(settings, SettingsWriteOptions.None);
 

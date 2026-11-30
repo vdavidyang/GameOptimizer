@@ -304,6 +304,10 @@ public sealed class OneClickOptimizationServiceTests
         var antiCheat = result.Steps.Single(s => s.Id == OneClickStepIds.AntiCheatSubscription);
         Assert.Equal(OperationStatus.Skipped, antiCheat.Status);
         Assert.Contains("列表为空", antiCheat.Detail);
+        // CFG-05：合法空配置下 IFEO 步骤也跳过（不是失败），一键仍可正常完成。
+        var priority = result.Steps.Single(s => s.Id == OneClickStepIds.GamePriority);
+        Assert.Equal(OperationStatus.Skipped, priority.Status);
+        Assert.Contains("游戏列表为空", priority.Detail);
     }
 
     [Fact]

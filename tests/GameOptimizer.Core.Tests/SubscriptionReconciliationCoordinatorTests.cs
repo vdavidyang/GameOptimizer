@@ -261,6 +261,35 @@ public sealed class SubscriptionReconciliationCoordinatorTests
         Assert.Contains("已禁用", string.Join("；", result.ChangedNotes()));
     }
 
+    /// <summary>
+    /// CFG-05：合法的空配置（显式空数组 → Outcome Ok）不被门禁拒绝 —— 三条游戏订阅按空列表禁用，
+    /// 而不是保持监控已删除条目的陈旧 WQL。
+    /// </summary>
+    [Fact]
+    public void EmptyButValidConfigurationLoad_DisablesGameSubscriptionsInsteadOfGating()
+    {
+        var wmi = new FakeWmiManager();
+        foreach (var (filter, consumer) in GameSubscriptionNames)
+        {
+            wmi.SeedComplete(filter, consumer);
+        }
+
+        var load = new SettingsLoadResult
+        {
+            Settings = new OptimizerSettings(),
+            Source = SettingsSource.File,
+            Outcome = SettingsLoadOutcome.Ok,
+        };
+
+        var result = CreateCoordinator(wmi).ReconcileAfterSettingsChange(load, SettingsChangeSections.Games);
+
+        Assert.Null(result.GateError);
+        Assert.True(result.Succeeded);
+        Assert.All(result.Items, item => Assert.Equal(WmiSubscriptionRefreshOutcome.Disabled, item.Result.Outcome));
+        Assert.Equal(GameSubscriptionNames, wmi.RemoveCalls);
+        Assert.Empty(wmi.CreateCalls);
+    }
+
     [Fact]
     public void SingleSubscriptionFailure_DoesNotBlockTheOthersAndIsReportedPerItem()
     {
