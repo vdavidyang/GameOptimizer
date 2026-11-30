@@ -257,7 +257,7 @@ internal sealed class SelfCheckReportLogger
         {
             PowerSupplyState.Ac => "游戏电源计划按交流（AC）列生效",
             PowerSupplyState.Battery =>
-                $"游戏电源计划按电池（DC）列生效（{GamePowerPlanSettings.ReducedOnBattery.Count} 项降级为 Windows 节能默认值）",
+                $"游戏电源计划按电池（DC）列生效（{GamePowerPlanSettings.ReducedOnBattery.Count} 项降级为 Windows 平衡（Balanced）的电池默认值）",
             _ => "无法确认当前生效的电源列",
         };
 
@@ -266,9 +266,9 @@ internal sealed class SelfCheckReportLogger
     }
 
     /// <summary>
-    /// 核心拓扑分节（PWR-04，只读）：P/E 核、处理器组与当前进程相关性。超过 64 逻辑处理器与
-    /// 混合架构都只按 Warning 留痕 —— 前者确认 SYS-01 保守拒绝仍生效，后者提示末核选择待评审，
-    /// 本轮不改变任何核心选择行为。
+    /// 核心拓扑分节（PWR-04 呈现，FEAT-15 选核）：P/E 核、处理器组与当前进程相关性。超过 64
+    /// 逻辑处理器与混合架构都按 Warning 留痕 —— 前者确认 SYS-01 保守拒绝仍生效，后者提示可显式
+    /// 选择混合架构感知策略；默认规则不查询拓扑，也不改变任何核心选择行为。
     /// </summary>
     private void LogProcessorTopology(DiagnosticsSection<ProcessorTopology> section)
     {
@@ -301,7 +301,7 @@ internal sealed class SelfCheckReportLogger
         else if (topology.IsHybrid)
         {
             _logger.LogWarning(
-                "selfcheck[核心拓扑]：{Topology}；末核绑定与清 bit 0 对混合架构是否合适待 SYS-01 评审，本轮行为不变", line);
+                "selfcheck[核心拓扑]：{Topology}；可显式选择混合架构感知策略（FEAT-15），默认仍为现行末核绑定与清 bit 0 规则", line);
         }
         else
         {

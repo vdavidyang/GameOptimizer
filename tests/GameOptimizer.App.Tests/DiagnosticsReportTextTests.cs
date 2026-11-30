@@ -27,7 +27,7 @@ public sealed class DiagnosticsReportTextTests
         Assert.Contains("逻辑处理器：8（反作弊末核绑定：支持）", text);
         Assert.Contains("[供电状态]", text);
         Assert.Contains("交流电供电；电池 80%。游戏电源计划按交流列生效", text);
-        Assert.Contains("电池（DC）列：10 项降级为 Windows 节能默认值：USB 选择性暂停、", text);
+        Assert.Contains("电池（DC）列：10 项降级为 Windows 平衡（Balanced）的电池默认值：USB 选择性暂停、", text);
         Assert.Contains("交流 / 电池相同：最大处理器状态、异类线程调度策略", text);
         Assert.Contains("[核心拓扑]", text);
         Assert.Contains("非混合架构，能效等级 0，物理核心 8，逻辑处理器 16", text);
@@ -104,7 +104,7 @@ public sealed class DiagnosticsReportTextTests
                 BatteryPercent = 33,
             })), mask: false);
         Assert.Contains("电池供电；电池 33%。游戏电源计划按电池列生效", battery);
-        Assert.Contains("10 项处理器 / USB 节能设置降级为 Windows 节能默认值", battery);
+        Assert.Contains("10 项处理器 / USB 设置降级为 Windows 平衡（Balanced）的电池默认值", battery);
 
         var unknown = DiagnosticsReportText.Build(DiagnosticsReportFixtures.Report(
             powerSupply: DiagnosticsSection<PowerSupplyStatus>.Ok(new PowerSupplyStatus { State = PowerSupplyState.Unknown })), mask: false);
