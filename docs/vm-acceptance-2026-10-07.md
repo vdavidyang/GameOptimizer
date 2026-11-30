@@ -1,5 +1,8 @@
 # VM-01 全链路验收记录（2026-10-07）
 
+> 历史快照：本记录描述 2026-10-07 的验收结果，不是当前行为规范；当前验收口径见
+> [testing-and-vm-acceptance.md](testing-and-vm-acceptance.md)。
+
 本记录对应 [VM-01 任务档案](development/review-tasks/2026-10-06/VM-01.md)与
 [testing-and-vm-acceptance.md](testing-and-vm-acceptance.md) 的验收矩阵。验收在 **开发机（本机）** 上执行——
 这是任务负责人明确授权的替代方案（"为了方便测试，直接在本机进行测试"），**不等同于一次性隔离 VM**；
