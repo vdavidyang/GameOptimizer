@@ -263,7 +263,12 @@ public partial class GamePriorityViewModel : ObservableObject
             var result = await Task.Run(save);
             if (!result.Succeeded)
             {
-                return result.Error ?? "保存失败";
+                // CFG-04 / UI-06：用例层拒绝（配置不可用、校验失败、写盘失败）必须让用户在提示条看到 ——
+                // 删除确认对话框关闭后只剩这一处可见面；对话框路径同时把错误返回给对话框。
+                var error = result.Error ?? "保存失败";
+                LastMessage = $"{operation}失败：{error}";
+                _logger.LogWarning("{Operation}未完成：{Error}", operation, error);
+                return error;
             }
 
             // 保存成功后按新列表核对三条游戏相关订阅（RECON-01：相关性 / 退出还原 / 启动激活；

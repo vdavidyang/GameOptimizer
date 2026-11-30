@@ -11,7 +11,8 @@ namespace GameOptimizer.Core.Settings;
 /// 旧数组格式在加载时自动迁移（P3）：备份原文件（*.Legacy-时间戳.bak）后原子写入新格式；
 /// 解析失败时备份为 *.Invalid-时间戳.bak 并保持原文件不动，回退内置默认。
 /// <para>写入是配置写入工作单元（SET-03）：跨进程文件锁串行（同目录 <c>games.json.lock</c>，有界等待）→
-/// 写前备份（可选，锁内完成，失败即取消写回）→ 唯一临时文件（进程 ID + GUID，不再共用 <c>games.json.tmp</c>）→
+/// 写前备份（替换既有文件时默认执行，CFG-04：未指定原因记作 <c>Save</c>；锁内完成，失败即取消写回）→
+/// 唯一临时文件（进程 ID + GUID，不再共用 <c>games.json.tmp</c>）→
 /// 原子替换（只对共享 / 锁定冲突做有界重试）。失败时清理自己的临时文件，原文件与备份保持可恢复。
 /// UTF-8 无 BOM；非 ASCII 字符不转义（与既有 games.json 一致，便于用户手编）。</para>
 /// <para>锁只覆盖一次配置写入：从不与 WMI 的 <c>Global\GameOptimizer.SystemState</c> 或其他跨进程锁嵌套持有
@@ -31,6 +32,9 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
 
     /// <summary>旧数组迁移前备份的命名原因（<c>games.json.Legacy-&lt;时间戳&gt;.bak</c>）。</summary>
     private const string LegacyBackupReason = "Legacy";
+
+    /// <summary>普通保存（未显式指定原因）的写前备份原因（CFG-04：替换既有文件时默认备份）。</summary>
+    private const string DefaultBackupReason = "Save";
 
     /// <summary>配置写入锁的默认等待上限（SET-03）：单次写入是毫秒级，等不到即如实失败，绝不无限等待。</summary>
     private static readonly TimeSpan DefaultWriteLockTimeout = TimeSpan.FromSeconds(5);
@@ -233,15 +237,21 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         }
     }
 
-    /// <summary>锁内的写入本体：备份（可选）→ 唯一临时文件 → 原子替换；失败清理自己的临时文件。</summary>
+    /// <summary>
+    /// 锁内的写入本体：备份（替换既有文件时默认执行，CFG-04）→ 唯一临时文件 → 原子替换；
+    /// 失败清理自己的临时文件。
+    /// </summary>
     private SettingsSaveResult WriteUnderLock(OptimizerSettings settings, SettingsWriteOptions options)
     {
         string? backupPath = null;
-        if (!string.IsNullOrEmpty(options.BackupReason) && File.Exists(_filePath))
+        if (File.Exists(_filePath))
         {
+            // CFG-04：写前备份从"可选"改为默认 —— 每次替换既有配置前都留一份可回退副本
+            // （普通保存记作 Save；导入 / 配置档 / 快照恢复 / 旧格式迁移各用自己的原因）。
+            var reason = string.IsNullOrEmpty(options.BackupReason) ? DefaultBackupReason : options.BackupReason;
             try
             {
-                backupPath = $"{_filePath}.{options.BackupReason}-{DateTime.Now:yyyyMMdd-HHmmss}.bak";
+                backupPath = $"{_filePath}.{reason}-{DateTime.Now:yyyyMMdd-HHmmss}.bak";
                 File.Copy(_filePath, backupPath, overwrite: true);
             }
             catch (Exception ex)

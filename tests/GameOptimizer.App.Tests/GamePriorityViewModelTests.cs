@@ -346,8 +346,14 @@ public sealed class GamePriorityViewModelTests
         harness.GameAffinitySubscriptions.Enable(harness.SettingsService.Load().Settings.Games, AffinityCallback());
         harness.WmiManager.CreateCalls.Clear();
         // 模拟保存成功后配置读不到（文件存在但损坏）：门禁必须拒绝按内置默认重建订阅。
-        harness.SettingsStore.Outcome = SettingsLoadOutcome.Corrupt;
-        harness.SettingsStore.FallbackReason = "配置文件损坏";
+        // CFG-04 之后保存前的读取同样受门禁保护，因此"保存后损坏"只能发生在保存成功之后（由保存钩子翻转）。
+        harness.SettingsStore.OnSave = settings =>
+        {
+            harness.SettingsStore.Current = settings;
+            harness.SettingsStore.Outcome = SettingsLoadOutcome.Corrupt;
+            harness.SettingsStore.FallbackReason = "配置文件损坏";
+            return SettingsSaveResult.Ok;
+        };
 
         var error = await vm.AddGameAsync(ThirdGame());
 
@@ -359,6 +365,32 @@ public sealed class GamePriorityViewModelTests
         Assert.Contains("配置不可作为系统写入依据", vm.LastMessage);
         Assert.Contains("订阅保持原样", vm.LastMessage);
         Assert.Contains("下次启动会再次核对", vm.LastMessage);
+    }
+
+    /// <summary>
+    /// CFG-04：配置损坏时所有变更入口零写盘，且原因对用户可见（对话框拿返回值、删除路径只剩提示条）。
+    /// </summary>
+    [Fact]
+    public async Task AddAndRemoveGame_ConfigCorrupt_VisibleStructuredErrorWithoutSaving()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        harness.SettingsStore.Outcome = SettingsLoadOutcome.Corrupt;
+        harness.SettingsStore.FallbackReason = "配置文件损坏";
+
+        var addError = await vm.AddGameAsync(ThirdGame());
+        Assert.Contains("新增游戏失败", vm.LastMessage);
+
+        var removeError = await vm.RemoveGameAsync("game1.exe");
+
+        Assert.NotNull(addError);
+        Assert.Contains("配置损坏", addError);
+        Assert.Contains("本次未改写 games.json", addError);
+        Assert.NotNull(removeError);
+        Assert.Contains("删除游戏失败", vm.LastMessage);
+        Assert.Contains(removeError, vm.LastMessage);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
     }
 
     [Fact]

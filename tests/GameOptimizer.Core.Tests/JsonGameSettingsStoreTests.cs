@@ -442,7 +442,8 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
         var store = new JsonGameSettingsStore(
             _filePath, TimeSpan.Zero, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(5));
 
-        using (new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        // FileShare.Read 允许写前备份读取原文件，但阻止替换（删除 / 覆盖）→ 覆盖替换重试的有界失败路径。
+        using (new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             var save = store.Save(DefaultSettings.Create());
 
@@ -588,6 +589,57 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
     {
         var save = new JsonGameSettingsStore(_filePath).Save(
             DefaultSettings.Create(), new SettingsWriteOptions { BackupReason = "Import" });
+
+        Assert.True(save.Succeeded, save.Error);
+        Assert.Null(save.BackupPath);
+        Assert.Empty(Directory.GetFiles(_directory, "*.bak"));
+    }
+
+    /// <summary>CFG-04：普通保存（未显式给原因）替换既有文件时也先备份，默认原因记作 <c>Save</c>。</summary>
+    [Fact]
+    public void Save_ExistingFile_BacksUpByDefault()
+    {
+        var original = """{"schemaVersion":1,"games":[{"Name":"原配置","Process":"original.exe","Cpu":3,"Io":3}],"antiCheat":[]}""";
+        File.WriteAllText(_filePath, original);
+        var before = File.ReadAllBytes(_filePath);
+
+        var save = new JsonGameSettingsStore(_filePath).Save(DefaultSettings.Create());
+
+        Assert.True(save.Succeeded, save.Error);
+        Assert.NotNull(save.BackupPath);
+        Assert.Matches(@"games\.json\.Save-\d{8}-\d{6}\.bak$", save.BackupPath);
+        Assert.Equal(before, File.ReadAllBytes(save.BackupPath!));
+        Assert.NotEqual(before, File.ReadAllBytes(_filePath));
+    }
+
+    /// <summary>CFG-04：默认备份失败同样取消写回 —— 普通保存不会在没有可回退副本时覆盖原文件。</summary>
+    [Fact]
+    public void Save_ExistingFile_DefaultBackupFailureCancelsTheWrite()
+    {
+        var original = """{"schemaVersion":1,"games":[{"Name":"原配置","Process":"original.exe","Cpu":3,"Io":3}],"antiCheat":[]}""";
+        File.WriteAllText(_filePath, original);
+        var store = new JsonGameSettingsStore(
+            _filePath, TimeSpan.Zero, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(5));
+
+        using (new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var save = store.Save(DefaultSettings.Create());
+
+            Assert.False(save.Succeeded);
+            Assert.True(save.BackupFailed);
+            Assert.Null(save.BackupPath);
+            Assert.Empty(Directory.GetFiles(_directory, "*.bak"));
+        }
+
+        Assert.Equal(original, File.ReadAllText(_filePath));
+        Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
+    }
+
+    /// <summary>CFG-04 边界：首次保存（原文件不存在）没有可备份内容，BackupPath 为 null。</summary>
+    [Fact]
+    public void Save_NewFile_DefaultBackupProducesNoBackup()
+    {
+        var save = new JsonGameSettingsStore(_filePath).Save(DefaultSettings.Create());
 
         Assert.True(save.Succeeded, save.Error);
         Assert.Null(save.BackupPath);
