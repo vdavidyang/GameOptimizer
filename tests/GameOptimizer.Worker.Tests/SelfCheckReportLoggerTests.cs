@@ -96,7 +96,7 @@ public sealed class SelfCheckReportLoggerTests
 
         Assert.True(
             battery.Has(LogLevel.Warning,
-                "selfcheck[供电状态]：电池供电，电池 30%，游戏电源计划按电池（DC）列生效（10 项降级为 Windows 节能默认值）"),
+                "selfcheck[供电状态]：电池供电，电池 30%，游戏电源计划按电池（DC）列生效（10 项降级为 Windows 平衡（Balanced）的电池默认值）"),
             string.Join(" | ", battery.Entries));
         Assert.True(
             battery.Has(LogLevel.Warning, "selfcheck[核心拓扑]：混合架构（性能核 8 / 能效核 8，EfficiencyClass 0 / 1），物理核心 16"),

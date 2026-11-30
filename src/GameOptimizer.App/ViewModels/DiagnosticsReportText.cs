@@ -143,7 +143,7 @@ internal static class DiagnosticsReportText
         builder.AppendLine($"交流（AC）列：性能优先，共写入 {GamePowerPlanSettings.All.Count} 项设置。");
         builder.AppendLine(reduced.Count == 0
             ? "电池（DC）列：与交流列相同。"
-            : $"电池（DC）列：{reduced.Count} 项降级为 Windows 节能默认值：{string.Join("、", reduced.Select(s => s.Name))}。");
+            : $"电池（DC）列：{reduced.Count} 项降级为 Windows 平衡（Balanced）的电池默认值：{string.Join("、", reduced.Select(s => s.Name))}。");
         if (unchanged.Count > 0)
         {
             builder.AppendLine($"交流 / 电池相同：{string.Join("、", unchanged.Select(s => s.Name))}。");

@@ -153,14 +153,14 @@ internal static class ViewModelText
         {
             PowerSupplyState.Ac => "游戏电源计划按交流列生效，性能优先。",
             PowerSupplyState.Battery =>
-                $"游戏电源计划按电池列生效，{GamePowerPlanSettings.ReducedOnBattery.Count} 项处理器 / USB 节能设置降级为 Windows 节能默认值。",
+                $"游戏电源计划按电池列生效，{GamePowerPlanSettings.ReducedOnBattery.Count} 项处理器 / USB 设置降级为 Windows 平衡（Balanced）的电池默认值。",
             _ => "供电方式未知，无法确认当前生效的电源列；Windows 会按交流 / 电池自动切换。",
         };
     }
 
     /// <summary>
-    /// 处理器拓扑能力详情（PWR-04，只读呈现）：P/E 核、能效等级、处理器组与当前进程相关性。
-    /// 拓扑不参与核心选择，SYS-01 冻结行为不变。
+    /// 处理器拓扑能力详情（PWR-04 呈现，FEAT-15 选核）：P/E 核、能效等级、处理器组与当前进程相关性。
+    /// 默认策略不查询拓扑；用户显式选择混合架构感知后，同一探针参与选核。
     /// </summary>
     public static string ProcessorTopologyDetail(ProcessorTopology topology)
     {

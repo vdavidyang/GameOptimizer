@@ -13,7 +13,7 @@ namespace GameOptimizer.Worker;
 
 /// <summary>
 /// Worker 命令分发与退出码折算（从 <c>Program.Main</c> 提取，WORKER-01；MAINT-04 收敛为
-/// 命令名 → 处理器表）：七个固定命令由表统一校验"只接受命令本身"，快照三命令（FEAT-06）交给
+/// 命令名 → 处理器表）：八个固定命令由表统一校验"只接受命令本身"，快照三命令（FEAT-06）交给
 /// <see cref="StateSnapshotCommandRunner"/> 按各自定义解析路径与开关参数，诊断报告渲染交给
 /// <see cref="SelfCheckReportLogger"/>。
 /// 多参 / 无参 / 未知命令 → <see cref="WorkerExitCodes.Usage"/>；命令语义经 Core 用例执行，
