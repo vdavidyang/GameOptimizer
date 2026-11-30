@@ -33,6 +33,7 @@
 | [风险取证详情](development/open-risk-evidence.md) | 开放风险逐项的长取证步骤与处置方向；现行状态以风险登记表为准 | 现行 |
 | [CHANGELOG](../CHANGELOG.md) | 版本变更（Keep a Changelog；新条目写入 `[Unreleased]`） | 现行 |
 | [CLAUDE.md](../CLAUDE.md) | 指向 `AGENTS.md` 的指针 | 现行 |
+| [工程评审执行计划 2026-11-30](engineering-review-execution-plan-2026-11-30.md) | 16 项问题与工程任务（P1 2 + P2 8 + P3 6）与 3 项直接立项功能（FEAT-35 / FEAT-36 / FEAT-37）的定义、验收矩阵与执行顺序 | 进行中（立项，未开工） |
 | [工程评审执行计划 2026-11-28](engineering-review-execution-plan-2026-11-28.md) | 14 项问题与工程任务（P1 3 + P2 11）的证据、修复方向与验收，以及唯一直接立项功能 FEAT-34「可解释的优化时间线」 | 进行中，已落地 13 / 15 |
 | [工程评审执行计划 2026-11-24](archive/engineering-review-execution-plan-2026-11-24.md) | 本轮 13 项问题任务（P0 2 + P1 3 + P2 8）与 5 项直接立项功能（FEAT-29 ～ FEAT-33）的定义、验收矩阵与执行顺序 | 已归档（已收口 18 / 18，2026-11-28） |
 
