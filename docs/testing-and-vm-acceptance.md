@@ -31,12 +31,12 @@ Windows 的 Cross symlink 用例另按提升身份门控，与 `GAMEOPTIMIZER_IT
 # check-repo-hygiene.ps1 会拒绝平台无关的 bin\Release / bin\Debug 树。
 dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=x64
 
-# 确定性测试项目
-dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo -p:Platform=x64
-dotnet test tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj -c Release --nologo -p:Platform=x64
-dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo -p:Platform=x64
-dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo -p:Platform=x64
-dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo -p:Platform=x64
+# 确定性测试项目（清单单一来源：GameOptimizer.slnx；脚本派生项目路径与已声明类别）
+pwsh scripts/test-projects.ps1
+$projects = @(& ./scripts/test-projects.ps1)
+foreach ($project in $projects) {
+    dotnet test $project.Path -c Release --nologo -p:Platform=x64
+}
 
 # 真实系统集成检查（9 例只读 + 2 例 WMI 写入验证 + 1 例真实注册表写入判别，共 12 例），仅在隔离 VM 运行；
 # 未设置环境变量时报告为 skipped，不计入通过数
@@ -53,7 +53,8 @@ pwsh scripts/coverage.ps1
 pwsh scripts/build-winui.ps1
 
 # 竞争 / 时序敏感用例的夜间重复门（TEST-06：Category=Concurrency 标记用例 × 20 次，
-# 失败上传 trx；不属于提交 / 发布门禁，CI 通道 concurrency-repeat.yml；本地等价命令）
+# 失败上传 trx；不属于提交 / 发布门禁，CI 通道 concurrency-repeat.yml；
+# 含该标记的项目集合由 scripts/test-projects.ps1 -ConcurrencyOnly 派生）
 dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo -p:Platform=x64 --filter "Category=Concurrency"
 dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo -p:Platform=x64 --filter "Category=Concurrency"
 
@@ -71,9 +72,31 @@ pwsh scripts/check-doc-links.ps1
 
 该门禁同时校验页内与跨文件锚点（按 GitHub slug 规则：小写、去标点与 emoji、空格转 `-`）、HTML `id` / `name` 显式锚点、代码围栏配平、每份文档唯一 H1 与标题层级不跳级；`{#id}` 不是 GitHub 锚点语法，会被判为断链。脚本还会扫描尚未 `git add` 的新文档，并对 README / 使用指南 / 故障排查三份用户文档点查易漂移计数 / 已废止行为短语（如"四个开关 / 三张系统状态卡 / 拓扑只用于呈现 / Windows 节能默认值"）——这三份文档只描述当前形态，出现即失败。2026-11-20 起，门禁还会校验表格分隔行（表头后直接跟数据行会失败）、每轮 `review-tasks/<轮次>/INDEX.md` 是否在 [docs/README.md](README.md) 登记、已收口计划是否移入 `archive/`，以及任务编号是否跨轮重复（历史重号 `MAINT-06` / `UI-03` 已在[任务档案总索引](development/review-tasks/README.md)登记，新增重号失败）。2026-11-22 起，门禁还会校验 docs/README.md 轮次行状态与对应计划状态头的一致性（轮次行标记进行中而计划已收口即失败）、archive/ 计划行的状态列必须是“已归档”；现行文档的「最后核对 / 更新于」日期戳早于该文件最后一次提交时打印非失败提示（刷新戳或复核内容即消除）。
 
+### 测试类别（MAINT-19）
+
+确定性用例可用 `Trait("Category", ...)` 过滤，分类不改变用例本身、也不把任何一类移出默认套件：
+
+| 类别 | 含义 | 过滤表达式 |
+| --- | --- | --- |
+| （未标记） | 内存假件 / 临时目录上的纯逻辑与 ViewModel 用例 | `Category!=Process&Category!=Integration` |
+| `Process` | 触碰真实操作系统原语但使用独立名字：真实注册表测试键（HKCU）、子进程、命名互斥量、原生自进程查询、临时 symlink | `Category=Process` |
+| `Integration` | 真实机器状态（WMI / powercfg / 真实 IFEO 写入），仍由 `GAMEOPTIMIZER_ITEST=1` 在发现期门控（未设置时整类 skipped） | `Category=Integration` |
+
+`Category=Concurrency` 与上述正交，只用于夜间重复门。项目清单与"每个项目声明了哪些类别"由
+`scripts/test-projects.ps1` 从 `GameOptimizer.slnx` 与测试源码派生（`build-winui.ps1`、`coverage.ps1`、
+`build-release.yml`、`concurrency-repeat.yml`、`quality.yml` 共用；新增测试项目只需加入解决方案）；
+`build-release.yml` 在跑完全部套件后按每个项目声明的类别各过滤执行一次，作为类别过滤可用的发布链证据。
+
+```powershell
+# 类别过滤（任意测试项目；示例为 Windows 套件）
+dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo -p:Platform=x64 --filter "Category=Process"
+dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo -p:Platform=x64 --filter "Category=Integration"
+dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo -p:Platform=x64 --filter "Category!=Process&Category!=Integration"
+```
+
 DOC-08 起文档门禁还核对 dev-spec 的当前测试项目清单与 `GameOptimizer.slnx`、段落和表格总数与各套件合计，以及覆盖率表的程序集、行 / 分支百分比、行计数和强制标记与 `coverage-baseline.json`；缺失、重复或漂移均失败，历史快照不回写。
 
-`scripts/build-winui.ps1` 会构建、运行五个测试项目（Core / Architecture / App / Windows / Worker）、自包含发布 App 和 Worker 的 `win-x64` 目录，并在未跳过时调用 NSIS。CI 也会执行构建、测试、发布和安装包打包。门禁规则见 [AGENTS.md](../AGENTS.md)，开发流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
+`scripts/build-winui.ps1` 会构建、运行由 `GameOptimizer.slnx` 派生的全部测试项目（Core / Architecture / App / Windows / Worker）、自包含发布 App 和 Worker 的 `win-x64` 目录，并在未跳过时调用 NSIS。CI 也会执行构建、测试、发布和安装包打包。门禁规则见 [AGENTS.md](../AGENTS.md)，开发流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 
 "零警告"自工程评审 CI-01 起由流水线机控而非评审记忆：CI 构建步骤单独带 `-warnaserror`，并以
 `if ($LASTEXITCODE -ne 0) { exit 1 }` 守卫退出（`dotnet build` 的警告本身不产生非零退出码，且 Actions

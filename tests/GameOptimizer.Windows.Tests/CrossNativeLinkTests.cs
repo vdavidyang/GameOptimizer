@@ -5,6 +5,7 @@ using Xunit;
 
 namespace GameOptimizer.Windows.Tests;
 
+[Trait("Category", "Process")]
 public sealed class CrossNativeLinkTests
 {
     [Theory]

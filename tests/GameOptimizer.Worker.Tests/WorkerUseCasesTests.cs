@@ -14,11 +14,16 @@ namespace GameOptimizer.Worker.Tests;
 /// </summary>
 public sealed class WorkerUseCasesTests
 {
+    // MAINT-19：本类共享的数据目录按进程唯一（固定名会被并行测试类 / 多次运行复用，
+    // 理论上的残留 games.json 会改变 Missing / Transient 断言；目录本身不被写入）。
+    private static readonly string DataDirectory =
+        Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerUseCaseTests", Guid.NewGuid().ToString("N"));
+
     [Fact]
     public void OptimizeAntiCheat_EmptyTargets_WiredAssemblyCompletesWithoutTouches()
     {
         var useCases = new WorkerUseCases(
-            new ProgramDataLocations(Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerUseCaseTests")));
+            new ProgramDataLocations(DataDirectory));
 
         var result = useCases.OptimizeAntiCheat([]);
 
@@ -30,7 +35,7 @@ public sealed class WorkerUseCasesTests
     public void OptimizeGameAffinity_EmptyTargets_WiredAssemblyCompletesWithoutTouches()
     {
         var useCases = new WorkerUseCases(
-            new ProgramDataLocations(Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerUseCaseTests")));
+            new ProgramDataLocations(DataDirectory));
 
         var result = useCases.OptimizeGameAffinity([]);
 
@@ -43,7 +48,7 @@ public sealed class WorkerUseCasesTests
     public void OptimizeCallbacks_PolicyOff_AppendsNoSchedulingHints()
     {
         var useCases = new WorkerUseCases(
-            new ProgramDataLocations(Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerUseCaseTests")),
+            new ProgramDataLocations(DataDirectory),
             schedulingPolicy: new FixedSchedulingPolicy(new ProcessSchedulingPolicy(false, true)));
 
         var antiCheat = useCases.OptimizeAntiCheat([]);
@@ -59,7 +64,7 @@ public sealed class WorkerUseCasesTests
     public void OptimizeCallbacks_PolicyOnWithoutOptimizedProcesses_AppendsNoSchedulingHints()
     {
         var useCases = new WorkerUseCases(
-            new ProgramDataLocations(Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerUseCaseTests")),
+            new ProgramDataLocations(DataDirectory),
             schedulingPolicy: new FixedSchedulingPolicy(new ProcessSchedulingPolicy(true, true)));
 
         Assert.Empty(useCases.OptimizeAntiCheat([]).SchedulingHints);
@@ -71,7 +76,7 @@ public sealed class WorkerUseCasesTests
     public void WorkerPath_ReturnsTheRunningProcessPath()
     {
         var useCases = new WorkerUseCases(
-            new ProgramDataLocations(Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerUseCaseTests")));
+            new ProgramDataLocations(DataDirectory));
 
         Assert.Equal(Environment.ProcessPath, useCases.WorkerPath);
     }
@@ -83,7 +88,7 @@ public sealed class WorkerUseCasesTests
     [Fact]
     public void LoadSettings_MissingGamesFile_FoldsToMissingBaseline()
     {
-        var directory = Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerUseCaseTests", Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(DataDirectory, Guid.NewGuid().ToString("N"));
         // Program.Main supplies the data directory before loading configuration.
         Directory.CreateDirectory(directory);
         try
@@ -101,7 +106,7 @@ public sealed class WorkerUseCasesTests
     [Fact]
     public void LoadSettings_UnavailableDataDirectory_DoesNotAuthorizeDefaultWrites()
     {
-        var directory = Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerUseCaseTests", Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(DataDirectory, Guid.NewGuid().ToString("N"));
         var result = new WorkerUseCases(new ProgramDataLocations(directory)).LoadSettings();
         Assert.Equal(SettingsLoadOutcome.Transient, result.Outcome);
         Assert.False(result.CanApplyToSystem);

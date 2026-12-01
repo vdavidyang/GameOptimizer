@@ -6,6 +6,8 @@ name: UI smoke
 # TEST-07（2026-11-28）：另有发布前置通道 —— build-release.yml 的 ui-smoke job 在自上一
 # 发布 tag 有 UI 面变更时调用同一 scripts/ui-smoke.ps1；本工作流仍是全量冒烟的
 # 手动 / 周期通道，两条通道共用同一脚本与证据产出（artifacts/ui-smoke/）。
+# MAINT-19：两条通道的冒烟体（SDK / 缓存 / 分辨率 / 构建 / 运行 / 证据上传）收敛为
+# .github/actions/ui-smoke 本地 composite action，此处调用与发布链完全同一份实现。
 #
 # 已知环境前提（首次远端运行取证前按实际情况调整，见开放风险登记表条目 8）：
 # - windows-latest 桌面分辨率可能低于冒烟需要的 1040×720 客户区，先以 Set-DisplayResolution 拉到 1920×1080；
@@ -31,54 +33,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: 安装 .NET SDK（global.json 固定版本）
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
-
-      - name: 缓存 NuGet 包（~/.nuget/packages）
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', 'Directory.Packages.props') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
-
-      # 冒烟把主窗口客户区调到 1040×720 / 800×600 并截整窗截图，runner 默认分辨率不够时先拉高。
-      - name: 调整桌面分辨率
-        shell: pwsh
-        run: |
-          Set-DisplayResolution -Width 1920 -Height 1080 -Force
-          Add-Type -AssemblyName System.Windows.Forms
-          [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { Write-Host $_.Bounds }
-
-      - name: 构建应用与冒烟套件（Release）
-        shell: pwsh
-        run: |
-          # CI-11：统一构建口径 —— 显式 -p:Platform=x64，脚本的默认路径与本步骤产物一致。
-          dotnet build src/GameOptimizer.App/GameOptimizer.App.csproj -c Release --nologo -p:Platform=x64
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet build tests/GameOptimizer.UiSmoke/GameOptimizer.UiSmoke.csproj -c Release --nologo -p:Platform=x64
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      # 脚本内部自检提权状态：runner 会话通常已提权（-NoElevate 直跑）；截图、逐场景报告与
-      # report.json 落在 artifacts/ui-smoke/<时间戳>/，失败也上传作为定位依据。
+      # MAINT-19：冒烟体（SDK / 缓存 / 分辨率 / 构建 / 运行 / 证据上传）收敛为本地 composite
+      # action，与 build-release.yml 的发布前置通道共用同一份实现，两处语义不再各自漂移。
       - name: 运行交互式 UI 冒烟
-        shell: pwsh
-        run: |
-          $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-          Write-Host "Elevated session: $elevated"
-          if ($elevated) {
-            ./scripts/ui-smoke.ps1 -NoElevate
-          } else {
-            ./scripts/ui-smoke.ps1
-          }
-
-      - name: 上传冒烟证据（截图 + report.json）
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: ui-smoke
-          path: artifacts/ui-smoke/
-          if-no-files-found: warn
-          retention-days: 14
+        uses: ./.github/actions/ui-smoke

@@ -14,6 +14,7 @@ namespace GameOptimizer.Windows.Tests;
 /// 能力探测缓存与失败折算（不支持 → 结构化失败、不是异常）、"已是 Normal 零写入"。
 /// blittable 结构体的实际封送为标准源生成语义；字段值在这里逐项捕获锁定。
 /// </summary>
+[Trait("Category", "Process")]
 public sealed class WindowsProcessSchedulingControllerTests
 {
     [Fact]
@@ -330,6 +331,7 @@ public sealed class WindowsProcessSchedulingControllerTests
 /// 锁定默认双关折算（值缺失 / 非 1 都按关）、未知值不猜成开启、保存往返与写失败上抛；键为测试
 /// 专用路径，Dispose 精确清理。
 /// </summary>
+[Trait("Category", "Process")]
 public sealed class RegistryProcessSchedulingPolicyPreferencesTests : IDisposable
 {
     // 唯一子键且只删自己的子树：并行测试类不共享根键、互不拆除（FEAT-32 全量跑实测翻红一次后

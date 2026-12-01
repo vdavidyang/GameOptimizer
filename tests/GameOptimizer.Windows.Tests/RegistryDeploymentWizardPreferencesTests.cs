@@ -9,6 +9,7 @@ namespace GameOptimizer.Windows.Tests;
 /// 锁定默认"仍要提示"折算（值缺失 / 读取失败 / 非 1）、保存往返与写失败上抛；键为测试专用路径，
 /// Dispose 只删自己的子树（不与并行测试类共享根键 —— FEAT-32 全量跑翻红后的既定夹具纪律）。
 /// </summary>
+[Trait("Category", "Process")]
 public sealed class RegistryDeploymentWizardPreferencesTests : IDisposable
 {
     private readonly string _keyPath = $@"Software\GameOptimizerTests\Wizard_{Guid.NewGuid():N}";

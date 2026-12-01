@@ -17,6 +17,7 @@ namespace GameOptimizer.Windows.Tests;
 /// 环境变量 GAMEOPTIMIZER_ITEST=1 门控；未设置时在发现期报告为 skipped，
 /// 不再以空方法计入通过（TEST-04）。不含任何写操作。
 /// </summary>
+[Trait("Category", "Integration")]
 public sealed class SystemIntegrationTests
 {
     private readonly ITestOutputHelper _output;

@@ -73,30 +73,41 @@ $ErrorActionPreference = 'Stop'
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = Resolve-Path (Join-Path $scriptDir '..')
 
-# 层 → (程序集, 测试项目)。程序集名是 cobertura package 的 name，也是分层汇总的唯一键。
+# 层 → (程序集, 测试项目)。程序集名是 cobertura package 的 name，也是分层汇总的唯一键；
+# 测试项目路径来自 scripts/test-projects.ps1（GameOptimizer.slnx 派生，MAINT-19 单一来源），
+# 这里只保留"哪一层由哪套测试覆盖"的语义映射。
+$testProjects = @(& (Join-Path $scriptDir 'test-projects.ps1'))
+function Find-CoverageTestProject([string]$suite) {
+    $match = @($testProjects | Where-Object { $_.Suite -eq $suite })
+    if ($match.Count -ne 1) {
+        throw "test-projects.ps1 未提供 $suite —— 检查 GameOptimizer.slnx 的 tests/*.csproj 声明"
+    }
+    return $match[0].Path
+}
+
 $layers = @(
     [pscustomobject]@{
         Layer    = 'Core'
         Assembly = 'GameOptimizer.Core'
-        Project  = 'tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj'
+        Project  = Find-CoverageTestProject 'GameOptimizer.Core.Tests'
         Suite    = 'GameOptimizer.Core.Tests'
     },
     [pscustomobject]@{
         Layer    = 'Windows'
         Assembly = 'GameOptimizer.Windows'
-        Project  = 'tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj'
+        Project  = Find-CoverageTestProject 'GameOptimizer.Windows.Tests'
         Suite    = 'GameOptimizer.Windows.Tests'
     },
     [pscustomobject]@{
         Layer    = 'App'
         Assembly = 'GameOptimizer.App'
-        Project  = 'tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj'
+        Project  = Find-CoverageTestProject 'GameOptimizer.App.Tests'
         Suite    = 'GameOptimizer.App.Tests'
     },
     [pscustomobject]@{
         Layer    = 'Worker'
         Assembly = 'GameOptimizer.Worker'
-        Project  = 'tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj'
+        Project  = Find-CoverageTestProject 'GameOptimizer.Worker.Tests'
         Suite    = 'GameOptimizer.Worker.Tests'
     }
 )

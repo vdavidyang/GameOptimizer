@@ -82,60 +82,11 @@ jobs:
           GO_RELEASE_SHA: ${{ github.sha }}
         run: ./scripts/detect-ui-changes.ps1 -CurrentRef "$env:GO_RELEASE_REF" -Head "$env:GO_RELEASE_SHA"
 
-      - name: 安装 .NET SDK（global.json 固定版本）
+      # MAINT-19：冒烟体与 ui-smoke.yml 共用同一个本地 composite action（SDK / 缓存 / 分辨率 /
+      # 构建 / 运行 / 证据上传），两条通道不再各自复制步骤；本 job 只保留发布专属的变更判定与门控。
+      - name: 运行交互式 UI 冒烟（.github/actions/ui-smoke，与 ui-smoke.yml 同一实现）
         if: steps.ui_changes.outputs.smoke == 'true'
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
-
-      - name: 缓存 NuGet 包（~/.nuget/packages）
-        if: steps.ui_changes.outputs.smoke == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', 'Directory.Packages.props') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
-
-      # 与 ui-smoke.yml 同前置：runner 分辨率先拉高，冒烟把客户区调到 1040×720 / 800×600。
-      - name: 调整桌面分辨率
-        if: steps.ui_changes.outputs.smoke == 'true'
-        shell: pwsh
-        run: |
-          Set-DisplayResolution -Width 1920 -Height 1080 -Force
-          Add-Type -AssemblyName System.Windows.Forms
-          [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { Write-Host $_.Bounds }
-
-      - name: 构建应用与冒烟套件（Release）
-        if: steps.ui_changes.outputs.smoke == 'true'
-        shell: pwsh
-        run: |
-          # CI-11：统一构建口径 —— 显式 -p:Platform=x64，脚本的默认路径与本步骤产物一致。
-          dotnet build src/GameOptimizer.App/GameOptimizer.App.csproj -c Release --nologo -p:Platform=x64
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet build tests/GameOptimizer.UiSmoke/GameOptimizer.UiSmoke.csproj -c Release --nologo -p:Platform=x64
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: 运行交互式 UI 冒烟（scripts/ui-smoke.ps1，与 ui-smoke.yml 同一脚本）
-        if: steps.ui_changes.outputs.smoke == 'true'
-        shell: pwsh
-        run: |
-          $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-          Write-Host "Elevated session: $elevated"
-          if ($elevated) {
-            ./scripts/ui-smoke.ps1 -NoElevate
-          } else {
-            ./scripts/ui-smoke.ps1
-          }
-
-      - name: 上传冒烟证据（截图 + report.json）
-        if: always() && steps.ui_changes.outputs.smoke == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: ui-smoke
-          path: artifacts/ui-smoke/
-          if-no-files-found: warn
-          retention-days: 14
+        uses: ./.github/actions/ui-smoke
 
   build:
     needs: ui-smoke
@@ -199,21 +150,30 @@ jobs:
           dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=x64 -warnaserror -p:Version=$env:RELEASE_VERSION
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
-      - name: 测试（Core + App + Windows + Worker；集成组默认跳过）
+      - name: 测试（全部确定性套件；集成组默认跳过）
         shell: pwsh
         run: |
           # 每段单独产出 trx，失败时由下一步上传；项目名写入文件名便于区分。
           # CI-11：所有测试同样显式 -p:Platform=x64，与构建步骤同一棵输出树。
-          dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo -p:Platform=x64 --logger "trx;LogFileName=core-tests.trx" --results-directory artifacts/test-results
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo -p:Platform=x64 --logger "trx;LogFileName=app-tests.trx" --results-directory artifacts/test-results
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo -p:Platform=x64 --logger "trx;LogFileName=windows-tests.trx" --results-directory artifacts/test-results
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo -p:Platform=x64 --logger "trx;LogFileName=worker-tests.trx" --results-directory artifacts/test-results
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet test tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj -c Release --nologo -p:Platform=x64 --logger "trx;LogFileName=architecture-tests.trx" --results-directory artifacts/test-results
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # MAINT-19：测试项目清单单一来源（GameOptimizer.slnx 经 scripts/test-projects.ps1 派生），
+          # 新增测试项目只需加入解决方案，本步骤自动纳入。
+          $projects = @(./scripts/test-projects.ps1)
+          foreach ($project in $projects) {
+            $label = ($project.Suite -replace '^GameOptimizer\.', '' -replace '\.Tests$', '').ToLowerInvariant()
+            dotnet test $project.Path -c Release --nologo -p:Platform=x64 --logger "trx;LogFileName=$label-tests.trx" --results-directory artifacts/test-results
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+
+          # MAINT-19：类别过滤在发布链真实执行一次（项目声明的每个 Category 过滤后必须可运行）。
+          # 前面的循环已构建测试程序集，这里 --no-build 只跑过滤子集；Integration 组默认 skipped。
+          foreach ($project in $projects) {
+            $label = ($project.Suite -replace '^GameOptimizer\.', '' -replace '\.Tests$', '').ToLowerInvariant()
+            foreach ($category in $project.Categories) {
+              $slug = $category.ToLowerInvariant()
+              dotnet test $project.Path -c Release --nologo -p:Platform=x64 --no-build --filter "Category=$category" --logger "trx;LogFileName=$label-$slug-tests.trx" --results-directory artifacts/test-results
+              if ($LASTEXITCODE -ne 0) { exit 1 }
+            }
+          }
 
       # 测试失败时只有控制台日志不够：上传 trx 供逐用例定位（CI-02）。
       - name: 上传测试结果（失败时）

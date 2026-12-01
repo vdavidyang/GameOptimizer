@@ -16,6 +16,7 @@ namespace GameOptimizer.Windows.Tests;
 /// 验证内容：脚本引用识别（FindReferencing）、精确清理（Remover）、
 /// 消费者 WorkingDirectory / CommandLineTemplate 的写入与读取（Inspect 状态字段）。
 /// </summary>
+[Trait("Category", "Integration")]
 public sealed class WmiMigrationIntegrationTests
 {
     private const string LegacyFilterName = "GOITestLegacyFilter";

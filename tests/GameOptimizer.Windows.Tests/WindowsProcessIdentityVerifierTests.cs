@@ -8,6 +8,7 @@ namespace GameOptimizer.Windows.Tests;
 /// 进程映像路径查询适配器（FEAT-18）的真实进程验证：启动 cmd.exe 子进程查询其映像路径
 /// （路径形态合法且文件真实存在）；不存在的 PID 按结构化失败返回（不抛出、不猜测）。
 /// </summary>
+[Trait("Category", "Process")]
 public sealed class WindowsProcessIdentityVerifierTests
 {
     [Fact]

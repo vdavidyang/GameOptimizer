@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using GameOptimizer.App.ViewModels;
 using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.Diagnostics;
@@ -25,8 +26,21 @@ namespace GameOptimizer.App.Tests.TestInfrastructure;
 /// 服务的组装方式对齐 App.xaml.cs 组合根的 DI 注册（同一批用例服务 + UiBusyTracker）。
 /// 全部状态在内存中，不触碰真实 WMI / 注册表 / powercfg / 文件系统。
 /// </summary>
-internal sealed class AppTestHarness
+internal sealed class AppTestHarness : IDisposable
 {
+    // MAINT-19：夹具创建的临时目录按实例登记，实例 Dispose 或测试进程退出时清理；
+    // 用例仍可逐例装配全部服务（装配成本已在 App 套件 400 例 ~1s 内证明不是瓶颈）。
+    private static readonly ConcurrentBag<string> TempDirectories = [];
+
+    static AppTestHarness() =>
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            foreach (var directory in TempDirectories)
+            {
+                TryDeleteDirectory(directory);
+            }
+        };
+
     public const string WorkerExePath = @"C:\Program Files\GameOptimizer\Worker\GameOptimizer.Worker.exe";
 
     public FakeSettingsStore SettingsStore { get; } = new();
@@ -113,6 +127,8 @@ internal sealed class AppTestHarness
         SettingsStore.Current = initialSettings ?? TwoGamesAndOneAntiCheat();
         TransferDirectory = Path.Combine(Path.GetTempPath(), $"GameOptimizer.TransferTests.{Guid.NewGuid():N}");
         Directory.CreateDirectory(TransferDirectory);
+        TempDirectories.Add(TransferDirectory);
+        TempDirectories.Add(Locations.DataDirectory);
         SettingsStore.FilePath = Path.Combine(TransferDirectory, "games.json");
 
         // 真实机器总有内置"平衡"方案且一定处于活动状态（创建游戏计划前的原活动方案、删除时的回退目标）。
@@ -212,6 +228,28 @@ internal sealed class AppTestHarness
 
     public AboutViewModel CreateAboutViewModel() =>
         new(Updates, UpdateCheckPreferences, NullLogger<AboutViewModel>.Instance);
+
+    /// <summary>MAINT-19：释放本实例的临时目录（导出夹具 / 快照目录）；进程退出时兜底清扫全部实例。</summary>
+    public void Dispose()
+    {
+        TryDeleteDirectory(TransferDirectory);
+        TryDeleteDirectory(Locations.DataDirectory);
+    }
+
+    private static void TryDeleteDirectory(string directory)
+    {
+        try
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+        catch (Exception)
+        {
+            // 测试清理尽力而为：句柄未释放时由进程退出清扫 / 操作系统回收临时目录，不掩盖用例结果。
+        }
+    }
 
     /// <summary>默认布景数据：两个游戏 + 一个反作弊进程。</summary>
     public static OptimizerSettings TwoGamesAndOneAntiCheat() => new()
