@@ -4,7 +4,7 @@
 > 架构与运行时行为见 [architecture.md](architecture.md) / [system-integration.md](system-integration.md)，
 > 工程约束与冻结规则见 [AGENTS.md](../AGENTS.md)，任务定义与执行记录见 [任务档案](development/review-tasks/README.md)。
 > 历史快照不在这里改写——任务档案与归档计划中的计数和结论是当时快照，不随本文回写。
-> 最后核对：2026-11-28（DOC-08：测试计数以最终 TRX 逐条结果核对，覆盖率摘要与 JSON 基线对账）。
+> 最后核对：2026-12-02（2026-11-30 轮 16 项任务收口：测试计数与覆盖率基线同步重录）。
 
 ## 快速导航
 
@@ -21,16 +21,16 @@
 
 ## 当前测试基线
 
-维护规则：本表是唯一维护当前确定性门禁计数的地方。当前基线更新于 2026-11-28（本轮 FEAT-34：Release 零警告构建与解决方案测试通过；全库 **1978 通过 + 13 skipped**，净增 +33；DOC-08 按逐条 TRX 修正 skipped 汇总）。逐次证据见[测试基线历史](development/test-baseline-history.md)；交互式 UI 冒烟与门控系统检查单列，跳过不等于通过。
+维护规则：本表是唯一维护当前确定性门禁计数的地方。当前基线更新于 2026-12-02（2026-11-30 轮 16 项任务收口：Release 零警告构建与解决方案测试通过；全库 **2039 通过 + 13 skipped**，较上一基线净增 +61）。逐次证据见[测试基线历史](development/test-baseline-history.md)；交互式 UI 冒烟与门控系统检查单列，跳过不等于通过。
 
 | 测试项目 | 用例数 | 说明 |
 | --- | --- | --- |
-| `GameOptimizer.Core.Tests` | 1016 | 纯 .NET 确定性单元测试，任何机器可运行；逐任务的用例构成见各轮任务档案。 |
+| `GameOptimizer.Core.Tests` | 1065 | 纯 .NET 确定性单元测试，任何机器可运行；逐任务的用例构成见各轮任务档案。 |
 | `GameOptimizer.Architecture.Tests` | 9 | 冻结依赖方向的守卫（MAINT-14）：IL 元数据断言（NetArchTest）+ csproj 包 / 项目引用断言，违规注入三例转红；不进覆盖率分层。 |
-| `GameOptimizer.App.Tests` | 396 | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统；逐任务用例见各轮任务档案。 |
-| `GameOptimizer.Windows.Tests` | 424 | 适配器解析、受控文件系统与进程间原语测试；另有 `GAMEOPTIMIZER_ITEST=1` 门控的真实系统集成检查 12 例（IFEO-03 起含 1 例真实注册表写入判别），未设置时报告为 skipped；另有 1 例真实 symlink 用例因非提升会话跳过，合计 13 skipped，均不计入通过数。 |
-| `GameOptimizer.Worker.Tests` | 133 | Worker 命令路由与退出码矩阵：假用例注入真实 `CommandRouter`，不触碰系统状态。 |
-| **合计** | **1978** | 1016 + 9 + 396 + 424 + 133；交互式 UI 冒烟不计入本表。 |
+| `GameOptimizer.App.Tests` | 400 | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统；逐任务用例见各轮任务档案。 |
+| `GameOptimizer.Windows.Tests` | 429 | 适配器解析、受控文件系统与进程间原语测试（MAINT-19 起按 `Category=Process` / `Integration` 可过滤）；另有 `GAMEOPTIMIZER_ITEST=1` 门控的真实系统集成检查 12 例（IFEO-03 起含 1 例真实注册表写入判别），未设置时报告为 skipped；另有 1 例真实 symlink 用例因非提升会话跳过，合计 13 skipped，均不计入通过数。 |
+| `GameOptimizer.Worker.Tests` | 136 | Worker 命令路由与退出码矩阵：假用例注入真实 `CommandRouter`，不触碰系统状态。 |
+| **合计** | **2039** | 1065 + 9 + 400 + 429 + 136；交互式 UI 冒烟不计入本表。 |
 
 > 逐任务的用例构成、构建门禁与“行为不变”证据统一记录在[测试基线历史索引](development/test-baseline-history.md)及其[完整原文归档](archive/test-baseline-history-detail-2026-11-30.md)；本表只维护当前门禁计数，避免与任务档案重复维护。
 
@@ -56,14 +56,16 @@ TEST-07 起 App 层分母排除 XAML / WinRT 源生成器产物（`obj/` 下的�
 
 | 层 | 程序集 | 基线行覆盖（ratchet 下限） | 已覆盖 / 有效行 | 基线分支覆盖（ratchet 下限） | ratchet |
 | --- | --- | --- | --- | --- | --- |
-| Core | `GameOptimizer.Core` | 93.81% | 5062 / 5396 | 83.83% | **强制** |
-| Windows | `GameOptimizer.Windows` | 67.43% | 1689 / 2505 | 63.08% | **强制** |
-| App | `GameOptimizer.App` | 73.10% | 2641 / 3613 | 64.06% | **强制** |
-| Worker | `GameOptimizer.Worker` | 86.27% | 484 / 561 | 81.97% | **强制** |
+| Core | `GameOptimizer.Core` | 94.56% | 5888 / 6227 | 85.09% | **强制** |
+| Windows | `GameOptimizer.Windows` | 68.12% | 1692 / 2484 | 63.42% | **强制** |
+| App | `GameOptimizer.App` | 75.56% | 3234 / 4280 | 67.99% | **强制** |
+| Worker | `GameOptimizer.Worker` | 84.41% | 590 / 699 | 84.03% | **强制** |
 
 > 上表数值是 `coverage-baseline.json` 的 ratchet 下限，不是最近一次实测值；最近实测值见下方收口记录与各轮任务档案。
 
 2026-11-28（CI-10）：Windows 纳入双 ratchet，固定代码五次实测行 67.43% / 分支 63.08%、极差均为 0.00 百分点；各一次行 / 分支失败注入均返回 1，未下调任何基线或扩大容差。完整证据见 [CI-10 档案](development/review-tasks/2026-11-28/CI-10.md)。
+
+2026-12-02（2026-11-30 轮收口）：覆盖率随最终代码用 `-UpdateBaseline` 显式重录。Core / Windows / App 三层行与分支均上升；Worker **行覆盖由 86.27% 降至 84.41%**（分支由 81.97% 升至 84.03%）——ERR-05 为 `Program.cs` 增加顶层异常兜底（`Main` / `Run` / `TryLogFatal` 等约 61 行入口代码，进程入口在单元测试内不可执行），已覆盖绝对行数由 484 升至 590（+106），比例下降来自不可测入口代码拉大分母。这是本轮唯一的基线下调，其余层下限同步上移；不得再以"最近实测"为由继续下调。
 
 #### 历史测量说明
 
