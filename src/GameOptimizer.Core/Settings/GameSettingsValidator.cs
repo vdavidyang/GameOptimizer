@@ -8,11 +8,22 @@ namespace GameOptimizer.Core.Settings;
 /// </summary>
 public static class GameSettingsValidator
 {
+    /// <summary>
+    /// CPU 优先级的合法数值范围（IFEO 语义 1..6）：配置校验与快照读取层共用这一份判定（SNAP-01），
+    /// 不让快照写入面出现比配置更宽的取值范围。
+    /// </summary>
+    public static bool IsValidCpuPriority(int value) =>
+        (CpuPriority)value is >= CpuPriority.Idle and <= CpuPriority.AboveNormal;
+
+    /// <summary>I/O 优先级的合法数值范围（IFEO 语义 0..3），与 <see cref="IsValid(GameDefinition)"/> 同源。</summary>
+    public static bool IsValidIoPriority(int value) =>
+        (IoPriority)value is >= IoPriority.VeryLow and <= IoPriority.High;
+
     public static bool IsValid(GameDefinition game) =>
         !string.IsNullOrWhiteSpace(game.Name)
         && !string.IsNullOrWhiteSpace(game.Process)
-        && game.Cpu is >= CpuPriority.Idle and <= CpuPriority.AboveNormal
-        && game.Io is >= IoPriority.VeryLow and <= IoPriority.High;
+        && IsValidCpuPriority((int)game.Cpu)
+        && IsValidIoPriority((int)game.Io);
 
     public static bool IsValid(AntiCheatDefinition antiCheat) =>
         !string.IsNullOrWhiteSpace(antiCheat.Name)

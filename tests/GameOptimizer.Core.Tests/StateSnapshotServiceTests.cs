@@ -535,6 +535,81 @@ public sealed class StateSnapshotServiceTests : IDisposable
         Assert.Empty(rig.Ifeo.SetCalls);
     }
 
+    /// <summary>
+    /// SNAP-01：快照读取层对 IFEO 值施加与配置同源的范围校验 —— 越界值标记为条目级不可用，
+    /// 恢复零写入跳过并给出原因，核对按"无法核对"如实呈现（不谎报一致 / 差异）。
+    /// </summary>
+    [Fact]
+    public void SnapshotFile_OutOfRangeIfeoValues_AreFlaggedSkippedAndUnverifiable()
+    {
+        var rig = CreateRig();
+        var capture = rig.Service.Capture();
+        var invalid = new StateSnapshot
+        {
+            CreatedAt = capture.CreatedAt,
+            ToolVersion = capture.ToolVersion,
+            Settings = capture.Settings,
+            Ifeo =
+            [
+                new SnapshotIfeoEntry
+                {
+                    Process = "gameA.exe",
+                    CpuPresent = true,
+                    IoPresent = true,
+                    CpuValue = 99,
+                    IoValue = 99,
+                    OwnedBackup = true,
+                },
+            ],
+            WmiSubscriptions = capture.WmiSubscriptions,
+            PowerPlan = capture.PowerPlan,
+        };
+        var store = new StateSnapshotFileStore(Path.Combine(_directory, "store"));
+        var path = Path.Combine(_directory, "invalid-snapshot.json");
+        var write = store.Write(invalid, path);
+        Assert.True(write.Succeeded, write.Error);
+
+        var read = store.Read(path);
+        Assert.Equal(StateSnapshotReadOutcome.Ok, read.Outcome);
+        var entry = Assert.Single(read.Snapshot!.Ifeo);
+        Assert.NotNull(entry.ValidationError);
+        Assert.Contains("超出合法范围", entry.ValidationError);
+
+        var restored = rig.Service.Restore(path, new StateRestoreOptions());
+        Assert.True(restored.SnapshotLoaded, restored.LoadError);
+        var item = Assert.Single(restored.Restore!.Items, i => i.Target == "gameA.exe");
+        Assert.Equal(StateRestoreItemStatus.Skipped, item.Status);
+        Assert.Contains("快照值不可用", item.Detail);
+        Assert.Empty(rig.Ifeo.SetCalls);
+
+        var verified = rig.Service.Verify(path);
+        Assert.True(verified.SnapshotLoaded, verified.LoadError);
+        var ifeo = Assert.Single(verified.Verification!.Ifeo);
+        Assert.Equal(StateVerificationStatus.SnapshotUnknown, ifeo.Status);
+    }
+
+    /// <summary>SNAP-01：快照内枚举字段的数字字符串（Enum.TryParse 会接受）必须被 IsDefined 闭合拒绝。</summary>
+    [Theory]
+    [InlineData("\"outcome\": \"Ok\"", "\"outcome\": \"99\"")]
+    [InlineData("\"ownership\": \"Owned\"", "\"ownership\": \"99\"")]
+    public void SnapshotFile_UndefinedEnumValues_AreRejectedAsCorrupt(string original, string replacement)
+    {
+        var rig = CreateRig();
+        var capture = rig.Service.Capture();
+        var store = new StateSnapshotFileStore(Path.Combine(_directory, "store"));
+        var path = Path.Combine(_directory, "enum-snapshot.json");
+        Assert.True(store.Write(capture, path).Succeeded);
+
+        var json = File.ReadAllText(path);
+        Assert.Contains(original, json);
+        File.WriteAllText(path, json.Replace(original, replacement, StringComparison.Ordinal));
+
+        var read = store.Read(path);
+
+        Assert.Equal(StateSnapshotReadOutcome.Corrupt, read.Outcome);
+        Assert.Contains("不是合法", read.Error);
+    }
+
     [Fact]
     public void Restore_IfeoAlreadyConsistent_IsZeroWrite()
     {
