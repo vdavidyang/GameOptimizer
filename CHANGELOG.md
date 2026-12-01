@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- FEAT-35：工具页新增"配置急救与备份管理"卡——列出 `games.json` 的既有备份（保存 / 导入 / 配置档切换 / 快照恢复 / 旧格式迁移 / 损坏副本），只读预览与当前配置的增 / 减 / 变 / 同差异，经配置写入工作单元两阶段恢复（恢复前再备份当前文件，恢复后自动核对两段订阅），并支持按原因保留最近 10 份与手动清理；清理只删备份、绝不触碰现网配置。
 - FEAT-34：优化事件兼容扩展来源、独立调用关联、稳定原因、策略来源／回退与单调动作耗时；事件页支持展开详情、筛选与一致的 Markdown / CSV 导出，历史记录明确未采集，写入和尾读均有界。
 - **Deployment check wizard with a controlled callback drill (engineering review FEAT-33)**
 - **Opt-in IFEO drift self-repair in startup maintenance (engineering review FEAT-32)**

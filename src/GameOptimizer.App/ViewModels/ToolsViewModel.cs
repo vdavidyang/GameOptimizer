@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using GameOptimizer.Core.Backup;
 using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Health;
@@ -49,6 +50,7 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
         HealthRepairService healthRepair,
         SystemHealthCheckService systemHealth,
         StateSnapshotLibraryService snapshots,
+        SettingsBackupService backups,
         IGameDataLocations locations,
         UiBusyTracker tracker,
         ILogger<ToolsViewModel> logger,
@@ -84,7 +86,23 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
                 NotifyCommands),
             () => IsBusy,
             logger);
+        // FEAT-35：配置急救与备份管理（只读列出 / 预览，确认后才恢复或删除；与上方区块共用页面忙碌门控）。
+        Backups = new BackupPanelViewModel(
+            backups,
+            (operationName, operation) => _runner.RunAsync(
+                operationName,
+                async () =>
+                {
+                    await operation();
+                    return null;
+                },
+                NotifyCommands),
+            () => IsBusy,
+            logger);
     }
+
+    /// <summary>配置急救与备份管理区块（FEAT-35）：列出 / 预览 / 确认恢复 / 删除 / 按原因清理。</summary>
+    public BackupPanelViewModel Backups { get; }
 
     /// <summary>状态快照与回滚区块（FEAT-12）：创建 / 列表 / 详情 / 核对 / 预览 / 确认恢复 / 删除。</summary>
     public SnapshotPanelViewModel Snapshots { get; }
@@ -412,9 +430,14 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
             ExecuteRepairCommand);
         Deployment.NotifyCommands();
         Snapshots?.NotifyCommands();
+        Backups?.NotifyCommands();
     }
 
-    partial void OnIsBusyChanged(bool value) => Snapshots?.NotifyBusyChanged(value);
+    partial void OnIsBusyChanged(bool value)
+    {
+        Snapshots?.NotifyBusyChanged(value);
+        Backups?.NotifyBusyChanged(value);
+    }
 
     private void RenderReport() =>
         ReportText = _lastReport is null ? string.Empty : DiagnosticsReportText.Build(_lastReport, MaskSensitiveInfo);

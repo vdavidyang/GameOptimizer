@@ -1,4 +1,5 @@
 using System.Text;
+using GameOptimizer.Core.Backup;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
@@ -272,5 +273,87 @@ internal static class ViewModelText
     {
         var note = BaselineNote(baseline);
         return note.Length == 0 ? text : $"{text}；{note}";
+    }
+
+    /// <summary>
+    /// 配置备份的命名原因（FEAT-35）：把文件名里解析出的原因翻译为用户可读的来源说明；
+    /// 无法识别的命名（用户手工复制的备份）如实标注，不猜来源。未知但符合命名的原因原文呈现。
+    /// </summary>
+    public static string DescribeBackupReason(string reason, bool recognized)
+    {
+        if (!recognized)
+        {
+            return "未识别的备份命名（可能是手工复制）";
+        }
+
+        return reason switch
+        {
+            SettingsBackupReasons.Save => "普通保存前备份",
+            SettingsBackupReasons.Import => "配置导入前备份",
+            SettingsBackupReasons.Profile => "配置档切换前备份",
+            SettingsBackupReasons.Restore => "快照恢复前备份",
+            SettingsBackupReasons.Legacy => "旧格式迁移前备份",
+            SettingsBackupReasons.Invalid => "损坏文件副本",
+            SettingsBackupReasons.FirstAid => "配置急救恢复前备份",
+            _ => $"备份（{reason}）",
+        };
+    }
+
+    /// <summary>
+    /// 配置备份预览摘要（FEAT-35）：备份的条目数与"恢复后增 / 减 / 变 / 同"四类差异。
+    /// 当前配置不可读时不做差异（对内置兜底列表的差异会误导），说明恢复的后果与可回退性。
+    /// </summary>
+    public static string DescribeBackupPreview(SettingsBackupPreview preview)
+    {
+        var text = new StringBuilder();
+        text.AppendLine($"备份 {preview.FileName}：游戏 {preview.GamesInBackup} 项，反作弊 {preview.AntiCheatInBackup} 项");
+        if (preview.CurrentReadable)
+        {
+            text.AppendLine($"游戏：{DescribeBackupDiff(preview.Games)}");
+            text.AppendLine($"反作弊：{DescribeBackupDiff(preview.AntiCheat)}");
+        }
+        else
+        {
+            text.AppendLine("当前配置不可读，无法计算差异；恢复将以备份内容整份替换（当前文件会先备份，可回退）");
+        }
+
+        if (preview.Warnings.Count > 0)
+        {
+            text.AppendLine($"解析警告 {preview.Warnings.Count} 条（无效条目已跳过）：{string.Join("；", preview.Warnings)}");
+        }
+
+        return text.ToString().TrimEnd();
+    }
+
+    /// <summary>恢复差异摘要：备份相对当前配置的增 / 减 / 变 / 同四类计数（SET-07 配对口径）。</summary>
+    private static string DescribeBackupDiff(SettingsBackupDiff diff) =>
+        $"恢复后新增 {diff.Added} 项、移除 {diff.Removed} 项、变化 {diff.Changed} 项、不变 {diff.Unchanged} 项";
+
+    /// <summary>
+    /// 配置备份恢复结果（FEAT-35）：写入条目数、恢复前当前配置的备份（可再次回退），
+    /// 以及订阅核对降级 / 被准入过滤条目等备注。失败时只呈现原因（当前配置未修改）。
+    /// </summary>
+    public static string DescribeBackupRestore(SettingsBackupRestoreResult result)
+    {
+        var text = new StringBuilder();
+        if (!result.Restored)
+        {
+            text.AppendLine($"恢复失败（当前配置未修改）：{result.Error}");
+        }
+        else
+        {
+            text.AppendLine($"恢复完成：写入游戏 {result.GamesWritten} 项、反作弊 {result.AntiCheatWritten} 项");
+            if (result.BackupPath is { Length: > 0 } backupPath)
+            {
+                text.AppendLine($"恢复前的配置已备份：{Path.GetFileName(backupPath)}（可再次从本列表恢复）");
+            }
+        }
+
+        foreach (var note in result.Notes)
+        {
+            text.AppendLine($"备注：{note}");
+        }
+
+        return text.ToString().TrimEnd();
     }
 }

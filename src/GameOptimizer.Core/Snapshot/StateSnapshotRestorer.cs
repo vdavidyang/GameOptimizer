@@ -1,3 +1,4 @@
+using GameOptimizer.Core.Backup;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.PowerPlan;
@@ -20,7 +21,7 @@ namespace GameOptimizer.Core.Snapshot;
 internal sealed class StateSnapshotRestorer
 {
     private const string SettingsTarget = "games.json";
-    private const string SettingsRestoreBackupReason = "Restore";
+    private const string SettingsRestoreBackupReason = SettingsBackupReasons.Restore;
 
     private readonly IGameSettingsStore _settingsStore;
     private readonly IProcessPriorityStore _ifeo;

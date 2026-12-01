@@ -285,6 +285,65 @@
                 </StackPanel>
             </Border>
 
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="配置急救与备份管理" Style="{StaticResource AppCardTitleStyle}"
+                               AutomationProperties.AutomationId="ToolsBackupCardTitle" />
+                    <TextBlock Text="games.json 每次写入前的自动备份（保存 / 导入 / 配置档切换 / 快照恢复 / 旧格式迁移 / 损坏副本）。预览只计算与当前配置的差异，确认后才经配置写入工作单元恢复；恢复前会再备份当前文件，恢复本身也可回退。"
+                               Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Command="{x:Bind ViewModel.Backups.RefreshCommand}" Content="刷新备份列表"
+                                AutomationProperties.AutomationId="ToolsBackupRefreshButton" />
+                        <Button Command="{x:Bind ViewModel.Backups.RequestPruneCommand}"
+                                Content="{x:Bind ViewModel.Backups.PruneButtonText}"
+                                AutomationProperties.AutomationId="ToolsBackupPruneButton" />
+                        <Button Command="{x:Bind ViewModel.Backups.ConfirmPruneCommand}" Content="确认清理旧备份"
+                                Visibility="{x:Bind ToVisibility(ViewModel.Backups.CanConfirmPrune), Mode=OneWay}"
+                                AutomationProperties.AutomationId="ToolsBackupConfirmPruneButton" />
+                    </StackPanel>
+                    <ListView x:Name="BackupList" MaxHeight="180" SelectionMode="Single"
+                              DisplayMemberPath="DisplayName"
+                              ItemsSource="{x:Bind ViewModel.Backups.Items, Mode=OneWay}"
+                              SelectedItem="{x:Bind ViewModel.Backups.SelectedItem, Mode=OneWay}"
+                              SelectionChanged="BackupList_SelectionChanged"
+                              AutomationProperties.AutomationId="ToolsBackupList"
+                              AutomationProperties.Name="配置备份列表" />
+                    <TextBlock Text="没有可用的配置备份。"
+                               Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap"
+                               Visibility="{x:Bind ToVisibility(ViewModel.Backups.HasNoBackups), Mode=OneWay}"
+                               AutomationProperties.AutomationId="ToolsBackupEmptyText" />
+                    <TextBlock Text="{x:Bind ViewModel.Backups.StatusMessage, Mode=OneWay}" TextWrapping="Wrap"
+                               AutomationProperties.AutomationId="ToolsBackupStatusText" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Command="{x:Bind ViewModel.Backups.PreviewRestoreCommand}" Content="预览恢复"
+                                AutomationProperties.AutomationId="ToolsBackupPreviewButton" />
+                        <Button Command="{x:Bind ViewModel.Backups.ConfirmRestoreCommand}" Content="确认恢复"
+                                Style="{ThemeResource AccentButtonStyle}"
+                                Visibility="{x:Bind ToVisibility(ViewModel.Backups.CanConfirmRestore), Mode=OneWay}"
+                                AutomationProperties.AutomationId="ToolsBackupConfirmRestoreButton" />
+                        <Button Command="{x:Bind ViewModel.Backups.RequestDeleteCommand}" Content="删除备份"
+                                AutomationProperties.AutomationId="ToolsBackupDeleteButton" />
+                        <Button Command="{x:Bind ViewModel.Backups.ConfirmDeleteCommand}" Content="确认删除"
+                                Visibility="{x:Bind ToVisibility(ViewModel.Backups.CanConfirmDelete), Mode=OneWay}"
+                                AutomationProperties.AutomationId="ToolsBackupConfirmDeleteButton" />
+                    </StackPanel>
+                    <TextBox IsReadOnly="True" FontFamily="Consolas" IsSpellCheckEnabled="False"
+                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="0" MaxHeight="200"
+                             Text="{x:Bind ViewModel.Backups.PreviewText, Mode=OneWay}"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             Visibility="{x:Bind ToVisibility(ViewModel.Backups.HasPreview), Mode=OneWay}"
+                             AutomationProperties.AutomationId="ToolsBackupPreviewBox"
+                             AutomationProperties.Name="配置备份恢复预览" />
+                    <TextBox IsReadOnly="True" FontFamily="Consolas" IsSpellCheckEnabled="False"
+                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="0" MaxHeight="240"
+                             Text="{x:Bind ViewModel.Backups.ResultText, Mode=OneWay}"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             Visibility="{x:Bind ToVisibility(ViewModel.Backups.HasResult), Mode=OneWay}"
+                             AutomationProperties.AutomationId="ToolsBackupResultBox"
+                             AutomationProperties.Name="配置备份恢复与清理结果" />
+                </StackPanel>
+            </Border>
+
             <InfoBar IsOpen="{x:Bind HasMessage(ViewModel.LastMessage), Mode=OneWay}"
                      Severity="Informational"
                      Title="操作结果"
