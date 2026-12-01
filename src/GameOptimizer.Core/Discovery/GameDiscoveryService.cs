@@ -56,8 +56,10 @@ public sealed class GameDiscoveryService
                 $"当前配置不可用（{loaded.FallbackReason ?? loaded.Outcome.ToString()}），无法与现有列表比对；请先修复配置再扫描");
         }
 
-        var existing = loaded.Settings.Games.Select(game => game.Process)
-            .Concat(loaded.Settings.AntiCheat.Select(entry => entry.Process))
+        // SET-07：与新增 / 编辑去重同一口径（归一化进程名，缺省 .exe）—— 配置里的 "game"
+        // 与扫描器报告的 "game.exe" 指向同一映像，不能重复列入候选。
+        var existing = loaded.Settings.Games.Select(game => GameSettingsSemantics.ProcessKey(game.Process))
+            .Concat(loaded.Settings.AntiCheat.Select(entry => GameSettingsSemantics.ProcessKey(entry.Process)))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var addable = new List<GameInstallCandidate>();
@@ -79,13 +81,14 @@ public sealed class GameDiscoveryService
                 continue;
             }
 
-            // 按进程名去重：同一可执行文件可能同时出现在启动器目录与卸载注册表，保留首现（源顺序即优先级）。
-            if (!seenProcesses.Add(candidate.Process))
+            // 按归一化进程名去重：同一可执行文件可能同时出现在启动器目录与卸载注册表，保留首现（源顺序即优先级）。
+            var processKey = GameSettingsSemantics.ProcessKey(candidate.Process);
+            if (!seenProcesses.Add(processKey))
             {
                 continue;
             }
 
-            if (existing.Contains(candidate.Process))
+            if (existing.Contains(processKey))
             {
                 alreadyListed.Add(candidate);
                 continue;

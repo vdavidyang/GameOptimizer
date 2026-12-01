@@ -122,6 +122,35 @@ public sealed class GameSettingsServiceTests : IDisposable
         Assert.Contains("相同进程名", second.Error);
     }
 
+    /// <summary>SET-07：去重键是归一化进程名（缺省 .exe）——"game" 与 "game.exe" 是同一映像，两个方向都拒绝。</summary>
+    [Theory]
+    [InlineData("game", "game.exe")]
+    [InlineData("game.exe", "game")]
+    public void AddGame_ProcessNameNormalizesToSameImage_RejectedAsDuplicate(string first, string second)
+    {
+        var countBefore = _service.Load().Settings.Games.Count;
+        var added = _service.AddGame(new GameDefinition { Name = "A", Process = first, Cpu = CpuPriority.High, Io = IoPriority.High });
+
+        var duplicate = _service.AddGame(new GameDefinition { Name = "B", Process = second, Cpu = CpuPriority.High, Io = IoPriority.High });
+
+        Assert.True(added.Succeeded, added.Error);
+        Assert.False(duplicate.Succeeded);
+        Assert.Contains("相同进程名", duplicate.Error);
+        Assert.Equal(countBefore + 1, _service.Load().Settings.Games.Count);
+    }
+
+    [Fact]
+    public void AddAntiCheat_ProcessNameNormalizesToSameImage_RejectedAsDuplicate()
+    {
+        var added = _service.AddAntiCheat(new AntiCheatDefinition { Name = "A", Process = "acprobe.exe", Priority = AntiCheatPriority.Idle });
+
+        var duplicate = _service.AddAntiCheat(new AntiCheatDefinition { Name = "B", Process = "acprobe", Priority = AntiCheatPriority.Idle });
+
+        Assert.True(added.Succeeded, added.Error);
+        Assert.False(duplicate.Succeeded);
+        Assert.Contains("相同进程名", duplicate.Error);
+    }
+
     [Fact]
     public void AddGame_InvalidEntry_RejectedWithoutWrite()
     {
@@ -161,6 +190,18 @@ public sealed class GameSettingsServiceTests : IDisposable
 
         Assert.True(save.Succeeded, save.Error);
         Assert.DoesNotContain(_service.Load().Settings.Games, g => g.Process == "gone.exe");
+    }
+
+    [Fact]
+    public void RemoveGame_BareName_RemovesExeEntry()
+    {
+        // SET-07：删除同样按归一化进程名匹配 —— "gone" 指向已存在的 "gone.exe"。
+        _service.AddGame(new GameDefinition { Name = "目标", Process = "gone.exe", Cpu = CpuPriority.High, Io = IoPriority.High });
+
+        var save = _service.RemoveGame("gone");
+
+        Assert.True(save.Succeeded, save.Error);
+        Assert.DoesNotContain(_service.Load().Settings.Games, g => GameSettingsSemantics.SameProcess(g.Process, "gone.exe"));
     }
 
     [Fact]

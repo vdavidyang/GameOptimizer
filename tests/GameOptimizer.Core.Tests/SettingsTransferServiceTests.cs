@@ -326,6 +326,116 @@ public sealed class SettingsTransferServiceTests : IDisposable
         Assert.Equal(CpuPriority.High, preview.Candidate.Games[0].Cpu);
     }
 
+    /// <summary>SET-07：只差 FEAT-19 覆盖字段的导入如实计入"将覆盖"，确认后按导入文件写回。</summary>
+    [Fact]
+    public void PreviewImport_DifferingOnlyInPolicyOverride_CountsAsOverwriteAndApplies()
+    {
+        var current = CurrentSettings();
+        current.Games[0] = new GameDefinition
+        {
+            Name = "游戏一",
+            Process = "game1.exe",
+            Cpu = CpuPriority.High,
+            Io = IoPriority.High,
+            AffinityPolicyOverride = GameAffinityPolicyOverride.Standard,
+        };
+        Assert.True(_store.Save(current).Succeeded);
+        WriteImportFile("""
+            {"schemaVersion":1,
+             "games":[{"Name":"游戏一","Process":"game1.exe","Cpu":3,"Io":3}],
+             "antiCheat":[]}
+            """);
+
+        var preview = _service.PreviewImport(_importPath);
+
+        Assert.Equal(0, preview.UnchangedCount);
+        Assert.Equal(1, preview.OverwriteCount);
+        Assert.Contains("按导入文件覆盖：game1.exe", preview.Items.Items[0].Message);
+        Assert.Single(preview.Candidate.Games);
+
+        var applied = _service.ApplyImport(preview);
+
+        Assert.True(applied.Performed, applied.Reason);
+        Assert.Equal(1, applied.OverwrittenCount);
+        var saved = _store.Load().Settings;
+        Assert.Equal(GameAffinityPolicyOverride.Inherit, Assert.Single(saved.Games, g => g.Process == "game1.exe").AffinityPolicyOverride);
+    }
+
+    /// <summary>SET-07：只差 FEAT-18 身份约束的导入同样计入"将覆盖"（约束值参与语义相等）。</summary>
+    [Fact]
+    public void PreviewImport_DifferingOnlyInInstallRoot_CountsAsOverwrite()
+    {
+        var current = CurrentSettings();
+        current.Games[1] = new GameDefinition
+        {
+            Name = "游戏二",
+            Process = "game2.exe",
+            Cpu = CpuPriority.AboveNormal,
+            Io = IoPriority.Normal,
+            InstallRoot = @"C:\Games\Game2",
+        };
+        Assert.True(_store.Save(current).Succeeded);
+        WriteImportFile("""
+            {"schemaVersion":1,
+             "games":[{"Name":"游戏二","Process":"game2.exe","Cpu":6,"Io":2}],
+             "antiCheat":[]}
+            """);
+
+        var preview = _service.PreviewImport(_importPath);
+
+        Assert.Equal(0, preview.UnchangedCount);
+        Assert.Equal(1, preview.OverwriteCount);
+        Assert.Single(preview.Candidate.Games);
+    }
+
+    /// <summary>SET-07：去重键为归一化进程名 —— 与现有条目按映像匹配，文件内 "dup" / "DUP.EXE" 判重。</summary>
+    [Fact]
+    public void PreviewImport_NormalizedProcessNames_MatchExistingAndRejectFileInternalDuplicates()
+    {
+        Assert.True(_store.Save(CurrentSettings()).Succeeded);
+        WriteImportFile("""
+            {"schemaVersion":1,
+             "games":[
+               {"Name":"游戏二","Process":"GAME2","Cpu":6,"Io":2},
+               {"Name":"首次","Process":"dup","Cpu":3,"Io":3},
+               {"Name":"重复","Process":"DUP.EXE","Cpu":1,"Io":0}],
+             "antiCheat":[]}
+            """);
+
+        var preview = _service.PreviewImport(_importPath);
+
+        // GAME2 与现有 game2.exe 是同一映像且值相同 → 无需改动；dup / DUP.EXE 归一化后重复 → 后者失败。
+        Assert.Equal(1, preview.UnchangedCount);
+        Assert.Equal(0, preview.OverwriteCount);
+        Assert.Equal(1, preview.AddedCount);
+        Assert.Equal(1, preview.InvalidCount);
+        Assert.Contains("文件内重复进程名：DUP.EXE", preview.Items.Items[2].Message);
+        Assert.Equal(["dup"], preview.Candidate.Games.Select(g => g.Process));
+    }
+
+    /// <summary>SET-07：按裸进程名导入覆盖现有 .exe 条目时不产生第二个条目。</summary>
+    [Fact]
+    public void ApplyImport_BareNameOverwritesExistingExeEntryWithoutDuplicating()
+    {
+        Assert.True(_store.Save(CurrentSettings()).Succeeded);
+        WriteImportFile("""
+            {"schemaVersion":1,
+             "games":[{"Name":"游戏二改","Process":"game2","Cpu":1,"Io":0}],
+             "antiCheat":[]}
+            """);
+        var preview = _service.PreviewImport(_importPath);
+        Assert.Equal(1, preview.OverwriteCount);
+
+        var applied = _service.ApplyImport(preview);
+
+        Assert.True(applied.Performed, applied.Reason);
+        var merged = _store.Load().Settings;
+        Assert.Equal(2, merged.Games.Count);
+        var game = Assert.Single(merged.Games, g => GameSettingsSemantics.SameProcess(g.Process, "game2.exe"));
+        Assert.Equal("game2", game.Process);
+        Assert.Equal(CpuPriority.Idle, game.Cpu);
+    }
+
     /// <summary>SEC-05：导入预览与新增 / 编辑同一套准入 —— 受保护进程与路径形态进程名失败且不进候选。</summary>
     [Fact]
     public void PreviewImport_ProtectedAndPathEntries_FailedAndExcludedFromCandidate()
