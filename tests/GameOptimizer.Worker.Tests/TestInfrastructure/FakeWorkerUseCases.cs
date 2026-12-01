@@ -40,6 +40,9 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
     public WmiMigrationResult MigrateResult { get; init; } = MigrationSucceeded();
     public UninstallResult UninstallResult { get; init; } = UninstallSucceeded();
     public DiagnosticsReport SelfCheckResult { get; init; } = HealthySelfCheck();
+
+    /// <summary>ERR-05：非 null 时 selfcheck 抛出该异常（命令处理函数兜底矩阵）。</summary>
+    public Exception? SelfCheckFailure { get; init; }
     public StateSnapshotExportResult ExportStateResult { get; init; } = ExportSucceeded();
     public StateSnapshotRestoreOutcome RestoreStateOutcome { get; init; } = RestoreSucceeded();
     public StateSnapshotVerifyOutcome VerifyStateOutcome { get; init; } = VerifyConsistent();
@@ -281,6 +284,11 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
     public DiagnosticsReport SelfCheck()
     {
         _calls.Add(nameof(SelfCheck));
+        if (SelfCheckFailure is not null)
+        {
+            throw SelfCheckFailure;
+        }
+
         return SelfCheckResult;
     }
 
