@@ -81,15 +81,13 @@ if (-not $NoElevate -and -not (Test-IsElevated)) {
 Push-Location $repoRoot
 try {
     if (-not $AppPath) {
-        # 2026-11-18（FEAT-19 验证）：默认路径必须与下方"仅项目构建"的实际产物一致 ——
-        # 项目级 dotnet build（无 -p:Platform=x64）输出 bin\Release\...\win-x64，而 bin\x64\Release
-        # 只在恰好跑过 x64 平台解构建时才存在；否则这里要么永远抛"找不到应用"（全新检出），
-        # 要么长期运行陈旧二进制（2026-11-18 冒烟两轮假失败即由此而来）。
-        $AppPath = Join-Path $repoRoot "src\GameOptimizer.App\bin\Release\net10.0-windows10.0.19041.0\win-x64\GameOptimizer.App.exe"
+        # CI-11：唯一构建口径是显式 -p:Platform=x64，产物恒在 bin\x64\Release\...\win-x64 ——
+        # 不再读取 bin\Release（解决方案级旧口径），避免"干净检出找不到应用 / 读到陈旧二进制"。
+        $AppPath = Join-Path $repoRoot "src\GameOptimizer.App\bin\x64\Release\net10.0-windows10.0.19041.0\win-x64\GameOptimizer.App.exe"
     }
     if (-not (Test-Path -LiteralPath $AppPath)) {
         Write-Host "==> 应用未构建，先构建 Release..." -ForegroundColor Cyan
-        dotnet build "src/GameOptimizer.App/GameOptimizer.App.csproj" -c Release --nologo
+        dotnet build "src/GameOptimizer.App/GameOptimizer.App.csproj" -c Release --nologo -p:Platform=x64
         if ($LASTEXITCODE -ne 0) { throw "App build failed" }
     }
     if (-not (Test-Path -LiteralPath $AppPath)) {
@@ -105,7 +103,7 @@ try {
     $evidenceDir = Join-Path $OutputRoot (Get-Date -Format "yyyyMMdd-HHmmss")
 
     Write-Host "==> 构建 UI 冒烟工程" -ForegroundColor Cyan
-    dotnet build "tests/GameOptimizer.UiSmoke/GameOptimizer.UiSmoke.csproj" -c Release --nologo
+    dotnet build "tests/GameOptimizer.UiSmoke/GameOptimizer.UiSmoke.csproj" -c Release --nologo -p:Platform=x64
     if ($LASTEXITCODE -ne 0) { throw "UI smoke build failed" }
 
     $smokeExe = Join-Path $repoRoot "tests\GameOptimizer.UiSmoke\bin\x64\Release\net10.0-windows10.0.19041.0\GameOptimizer.UiSmoke.exe"

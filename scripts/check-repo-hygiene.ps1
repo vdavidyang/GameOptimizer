@@ -7,13 +7,20 @@
 # `git ls-files` (the tracked set) — untracked working-tree files are never
 # flagged, and no file is modified or deleted.
 #
+# CI-11 additionally asserts the single build-output convention on the working
+# tree: every build / test entry point passes -p:Platform=x64, so outputs live in
+# bin/x64/<Configuration>/ only. A platform-less bin/Debug or bin/Release tree
+# under src/ or tests/ means some entry point ignored the convention and --no-build
+# consumers may read the stale copy; such trees are reported (not deleted) and
+# fail the gate.
+#
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-repo-hygiene.ps1
 #   .\scripts\check-repo-hygiene.ps1 -SelfTest   # verify the rules against synthetic samples
 #
 # Exit codes:
-#   0  no forbidden tracked files (or -SelfTest passed)
-#   1  forbidden tracked files found / not inside a git repository / -SelfTest failed
+#   0  no forbidden tracked files / no platform-less build trees (or -SelfTest passed)
+#   1  forbidden tracked files found / platform-less build tree found / not inside a git repository / -SelfTest failed
 
 [CmdletBinding()]
 param(
@@ -58,6 +65,34 @@ function Test-TrackedFiles([string[]]$Paths) {
     return $violations
 }
 
+# CI-11: working-tree scan for platform-less build trees. This is not a tracked-file
+# rule — build outputs are git-ignored, so `git ls-files` can never see them. Only
+# directories that contain a project file are inspected (src/<project>/, tests/<project>/).
+function Find-PlatformlessBuildTrees([string]$Root) {
+    $violations = @()
+    foreach ($scope in @('src', 'tests')) {
+        $scopePath = Join-Path $Root $scope
+        if (-not (Test-Path -LiteralPath $scopePath)) { continue }
+        foreach ($dir in @(Get-ChildItem -LiteralPath $scopePath -Directory -ErrorAction SilentlyContinue)) {
+            $projects = @(Get-ChildItem -LiteralPath $dir.FullName -Filter '*.csproj' -File -ErrorAction SilentlyContinue)
+            if ($projects.Count -eq 0) { continue }
+            $binDir = Join-Path $dir.FullName 'bin'
+            if (-not (Test-Path -LiteralPath $binDir)) { continue }
+            foreach ($configuration in @('Debug', 'Release')) {
+                $tree = Join-Path $binDir $configuration
+                if (Test-Path -LiteralPath $tree) {
+                    $relative = ($tree.Substring($Root.Length + 1)) -replace '\\', '/'
+                    $violations += [pscustomobject]@{
+                        File = $relative
+                        Rule = 'platform-less build output tree (CI-11: pass -p:Platform=x64)'
+                    }
+                }
+            }
+        }
+    }
+    return $violations
+}
+
 if ($SelfTest) {
     Write-Host '==> hygiene rule self-test (synthetic samples, repository untouched)' -ForegroundColor Cyan
     $mustFlag = @(
@@ -95,8 +130,34 @@ if ($SelfTest) {
             $failed = $true
         }
     }
+
+    # CI-11: platform-less build trees are detected on a synthetic working tree
+    # (platform-less bin/Release + bin/Debug flagged, bin/x64/Release allowed).
+    $sandbox = Join-Path ([IO.Path]::GetTempPath()) ("go-hygiene-selftest-" + [guid]::NewGuid().ToString('N'))
+    try {
+        foreach ($sample in @(
+            'src/ProjA/bin/Release/net10.0',
+            'tests/ProjB/bin/Debug/net10.0',
+            'src/ProjC/bin/x64/Release/net10.0')) {
+            New-Item -ItemType Directory -Path (Join-Path $sandbox $sample) -Force | Out-Null
+        }
+        foreach ($project in @('src/ProjA/ProjA.csproj', 'tests/ProjB/ProjB.csproj', 'src/ProjC/ProjC.csproj')) {
+            New-Item -ItemType File -Path (Join-Path $sandbox $project) -Force | Out-Null
+        }
+        $treeHits = @(Find-PlatformlessBuildTrees $sandbox)
+        if ($treeHits.Count -ne 2 -or
+            -not ($treeHits.File -contains 'src/ProjA/bin/Release') -or
+            -not ($treeHits.File -contains 'tests/ProjB/bin/Debug')) {
+            Write-Host "  SELF-TEST FAIL: platform-less tree detection returned: $($treeHits.File -join ', ')" -ForegroundColor Red
+            $failed = $true
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $sandbox -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
     if ($failed) { Write-Host 'hygiene self-test FAILED' -ForegroundColor Red; exit 1 }
-    Write-Host "  self-test OK ($($mustFlag.Count) forbidden + $($mustAllow.Count) legitimate samples)" -ForegroundColor Green
+    Write-Host "  self-test OK ($($mustFlag.Count) forbidden + $($mustAllow.Count) legitimate samples + build-tree convention)" -ForegroundColor Green
     exit 0
 }
 
@@ -114,5 +175,13 @@ if ($violations.Count -gt 0) {
     $violations | Sort-Object File | ForEach-Object { Write-Host ("  {0}  [{1}]" -f $_.File, $_.Rule) -ForegroundColor Red }
     exit 1
 }
-Write-Host '    repo hygiene OK: no build outputs or temp logs are tracked' -ForegroundColor Green
+
+Write-Host '==> repo hygiene: checking build output trees (CI-11: bin/x64 only)' -ForegroundColor Cyan
+$trees = @(Find-PlatformlessBuildTrees $repoRoot)
+if ($trees.Count -gt 0) {
+    Write-Host 'Platform-less build output trees found (every build must pass -p:Platform=x64; delete these stale trees):' -ForegroundColor Red
+    $trees | Sort-Object File | ForEach-Object { Write-Host ("  {0}  [{1}]" -f $_.File, $_.Rule) -ForegroundColor Red }
+    exit 1
+}
+Write-Host '    repo hygiene OK: no build outputs or temp logs are tracked; output trees use bin/x64 only' -ForegroundColor Green
 exit 0

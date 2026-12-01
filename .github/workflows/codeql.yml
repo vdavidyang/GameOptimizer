@@ -61,10 +61,11 @@ jobs:
 
       # 显式构建而非 autobuild：global.json 钉版 SDK 必须先由 setup-dotnet 就位；
       # 不带 -warnaserror——编译警告的红/绿口径属于 build-release.yml，不属本工作流。
+      # CI-11：统一构建口径 —— 显式 -p:Platform=x64（产物恒在 bin\x64\...）。
       - name: 构建（Release）
         shell: pwsh
         run: |
-          dotnet build GameOptimizer.slnx -c Release --nologo
+          dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=x64
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: 执行 CodeQL 分析并上传 SARIF

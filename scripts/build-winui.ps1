@@ -36,19 +36,20 @@ try {
     if ($Version) { $Version = & $resolver -Candidate $Version } else { $Version = & $resolver }
 
     Write-Host "==> [1/5] Build (Release, x64, version $Version)" -ForegroundColor Cyan
-    dotnet build GameOptimizer.slnx -c Release --nologo -p:Version=$Version
+    # CI-11：统一构建口径 —— 每次 build / test 都显式 -p:Platform=x64，产物恒在 bin\x64\...
+    dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=x64 -p:Version=$Version
     if ($LASTEXITCODE -ne 0) { throw "build failed" }
 
     Write-Host "==> [2/5] Test" -ForegroundColor Cyan
-    dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo
+    dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo -p:Platform=x64
     if ($LASTEXITCODE -ne 0) { throw "core tests failed" }
-    dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo
+    dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo -p:Platform=x64
     if ($LASTEXITCODE -ne 0) { throw "app tests failed" }
-    dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
+    dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo -p:Platform=x64
     if ($LASTEXITCODE -ne 0) { throw "windows tests failed" }
-    dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo
+    dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo -p:Platform=x64
     if ($LASTEXITCODE -ne 0) { throw "worker tests failed" }
-    dotnet test tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj -c Release --nologo --logger "trx;LogFileName=architecture-tests.trx" --results-directory artifacts/test-results
+    dotnet test tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj -c Release --nologo -p:Platform=x64 --logger "trx;LogFileName=architecture-tests.trx" --results-directory artifacts/test-results
     if ($LASTEXITCODE -ne 0) { throw "architecture tests failed" }
 
     Write-Host "==> [3/5] Publish (self-contained win-x64, version $Version)" -ForegroundColor Cyan

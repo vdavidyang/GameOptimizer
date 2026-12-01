@@ -133,14 +133,13 @@ try {
 
     if (-not $SkipBuild) {
         Write-Host "==> [1/3] Build ($Configuration)" -ForegroundColor Cyan
-        # 按测试项目构建而不是 slnx：slnx 构建以解决方案级全局 Platform（Any CPU）压过
-        # Directory.Build.props 的 x64 改写，产物落在 bin/<tfm>/；而测试按项目求值（x64）
-        # 解析 bin/x64/... —— 两边路径错位时测试宿主找不到刚构建的程序集。这里的显式
-        # 构建让失败在第一步就暴露（产品程序集经 ProjectReference 一并构建，App 的
-        # XAML 编译随 App.Tests 的引用照常发生）；测试步骤仍不带 --no-build，
-        # -SkipBuild 时每组测试也会按各自工程自行构建。
+        # CI-11：唯一构建口径是显式 -p:Platform=x64（解决方案级与项目级一致），所有产物恒在
+        # bin\x64\<cfg>\...；不再依赖 Directory.Build.props 对 slnx 全局 "Any CPU" 的改写
+        # （全局属性无法被 props 覆盖）。这里的显式构建让失败在第一步就暴露（产品程序集经
+        # ProjectReference 一并构建，App 的 XAML 编译随 App.Tests 的引用照常发生）；
+        # 测试步骤仍不带 --no-build，-SkipBuild 时每组测试也会按各自工程自行构建。
         foreach ($layer in $layers) {
-            dotnet build $layer.Project -c $Configuration --nologo
+            dotnet build $layer.Project -c $Configuration --nologo -p:Platform=x64
             if ($LASTEXITCODE -ne 0) { throw "build failed: $($layer.Suite) (exit $LASTEXITCODE)" }
         }
     }
@@ -153,13 +152,12 @@ try {
     foreach ($layer in $layers) {
         $suiteDir = Join-Path $resultsRoot $layer.Layer.ToLowerInvariant()
         Write-Host ("    {0} → {1}" -f $layer.Suite, $layer.Project) -ForegroundColor DarkCyan
-        # 不带 --no-build：解决方案构建经 slnx 的 "Any CPU" 解析落在 bin\<cfg>（Directory.Build.props
-        # 的 x64 重映射只在项目级生效），而项目级 OutputPath 是 bin\x64\<cfg> —— --no-build 会在干净
-        # 工作区找不到测试程序集。让每组测试按各自工程构建（x64），与采集使用同一产物。
+        # CI-11：测试同样显式带 -p:Platform=x64，与上面的构建落在同一棵 bin\x64\<cfg> 树。
         $testArgs = @(
             'test', $layer.Project,
             '-c', $Configuration,
             '--nologo',
+            '-p:Platform=x64',
             '--collect:XPlat Code Coverage',
             '--results-directory', $suiteDir
         )

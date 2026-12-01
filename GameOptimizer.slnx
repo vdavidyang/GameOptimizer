@@ -1,15 +1,42 @@
 <Solution>
+  <!-- CI-11: the only solution platform is x64 (the product ships 64-bit only). Declaring it
+       here makes Release|x64 a valid solution configuration, so every entry point can pass
+       -p:Platform=x64 and all projects land in bin\x64\<Configuration>\ (instead of the slnx
+       default "Any CPU" solution configuration writing bin\<Configuration>\). -->
+  <Configurations>
+    <BuildType Name="Debug" />
+    <BuildType Name="Release" />
+    <Platform Name="x64" />
+  </Configurations>
   <Folder Name="/src/">
-    <Project Path="src/GameOptimizer.App/GameOptimizer.App.csproj" />
-    <Project Path="src/GameOptimizer.Core/GameOptimizer.Core.csproj" />
-    <Project Path="src/GameOptimizer.Windows/GameOptimizer.Windows.csproj" />
-    <Project Path="src/GameOptimizer.Worker/GameOptimizer.Worker.csproj" />
+    <Project Path="src/GameOptimizer.App/GameOptimizer.App.csproj">
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="src/GameOptimizer.Core/GameOptimizer.Core.csproj">
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="src/GameOptimizer.Windows/GameOptimizer.Windows.csproj">
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="src/GameOptimizer.Worker/GameOptimizer.Worker.csproj">
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj" />
-    <Project Path="tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj" />
-    <Project Path="tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj" />
-    <Project Path="tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj" />
-    <Project Path="tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj" />
+    <Project Path="tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj">
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj">
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj">
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj">
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj">
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
   </Folder>
 </Solution>

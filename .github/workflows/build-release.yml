@@ -98,9 +98,10 @@ jobs:
         if: steps.ui_changes.outputs.smoke == 'true'
         shell: pwsh
         run: |
-          dotnet build src/GameOptimizer.App/GameOptimizer.App.csproj -c Release --nologo
+          # CI-11：统一构建口径 —— 显式 -p:Platform=x64，脚本的默认路径与本步骤产物一致。
+          dotnet build src/GameOptimizer.App/GameOptimizer.App.csproj -c Release --nologo -p:Platform=x64
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet build tests/GameOptimizer.UiSmoke/GameOptimizer.UiSmoke.csproj -c Release --nologo
+          dotnet build tests/GameOptimizer.UiSmoke/GameOptimizer.UiSmoke.csproj -c Release --nologo -p:Platform=x64
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: 运行交互式 UI 冒烟（scripts/ui-smoke.ps1，与 ui-smoke.yml 同一脚本）
@@ -171,22 +172,24 @@ jobs:
       - name: 构建（Release，零警告零错误，与安装器同源版本）
         shell: pwsh
         run: |
-          dotnet build GameOptimizer.slnx -c Release --nologo -warnaserror -p:Version=${{ steps.release_version.outputs.version }}
+          # CI-11：统一构建口径 —— 显式 -p:Platform=x64（产物恒在 bin\x64\...）。
+          dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=x64 -warnaserror -p:Version=${{ steps.release_version.outputs.version }}
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: 测试（Core + App + Windows + Worker；集成组默认跳过）
         shell: pwsh
         run: |
           # 每段单独产出 trx，失败时由下一步上传；项目名写入文件名便于区分。
-          dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo --logger "trx;LogFileName=core-tests.trx" --results-directory artifacts/test-results
+          # CI-11：所有测试同样显式 -p:Platform=x64，与构建步骤同一棵输出树。
+          dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo -p:Platform=x64 --logger "trx;LogFileName=core-tests.trx" --results-directory artifacts/test-results
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo --logger "trx;LogFileName=app-tests.trx" --results-directory artifacts/test-results
+          dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo -p:Platform=x64 --logger "trx;LogFileName=app-tests.trx" --results-directory artifacts/test-results
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo --logger "trx;LogFileName=windows-tests.trx" --results-directory artifacts/test-results
+          dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo -p:Platform=x64 --logger "trx;LogFileName=windows-tests.trx" --results-directory artifacts/test-results
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo --logger "trx;LogFileName=worker-tests.trx" --results-directory artifacts/test-results
+          dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo -p:Platform=x64 --logger "trx;LogFileName=worker-tests.trx" --results-directory artifacts/test-results
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet test tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj -c Release --nologo --logger "trx;LogFileName=architecture-tests.trx" --results-directory artifacts/test-results
+          dotnet test tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj -c Release --nologo -p:Platform=x64 --logger "trx;LogFileName=architecture-tests.trx" --results-directory artifacts/test-results
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       # 测试失败时只有控制台日志不够：上传 trx 供逐用例定位（CI-02）。
