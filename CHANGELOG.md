@@ -109,6 +109,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- MIG-03：`migrate-wmi` 对目标列表为空的订阅不再生成空查询（此前会抛参数异常使整次迁移崩溃），改以 `SkippedEmptyTargets` 结构化跳过并由散落清理移除旧订阅；单条订阅的契约外异常折算为该条 `Failed` 且不影响另一条，迁移失败与终验残留同时进 `Error`。
 - ERR-05：Worker 未处理异常（命令处理函数抛出的契约外异常、入口与分发前的异常）折算为退出码 `1` 并以 Critical 写入 `worker.log`；退出码集合仍只有 `{0, 1, 2}`，日志设施不可用时退回标准错误且不改变退出码。
 - Probe power throttling and memory priority independently through their interfaces; cache capability failures separately and report access errors without blocking optimization.
 - Clean Cross cache entries bottom-up without recursive directory deletion; preserve and report nested links, unreadable entries and their parent directories.
