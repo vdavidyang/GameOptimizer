@@ -89,7 +89,7 @@ internal static class WmiSubscriptionBindings
     {
         try
         {
-            instance.Delete();
+            instance.Delete(WmiNamespaces.NewDeleteOptions());
         }
         catch (Exception)
         {
@@ -122,7 +122,9 @@ internal static class WmiSubscriptionBindings
     private static void Scan(ManagementScope scope, Func<Reference, ManagementObject, bool> visit)
     {
         using var searcher = new ManagementObjectSearcher(
-            scope, new ObjectQuery($"SELECT * FROM {WmiClasses.FilterToConsumerBinding}"));
+            scope,
+            new ObjectQuery($"SELECT * FROM {WmiClasses.FilterToConsumerBinding}"),
+            WmiNamespaces.NewEnumerationOptions());
         using var results = searcher.Get();
         foreach (var binding in results.Cast<ManagementObject>().ToList())
         {

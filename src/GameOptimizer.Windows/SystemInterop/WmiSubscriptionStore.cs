@@ -103,7 +103,7 @@ internal sealed class WmiSubscriptionStore : IWmiSubscriptionStore
         instance["EventNamespace"] = filter.EventNamespace;
         instance["QueryLanguage"] = filter.QueryLanguage;
         instance["Query"] = filter.Query;
-        instance.Put();
+        instance.Put(WmiNamespaces.NewPutOptions());
     }
 
     public void CreateConsumer(WmiConsumerDefinition consumer)
@@ -118,7 +118,7 @@ internal sealed class WmiSubscriptionStore : IWmiSubscriptionStore
             instance["WorkingDirectory"] = consumer.WorkingDirectory;
         }
 
-        instance.Put();
+        instance.Put(WmiNamespaces.NewPutOptions());
     }
 
     public void CreateBinding(string filterName, string consumerName)
@@ -132,7 +132,7 @@ internal sealed class WmiSubscriptionStore : IWmiSubscriptionStore
         using var binding = bindingClass.CreateInstance();
         binding["Filter"] = filter.Path;
         binding["Consumer"] = consumer.Path;
-        binding.Put();
+        binding.Put(WmiNamespaces.NewPutOptions());
     }
 
     public void DeleteBindingsReferencing(string filterName, string consumerName)
@@ -155,7 +155,7 @@ internal sealed class WmiSubscriptionStore : IWmiSubscriptionStore
     private void DeleteInstance(string className, string name)
     {
         using var instance = GetInstance(className, name);
-        instance?.Delete();
+        instance?.Delete(WmiNamespaces.NewDeleteOptions());
     }
 
     private static string? ReadProperty(ManagementBaseObject? instance, string property) =>

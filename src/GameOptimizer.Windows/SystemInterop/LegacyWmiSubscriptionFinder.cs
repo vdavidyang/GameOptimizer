@@ -29,7 +29,7 @@ public sealed class LegacyWmiSubscriptionFinder : ILegacyWmiSubscriptionFinder, 
         var scope = WmiNamespaces.OpenSubscription();
         var results = new List<LegacyWmiSubscriptionInfo>();
 
-        using (var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {WmiClasses.CommandLineEventConsumer}")))
+        using (var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {WmiClasses.CommandLineEventConsumer}"), WmiNamespaces.NewEnumerationOptions()))
         using (var instances = searcher.Get())
         {
             foreach (var consumer in instances.Cast<ManagementObject>().ToList())
@@ -150,7 +150,7 @@ public sealed class LegacyWmiSubscriptionFinder : ILegacyWmiSubscriptionFinder, 
     private static IReadOnlyList<FilterInstance> ListFilters(ManagementScope scope)
     {
         var list = new List<FilterInstance>();
-        using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {WmiClasses.EventFilter}"));
+        using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {WmiClasses.EventFilter}"), WmiNamespaces.NewEnumerationOptions());
         using var instances = searcher.Get();
         foreach (var instance in instances.Cast<ManagementObject>().ToList())
         {
