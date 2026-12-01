@@ -557,8 +557,12 @@ internal sealed class FakeProcessController : IProcessController
     /// <summary>非空时进程枚举按该异常失败（进程枚举失败分支，ERR-01）。</summary>
     public Exception? OnFindFailure { get; set; }
 
+    /// <summary>枚举调用次数（FEAT-36：配置门禁拒绝时不得枚举进程）。</summary>
+    public int FindCalls { get; private set; }
+
     public IReadOnlyList<RunningProcess> FindByName(string processName)
     {
+        FindCalls++;
         lock (_lock)
         {
             if (OnFindFailure is { } failure)
@@ -618,6 +622,31 @@ internal sealed class FakeProcessController : IProcessController
     private FakeProcess Require(int processId) =>
         Processes.FirstOrDefault(p => p.Id == processId)
         ?? throw new InvalidOperationException($"进程不存在：{processId}");
+}
+
+/// <summary>FEAT-36：运行中进程只读事实假件（默认返回“未配置事实”的字段级失败，用例可逐 PID 注入）。</summary>
+internal sealed class FakeRunningProcessInspector : IRunningProcessInspector
+{
+    public Dictionary<int, ProcessRuntimeFacts> Facts { get; } = [];
+
+    public int Calls { get; private set; }
+
+    public Func<int, ProcessRuntimeFacts>? OnInspect { get; set; }
+
+    public ProcessRuntimeFacts Inspect(int processId)
+    {
+        Calls++;
+        if (OnInspect is { } inspect)
+        {
+            return inspect(processId);
+        }
+
+        return Facts.TryGetValue(processId, out var facts)
+            ? facts
+            : new ProcessRuntimeFacts(
+                processId, null, "测试未提供进程事实", null, "测试未提供进程事实",
+                null, "测试未提供进程事实", null, "测试未提供进程事实");
+    }
 }
 
 /// <summary>内存版系统信息（即时优化的处理器数检查）。</summary>

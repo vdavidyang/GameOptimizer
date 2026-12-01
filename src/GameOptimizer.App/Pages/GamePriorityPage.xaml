@@ -16,6 +16,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -63,7 +64,41 @@
                     AutomationProperties.AutomationId="PriorityImportButton" />
         </StackPanel>
 
-        <ListView Grid.Row="4" ItemsSource="{x:Bind ViewModel.Games}" SelectionMode="None"
+        <!-- FEAT-36：运行中进程核对（只读）——默认折叠，不占用列表空间；刷新才查询一次，不轮询、不常驻。 -->
+        <Expander Grid.Row="4" HorizontalAlignment="Stretch" IsExpanded="False"
+                  AutomationProperties.AutomationId="PriorityRuntimeExpander"
+                  AutomationProperties.Name="运行中进程核对（只读）">
+            <Expander.Header>
+                <TextBlock Text="运行中进程核对（只读）" FontWeight="SemiBold" />
+            </Expander.Header>
+            <StackPanel Spacing="8" Margin="0,4,0,0">
+                <TextBlock Text="读取配置中正在运行的游戏 / 反作弊进程的实时优先级、亲和性、内存优先级与电源节流状态，与配置期望并列呈现；只读，不修改任何设置，也不轮询。"
+                           Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Button Command="{x:Bind ViewModel.RuntimeVerification.RefreshCommand}"
+                            Content="{x:Bind ViewModel.RuntimeVerification.RefreshButtonText}"
+                            AutomationProperties.AutomationId="PriorityRuntimeRefreshButton" />
+                    <ToggleSwitch IsOn="{x:Bind ViewModel.RuntimeVerification.MaskPids, Mode=TwoWay}"
+                                  OnContent="隐藏 PID" OffContent="隐藏 PID" FontSize="12" VerticalAlignment="Center"
+                                  AutomationProperties.AutomationId="PriorityRuntimeMaskToggle"
+                                  AutomationProperties.Name="隐藏 PID" />
+                </StackPanel>
+                <TextBlock Text="{x:Bind ViewModel.RuntimeVerification.StatusMessage, Mode=OneWay}"
+                           Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap"
+                           AutomationProperties.AutomationId="PriorityRuntimeStatus"
+                           AutomationProperties.Name="运行态核对结果摘要" />
+                <TextBox Text="{x:Bind ViewModel.RuntimeVerification.ReportText, Mode=OneWay}"
+                         IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                         MinHeight="96" MaxHeight="220" FontFamily="Consolas" FontSize="12"
+                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         Visibility="{x:Bind ToVisibility(ViewModel.RuntimeVerification.HasReport), Mode=OneWay}"
+                         AutomationProperties.AutomationId="PriorityRuntimeReport"
+                         AutomationProperties.Name="运行态核对报告" />
+            </StackPanel>
+        </Expander>
+
+        <ListView Grid.Row="5" ItemsSource="{x:Bind ViewModel.Games}" SelectionMode="None"
                   AutomationProperties.AutomationId="PriorityGamesList"
                   AutomationProperties.Name="游戏列表">
             <ListView.ItemTemplate>
