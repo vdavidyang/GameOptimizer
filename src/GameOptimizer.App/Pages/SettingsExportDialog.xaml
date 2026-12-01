@@ -9,11 +9,17 @@
     DefaultButton="Primary">
 
     <!-- 配置导出预览（FEAT-03）：先展示与 games.json 同 schema 的完整内容（写盘与预览逐字节相同），
-         用户确认后才弹出保存位置选择器。导入文件不含任何路径、账号或本机标识。 -->
+         用户确认后才弹出保存位置选择器。导入文件不含任何路径、账号或本机标识。
+         UI-06：内容不是来自已保存的配置文件时（如文件不存在而为内置默认列表），
+         警告文本显著标识来源，避免把默认值当作真实配置分享。 -->
     <StackPanel Spacing="12" MinWidth="520">
         <TextBlock x:Name="SummaryText" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap"
                    AutomationProperties.AutomationId="ExportSummaryText"
                    AutomationProperties.Name="导出摘要" />
+        <TextBlock x:Name="SourceWarningText" Visibility="Collapsed" TextWrapping="Wrap"
+                   Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                   AutomationProperties.AutomationId="ExportSourceWarning"
+                   AutomationProperties.Name="导出内容来源警告" />
         <TextBlock Text="以下内容将写入导出文件："
                    Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
         <ScrollViewer MaxHeight="320" HorizontalScrollBarVisibility="Auto">

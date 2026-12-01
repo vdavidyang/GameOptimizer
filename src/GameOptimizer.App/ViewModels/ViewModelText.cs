@@ -84,6 +84,41 @@ internal static class ViewModelText
         string.Join("；", items.Where(i => i.Status.IsFailure()).Select(i => $"{i.Target}：{i.Message}"));
 
     /// <summary>
+    /// UI-06：配置不可读（Corrupt / Transient）时拒绝导出的提示 —— 此时界面列表只是内置默认的
+    /// 展示兜底（CFG-01），导出它会把默认列表伪装成用户保存的配置并可能被分享出去。
+    /// 导出禁令只作用于呈现面：导出文件格式与 CFG-01 门禁语义不变。
+    /// </summary>
+    public static string ExportBlocked(SettingsLoadResult load)
+    {
+        var reason = string.IsNullOrWhiteSpace(load.FallbackReason) ? load.Outcome.Describe() : load.FallbackReason;
+        return $"已取消导出：配置不可读（{reason}），当前列表只是内置默认值，不代表本机配置；请修复 games.json（或从 .Invalid-*.bak 备份恢复）后重试";
+    }
+
+    /// <summary>UI-06：导出预览在页面提示条上的摘要；内置默认列表时附带来源警示。</summary>
+    public static string ExportPreviewMessage(SettingsExportContent content)
+    {
+        var text = $"导出预览已生成：游戏 {content.GamesExported} 项，反作弊 {content.AntiCheatExported} 项（尚未写入文件）";
+        return content.Source == SettingsSource.Defaults
+            ? $"{text}；当前没有机器级配置文件，以上为内置默认列表"
+            : text;
+    }
+
+    /// <summary>UI-06：导出成功（已写入用户选定路径）的提示条文本。</summary>
+    public static string ExportWritten(SettingsExportContent content, string targetPath) =>
+        $"配置已导出：{targetPath}（游戏 {content.GamesExported} 项，反作弊 {content.AntiCheatExported} 项）";
+
+    /// <summary>
+    /// UI-06：导出预览对话框的来源警示（显著标识"不是已保存的配置"）；文件来源返回空字符串，
+    /// 由对话框隐藏警示文本。
+    /// </summary>
+    public static string ExportSourceWarning(SettingsSource source) => source switch
+    {
+        SettingsSource.Defaults => "当前没有机器级配置文件（games.json）：以上内容为内置默认列表，不是已保存的本机配置，请确认后再分享。",
+        SettingsSource.LastKnownGood => "当前配置不可读：以上内容来自本进程上次读取成功的配置（只读兜底），不是文件当前内容。",
+        _ => string.Empty,
+    };
+
+    /// <summary>
     /// 电源计划的附加说明（PWR-01）：本工具方案被改名 / 存在同名但 GUID 不同的外部方案。
     /// 识别按固定 GUID，这里只负责让"看起来像却不是本工具的方案"与"被改名的本工具方案"在界面上说清楚；
     /// 无附加信息时返回空字符串，由调用方决定拼接方式。
