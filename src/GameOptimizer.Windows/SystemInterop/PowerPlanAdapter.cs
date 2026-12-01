@@ -81,8 +81,16 @@ public sealed class PowerPlanAdapter : IPowerPlanAdapter
     public PowerPlanStepResult RenameScheme(string schemeGuid, string name)
     {
         // ArgumentList 把名称作为单个参数原样传给 powercfg：含 " 的名称不再被手工拼接破坏（PWR-03）。
-        var run = _runPowerCfg(["/changename", schemeGuid, name]);
-        return ToStepResult(run, $"/changename {schemeGuid}");
+        // PWR-05：与其他命令同一失败契约 —— 运行器在进程无法启动时抛出，这里折算为结构化失败，不穿透用例层。
+        try
+        {
+            var run = _runPowerCfg(["/changename", schemeGuid, name]);
+            return ToStepResult(run, $"/changename {schemeGuid}");
+        }
+        catch (Exception ex)
+        {
+            return new PowerPlanStepResult(false, Error: $"powercfg /changename {schemeGuid} 未能执行：{ex.Message}");
+        }
     }
 
     /// <summary>激活方案（Power API PowerSetActiveScheme：进程内调用，不再启动 powercfg 子进程）。</summary>
@@ -101,8 +109,16 @@ public sealed class PowerPlanAdapter : IPowerPlanAdapter
 
     public PowerPlanStepResult DeleteScheme(string schemeGuid)
     {
-        var run = _runPowerCfg(["/delete", schemeGuid]);
-        return ToStepResult(run, $"/delete {schemeGuid}");
+        // PWR-05：同 RenameScheme —— 运行层异常折算为结构化失败，不穿透用例层。
+        try
+        {
+            var run = _runPowerCfg(["/delete", schemeGuid]);
+            return ToStepResult(run, $"/delete {schemeGuid}");
+        }
+        catch (Exception ex)
+        {
+            return new PowerPlanStepResult(false, Error: $"powercfg /delete {schemeGuid} 未能执行：{ex.Message}");
+        }
     }
 
     /// <summary>

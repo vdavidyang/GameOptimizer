@@ -193,6 +193,50 @@ public sealed class PowerPlanAdapterTests
         Assert.Contains("已终止进程树", result.Error);
     }
 
+    /// <summary>PWR-05：运行器在启动进程时抛出 → 结构化失败，与退出码 / 超时失败同一契约。</summary>
+    [Fact]
+    public void RenameScheme_RunnerThrows_ReturnsStructuredFailure()
+    {
+        var adapter = new PowerPlanAdapter(
+            new RecordingPowerApi(),
+            _ => throw new InvalidOperationException("进程无法启动"));
+
+        var result = adapter.RenameScheme(SchemeGuidString, "游戏专用高性能");
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("powercfg /changename", result.Error);
+        Assert.Contains("未能执行", result.Error);
+        Assert.Contains("进程无法启动", result.Error);
+    }
+
+    [Fact]
+    public void DeleteScheme_PassesGuidAsSeparateArgument()
+    {
+        var runner = new RecordingPowerCfgRunner();
+        var adapter = new PowerPlanAdapter(new RecordingPowerApi(), runner.Run);
+
+        var result = adapter.DeleteScheme(SchemeGuidString);
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(["/delete", SchemeGuidString], Assert.Single(runner.Commands));
+    }
+
+    /// <summary>PWR-05：删除命令与改名同一失败契约 —— 运行器异常折算为结构化失败。</summary>
+    [Fact]
+    public void DeleteScheme_RunnerThrows_ReturnsStructuredFailure()
+    {
+        var adapter = new PowerPlanAdapter(
+            new RecordingPowerApi(),
+            _ => throw new InvalidOperationException("进程无法启动"));
+
+        var result = adapter.DeleteScheme(SchemeGuidString);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("powercfg /delete", result.Error);
+        Assert.Contains("未能执行", result.Error);
+        Assert.Contains("进程无法启动", result.Error);
+    }
+
     [Fact]
     public void DuplicateScheme_TargetGuid_PassedAsSeparateArgument()
     {
