@@ -215,15 +215,15 @@ public sealed class GameSettingsService
 
         return UpdateCurrent(settings =>
         {
-            var index = settings.Games.FindIndex(g => string.Equals(g.Process, process, StringComparison.OrdinalIgnoreCase));
+            var index = settings.Games.FindIndex(g => GameSettingsSemantics.SameProcess(g.Process, process));
             if (index < 0)
             {
                 return SettingsSaveResult.Fail($"未找到进程名为 {process} 的游戏条目");
             }
 
             var duplicate = settings.Games.Any(g =>
-                !string.Equals(g.Process, process, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(g.Process, updated.Process, StringComparison.OrdinalIgnoreCase));
+                !GameSettingsSemantics.SameProcess(g.Process, process)
+                && GameSettingsSemantics.SameProcess(g.Process, updated.Process));
             if (duplicate)
             {
                 return SettingsSaveResult.Fail($"已存在相同进程名的其他游戏条目：{updated.Process}");
@@ -244,7 +244,7 @@ public sealed class GameSettingsService
 
         return UpdateCurrent(settings =>
         {
-            var removed = settings.Games.RemoveAll(g => string.Equals(g.Process, process, StringComparison.OrdinalIgnoreCase));
+            var removed = settings.Games.RemoveAll(g => GameSettingsSemantics.SameProcess(g.Process, process));
             return removed > 0
                 ? SettingsSaveResult.Ok
                 : SettingsSaveResult.Fail($"未找到进程名为 {process} 的游戏条目");
@@ -261,10 +261,10 @@ public sealed class GameSettingsService
     }
 
     private static bool HasProcess(IReadOnlyList<GameDefinition> games, string process) =>
-        games.Any(game => string.Equals(game.Process, process, StringComparison.OrdinalIgnoreCase));
+        games.Any(game => GameSettingsSemantics.SameProcess(game.Process, process));
 
     private static bool HasProcess(IReadOnlyList<AntiCheatDefinition> antiCheat, string process) =>
-        antiCheat.Any(entry => string.Equals(entry.Process, process, StringComparison.OrdinalIgnoreCase));
+        antiCheat.Any(entry => GameSettingsSemantics.SameProcess(entry.Process, process));
 
     private SettingsSaveResult UpdateCurrent(Func<OptimizerSettings, SettingsSaveResult> mutate)
     {

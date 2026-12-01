@@ -134,6 +134,43 @@ public sealed class GameDiscoveryServiceTests
         Assert.Equal(["GAME1.EXE", "Sguard.exe"], result.AlreadyListed.Select(candidate => candidate.Process));
     }
 
+    /// <summary>SET-07：配置里的裸进程名与扫描到的 .exe 名指向同一映像，不能重复列入候选。</summary>
+    [Fact]
+    public void Discover_ConfiguredWithoutExeSuffix_MatchesScannedExeName()
+    {
+        var settings = new OptimizerSettings
+        {
+            Games = [new GameDefinition { Name = "游戏一", Process = "game1", Cpu = CpuPriority.High, Io = IoPriority.High }],
+        };
+        var scanner = new FakeScanner { Found = [Candidate("扫描到", "game1.exe")] };
+        var service = new GameDiscoveryService(scanner, new FakeStore(settings, SettingsLoadOutcome.Ok));
+
+        var result = service.Discover();
+
+        Assert.Empty(result.Addable);
+        Assert.Equal("game1.exe", Assert.Single(result.AlreadyListed).Process);
+    }
+
+    [Fact]
+    public void Discover_SameImageWithAndWithoutExeSuffix_KeepsFirstOccurrence()
+    {
+        var scanner = new FakeScanner
+        {
+            Found =
+            [
+                Candidate("裸名来源", "cs2", "Steam"),
+                Candidate("Exe 来源", "cs2.exe", "卸载注册表"),
+            ],
+        };
+        var service = new GameDiscoveryService(scanner, new FakeStore(new OptimizerSettings(), SettingsLoadOutcome.Ok));
+
+        var result = service.Discover();
+
+        Assert.Single(result.Addable);
+        Assert.Equal("cs2", result.Addable[0].Process);
+        Assert.Equal("Steam", result.Addable[0].Source);
+    }
+
     /// <summary>CFG-01：配置损坏 / 暂不可读时不把内置回退列表当作"现有列表"比对，整次折算按失败返回。</summary>
     [Theory]
     [InlineData(SettingsLoadOutcome.Corrupt)]

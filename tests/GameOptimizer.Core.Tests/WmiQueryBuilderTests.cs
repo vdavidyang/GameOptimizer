@@ -49,6 +49,19 @@ public sealed class WmiQueryBuilderTests
         Assert.DoesNotContain("AND (", error.Message);
     }
 
+    /// <summary>SET-07：目标名按归一化进程名去重 —— "game" 与 "GAME.EXE" 同一映像只出现一条条件。</summary>
+    [Fact]
+    public void Build_NormalizesAndDeduplicatesNames()
+    {
+        var query = WmiQueryBuilder.BuildProcessCreationQuery(["game", "GAME.EXE", "other.exe"]);
+
+        Assert.Equal(
+            "SELECT * FROM __InstanceCreationEvent WITHIN 5\n"
+            + "WHERE TargetInstance ISA 'Win32_Process'\n"
+            + "AND (TargetInstance.Name = 'game.exe' OR TargetInstance.Name = 'other.exe')",
+            query);
+    }
+
     /// <summary>反作弊配置的进程名不带 .exe（如 "SGuard"），生成 WQL 前补齐（对齐旧版 PS 行为）。</summary>
     [Fact]
     public void Normalize_MissingExeSuffix_Appended()

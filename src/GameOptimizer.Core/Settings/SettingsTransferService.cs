@@ -359,7 +359,7 @@ public sealed class SettingsTransferService
             items,
             seenGames,
             counts,
-            SameGame);
+            GameSettingsSemantics.SameGame);
         Classify(
             root,
             "antiCheat",
@@ -371,7 +371,7 @@ public sealed class SettingsTransferService
             items,
             seenAntiCheat,
             counts,
-            SameAntiCheat);
+            GameSettingsSemantics.SameAntiCheat);
 
         return new SettingsImportPreview
         {
@@ -426,14 +426,14 @@ public sealed class SettingsTransferService
                 continue;
             }
 
-            if (!seen.Add(process))
+            if (!seen.Add(GameSettingsSemantics.ProcessKey(process)))
             {
                 items.Add(OperationItemResult.Failure(target, $"文件内重复进程名：{process}（保留首次出现的条目）"));
                 continue;
             }
 
             var existing = currentEntries.FirstOrDefault(e =>
-                string.Equals(processOf(e), process, StringComparison.OrdinalIgnoreCase));
+                GameSettingsSemantics.SameProcess(processOf(e), process));
             if (existing is null)
             {
                 keepForWrite(entry);
@@ -480,17 +480,9 @@ public sealed class SettingsTransferService
         return $"{kind}第 {index} 项";
     }
 
-    private static bool SameGame(GameDefinition existing, GameDefinition candidate) =>
-        string.Equals(existing.Name, candidate.Name, StringComparison.Ordinal)
-        && existing.Cpu == candidate.Cpu
-        && existing.Io == candidate.Io;
-
-    private static bool SameAntiCheat(AntiCheatDefinition existing, AntiCheatDefinition candidate) =>
-        string.Equals(existing.Name, candidate.Name, StringComparison.Ordinal)
-        && existing.Priority == candidate.Priority;
-
     /// <summary>
-    /// 按进程名（大小写不敏感）合并：导入文件的条目覆盖同名项、追加新项，其余现有条目保持原位。
+    /// 按归一化进程名（缺省 .exe，大小写不敏感）合并：导入文件的条目覆盖同名项、追加新项，其余现有条目保持原位
+    /// （SET-07：与新增 / 编辑去重、WQL 目标同一份 <see cref="GameSettingsSemantics.ProcessKey"/> 口径）。
     /// 同时给出本次导入的写入计数（SET-02）：追加的新条目计入 Added、覆盖的同名条目计入 Overwritten
     /// —— 按合并时的实际落点计数，结果与用户确认过的差异预览同口径，但不再可能是"合并后的配置总数"。
     /// </summary>
@@ -505,7 +497,7 @@ public sealed class SettingsTransferService
         var overwritten = 0;
         foreach (var game in candidate.Games)
         {
-            var index = merged.Games.FindIndex(g => string.Equals(g.Process, game.Process, StringComparison.OrdinalIgnoreCase));
+            var index = merged.Games.FindIndex(g => GameSettingsSemantics.SameProcess(g.Process, game.Process));
             if (index < 0)
             {
                 merged.Games.Add(game);
@@ -520,7 +512,7 @@ public sealed class SettingsTransferService
 
         foreach (var entry in candidate.AntiCheat)
         {
-            var index = merged.AntiCheat.FindIndex(a => string.Equals(a.Process, entry.Process, StringComparison.OrdinalIgnoreCase));
+            var index = merged.AntiCheat.FindIndex(a => GameSettingsSemantics.SameProcess(a.Process, entry.Process));
             if (index < 0)
             {
                 merged.AntiCheat.Add(entry);

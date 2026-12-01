@@ -95,6 +95,21 @@ public static class ProcessIdentityPolicy
     }
 
     /// <summary>
+    /// 两个身份约束是否语义等价（SET-07 的配置语义相等单点）：null / 空白 = 无约束；
+    /// 其余按与匹配相同的归一化比较（去两端空白、正斜杠归一、尾部分隔符剥离、大小写不敏感）。
+    /// 非法值（保存入口本应拒绝，手工条目可绕过）退化为逐字比较，不把两个不同的非法值说成等价。
+    /// </summary>
+    public static bool AreEquivalentRoots(string? left, string? right)
+    {
+        if (!TryNormalizeRoot(left, out var normalizedLeft) || !TryNormalizeRoot(right, out var normalizedRight))
+        {
+            return string.Equals(left, right, StringComparison.Ordinal);
+        }
+
+        return string.Equals(normalizedLeft, normalizedRight, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// 归一化：去两端空白、正斜杠归一为反斜杠、剥尾部分隔符；结果为空返回 null（= 无约束）。
     /// 返回 false 表示值不可用（含非法路径字符、通配符、引号或超长）—— 保存入口拒绝、
     /// 运行时按不匹配处理（手工编辑 games.json 也不能绕过校验语义）。

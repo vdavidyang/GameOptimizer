@@ -109,6 +109,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- SET-07：配置条目的语义相等（导入预览的"同名同值 / 覆盖"、`verify-state` 的配置核对）收敛为 `GameSettingsSemantics` 单点并比较全部生效字段（含 `InstallRoot` 与 FEAT-19 覆盖），只差策略字段的导入不再被误报"完全相同"；进程名去重统一按归一化名（缺省 `.exe`），`game` 与 `game.exe` 在新增 / 编辑 / 导入合并 / 本机发现中视为同一映像，WQL 目标构造也归一化去重。
 - SNAP-01：快照读取层按与配置校验同源的范围校验 IFEO 值（`CpuPriorityClass` 1–6 / `IoPriority` 0–3），越界条目在恢复时跳过、核对时按无法核对（`SnapshotUnknown`）呈现，非法值不再进入恢复写入面；`settings.outcome` / `ifeo.ownership` 增加 `Enum.IsDefined` 闭合，`"99"` 之类的数字字符串不再被当作合法枚举接受。
 - SEC-07：非法安装目录约束（非法字符 / 通配符 / 引号 / 超长 / 相对路径，可经快照或手工条目绕过保存校验）在运行时不再放行，而是一律按不匹配跳过并留痕（`IdentityRejected`）；合法约束还必须是绝对路径，既有匹配行为不变。
 - ONECLICK-01：一键全开的 IFEO 步骤先逐条读取现网归属并与目标值比对，一键前已处于目标值（本工具写入且有备份）的游戏归为"已应用"；撤销计划只携带本次真正改变的游戏子集，撤销不再把一键前已设置的游戏回滚到更早状态。

@@ -44,7 +44,13 @@ public static class WmiQueryBuilder
     /// <summary>进程事件的公共查询形态：事件类（创建 / 退出）与轮询间隔是唯一差异，条件构造完全共享。</summary>
     private static string BuildProcessEventQuery(string eventClass, int withinSeconds, IEnumerable<string> processNames)
     {
-        var conditions = processNames
+        // SET-07：目标名按与配置去重同一口径归一化并去重 —— 配置里遗留的 "game" / "game.exe" 并存
+        // 不会让 WQL 出现两条指向同一映像的条件（归一化幂等，已归一化的调用方不受影响）。
+        var names = processNames
+            .Select(NormalizeProcessName)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var conditions = names
             .Select(name => $"TargetInstance.Name = '{name.Replace("'", "''", StringComparison.Ordinal)}'")
             .ToList();
         if (conditions.Count == 0)

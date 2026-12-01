@@ -284,6 +284,38 @@ public sealed class StateSnapshotServiceTests : IDisposable
     }
 
     [Fact]
+    public void Verify_SettingsDifferingOnlyInPolicyOrIdentityFields_AreReportedAsDifferences()
+    {
+        // SET-07：快照核对与导入预览共用同一份语义相等 —— FEAT-18 / 19 字段的漂移不能漏报。
+        var rig = CreateRig();
+        var snapshot = rig.Service.Capture();
+
+        rig.SettingsStore.LoadResult = new SettingsLoadResult
+        {
+            Settings = new OptimizerSettings
+            {
+                Games =
+                [
+                    new GameDefinition
+                    {
+                        Name = "游戏A",
+                        Process = "gameA.exe",
+                        Cpu = CpuPriority.High,
+                        Io = IoPriority.High,
+                        InstallRoot = @"C:\Games\GameA",
+                        AffinityPolicyOverride = GameAffinityPolicyOverride.Standard,
+                    },
+                ],
+                AntiCheat = HealthyLoad().Settings.AntiCheat,
+            },
+        };
+
+        var verification = rig.Service.Verify(snapshot);
+
+        Assert.Equal(StateVerificationStatus.Differs, verification.Settings);
+    }
+
+    [Fact]
     public void Verify_LiveQueryFailureIsNotReportedAsDifference()
     {
         // ERR-01 同一口径："读不到"不是"不一致"，单独成态。

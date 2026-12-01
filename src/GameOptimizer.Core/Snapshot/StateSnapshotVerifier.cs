@@ -191,14 +191,10 @@ internal sealed class StateSnapshotVerifier
             return false;
         }
 
+        // SET-07：与导入预览共用同一份语义相等（全部生效字段）——核对不会漏掉 FEAT-18 / 19 的差异。
         for (var i = 0; i < snapshot.Games.Count; i++)
         {
-            var s = snapshot.Games[i];
-            var l = live.Games[i];
-            if (!string.Equals(s.Name, l.Name, StringComparison.Ordinal)
-                || !string.Equals(s.Process, l.Process, StringComparison.Ordinal)
-                || s.Cpu != l.Cpu
-                || s.Io != l.Io)
+            if (!GameSettingsSemantics.SameGame(snapshot.Games[i], live.Games[i]))
             {
                 return false;
             }
@@ -206,11 +202,7 @@ internal sealed class StateSnapshotVerifier
 
         for (var i = 0; i < snapshot.AntiCheat.Count; i++)
         {
-            var s = snapshot.AntiCheat[i];
-            var l = live.AntiCheat[i];
-            if (!string.Equals(s.Name, l.Name, StringComparison.Ordinal)
-                || !string.Equals(s.Process, l.Process, StringComparison.Ordinal)
-                || s.Priority != l.Priority)
+            if (!GameSettingsSemantics.SameAntiCheat(snapshot.AntiCheat[i], live.AntiCheat[i]))
             {
                 return false;
             }
