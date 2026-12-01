@@ -22,10 +22,15 @@ public sealed class WmiLegacySubscriptionMigratorTests
         public List<string> RemovedConsumers { get; } = new();
         public Func<WmiSubscriptionRequest, WmiOperationResult> OnCreate { get; set; } = _ => WmiOperationResult.Ok;
 
+        /// <summary>MIG-03：可注入检查阶段的契约外异常（逐项隔离矩阵）。</summary>
+        public Func<string, string, WmiSubscriptionState>? OnInspect { get; set; }
+
         public WmiSubscriptionState Inspect(string filterName, string consumerName) =>
-            States.TryGetValue((filterName, consumerName), out var state)
-                ? state
-                : new WmiSubscriptionState { FilterName = filterName, ConsumerName = consumerName };
+            OnInspect is not null
+                ? OnInspect(filterName, consumerName)
+                : States.TryGetValue((filterName, consumerName), out var state)
+                    ? state
+                    : new WmiSubscriptionState { FilterName = filterName, ConsumerName = consumerName };
 
         public WmiOperationResult Create(WmiSubscriptionRequest request)
         {
@@ -67,15 +72,19 @@ public sealed class WmiLegacySubscriptionMigratorTests
         }
     }
 
-    private sealed class FakeSettingsStore(SettingsLoadOutcome outcome = SettingsLoadOutcome.Ok) : IGameSettingsStore
+    private sealed class FakeSettingsStore(SettingsLoadOutcome outcome = SettingsLoadOutcome.Ok, OptimizerSettings? settings = null)
+        : IGameSettingsStore
     {
+        /// <summary>默认配置：两条列表各有一条目标（MIG-03 空列表矩阵显式传入空列表）。</summary>
+        public static OptimizerSettings DefaultSettings { get; } = new()
+        {
+            Games = [new GameDefinition { Name = "游戏", Process = "game.exe", Cpu = CpuPriority.High, Io = IoPriority.High }],
+            AntiCheat = [new AntiCheatDefinition { Name = "SGuard", Process = "SGuard", Priority = AntiCheatPriority.Idle }],
+        };
+
         public SettingsLoadResult Load() => new()
         {
-            Settings = new OptimizerSettings
-            {
-                Games = [new GameDefinition { Name = "游戏", Process = "game.exe", Cpu = CpuPriority.High, Io = IoPriority.High }],
-                AntiCheat = [new AntiCheatDefinition { Name = "SGuard", Process = "SGuard", Priority = AntiCheatPriority.Idle }],
-            },
+            Settings = settings ?? DefaultSettings,
             Source = outcome == SettingsLoadOutcome.Ok ? SettingsSource.File : SettingsSource.Defaults,
             Outcome = outcome,
             FallbackReason = outcome == SettingsLoadOutcome.Ok ? null : "games.json 解析失败：注入的损坏内容",
@@ -105,12 +114,12 @@ public sealed class WmiLegacySubscriptionMigratorTests
     }
 
     private static (WmiLegacySubscriptionMigrator Migrator, FakeManager Manager, FakeFinder Finder, FakeRemover Remover)
-        CreateMigrator(SettingsLoadOutcome outcome = SettingsLoadOutcome.Ok)
+        CreateMigrator(SettingsLoadOutcome outcome = SettingsLoadOutcome.Ok, OptimizerSettings? settings = null)
     {
         var manager = new FakeManager();
         var finder = new FakeFinder();
         var remover = new FakeRemover();
-        var migrator = new WmiLegacySubscriptionMigrator(manager, finder, remover, new FakeSettingsStore(outcome));
+        var migrator = new WmiLegacySubscriptionMigrator(manager, finder, remover, new FakeSettingsStore(outcome, settings));
         return (migrator, manager, finder, remover);
     }
 
@@ -532,6 +541,143 @@ public sealed class WmiLegacySubscriptionMigratorTests
             Assert.False(result.Succeeded);
             Assert.Contains("订阅状态查询失败", result.Items[0].Detail);
             Assert.Empty(manager.CreatedRequests);
+        }
+        finally
+        {
+            File.Delete(worker.ExePath);
+        }
+    }
+
+    /// <summary>MIG-03：单条订阅的检查阶段契约外异常折算为该条 Failed，另一条继续处理，整次迁移不崩溃。</summary>
+    [Fact]
+    public void Migrate_KindThrows_FoldsToFailedAndContinuesWithOtherKind()
+    {
+        var (migrator, manager, finder, _) = CreateMigrator();
+        manager.OnInspect = (filter, consumer) => filter == KnownIdentifiers.GameAffinityWmiFilterName
+            ? throw new InvalidOperationException("注入的检查异常")
+            : new WmiSubscriptionState { FilterName = filter, ConsumerName = consumer };
+        finder.Results.Enqueue([]);
+        finder.Results.Enqueue([]);
+        var worker = CreateWorkerFile();
+        try
+        {
+            var result = migrator.Migrate(worker);
+
+            Assert.False(result.Succeeded);
+            // 前一条不受影响，继续完成（此处为不存在订阅）。
+            Assert.Equal(WmiMigrationOutcome.NotPresent,
+                Assert.Single(result.Items, i => i.Kind == "反作弊自动优化").Outcome);
+            var game = Assert.Single(result.Items, i => i.Kind == "游戏CPU相关性");
+            Assert.Equal(WmiMigrationOutcome.Failed, game.Outcome);
+            Assert.Contains("迁移步骤未处理异常", game.Detail);
+            Assert.Contains("InvalidOperationException", game.Detail);
+            Assert.Contains("游戏CPU相关性", result.Error);
+            Assert.Empty(manager.CreatedRequests);
+        }
+        finally
+        {
+            File.Delete(worker.ExePath);
+        }
+    }
+
+    /// <summary>
+    /// MIG-03：目标列表为空时不再拼空查询（会抛 ArgumentException 让整次迁移崩溃）——
+    /// 该条结构化跳过，旧订阅按 WMI-02 由散落清理移除；另一条正常迁移。
+    /// </summary>
+    [Fact]
+    public void Migrate_EmptyTargetKind_SkipsRebuildAndRemovesLegacyPair()
+    {
+        var settings = new OptimizerSettings
+        {
+            Games = [],
+            AntiCheat = FakeSettingsStore.DefaultSettings.AntiCheat,
+        };
+        var (migrator, manager, finder, remover) = CreateMigrator(settings: settings);
+        manager.States[(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName)] =
+            CompleteState(LegacyCommandLine, "OLD-AC-QUERY");
+        manager.States[(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName)] =
+            CompleteState(LegacyCommandLine, "OLD-GAME-QUERY");
+        var game = StableLegacy(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName);
+        finder.Results.Enqueue([game]); // 清理扫描：空目标的那条旧订阅被移除
+        finder.Results.Enqueue([]);     // 终验：无旧脚本引用
+        var worker = CreateWorkerFile();
+        try
+        {
+            var result = migrator.Migrate(worker);
+
+            Assert.True(result.Succeeded, result.Error);
+            Assert.Equal(WmiMigrationOutcome.Migrated,
+                Assert.Single(result.Items, i => i.Kind == "反作弊自动优化").Outcome);
+            var skipped = Assert.Single(result.Items, i => i.Kind == "游戏CPU相关性");
+            Assert.Equal(WmiMigrationOutcome.SkippedEmptyTargets, skipped.Outcome);
+            Assert.Contains("目标列表为空", skipped.Detail);
+            Assert.Equal(KnownIdentifiers.AntiCheatWmiFilterName, Assert.Single(manager.CreatedRequests).FilterName);
+            Assert.Equal(KnownIdentifiers.GameAffinityWmiConsumerName, Assert.Single(remover.Removed).ConsumerName);
+            Assert.Equal(1, result.StraysRemoved);
+        }
+        finally
+        {
+            File.Delete(worker.ExePath);
+        }
+    }
+
+    /// <summary>MIG-03 矩阵：空列表 × 订阅状态（不存在 / 已指向 Worker）都结构化返回且零重建。</summary>
+    [Theory]
+    [InlineData(false)] // 订阅不存在
+    [InlineData(true)]  // 订阅已指向 Worker
+    public void Migrate_EmptyTargets_StructuredForNonLegacySubscriptionStates(bool workerSubscription)
+    {
+        var settings = new OptimizerSettings { Games = [], AntiCheat = [] };
+        var (migrator, manager, finder, remover) = CreateMigrator(settings: settings);
+        var worker = CreateWorkerFile();
+        if (workerSubscription)
+        {
+            manager.States[(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName)] =
+                CompleteState($"\"{worker.ExePath}\" optimize-anticheat");
+            manager.States[(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName)] =
+                CompleteState($"\"{worker.ExePath}\" optimize-game-affinity");
+        }
+
+        finder.Results.Enqueue([]);
+        finder.Results.Enqueue([]);
+        try
+        {
+            var result = migrator.Migrate(worker);
+
+            Assert.True(result.Succeeded, result.Error);
+            Assert.All(result.Items, i => Assert.Equal(
+                workerSubscription ? WmiMigrationOutcome.AlreadyCurrent : WmiMigrationOutcome.NotPresent,
+                i.Outcome));
+            Assert.Empty(manager.CreatedRequests);
+            Assert.Empty(remover.Removed);
+            Assert.Equal(0, result.StraysRemoved);
+        }
+        finally
+        {
+            File.Delete(worker.ExePath);
+        }
+    }
+
+    /// <summary>MIG-03：失败条目与终验残留同时存在时，Error 同时包含两类原因（不再丢弃残留）。</summary>
+    [Fact]
+    public void Migrate_FailuresAndResidual_BothReportedInError()
+    {
+        var (migrator, manager, finder, _) = CreateMigrator();
+        manager.States[(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName)] =
+            CompleteState(LegacyCommandLine, "OLD-AC-QUERY");
+        manager.OnCreate = _ => WmiOperationResult.Fail("创建消费者失败；旧订阅已按快照恢复");
+        var antiCheat = StableLegacy(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName);
+        finder.Results.Enqueue([]);          // 清理扫描：无散落副本
+        finder.Results.Enqueue([antiCheat]); // 终验：失败的稳定对仍在
+        var worker = CreateWorkerFile();
+        try
+        {
+            var result = migrator.Migrate(worker);
+
+            Assert.False(result.Succeeded);
+            Assert.Contains("反作弊自动优化", result.Error);
+            Assert.Contains("旧订阅已按快照恢复", result.Error);
+            Assert.Contains("仍残留指向旧脚本的订阅", result.Error);
         }
         finally
         {

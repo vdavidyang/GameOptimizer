@@ -20,6 +20,12 @@ public enum WmiMigrationOutcome
 
     /// <summary>迁移失败（Detail 含具体步骤与错误；旧订阅已按快照恢复时在 Detail 说明）。</summary>
     Failed,
+
+    /// <summary>
+    /// 该订阅的目标列表为空（MIG-03）：按 WMI-02 不重建订阅（空列表意味着订阅本不该存在），
+    /// 旧订阅由本次的散落清理移除；用户添加目标后由启动核对重建。
+    /// </summary>
+    SkippedEmptyTargets,
 }
 
 public sealed record WmiMigrationItemResult(string Kind, WmiMigrationOutcome Outcome, string? Detail = null);
@@ -42,7 +48,8 @@ public sealed record WmiMigrationResult(
 /// 流程：
 /// 1. 验证 Worker 可执行文件存在 —— 失败则不做任何修改并如实报告（旧订阅原样保留，优化链路不断）；
 /// 2. 两条稳定命名订阅分别处理：引用旧脚本 → 以同名新建（manager 内部以事务替换，WMI-01）；
-///    已指向 Worker → 幂等跳过；命令行归属不可判定 → 不动并记录。
+///    已指向 Worker → 幂等跳过；命令行归属不可判定 → 不动并记录；
+///    目标列表为空 → 不重建（WMI-02 / MIG-03），旧订阅由第 3 步清理，添加目标后由启动核对重建。
 ///    创建失败时由 manager 的订阅事务按快照恢复旧订阅，"恢复成功 / 恢复失败"随
 ///    <see cref="WmiOperationResult.Error"/> 透传到 Detail —— 本用例不再自行重建旧订阅
 ///    （重复的删除 + 重建会再次打断刚恢复的订阅，且丢掉消费者工作目录快照）；
@@ -117,11 +124,25 @@ public sealed class WmiLegacySubscriptionMigrator
         }
 
         // 2. 两条稳定命名订阅逐一迁移（保留结局供第 3 步判定哪些旧订阅必须保留）。
+        // MIG-03：逐项隔离 —— 单条订阅的契约外异常折算为该条的 Failed，绝不让整次迁移崩溃
+        // （安装器按 MIG-01 保留旧入口文件；另一条订阅仍继续处理）。
         var items = new List<WmiMigrationItemResult>();
         var stableResults = new List<(KindSpec Kind, WmiMigrationItemResult Result)>();
         foreach (var kind in Kinds)
         {
-            var item = MigrateKind(kind, worker, load);
+            WmiMigrationItemResult item;
+            try
+            {
+                item = MigrateKind(kind, worker, load);
+            }
+            catch (Exception ex)
+            {
+                item = new WmiMigrationItemResult(
+                    kind.Kind,
+                    WmiMigrationOutcome.Failed,
+                    $"迁移步骤未处理异常（{ex.GetType().Name}）：{ex.Message}");
+            }
+
             items.Add(item);
             stableResults.Add((kind, item));
         }
@@ -145,14 +166,20 @@ public sealed class WmiLegacySubscriptionMigrator
             residualError = $"残留订阅扫描失败：{ex.Message}";
         }
 
-        var failures = items.Where(i => i.Outcome == WmiMigrationOutcome.Failed).ToList();
-        var error = failures.Count > 0
-            ? string.Join("；", failures.Select(i => $"{i.Kind}：{i.Detail}"))
-            : residualError;
+        // MIG-03：失败条目与终验残留归并进同一 Error（任一存在都如实失败），
+        // 不再在存在失败条目时丢弃残留原因。
+        var errorParts = items
+            .Where(i => i.Outcome == WmiMigrationOutcome.Failed)
+            .Select(i => $"{i.Kind}：{i.Detail}")
+            .ToList();
+        if (residualError is not null)
+        {
+            errorParts.Add(residualError);
+        }
 
         return new WmiMigrationResult(
-            Succeeded: failures.Count == 0 && residualError is null,
-            Error: error,
+            Succeeded: errorParts.Count == 0,
+            Error: errorParts.Count > 0 ? string.Join("；", errorParts) : null,
             Items: items,
             Notes: notes,
             StraysRemoved: straysRemoved);
@@ -192,9 +219,20 @@ public sealed class WmiLegacySubscriptionMigrator
 
         // 迁移前快照由 manager 的事务在创建失败时恢复（WMI-01）：本用例只透传
         // "恢复成功 / 恢复失败（链路已断开，需人工处理）"的结论文本。
+        // MIG-03：目标列表为空时不重建订阅 —— WMI-02 定案"空列表意味着订阅不应存在"，
+        // 拼一条空查询会得到永不触发的假订阅；旧订阅由第 3 步散落清理移除（该条不按失败保留），
+        // 用户添加目标后由下次启动核对重建。
+        var processNames = kind.ProcessNames(load.Settings)
+            .Select(WmiQueryBuilder.NormalizeProcessName)
+            .ToList();
+        if (processNames.Count == 0)
+        {
+            return new WmiMigrationItemResult(kind.Kind, WmiMigrationOutcome.SkippedEmptyTargets,
+                "目标列表为空：按空列表语义不重建订阅（该订阅应禁用）；旧订阅由本次清理移除，添加目标后由核对重建");
+        }
+
         var callback = WorkerCallbackCommand.Create(worker.ExePath, kind.WorkerCommand);
-        var query = WmiQueryBuilder.BuildProcessCreationQuery(
-            kind.ProcessNames(load.Settings).Select(WmiQueryBuilder.NormalizeProcessName));
+        var query = WmiQueryBuilder.BuildProcessCreationQuery(processNames);
 
         var created = _manager.Create(new WmiSubscriptionRequest
         {
