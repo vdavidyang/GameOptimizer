@@ -60,17 +60,31 @@ public static class ProcessIdentityPolicy
     /// 映像路径是否满足安装目录约束：<see cref="installRoot"/> 为 null / 空 = 无约束（恒匹配）；
     /// 否则映像路径必须位于约束目录内（含子目录，目录边界对齐）。比较大小写不敏感、
     /// 正斜杠归一、尾部分隔符剥离 —— 归一化与 <see cref="IsValidInstallRoot"/> 共用同一实现。
+    /// SEC-07：非法约束（保存入口本应拒绝，但快照 / 手工构造的内存条目可绕过）一律**不命中** ——
+    /// fail-closed，与 <see cref="TryNormalizeRoot"/> 的注释契约一致；绝不因约束不可用而退化为按进程名优化。
     /// </summary>
     public static bool MatchesInstallRoot(string? installRoot, string? imageFullPath)
     {
-        if (!TryNormalizeRoot(installRoot, out var root) || root is null)
+        if (!TryNormalizeRoot(installRoot, out var root))
+        {
+            return false;
+        }
+
+        if (root is null)
         {
             return true;
         }
 
+        // 相对路径约束（含形如 C:relative 的形态）在运行时同样不命中：约束语义要求绝对目录。
+        if (!IsAbsoluteRooted(root))
+        {
+            return false;
+        }
+
         if (string.IsNullOrWhiteSpace(imageFullPath)
             || !TryNormalizeRoot(imageFullPath, out var image)
-            || image is null)
+            || image is null
+            || !IsAbsoluteRooted(image))
         {
             return false;
         }

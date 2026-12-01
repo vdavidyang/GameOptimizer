@@ -62,8 +62,23 @@ public sealed class ProcessIdentityConstraintTests
     [InlineData(@"C:\Games\MyGame", @"D:\Games\MyGame\game.exe", false)] // 盘符不同
     [InlineData(@"C:\Games\MyGame", null, false)] // 映像路径不可知
     [InlineData(@"C:\Games\MyGame", "", false)]
+    [InlineData(@"C:\Games\My?Game", @"C:\Games\My?Game\game.exe", false)] // SEC-07：非法约束不命中
+    [InlineData(@"C:\Games\My*Game", @"C:\Games\MyGame\game.exe", false)]
+    [InlineData(@"C:\Games\<bad>", @"C:\Games\<bad>\game.exe", false)]
+    [InlineData(@"C:\Games\My""Game", @"C:\Games\My""Game\game.exe", false)]
+    [InlineData(@"Games\MyGame", @"Games\MyGame\game.exe", false)] // 相对路径约束不命中
+    [InlineData(@"C:Games\MyGame", @"C:Games\MyGame\game.exe", false)] // 盘符相对形态不命中
     public void MatchesInstallRoot_EnforcesDirectoryBoundary(string? installRoot, string? imageFullPath, bool expected) =>
         Assert.Equal(expected, ProcessIdentityPolicy.MatchesInstallRoot(installRoot, imageFullPath));
+
+    /// <summary>SEC-07：超长约束（保存入口拒绝的形态）在运行时同样不命中。</summary>
+    [Fact]
+    public void MatchesInstallRoot_OverlongConstraint_DoesNotMatch()
+    {
+        var overlong = @"C:\" + new string('a', ProcessIdentityPolicy.MaxInstallRootLength);
+
+        Assert.False(ProcessIdentityPolicy.MatchesInstallRoot(overlong, overlong + @"\game.exe"));
+    }
 
     // ---- 运行时优化（反作弊）：fail-closed 矩阵 ----
 
@@ -163,6 +178,34 @@ public sealed class ProcessIdentityConstraintTests
         Assert.Contains("身份约束不匹配", item.Message);
         Assert.Equal(OptimizationReason.IdentityRejected, Assert.Single(item.Actions).Explanation.Reason);
         Assert.DoesNotContain("C:\\Other", item.Message); // 跳过说明不回显路径（不给事件记录新增路径泄露面）
+    }
+
+    /// <summary>
+    /// SEC-07：绕过保存校验的非法约束（快照 / 手工构造的内存条目）在运行时一律不命中 ——
+    /// 即使映像路径字面上位于该"目录"内，也按不匹配跳过并留痕（fail-closed），
+    /// 绝不因为约束不可用而退化为按进程名优化。
+    /// </summary>
+    [Theory]
+    [InlineData(@"C:\Games\My?Game")]
+    [InlineData(@"C:\Games\My*Game")]
+    [InlineData(@"C:\Games\<bad>")]
+    [InlineData(@"C:\Games\My""Game")]
+    [InlineData(@"Games\MyGame")]
+    public void OptimizeAntiCheat_InvalidConstraint_SkipsConservatively(string installRoot)
+    {
+        var processes = new FakeController();
+        processes.AddProcess("acA", 42);
+        var verifier = new FakeVerifier(_ => (installRoot + @"\acA.exe", null));
+
+        var result = new RuntimeOptimizationService(processes, new FakeSystemInfo(8), identityVerifier: verifier)
+            .OptimizeAntiCheat([new() { Name = "反作弊A", Process = "acA.exe", Priority = AntiCheatPriority.Idle, InstallRoot = installRoot }]);
+
+        Assert.False(result.AnyProcessOptimized);
+        Assert.Empty(processes.Log);
+        var item = Assert.Single(result.Items);
+        Assert.Equal(OperationStatus.Skipped, item.Status);
+        Assert.Contains("身份约束不匹配", item.Message);
+        Assert.Equal(OptimizationReason.IdentityRejected, Assert.Single(item.Actions).Explanation.Reason);
     }
 
     [Fact]
