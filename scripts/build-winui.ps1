@@ -41,16 +41,14 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "build failed" }
 
     Write-Host "==> [2/5] Test" -ForegroundColor Cyan
-    dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo -p:Platform=x64
-    if ($LASTEXITCODE -ne 0) { throw "core tests failed" }
-    dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo -p:Platform=x64
-    if ($LASTEXITCODE -ne 0) { throw "app tests failed" }
-    dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo -p:Platform=x64
-    if ($LASTEXITCODE -ne 0) { throw "windows tests failed" }
-    dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo -p:Platform=x64
-    if ($LASTEXITCODE -ne 0) { throw "worker tests failed" }
-    dotnet test tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj -c Release --nologo -p:Platform=x64 --logger "trx;LogFileName=architecture-tests.trx" --results-directory artifacts/test-results
-    if ($LASTEXITCODE -ne 0) { throw "architecture tests failed" }
+    # MAINT-19：测试项目清单单一来源（GameOptimizer.slnx，经 scripts/test-projects.ps1 派生）；
+    # 新增测试项目只需加入解决方案，本脚本与各工作流自动纳入。
+    $testProjects = @(& (Join-Path $PSScriptRoot 'test-projects.ps1'))
+    foreach ($project in $testProjects) {
+        $label = ($project.Suite -replace '^GameOptimizer\.', '' -replace '\.Tests$', '').ToLowerInvariant()
+        dotnet test $project.Path -c Release --nologo -p:Platform=x64 --logger "trx;LogFileName=$label-tests.trx" --results-directory artifacts/test-results
+        if ($LASTEXITCODE -ne 0) { throw "$($project.Suite) failed" }
+    }
 
     Write-Host "==> [3/5] Publish (self-contained win-x64, version $Version)" -ForegroundColor Cyan
     dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=$Version -o artifacts/publish/app --nologo

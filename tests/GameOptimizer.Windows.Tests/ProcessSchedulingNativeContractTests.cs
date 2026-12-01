@@ -7,6 +7,7 @@ using Xunit;
 namespace GameOptimizer.Windows.Tests;
 
 /// <summary>只操作本用例创建的等待输入进程；独立 Win32 读写验证，不使用产品常量。</summary>
+[Trait("Category", "Process")]
 public sealed class ProcessSchedulingNativeContractTests
 {
     [Fact]

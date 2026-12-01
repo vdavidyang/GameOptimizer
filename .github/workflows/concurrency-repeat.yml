@@ -45,17 +45,20 @@ jobs:
           dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=x64
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
-      - name: 竞争用例重复 20 次（Core + App）
+      - name: 竞争用例重复 20 次（含 Concurrency 用例的项目）
         shell: pwsh
         run: |
+          # MAINT-19：项目集合由 scripts/test-projects.ps1 从 GameOptimizer.slnx 派生
+          #（Concurrency 标记来自源码扫描，不再手工维护 Core + App 清单）。
+          $projects = @(./scripts/test-projects.ps1 -ConcurrencyOnly)
           $failed = @()
           New-Item -ItemType Directory -Force -Path artifacts/concurrency | Out-Null
           foreach ($i in 1..20) {
             Write-Host "==> Iteration $i / 20"
-            foreach ($project in @('tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj', 'tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj')) {
-              $name = [IO.Path]::GetFileNameWithoutExtension($project)
+            foreach ($project in $projects) {
+              $name = $project.Suite
               $trx = "artifacts/concurrency/$name-it$i.trx"
-              dotnet test $project -c Release --no-build --nologo -p:Platform=x64 --filter "Category=Concurrency" --logger "trx;LogFileName=$name-it$i.trx" --results-directory artifacts/concurrency
+              dotnet test $project.Path -c Release --no-build --nologo -p:Platform=x64 --filter "Category=Concurrency" --logger "trx;LogFileName=$name-it$i.trx" --results-directory artifacts/concurrency
               if ($LASTEXITCODE -ne 0) { $failed += "$name#$i" }
             }
           }

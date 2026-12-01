@@ -16,6 +16,7 @@ namespace GameOptimizer.Windows.Tests;
 /// 建模、本就无法暴露展开丢失，故判别只能在真实注册表上取证。
 /// 全程使用专用测试进程名（不对应真实可执行文件），finally 确定性清理。
 /// </summary>
+[Trait("Category", "Integration")]
 public sealed class IfeoExpandSzRestoreIntegrationTests : IDisposable
 {
     private const string IfeoRoot = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options";

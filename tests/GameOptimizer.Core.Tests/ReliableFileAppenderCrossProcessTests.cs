@@ -12,6 +12,7 @@ namespace GameOptimizer.Core.Tests;
 /// 从测试输出目录启动）驱动真实的 <see cref="ReliableFileAppender"/>：三个独立进程同时冲过轮转阈值，
 /// 断言最终代际序列合法、每行完整、无丢行 / 重复轮转。
 /// </summary>
+[Trait("Category", "Process")]
 public sealed class ReliableFileAppenderCrossProcessTests : IDisposable
 {
     private readonly string _directory;

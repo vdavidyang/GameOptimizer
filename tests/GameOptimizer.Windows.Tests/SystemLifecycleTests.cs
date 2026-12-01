@@ -11,6 +11,7 @@ namespace GameOptimizer.Windows.Tests;
 /// 注意：Windows 互斥量按线程递归 —— 同一线程二次获取必然成功，因此"已被占用"的场景必须在
 /// 另一条线程上构造（<see cref="ThreadAffineHolder"/>），否则用例会假通过。
 /// </summary>
+[Trait("Category", "Process")]
 public sealed class SystemLifecycleTests
 {
     private static readonly TimeSpan CompletionTimeout = TimeSpan.FromSeconds(10);

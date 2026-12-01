@@ -26,6 +26,10 @@ namespace GameOptimizer.Worker.Tests;
 /// </summary>
 public sealed class CommandRouterTests
 {
+    // MAINT-19：数据目录按进程唯一（原固定名跨并行测试类共享；目录本身不被写入）。
+    private static readonly string DataDirectory =
+        Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerTests", Guid.NewGuid().ToString("N"));
+
     // 命令名字节级冻结：WMI 消费者与 NSIS 安装器按这些字面量调用 Worker。
     private const string VersionCommand = "--version";
     private const string SelfCheckCommand = "selfcheck";
@@ -53,7 +57,7 @@ public sealed class CommandRouterTests
         params string[] args) =>
         new CommandRouter(
             logger,
-            new ProgramDataLocations(Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerTests")),
+            new ProgramDataLocations(DataDirectory),
             useCases,
             events).Run(args);
 
@@ -1243,7 +1247,7 @@ public sealed class CommandRouterTests
     {
         // LOG-01：日志写入失败不再只存在于被吞掉的 catch 里 —— selfcheck 必须把本进程的
         // worker.log 写入统计（失败 / 轮转失败 / 最近原因）写进诊断输出。
-        var directory = Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerTests", Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(DataDirectory, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         var logPath = Path.Combine(directory, "worker.log");
 

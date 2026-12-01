@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- MAINT-19：测试分类与工作流 / 清单结构整理 —— 新增 `Unit`（未标记）/ `Process` / `Integration` 类别语义（13 个类补 Trait，`Concurrency` 保持正交；Integration 仍由 `GAMEOPTIMIZER_ITEST=1` 门控），发布链在跑完全部套件后按项目声明的类别各过滤执行一次；测试项目清单收敛为 `scripts/test-projects.ps1`（从 `GameOptimizer.slnx` 派生项目与类别，`build-winui.ps1` / `build-release.yml` / `coverage.ps1` / `concurrency-repeat.yml` / `quality.yml` 共用，新增测试项目只改解决方案）；两条 UI 冒烟通道的步骤收敛为 `.github/actions/ui-smoke` composite action；`AppTestHarness` 增加临时目录清理（实例释放 / 进程退出兜底），Worker.Tests 改用按进程唯一的临时根。
 - MAINT-18：ViewModel 与机器级偏好的重复样板收敛（纯重构，行为零变化）——程序化回填的"抑制标志 + 同值强制 INPC"收敛为 `BackfillGuard`（6 处）；偏好保存的"后台写入 + 失败留痕"收敛为 `PreferenceSave.TrySaveAsync`（6 处，日志与用户文案逐字不变）；六份手工命令刷新清单收敛为 `CommandRefresh.Notify`（通知顺序不变）；四个页面的执行器构造行收敛为 `new ExclusiveOperationRunner(tracker, logger, this)`（`IOperationHost`，`LogContent` / 状态卡两类不同消息汇保留显式委托）；八个 `Registry*Preferences` 适配器的 DWORD 读写 try/catch 收敛为 `RegistryDwordPreference`（键名、默认值与三种"开启"语义原样保留）；`FormatSize` 仅两处，按"只合并 3 处以上调用"规则不合并。
 - CFG-04：配置损坏 / 暂不可读时，新增、编辑、删除、批量添加与整包保存全部零写盘并返回带恢复指引的结构化错误（不再以"内置默认 ± 本次编辑"覆盖原文件）；替换既有 `games.json` 的写入默认先生成写前备份，备份失败即取消写入。
 - CFG-05：`games` 与 `antiCheat` 都是显式空数组时按合法空配置加载（`Ok`，可驱动系统写入），已开启订阅按既有"空目标列表"规则禁用；只有"条目存在但全部无效"、段缺失或语法损坏仍判为配置损坏。

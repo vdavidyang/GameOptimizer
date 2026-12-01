@@ -12,8 +12,12 @@ namespace GameOptimizer.Worker.Tests;
 
 public sealed class OptimizationTimelineTests
 {
+    // MAINT-19：数据目录按进程唯一（原实现直接用 GetTempPath()，会与其他进程 / 测试共享）。
+    private static readonly string DataDirectory =
+        Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerTimelineTests", Guid.NewGuid().ToString("N"));
+
     private static CommandRouter Router(FakeWorkerUseCases cases, IOptimizationEventLog events) =>
-        new(NullLogger.Instance, new ProgramDataLocations(Path.GetTempPath()), cases, events);
+        new(NullLogger.Instance, new ProgramDataLocations(DataDirectory), cases, events);
 
     [Fact]
     public async Task InterleavedCallbacksForSamePid_HaveSeparateIdsAndKeepTheirActions()

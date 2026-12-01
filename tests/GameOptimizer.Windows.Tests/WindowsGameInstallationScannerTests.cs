@@ -12,6 +12,7 @@ namespace GameOptimizer.Windows.Tests;
 /// 全部在临时目录上运行，不访问当前机器的注册表或安装状态；真实多源探测由
 /// GAMEOPTIMIZER_ITEST=1 门控的只读冒烟测试覆盖（SystemIntegrationTests.GameInstallationScanner_ProbesWithoutThrowing）。
 /// </summary>
+[Trait("Category", "Process")]
 public sealed class WindowsGameInstallationScannerTests : IDisposable
 {
     private readonly string _root;

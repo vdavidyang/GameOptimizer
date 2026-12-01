@@ -98,10 +98,12 @@ jobs:
           dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=x64 -warnaserror
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
-      - name: 架构守卫（独立于产品覆盖率）
+      - name: 架构守卫（独立于产品覆盖率；MAINT-19：路径来自解决方案单一来源）
         shell: pwsh
         run: |
-          dotnet test tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj -c Release --nologo -p:Platform=x64 --logger "trx;LogFileName=architecture-tests.trx" --results-directory artifacts/test-results
+          $architecture = @(./scripts/test-projects.ps1 | Where-Object { $_.Suite -eq 'GameOptimizer.Architecture.Tests' })
+          if ($architecture.Count -ne 1) { throw "GameOptimizer.slnx 必须声明 GameOptimizer.Architecture.Tests" }
+          dotnet test $architecture[0].Path -c Release --nologo -p:Platform=x64 --logger "trx;LogFileName=architecture-tests.trx" --results-directory artifacts/test-results
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: 上传架构守卫结果

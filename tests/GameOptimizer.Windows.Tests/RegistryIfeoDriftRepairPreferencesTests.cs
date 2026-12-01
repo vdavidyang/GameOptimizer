@@ -8,6 +8,7 @@ namespace GameOptimizer.Windows.Tests;
 /// IFEO 漂移自愈偏好的注册表适配器回归（FEAT-32）：以 HKCU 临时键替换真实 HKLM 访问（测试接缝），
 /// 锁定默认关折算（值缺失 / 读取失败 / 非 1）、保存往返与写失败上抛；键为测试专用路径，Dispose 精确清理。
 /// </summary>
+[Trait("Category", "Process")]
 public sealed class RegistryIfeoDriftRepairPreferencesTests : IDisposable
 {
     // 唯一子键且只删自己的子树：并行测试类不共享根键、互不拆除（共享根 + 整树删除在并行下
