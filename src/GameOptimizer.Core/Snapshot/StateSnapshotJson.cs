@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
 
@@ -126,8 +127,10 @@ internal static class StateSnapshotJson
     private static SnapshotSettingsSection ParseSettings(JsonElement element)
     {
         var outcomeText = RequiredString(element, "outcome");
-        if (!Enum.TryParse<SettingsLoadOutcome>(outcomeText, ignoreCase: false, out var outcome))
+        if (!Enum.TryParse<SettingsLoadOutcome>(outcomeText, ignoreCase: false, out var outcome)
+            || !Enum.IsDefined(outcome))
         {
+            // SNAP-01：Enum.TryParse 也接受数字字符串（如 "99"），必须再以 IsDefined 闭合。
             throw new StateSnapshotFormatException($"settings.outcome 不是合法的加载结局：{outcomeText}");
         }
 
@@ -155,21 +158,43 @@ internal static class StateSnapshotJson
         var entries = new List<SnapshotIfeoEntry>();
         foreach (var element in array.EnumerateArray())
         {
+            var cpuValue = OptionalInt32(element, "cpuValue");
+            var ioValue = OptionalInt32(element, "ioValue");
             entries.Add(new SnapshotIfeoEntry
             {
                 Process = RequiredString(element, "process"),
                 QuerySucceeded = RequiredBoolean(element, "querySucceeded"),
                 Error = OptionalString(element, "error"),
                 CpuPresent = RequiredBoolean(element, "cpuPresent"),
-                CpuValue = OptionalInt32(element, "cpuValue"),
+                CpuValue = cpuValue,
                 IoPresent = RequiredBoolean(element, "ioPresent"),
-                IoValue = OptionalInt32(element, "ioValue"),
+                IoValue = ioValue,
                 OwnedBackup = RequiredBoolean(element, "ownedBackup"),
                 Ownership = ParseOwnership(element),
+                ValidationError = DescribeIfeoValidationError(cpuValue, ioValue),
             });
         }
 
         return entries;
+    }
+
+    /// <summary>
+    /// SNAP-01：快照读取层使用与配置校验同一份 IFEO 范围判定（<see cref="GameSettingsValidator"/>）——
+    /// 手工编辑 / 旧格式带来的越界值不进入恢复写入面，也不参与核对的一致性判定。
+    /// </summary>
+    private static string? DescribeIfeoValidationError(int? cpuValue, int? ioValue)
+    {
+        if (cpuValue is { } cpu && !GameSettingsValidator.IsValidCpuPriority(cpu))
+        {
+            return $"CpuPriorityClass 快照值超出合法范围（{cpu}，允许 {(int)CpuPriority.Idle}–{(int)CpuPriority.AboveNormal}）";
+        }
+
+        if (ioValue is { } io && !GameSettingsValidator.IsValidIoPriority(io))
+        {
+            return $"IoPriority 快照值超出合法范围（{io}，允许 {(int)IoPriority.VeryLow}–{(int)IoPriority.High}）";
+        }
+
+        return null;
     }
 
     private static IfeoPriorityOwnership? ParseOwnership(JsonElement element)
@@ -180,8 +205,10 @@ internal static class StateSnapshotJson
         }
 
         if (ownershipElement.ValueKind != JsonValueKind.String
-            || !Enum.TryParse<IfeoPriorityOwnership>(ownershipElement.GetString(), ignoreCase: false, out var ownership))
+            || !Enum.TryParse<IfeoPriorityOwnership>(ownershipElement.GetString(), ignoreCase: false, out var ownership)
+            || !Enum.IsDefined(ownership))
         {
+            // SNAP-01：同样闭合数字字符串（Enum.TryParse 对 "99" 返回 true）。
             throw new StateSnapshotFormatException("ifeo.ownership 不是合法的归属分类");
         }
 

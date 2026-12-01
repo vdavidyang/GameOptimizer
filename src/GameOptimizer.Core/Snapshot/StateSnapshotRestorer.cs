@@ -129,6 +129,14 @@ internal sealed class StateSnapshotRestorer
     {
         try
         {
+            // SNAP-01：读取层已判定不可用的条目（如 IFEO 值超出合法范围）零写入跳过，
+            // 绝不把非法值强转为优先级写进 PerfOptions。
+            if (entry.ValidationError is { } validationError)
+            {
+                items.Add(StateRestoreItemResult.Skipped(entry.Process, $"快照值不可用，未写入：{validationError}"));
+                return;
+            }
+
             if (!entry.QuerySucceeded)
             {
                 items.Add(StateRestoreItemResult.Skipped(entry.Process, $"快照时查询失败，无法恢复：{entry.Error}"));

@@ -90,6 +90,12 @@ internal sealed class StateSnapshotVerifier
 
     private StateIfeoVerification VerifyIfeoEntry(SnapshotIfeoEntry entry)
     {
+        if (entry.ValidationError is not null)
+        {
+            // SNAP-01：快照值不可用即"无法核对"——既不谎报一致，也不把它算成与现网的差异。
+            return new StateIfeoVerification(entry.Process, StateVerificationStatus.SnapshotUnknown);
+        }
+
         if (!entry.QuerySucceeded)
         {
             return new StateIfeoVerification(entry.Process, StateVerificationStatus.SnapshotUnknown);

@@ -71,6 +71,12 @@ public sealed class SnapshotIfeoEntry
     /// <summary>按快照时刻配置归类的所有权（进程不在配置内时为 null）。</summary>
     public IfeoPriorityOwnership? Ownership { get; init; }
 
+    /// <summary>
+    /// 读取层的条目级校验问题（SNAP-01：如 IFEO 值超出合法范围）：非空时恢复与核对一律按
+    /// "快照值不可用"处理 —— 不把非法值写入系统，也不谎报一致 / 差异。
+    /// </summary>
+    public string? ValidationError { get; init; }
+
     /// <summary>两值都存在且都可比较（恢复可以原样重写的充分条件）。</summary>
     public bool HasCompleteValues => CpuPresent && CpuValue is not null && IoPresent && IoValue is not null;
 

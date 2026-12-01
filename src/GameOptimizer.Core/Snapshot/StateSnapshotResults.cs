@@ -79,7 +79,7 @@ public enum StateVerificationStatus
     /// <summary>现网与快照不一致（有差异）。</summary>
     Differs,
 
-    /// <summary>快照未捕获该项（查询失败 / 内容缺失），无法核对。</summary>
+    /// <summary>快照未捕获该项（查询失败 / 内容缺失）或快照值不可用（SNAP-01），无法核对。</summary>
     SnapshotUnknown,
 
     /// <summary>现网查询失败，无法核对（"读不到"不等于"不一致"，ERR-01 同一口径）。</summary>
