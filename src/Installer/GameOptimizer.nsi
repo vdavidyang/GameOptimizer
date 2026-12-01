@@ -28,6 +28,13 @@
 ;      默认两进程模式的外层退出码恒为 0，调用方无法得知清理失败；启动器（安装器模式，退出码可传播）
 ;      把参数原样转发并以 _?=$EXEDIR 单进程原地运行核心，再用 ExecWait 取回并透传退出码，
 ;      成功后延迟删除仅剩启动器自身的安装目录。源码：GameOptimizer.UninstallLauncher.nsi。
+;   7) 安装目录门禁与 Shell 上下文（INS-05 定案）：目录页离开时与静默安装段内都校验目标目录 ——
+;      拒绝盘符根 / UNC 服务器或共享根 / 主要系统根目录，非空目录必须是本工具现有安装（含 App
+;      或 Worker 标记），从源头杜绝装进共享目录（如 D:\Games）后卸载递归删除用户文件；快捷方式
+;      使用 all-users 上下文（公共桌面 / 所有用户开始菜单，安装与卸载对称），跨账户 UAC 提权
+;      时不再落进管理员个人 profile。卸载段的递归删除只作用于通过上述门禁的目录，且在删除前
+;      复核根目录守卫与自有标记（卸载器被复制到磁盘根目录运行时拒绝递归删除）；启动器收尾
+;      改为非递归清理（只删自身文件，目录非空则保留）。
 
 Unicode true ; 以 UTF-8 处理含中文的脚本（避免 Bad text encoding）
 
@@ -47,6 +54,7 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 !define EXIT_CLEANUP_FAILED 1   ; 卸载清理未完成，已保留安装文件（未删除任何程序文件）
 !define EXIT_COPY_FAILED 2      ; 安装段文件复制失败（INS-02：混合版本目录不可接受，中止并如实报错）
 !define EXIT_INSTANCE_RUNNING 3 ; 检测到本工具的程序仍在运行，安装 / 升级 / 卸载未开始
+!define EXIT_INVALID_INSTALL_DIR 5 ; 静默安装的目录未通过安全校验（INS-05：未改动任何文件）
 
 ; 项目根目录：优先使用命令行传入的 /DROOT（build-winui.ps1 / CI 提供绝对路径），
 ; 否则回退当前工作目录（需从仓库根运行 makensis）。
@@ -74,6 +82,7 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 Var DataDir      ; %ProgramData% 路径（安装/卸载段共用）
 Var ForceMode    ; "1" = 显式 /FORCE（卸载清理失败也强制删除安装文件）
 Var RunningImage ; 检测阶段发现的运行中映像名（空 = 本工具没有程序在运行）
+Var InstallDirProblem ; INS-05：安装目录校验结论（空 = 通过；否则为中文原因）
 
 ; ----------------------------- 基本信息 -----------------------------
 Name "GameOptimizer ${VERSION}"
@@ -91,6 +100,9 @@ SetCompressor /SOLID lzma
 !define MUI_WELCOMEPAGE_TEXT "GameOptimizer 是一个 Windows 游戏性能优化工具，可调整游戏 / 反作弊进程的 CPU 与 I/O 优先级、创建游戏专用电源计划等。$\r$\n$\r$\n本安装包需要管理员权限，并会将机器级配置与日志安装到 %ProgramData%\GameOptimizer（普通用户只读）。"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "${LICENSE_FILE}"
+; INS-05：目录页离开时校验目标目录（盘符根 / UNC 根 / 系统根目录 / 非空非专属目录一律拒绝，
+; 留在目录页让用户重选）；静默安装不显示页面，由 Section "Main" 的同一校验兜底。
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE ValidateInstallDirPage
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -107,6 +119,11 @@ Function .onInit
   ; 卸载项也放同一视图，避免同名键分裂成 WOW6432Node 与 64 位两处（旧版 32 位安装器的后果：
   ; 卸载后 64 位视图残留空壳，见开放风险 5）。
   SetRegView 64
+
+  ; INS-05：Shell 上下文固定为 all-users —— 快捷方式与开始菜单项写入公共位置（公共桌面 /
+  ; 所有用户开始菜单），跨账户 UAC 提权安装时不再落进管理员个人 profile。卸载段是独立可执行
+  ; 文件，必须自己再设置一次（对称）。
+  SetShellVarContext all
 
   ; 覆盖升级沿用原安装目录：先认本版本的 64 位视图，再认旧版的 32 位视图；都没有（全新安装）时
   ; 保留 InstallDir 的默认值 $PROGRAMFILES64\GameOptimizer。不用 InstallDirRegKey —— 它在
@@ -272,6 +289,127 @@ FunctionEnd
 !insertmacro WriteInstanceGuardFunctions "" ""
 !insertmacro WriteInstanceGuardFunctions "un." "un_"
 
+; ----------------------------- 安装目录安全校验（INS-05） -----------------------------
+; 卸载段对 $INSTDIR 执行 RMDir /r，递归删除的前提是"这个目录属于本工具"。两道守卫：
+;   1) 根目录守卫（安装 / 卸载共用一份判定）：空路径、盘符根、UNC 服务器 / 共享根与主要系统
+;      根目录一律拒绝 —— 安装段防 InstallDir 被篡改指向系统目录；卸载段防"卸载器被复制到磁盘
+;      根目录 / 系统目录后运行"（$INSTDIR 取自 $EXEDIR，/FORCE 路径删除前同样执行本守卫）；
+;   2) 所有权守卫：安装段要求非空目录必须含本工具标记（App exe 或 Worker exe），即"空目录或
+;      本工具现有安装"——从源头拒绝把本工具装进共享目录（如 D:\Games）；卸载段在递归删除前
+;      复核同一标记，缺失时保守跳过并如实说明。
+; 描述函数由安装器与卸载器各展开一次（两个可执行文件各自编译）。
+!macro WriteInstallDirGuardFunctions FUNCTION_PREFIX LABEL_PREFIX
+  ; 输入 $R0 = 路径（调用方先去掉尾随反斜杠）；输出 $0 = ""（通过）或中文原因。
+  Function ${FUNCTION_PREFIX}DescribeUnsafeInstallDirRoot
+    Push $R1
+    Push $R2
+    Push $R3
+    StrCpy $0 ""
+    StrCmp $R0 "" 0 ${LABEL_PREFIX}guard_not_empty
+    StrCpy $0 "安装目录为空"
+    Goto ${LABEL_PREFIX}guard_done
+
+  ${LABEL_PREFIX}guard_not_empty:
+    ; 盘符根："X:"（调用方已去掉尾随反斜杠，"X:\" 收敛为 "X:"）
+    StrLen $R1 $R0
+    StrCmp $R1 2 0 ${LABEL_PREFIX}guard_unc
+    StrCpy $R2 $R0 1 1
+    StrCmp $R2 ":" 0 ${LABEL_PREFIX}guard_unc
+    StrCpy $0 "不能把盘符根目录作为安装目录"
+    Goto ${LABEL_PREFIX}guard_done
+
+  ${LABEL_PREFIX}guard_unc:
+    ; UNC 共享根：反斜杠总数 2（\\server）或 3（\\server\share）都是目录被共享本体的根
+    StrCpy $R1 $R0 2
+    StrCmp $R1 "\\" 0 ${LABEL_PREFIX}guard_known_roots
+    StrCpy $R1 0 ; 反斜杠计数
+    StrCpy $R2 0 ; 字符索引
+  ${LABEL_PREFIX}guard_unc_loop:
+    StrCpy $R3 $R0 1 $R2
+    StrCmp $R3 "" ${LABEL_PREFIX}guard_unc_judge
+    StrCmp $R3 "\" 0 ${LABEL_PREFIX}guard_unc_next
+    IntOp $R1 $R1 + 1
+  ${LABEL_PREFIX}guard_unc_next:
+    IntOp $R2 $R2 + 1
+    Goto ${LABEL_PREFIX}guard_unc_loop
+  ${LABEL_PREFIX}guard_unc_judge:
+    IntCmp $R1 3 ${LABEL_PREFIX}guard_unc_root ${LABEL_PREFIX}guard_unc_root ${LABEL_PREFIX}guard_known_roots
+  ${LABEL_PREFIX}guard_unc_root:
+    StrCpy $0 "不能把 UNC 服务器 / 共享根目录作为安装目录"
+    Goto ${LABEL_PREFIX}guard_done
+
+  ${LABEL_PREFIX}guard_known_roots:
+    ; 主要系统 / 用户 / 共享根目录（只比对根本身，其子目录不受影响；StrCmp 大小写不敏感）
+    StrCmp $R0 "$PROGRAMFILES" ${LABEL_PREFIX}guard_known_hit
+    StrCmp $R0 "$PROGRAMFILES64" ${LABEL_PREFIX}guard_known_hit
+    StrCmp $R0 "$WINDIR" ${LABEL_PREFIX}guard_known_hit
+    StrCmp $R0 "$SYSDIR" ${LABEL_PREFIX}guard_known_hit
+    StrCmp $R0 "$COMMONFILES" ${LABEL_PREFIX}guard_known_hit
+    StrCmp $R0 "$COMMONFILES64" ${LABEL_PREFIX}guard_known_hit
+    StrCmp $R0 "$PROFILE" ${LABEL_PREFIX}guard_known_hit
+    StrCmp $R0 "$DESKTOP" ${LABEL_PREFIX}guard_known_hit
+    StrCmp $R0 "$SMPROGRAMS" ${LABEL_PREFIX}guard_known_hit
+    StrCmp $R0 "$TEMP" ${LABEL_PREFIX}guard_known_hit
+    Goto ${LABEL_PREFIX}guard_done
+  ${LABEL_PREFIX}guard_known_hit:
+    StrCpy $0 "不能把系统 / 用户 / 共享根目录作为安装目录"
+
+  ${LABEL_PREFIX}guard_done:
+    Pop $R3
+    Pop $R2
+    Pop $R1
+  FunctionEnd
+!macroend
+
+!insertmacro WriteInstallDirGuardFunctions "" ""
+!insertmacro WriteInstallDirGuardFunctions "un." "un_"
+
+; 去掉 $R0 的尾随反斜杠（保留 "X:" 形态供盘符根判定）；标签前缀由调用点区分。
+!macro TrimTrailingBackslashes LABEL_PREFIX
+  ${LABEL_PREFIX}trim_loop:
+    StrCpy $R1 $R0 1 -1
+    StrCmp $R1 "\" 0 ${LABEL_PREFIX}trim_done
+    StrCpy $R0 $R0 -1
+    Goto ${LABEL_PREFIX}trim_loop
+  ${LABEL_PREFIX}trim_done:
+!macroend
+
+; 安装段专用：根目录守卫 + "空目录或本工具现有安装"；输出 $InstallDirProblem。
+Function ValidateInstallDir
+  StrCpy $R0 $INSTDIR
+  !insertmacro TrimTrailingBackslashes vid
+  Call DescribeUnsafeInstallDirRoot
+  StrCpy $InstallDirProblem $0
+  StrCmp $InstallDirProblem "" 0 validate_dir_done
+  ; 目录不存在或为空（*.* 无匹配）时通过；非空目录必须有本工具标记（App / Worker / 旧版入口）。
+  IfFileExists "$INSTDIR\*.*" 0 validate_dir_done
+  IfFileExists "$INSTDIR\GameOptimizer.App.exe" 0 validate_dir_probe_worker
+  Goto validate_dir_done
+validate_dir_probe_worker:
+  IfFileExists "$INSTDIR\Worker\GameOptimizer.Worker.exe" 0 validate_dir_probe_legacy
+  Goto validate_dir_done
+validate_dir_probe_legacy:
+  ; 旧版 PowerShell / WPF 安装（升级兼容，MIG-01 冻结项）：旧栈稳定入口名视同本工具标记，
+  ; 否则从旧版就地升级会被门禁拒绝。迁移成功后旧入口由安装段按精确名删除。
+  IfFileExists "$INSTDIR\SetAntiCheatOptimizer.ps1" 0 validate_dir_probe_legacy_host
+  Goto validate_dir_done
+validate_dir_probe_legacy_host:
+  IfFileExists "$INSTDIR\GameOptimizer.GuiHost.exe" 0 validate_dir_reject
+  Goto validate_dir_done
+validate_dir_reject:
+  StrCpy $InstallDirProblem "目录非空且未检测到本工具安装标记（GameOptimizer.App.exe / Worker\GameOptimizer.Worker.exe，或旧版入口 SetAntiCheatOptimizer.ps1 / GameOptimizer.GuiHost.exe）；请选择空目录或本工具的现有安装目录"
+validate_dir_done:
+FunctionEnd
+
+; 目录页离开校验（INS-05）：交互安装点「下一步 / 安装」时拦截非法目标并留在目录页。
+Function ValidateInstallDirPage
+  Call ValidateInstallDir
+  StrCmp $InstallDirProblem "" validate_page_ok
+  MessageBox MB_ICONSTOP|MB_OK "安装目录未通过安全校验：$\r$\n$\r$\n$InstallDirProblem$\r$\n$\r$\n当前路径：$INSTDIR$\r$\n$\r$\n请选择空目录或本工具的现有安装目录（升级），或改用默认目录。"
+  Abort ; 留在目录页，不进入安装
+validate_page_ok:
+FunctionEnd
+
 ; ----------------------------- 文件复制错误检查（INS-02） -----------------------------
 ; File /r 覆盖失败时 NSIS 只置错误标志并继续 —— 不检查就会以退出码 0 交付"App 新 + Worker 旧"
 ; 的混合版本目录。复制期间 WMI 订阅仍指向旧 Worker（migrate-wmi 在复制完成后才执行，MIG-01
@@ -293,6 +431,18 @@ FunctionEnd
 Section "Main" SEC01
   ; 注册表视图：与 .onInit 一致（InstallDir / 卸载项 / 状态键都在 64 位视图）
   SetRegView 64
+
+  ; INS-05：静默安装（/S + 可选 /D=）不经过目录页 —— 目录校验必须在这里再做一次；
+  ; 交互模式下目录页的 leave 校验已拦截，本检查同时兜住 .onInit 解析出的升级目录。
+  Call ValidateInstallDir
+  StrCmp $InstallDirProblem "" main_dir_ok
+  DetailPrint "安装中止：安装目录未通过安全校验 —— $InstallDirProblem（当前：$INSTDIR）"
+  ${IfNot} ${Silent}
+    MessageBox MB_ICONSTOP|MB_OK "安装目录未通过安全校验：$\r$\n$\r$\n$InstallDirProblem$\r$\n$\r$\n当前路径：$INSTDIR$\r$\n$\r$\n安装已中止，未改动任何文件。请改选空目录或本工具的现有安装目录（升级）。"
+  ${EndIf}
+  SetErrorLevel ${EXIT_INVALID_INSTALL_DIR}
+  Quit
+main_dir_ok:
 
   ; 覆盖安装 / 升级前确认没有程序在运行（INS-01）：运行中的 exe 无法被替换。
   Call EnsureInstancesClosed
@@ -375,11 +525,28 @@ Section "Main" SEC01
     Delete "$INSTDIR\GameOptimizer.GuiHost.runtimeconfig.json"
     Delete "$SMPROGRAMS\GameOptimizer\鱼腥味的游戏优化工具箱(脚本版).lnk"
     Delete "$DESKTOP\鱼腥味的游戏优化工具箱.lnk"
+    ; INS-05：旧版本（INS-05 之前）写在"当前用户"位置的同项一并清理 —— 提权账户即原安装
+    ; 账户的就地升级场景；公共位置的两项已在上方 all 上下文删除。
+    SetShellVarContext current
+    Delete "$SMPROGRAMS\GameOptimizer\鱼腥味的游戏优化工具箱(脚本版).lnk"
+    Delete "$DESKTOP\鱼腥味的游戏优化工具箱.lnk"
+    SetShellVarContext all
   ${Else}
     DetailPrint "警告：旧 WMI 订阅迁移未完成（退出码 $0）。旧订阅与旧版入口文件保持不变，请查看数据目录 logs\worker.log。"
   ${EndIf}
 
   ; 快捷方式（桌面使用产品中文名；升级时清掉旧英文名，避免出现两个图标）
+  ; INS-05：.onInit 已固定 SetShellVarContext all —— 目录与图标都在 all-users 公共位置，
+  ; 与提权时使用的管理员账户无关（跨账户 UAC 提权安装同样出现在实际用户的桌面 / 开始菜单）。
+  ; 升级清理：旧版本在"当前用户"上下文写过同名快捷方式 —— 这里只清本工具自己的新栈名称
+  ; （指向同一 App exe，由公共位置图标取代）；旧版脚本版入口名只在 migrate-wmi 成功分支里
+  ; 清理 —— 迁移失败时旧栈仍要可用，其快捷方式必须原样保留（INS-01 语义）。
+  SetShellVarContext current
+  Delete "$SMPROGRAMS\GameOptimizer\GameOptimizer.lnk"
+  Delete "$SMPROGRAMS\GameOptimizer\卸载 GameOptimizer.lnk"
+  RMDir "$SMPROGRAMS\GameOptimizer"
+  Delete "$DESKTOP\GameOptimizer.lnk"
+  SetShellVarContext all
   CreateDirectory "$SMPROGRAMS\GameOptimizer"
   CreateShortcut "$SMPROGRAMS\GameOptimizer\GameOptimizer.lnk" "$INSTDIR\GameOptimizer.App.exe"
   Delete "$DESKTOP\GameOptimizer.lnk"
@@ -396,6 +563,9 @@ SectionEnd
 ; ----------------------------- 卸载段 -----------------------------
 Section "Uninstall"
   SetRegView 64
+  ; INS-05：与安装段对称 —— 快捷方式 / 开始菜单项在 all-users 公共位置；卸载段是独立可执行
+  ; 文件，必须自己设置一次上下文。
+  SetShellVarContext all
   ExpandEnvStrings $DataDir "%ProgramData%"
 
   ; 显式 /FORCE（卸载器是独立可执行文件，必须自己解析一次命令行）
@@ -433,15 +603,51 @@ Section "Uninstall"
 
   ; 删除安装目录（含 Worker）。INS-04：本卸载核心以单进程模式从临时目录运行，"$INSTDIR" 里
   ; 只剩运行中的卸载启动器（Uninstall.exe）删不掉 —— 核心退出 0 后由启动器延迟清理该目录。
+  ; INS-05：递归删除前先过两道守卫 —— ① 根目录守卫（与安装段同一份判定）：盘符根 / UNC 服务器
+  ; 或共享根 / 主要系统根目录一律不递归删除（卸载器被复制到磁盘根目录 / 系统目录后运行 ——
+  ; $INSTDIR 取自 $EXEDIR —— 含 /FORCE 路径，绝不能整盘 / 整目录删除）；② 所有权守卫：目录必须
+  ; 带本工具标记（App exe 或 Worker exe），证明它确实是本工具的安装目录；缺失时只移除卸载器
+  ; 文件、保留目录内容（保守方向与 INS-01"清理失败保留文件"一致）。
+  StrCpy $R0 $INSTDIR
+  !insertmacro TrimTrailingBackslashes unsec
+  Call un.DescribeUnsafeInstallDirRoot
+  StrCmp $0 "" unsec_dir_root_ok
+  DetailPrint "警告：安装目录未通过安全校验（$0），未递归删除任何目录内容：$INSTDIR"
+  Goto unsec_dir_preserve
+unsec_dir_root_ok:
+  IfFileExists "$INSTDIR\GameOptimizer.App.exe" unsec_dir_owned
+  IfFileExists "$INSTDIR\Worker\GameOptimizer.Worker.exe" unsec_dir_owned
+  DetailPrint "警告：$INSTDIR 未找到本工具安装标记（GameOptimizer.App.exe / Worker\GameOptimizer.Worker.exe），出于安全考虑未递归删除目录内容。"
+  Goto unsec_dir_preserve
+unsec_dir_owned:
   RMDir /r "$INSTDIR"
+  Goto unsec_dir_done
+unsec_dir_preserve:
+  ; 只清理本工具自己的卸载器文件；目录里的其他内容（无法确认归属）一律保留。
+  ; $INSTDIR 为空时不做任何删除（防相对路径落到当前驱动器根）。
+  StrCmp $INSTDIR "" unsec_dir_done
+  Delete "$INSTDIR\Uninstall.exe"
+  Delete "$INSTDIR\UninstallCore.exe"
+unsec_dir_done:
 
-  ; 删除开始菜单与桌面快捷方式（含旧版遗留项：升级时迁移失败会保留它们）
+  ; 删除开始菜单与桌面快捷方式（INS-05：all-users 公共位置；含旧版遗留项：升级时迁移失败会保留它们）
   Delete "$SMPROGRAMS\GameOptimizer\GameOptimizer.lnk"
   Delete "$SMPROGRAMS\GameOptimizer\卸载 GameOptimizer.lnk"
   Delete "$SMPROGRAMS\GameOptimizer\鱼腥味的游戏优化工具箱(脚本版).lnk"
   RMDir "$SMPROGRAMS\GameOptimizer"
   Delete "$DESKTOP\GameOptimizer.lnk"
   Delete "$DESKTOP\鱼腥味的游戏优化工具箱.lnk"
+
+  ; INS-05：旧版本（INS-05 之前）把快捷方式写在提权账户的"当前用户"目录；卸载时在 current
+  ; 上下文再清一遍同名残留（all-users 位置已在上方清理），然后回到 all 上下文。
+  SetShellVarContext current
+  Delete "$SMPROGRAMS\GameOptimizer\GameOptimizer.lnk"
+  Delete "$SMPROGRAMS\GameOptimizer\卸载 GameOptimizer.lnk"
+  Delete "$SMPROGRAMS\GameOptimizer\鱼腥味的游戏优化工具箱(脚本版).lnk"
+  RMDir "$SMPROGRAMS\GameOptimizer"
+  Delete "$DESKTOP\GameOptimizer.lnk"
+  Delete "$DESKTOP\鱼腥味的游戏优化工具箱.lnk"
+  SetShellVarContext all
 
   ; 删除卸载注册表项（64 位视图：本版本与 App / Worker 的状态键同视图）
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer"

@@ -79,10 +79,13 @@ launch:
 propagate:
   ${If} $1 == 0
     ; 核心退出 0 时安装目录只剩运行中的启动器（与空目录）—— 单进程模式下核心删不掉启动器自身。
-    ; 交给 cmd 延迟清理：等待本进程退出后删除整个目录（含启动器文件）；cmd 是系统二进制，不留残留。
+    ; INS-05：只删除启动器自身、并在目录已空时移除目录（非递归 rmdir / 空目录判定），不再用
+    ; `rmdir /s /q` 无条件整树清理 —— 核心的递归删除已通过安装目录所有权守卫，这里若仍有
+    ; 其他文件（外来内容或核心未能删除的残留），保留目录是保守方向。
+    ; 交给 cmd 延迟清理：等待本进程退出后删除启动器文件；cmd 是系统二进制，不留残留。
     ; 路径含空格 / 中文 / 西里尔字符均按引号原样传递（已实测）。失败（退出码非 0）时保留目录是
     ; INS-01 的预期语义，这里不做清理。
-    Exec 'cmd /c for /l %i in (1,1,30) do @(rmdir /s /q "$EXEDIR" 2>nul & if not exist "$EXEDIR" exit 0 & ping -n 2 127.0.0.1 >nul)'
+    Exec 'cmd /c for /l %i in (1,1,30) do @(del "$EXEDIR\Uninstall.exe" 2>nul & rmdir "$EXEDIR" 2>nul & if not exist "$EXEDIR\Uninstall.exe" exit 0 & ping -n 2 127.0.0.1 >nul)'
   ${EndIf}
   SetErrorLevel $1
   Quit

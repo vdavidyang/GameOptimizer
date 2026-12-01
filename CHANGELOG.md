@@ -109,6 +109,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- INS-05：安装器目录门禁与快捷方式 Shell 上下文 —— 交互目录页与静默安装（`/S` + `/D=`）都拒绝盘符根、UNC 服务器 / 共享根、主要系统根目录与"非空且非本工具安装"的目录（标记含新栈 App / Worker 与旧版 `SetAntiCheatOptimizer.ps1` / `GuiHost.exe`，旧版就地升级不受影响；静默退出码 `5`，零写入），杜绝装进共享目录（如 `D:\Games`）后卸载递归删除用户文件；快捷方式改为 all-users 上下文（公共桌面 / 所有用户开始菜单，安装 / 卸载对称，旧"当前用户"残留一并清理），跨账户 UAC 提权时快捷方式出现在实际用户可见位置；卸载的递归删除前重跑同一根目录守卫并复核本工具标记（卸载器被复制到磁盘根目录运行、含 `/FORCE` 时拒绝整目录删除），卸载启动器收尾由 `rmdir /s` 改为非递归清理（只删自身文件、目录已空才移除）。残余边界登记为开放风险条目 57。
 - CI-12：发布工作流安全加固 —— 版本输入与步骤输出经 `env:` 传入 pwsh（自由文本不再进入 shell 解析，非法版本在解析步骤以校验失败退出）；权限改为逐 job 声明（顶层只读，仅发布 job `contents: write`）；全部 GitHub Actions 钉到提交 SHA（Dependabot 周更继续覆盖）；新增按 ref 的 `concurrency` 组，串行化同一 ref 的发布。
 - CI-11：构建输出树统一为单一口径 —— `GameOptimizer.slnx` 只声明 x64 平台并逐项目映射，所有 build / test / publish 入口显式传 `-p:Platform=x64`，产物恒在 `bin\x64\<Configuration>\`（不再出现 `bin\Release` 与 `bin\x64\Release` 双树、`--no-build` 读到陈旧程序集）；卫生门新增平台无关 `bin\Debug` / `bin\Release` 树的断言，UI 冒烟默认应用路径同步为 `bin\x64`。
 - SET-07：配置条目的语义相等（导入预览的"同名同值 / 覆盖"、`verify-state` 的配置核对）收敛为 `GameSettingsSemantics` 单点并比较全部生效字段（含 `InstallRoot` 与 FEAT-19 覆盖），只差策略字段的导入不再被误报"完全相同"；进程名去重统一按归一化名（缺省 `.exe`），`game` 与 `game.exe` 在新增 / 编辑 / 导入合并 / 本机发现中视为同一映像，WQL 目标构造也归一化去重。
