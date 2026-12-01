@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using GameOptimizer.Core.Backup;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Operations;
@@ -106,7 +107,7 @@ public sealed record SettingsImportResult(
 public sealed class SettingsTransferService
 {
     /// <summary>导入前备份的命名原因（<c>games.json.Import-&lt;时间戳&gt;.bak</c>）。</summary>
-    public const string ImportBackupReason = "Import";
+    public const string ImportBackupReason = SettingsBackupReasons.Import;
 
     /// <summary>导入候选文件的大小上限：预览要把整个文件读进内存，超过即在读取前拒绝（SET-02）。</summary>
     public const long MaxImportFileBytes = 5 * 1024 * 1024;

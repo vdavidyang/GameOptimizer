@@ -1,3 +1,4 @@
+using GameOptimizer.Core.Backup;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Optimization;
@@ -20,7 +21,7 @@ namespace GameOptimizer.Core.Profiles;
 public sealed class ScenarioProfileService
 {
     /// <summary>切换前备份 <c>games.json</c> 的命名原因（<c>games.json.Profile-&lt;时间戳&gt;.bak</c>）。</summary>
-    public const string SwitchBackupReason = "Profile";
+    public const string SwitchBackupReason = SettingsBackupReasons.Profile;
 
     private const string StepPrevious = "上一档";
     private const string StepSettings = "机器级配置（games.json）";

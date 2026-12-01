@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using GameOptimizer.Core.Backup;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.IO;
 
@@ -31,10 +32,10 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
     private const int ReplaceAttempts = 10;
 
     /// <summary>旧数组迁移前备份的命名原因（<c>games.json.Legacy-&lt;时间戳&gt;.bak</c>）。</summary>
-    private const string LegacyBackupReason = "Legacy";
+    private const string LegacyBackupReason = SettingsBackupReasons.Legacy;
 
     /// <summary>普通保存（未显式指定原因）的写前备份原因（CFG-04：替换既有文件时默认备份）。</summary>
-    private const string DefaultBackupReason = "Save";
+    private const string DefaultBackupReason = SettingsBackupReasons.Save;
 
     /// <summary>配置写入锁的默认等待上限（SET-03）：单次写入是毫秒级，等不到即如实失败，绝不无限等待。</summary>
     private static readonly TimeSpan DefaultWriteLockTimeout = TimeSpan.FromSeconds(5);

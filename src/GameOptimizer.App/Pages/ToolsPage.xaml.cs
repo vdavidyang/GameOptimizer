@@ -19,8 +19,8 @@ public sealed partial class ToolsPage : AppPageBase
         InitializeComponent();
         ViewModel = viewModel;
 
-        // 窗口无 Loaded 事件，挂内容控件：首次加载时读取一次快照列表（只读），切回本页不重复读。
-        ((FrameworkElement)Content).Loaded += (_, _) =>
+        // 窗口无 Loaded 事件，挂内容控件：首次加载时读取一次快照与备份列表（均只读），切回本页不重复读。
+        ((FrameworkElement)Content).Loaded += async (_, _) =>
         {
             if (_autoRefreshed)
             {
@@ -30,7 +30,12 @@ public sealed partial class ToolsPage : AppPageBase
             _autoRefreshed = true;
             if (ViewModel.Snapshots.RefreshCommand.CanExecute(null))
             {
-                ViewModel.Snapshots.RefreshCommand.Execute(null);
+                await ViewModel.Snapshots.RefreshCommand.ExecuteAsync(null);
+            }
+
+            if (ViewModel.Backups.RefreshCommand.CanExecute(null))
+            {
+                await ViewModel.Backups.RefreshCommand.ExecuteAsync(null);
             }
         };
     }
@@ -41,6 +46,15 @@ public sealed partial class ToolsPage : AppPageBase
         if (sender is ListView list)
         {
             ViewModel.Snapshots.Select(list.SelectedItem as SnapshotFileItem);
+        }
+    }
+
+    /// <summary>备份列表的选择同样单向转发（FEAT-35）。</summary>
+    private void BackupList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (sender is ListView list)
+        {
+            ViewModel.Backups.Select(list.SelectedItem as BackupFileItem);
         }
     }
 

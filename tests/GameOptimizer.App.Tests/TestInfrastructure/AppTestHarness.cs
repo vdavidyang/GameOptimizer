@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using GameOptimizer.App.ViewModels;
+using GameOptimizer.Core.Backup;
 using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Discovery;
@@ -95,6 +96,8 @@ internal sealed class AppTestHarness : IDisposable
     public StateSnapshotFileStore SnapshotFiles { get; }
     public BaselineSnapshotGuard Baseline { get; }
     public StateSnapshotLibraryService SnapshotLibrary { get; }
+    /// <summary>FEAT-35：配置备份目录与清单（备份目录 = 设置存储声明的 games.json 同目录）。</summary>
+    public SettingsBackupService SettingsBackups { get; }
     public FakeReleaseFeed ReleaseFeed { get; } = new();
     /// <summary>FEAT-33：部署体检首次提示偏好与演练的 Worker 试运行假件。</summary>
     public FakeDeploymentWizardPreferences WizardPreferences { get; } = new();
@@ -130,6 +133,8 @@ internal sealed class AppTestHarness : IDisposable
         TempDirectories.Add(TransferDirectory);
         TempDirectories.Add(Locations.DataDirectory);
         SettingsStore.FilePath = Path.Combine(TransferDirectory, "games.json");
+        // FEAT-35：备份服务按 locations 的 games.json 路径定位同目录备份，必须与设置存储一致。
+        Locations.GamesJsonPath = SettingsStore.FilePath;
 
         // 真实机器总有内置"平衡"方案且一定处于活动状态（创建游戏计划前的原活动方案、删除时的回退目标）。
         PowerPlanAdapter.Schemes.Add(new FakePowerPlanAdapter.Scheme(KnownIdentifiers.BalancedPowerPlanGuid, "平衡"));
@@ -162,6 +167,8 @@ internal sealed class AppTestHarness : IDisposable
         // RECON-01：配置变更后的订阅核对协调器（对齐组合根 —— 与四条 Refresher 同一批假件）。
         Reconciler = new SubscriptionReconciliationCoordinator(
             AntiCheatRefresher, AffinityRefresher, GameExitRefresher, GameLaunchRefresher, Worker);
+        // FEAT-35：配置备份清单 / 预览 / 恢复（恢复走同一设置存储的写前备份单元）。
+        SettingsBackups = new SettingsBackupService(Locations, SettingsStore, Reconciler);
         Transfer = new SettingsTransferService(SettingsStore, Reconciler);
         StatusService = new OptimizerStatusService(WmiManager, PowerPlanInspector, PriorityStore, Hardware, SettingsStore, AclInspector, Locations, Worker);
         CrossCleaner = new CrossCacheService(Prober, Scanner);
@@ -212,7 +219,7 @@ internal sealed class AppTestHarness : IDisposable
             Tracker, NullLogger<GamePriorityViewModel>.Instance);
 
     public ToolsViewModel CreateToolsViewModel() =>
-        new(CrossCleaner, Diagnostics, ReportExport, HealthRepair, SystemHealth, SnapshotLibrary, Locations, Tracker,
+        new(CrossCleaner, Diagnostics, ReportExport, HealthRepair, SystemHealth, SnapshotLibrary, SettingsBackups, Locations, Tracker,
             NullLogger<ToolsViewModel>.Instance,
             // FEAT-33：部署体检复用 harness 的诊断聚合；演练复用 harness 的 WMI 管理器假件与试运行假件。
             new DeploymentCheckService(Diagnostics),

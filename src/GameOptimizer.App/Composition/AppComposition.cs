@@ -1,6 +1,7 @@
 using GameOptimizer.App.EventNotifications;
 using GameOptimizer.App.ViewModels;
 
+using GameOptimizer.Core.Backup;
 using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Discovery;
@@ -166,6 +167,12 @@ internal static class AppComposition
         services.AddSingleton(new StateSnapshotFileStore(
             Path.Combine(locations.DataDirectory, StateSnapshotFileStore.DefaultDirectoryName)));
         services.AddSingleton<StateSnapshotLibraryService>();
+        // FEAT-35：配置急救与备份管理（games.json 备份清单 / 预览 / 恢复 / 清理；恢复走配置写入工作单元，
+        // 只在 %ProgramData% 内做文件操作，零系统写入）。
+        services.AddSingleton(sp => new SettingsBackupService(
+            locations,
+            settingsStore,
+            sp.GetRequiredService<SubscriptionReconciliationCoordinator>()));
         // FEAT-14：首次系统写入前的基线快照闸 —— 复用 FEAT-06 的捕获管线与快照文件存储，不新增写语义。
         // 各写入用例（订阅 Enable / IFEO 写入 / 电源计划创建）经可选参数注入，此处注册后全部自动生效。
         services.AddSingleton(sp => new StateSnapshotCapture(

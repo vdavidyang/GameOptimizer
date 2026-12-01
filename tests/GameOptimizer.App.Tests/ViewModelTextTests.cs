@@ -1,4 +1,5 @@
 using GameOptimizer.App.ViewModels;
+using GameOptimizer.Core.Backup;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Settings;
@@ -190,5 +191,92 @@ public sealed class ViewModelTextTests
 
         Assert.Equal("游戏一：注入的写入失败；sguard.exe：进程枚举失败：拒绝访问。", ViewModelText.FailureDetails(items));
         Assert.Empty(ViewModelText.FailureDetails([new OperationItemResult("game1.exe", OperationStatus.Succeeded, "已写入")]));
+    }
+
+    // ---- FEAT-35：配置备份的呈现文本 ----
+
+    [Fact]
+    public void DescribeBackupReason_MapsKnownReasonsAndUnknownNames()
+    {
+        Assert.Equal("普通保存前备份", ViewModelText.DescribeBackupReason(SettingsBackupReasons.Save, recognized: true));
+        Assert.Equal("配置导入前备份", ViewModelText.DescribeBackupReason(SettingsBackupReasons.Import, recognized: true));
+        Assert.Equal("配置档切换前备份", ViewModelText.DescribeBackupReason(SettingsBackupReasons.Profile, recognized: true));
+        Assert.Equal("快照恢复前备份", ViewModelText.DescribeBackupReason(SettingsBackupReasons.Restore, recognized: true));
+        Assert.Equal("旧格式迁移前备份", ViewModelText.DescribeBackupReason(SettingsBackupReasons.Legacy, recognized: true));
+        Assert.Equal("损坏文件副本", ViewModelText.DescribeBackupReason(SettingsBackupReasons.Invalid, recognized: true));
+        Assert.Equal("配置急救恢复前备份", ViewModelText.DescribeBackupReason(SettingsBackupReasons.FirstAid, recognized: true));
+        // 符合命名但原因未知：原文呈现，不猜来源；不符合命名：如实标注手工复制。
+        Assert.Equal("备份（WeirdReason）", ViewModelText.DescribeBackupReason("WeirdReason", recognized: true));
+        Assert.Equal("未识别的备份命名（可能是手工复制）", ViewModelText.DescribeBackupReason(string.Empty, recognized: false));
+    }
+
+    [Fact]
+    public void DescribeBackupPreview_RendersDiffCountsAndWarnings()
+    {
+        var preview = new SettingsBackupPreview
+        {
+            Path = "C:\\ignored",
+            FileName = "games.json.Save-20261201-100000.bak",
+            Outcome = SettingsBackupPreviewOutcome.Ok,
+            GamesInBackup = 2,
+            AntiCheatInBackup = 1,
+            CurrentReadable = true,
+            Games = new SettingsBackupDiff(1, 2, 3, 4),
+            AntiCheat = new SettingsBackupDiff(0, 0, 1, 0),
+            Warnings = ["第 3 条无效已跳过"],
+        };
+
+        var text = ViewModelText.DescribeBackupPreview(preview);
+
+        Assert.Contains("备份 games.json.Save-20261201-100000.bak：游戏 2 项，反作弊 1 项", text);
+        Assert.Contains("游戏：恢复后新增 1 项、移除 2 项、变化 3 项、不变 4 项", text);
+        Assert.Contains("反作弊：恢复后新增 0 项、移除 0 项、变化 1 项、不变 0 项", text);
+        Assert.Contains("解析警告 1 条", text);
+        Assert.DoesNotContain("C:\\ignored", text);
+    }
+
+    [Fact]
+    public void DescribeBackupPreview_UnreadableCurrentConfig_ExplainsReplacementAndRollback()
+    {
+        var preview = new SettingsBackupPreview
+        {
+            Path = "C:\\ignored",
+            FileName = "games.json.Save-20261201-100000.bak",
+            Outcome = SettingsBackupPreviewOutcome.Ok,
+            CurrentReadable = false,
+        };
+
+        var text = ViewModelText.DescribeBackupPreview(preview);
+
+        Assert.Contains("当前配置不可读", text);
+        Assert.Contains("恢复将以备份内容整份替换", text);
+        Assert.Contains("可回退", text);
+    }
+
+    [Fact]
+    public void DescribeBackupRestore_RendersSuccessBackupPathAndNotes()
+    {
+        var result = new SettingsBackupRestoreResult(
+            true, null, "C:\\Data\\games.json.FirstAid-20261202-120000.bak", GamesWritten: 2, AntiCheatWritten: 1)
+        {
+            Notes = ["恢复后反作弊自动优化订阅列表为空，已禁用订阅"],
+        };
+
+        var text = ViewModelText.DescribeBackupRestore(result);
+
+        Assert.Contains("恢复完成：写入游戏 2 项、反作弊 1 项", text);
+        Assert.Contains("恢复前的配置已备份：games.json.FirstAid-20261202-120000.bak", text);
+        Assert.Contains("备注：恢复后反作弊自动优化订阅列表为空，已禁用订阅", text);
+        Assert.DoesNotContain("C:\\Data", text);
+    }
+
+    [Fact]
+    public void DescribeBackupRestore_FailureReportsReasonWithoutBackupLine()
+    {
+        var text = ViewModelText.DescribeBackupRestore(
+            new SettingsBackupRestoreResult(false, "注入的写入失败"));
+
+        Assert.Contains("恢复失败（当前配置未修改）：注入的写入失败", text);
+        Assert.DoesNotContain("恢复前的配置已备份", text);
     }
 }
