@@ -19,6 +19,8 @@ public sealed class PowerPlanServiceTests
         public bool FailOnDelete { get; set; }
         public bool ThrowOnRename { get; set; }
         public bool ThrowOnApply { get; set; }
+        public bool ThrowOnSetActive { get; set; }
+        public bool ThrowOnDelete { get; set; }
         public string? DuplicateGuidOverride { get; set; }
         public PowerPlanSettingsApplyResult ApplyResult { get; set; } = PowerPlanSettingsApplyResult.Ok;
         public List<string> Commands { get; } = [];
@@ -65,6 +67,11 @@ public sealed class PowerPlanServiceTests
         public PowerPlanStepResult SetActiveScheme(string schemeGuid)
         {
             Commands.Add("setactive");
+            if (ThrowOnSetActive)
+            {
+                throw new InvalidOperationException("setactive 崩溃");
+            }
+
             if (FailOnSetActive)
             {
                 return PowerPlanStepResult.Fail("powercfg /setactive", 1);
@@ -77,6 +84,11 @@ public sealed class PowerPlanServiceTests
         public PowerPlanStepResult DeleteScheme(string schemeGuid)
         {
             Commands.Add("delete");
+            if (ThrowOnDelete)
+            {
+                throw new InvalidOperationException("delete 崩溃");
+            }
+
             if (FailOnDelete)
             {
                 return PowerPlanStepResult.Fail("powercfg /delete", 3);
@@ -340,6 +352,26 @@ public sealed class PowerPlanServiceTests
         Assert.Empty(adapter.Schemes);
     }
 
+    /// <summary>PWR-05：既有方案更新路径的契约外异常同样折算为结构化失败（不穿透用例层）。</summary>
+    [Fact]
+    public void CreateOrUpdate_ExistingPlanAdapterThrows_ReturnsStructuredFailure()
+    {
+        var adapter = new FakeAdapter
+        {
+            Schemes = [new PowerPlanScheme(KnownIdentifiers.GamePowerPlanGuid, "我的游戏方案", true)],
+            ActiveGuid = KnownIdentifiers.GamePowerPlanGuid,
+            ThrowOnRename = true,
+        };
+        var service = new PowerPlanService(adapter, new FakeStateStore());
+
+        var result = service.CreateOrUpdate();
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("更新游戏电源计划失败", result.Error);
+        Assert.Contains("changename 崩溃", result.Error);
+        Assert.Empty(adapter.Deleted);
+    }
+
     /// <summary>缺失设置项降级为逐项警告（best-effort）：方案仍创建并激活。</summary>
     [Fact]
     public void CreateOrUpdate_SettingsPartiallyFail_StillActivatesAndWarns()
@@ -438,6 +470,26 @@ public sealed class PowerPlanServiceTests
         Assert.True(result.Succeeded, result.Error);
         Assert.Equal([KnownIdentifiers.GamePowerPlanGuid], adapter.Deleted);
         Assert.DoesNotContain("setactive", adapter.Commands);
+    }
+
+    /// <summary>PWR-05：删除路径的适配器契约外异常折算为结构化失败（不穿透用例层）。</summary>
+    [Fact]
+    public void Remove_AdapterThrows_ReturnsStructuredFailure()
+    {
+        var adapter = new FakeAdapter
+        {
+            Schemes = [new PowerPlanScheme(KnownIdentifiers.GamePowerPlanGuid, KnownIdentifiers.PowerPlanName, false)],
+            ActiveGuid = "user-plan",
+            ThrowOnDelete = true,
+        };
+        var service = new PowerPlanService(adapter, new FakeStateStore());
+
+        var result = service.Remove();
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("删除电源计划失败", result.Error);
+        Assert.Contains("delete 崩溃", result.Error);
+        Assert.Empty(adapter.Deleted);
     }
 
     /// <summary>同名不同 GUID 的方案不属于本工具：只提示，不删除。</summary>

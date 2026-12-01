@@ -132,6 +132,20 @@ public sealed class PowerPlanService
     /// <summary>删除游戏电源计划；不存在视为成功（幂等）。激活中先恢复记录的原活动方案再删除。</summary>
     public PowerPlanOperationResult Remove()
     {
+        try
+        {
+            return RemoveCore();
+        }
+        catch (Exception ex)
+        {
+            // PWR-05：适配器 / 状态存储的契约外异常同样折算为结构化失败（本用例不抛异常），
+            // 删除本身尚未开始时零写入；若异常发生在删除之后，如实报错并保留可能残留的提示由调用方处置。
+            return PowerPlanOperationResult.Fail($"删除电源计划失败：{ex.Message}");
+        }
+    }
+
+    private PowerPlanOperationResult RemoveCore()
+    {
         var list = _adapter.ListSchemes();
         if (!list.Succeeded)
         {
@@ -191,6 +205,19 @@ public sealed class PowerPlanService
     }
 
     private PowerPlanOperationResult ActivateExisting(PowerPlanScheme plan)
+    {
+        try
+        {
+            return ActivateExistingCore(plan);
+        }
+        catch (Exception ex)
+        {
+            // PWR-05：与 Remove 同一信封约定 —— 适配器的契约外异常折算为结构化失败，不穿透用例层。
+            return PowerPlanOperationResult.Fail($"更新游戏电源计划失败：{ex.Message}");
+        }
+    }
+
+    private PowerPlanOperationResult ActivateExistingCore(PowerPlanScheme plan)
     {
         var warnings = new List<string>();
 
