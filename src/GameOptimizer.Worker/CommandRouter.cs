@@ -110,9 +110,30 @@ internal sealed class CommandRouter
             return UsageError("缺少命令");
         }
 
-        return _commands.TryGetValue(args[0], out var handler)
-            ? handler(args)
-            : UsageError($"未知命令：{args[0]}");
+        if (!_commands.TryGetValue(args[0], out var handler))
+        {
+            return UsageError($"未知命令：{args[0]}");
+        }
+
+        // ERR-05：命令处理函数（含快照命令的参数解析与 Core 用例）统一兜底 —— 契约外异常
+        // （COM / IO / Path.GetFullPath 等）必须折算为文档化的失败退出码并留痕，
+        // 绝不以运行时崩溃码退出（Session 0 对用户与安装器均不可见）。
+        // 日志区分"已折算的用例失败"（处理函数内部已按 LogError 记录并返回 1）与本条"未处理异常"。
+        try
+        {
+            return handler(args);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogCritical(
+                ex,
+                "命令 {Command} 未处理异常（已折算为退出码 {ExitCode}；非用例失败）：{ExceptionType}：{Message}",
+                args[0],
+                WorkerExitCodes.Failure,
+                ex.GetType().Name,
+                ex.Message);
+            return WorkerExitCodes.Failure;
+        }
     }
 
     /// <summary>固定命令的统一参数校验：只接受命令本身，多参一律折算为用法错误。</summary>

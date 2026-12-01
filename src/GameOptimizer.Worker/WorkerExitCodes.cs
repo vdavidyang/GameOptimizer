@@ -3,13 +3,15 @@ namespace GameOptimizer.Worker;
 /// <summary>
 /// Worker 退出码（唯一的出口值集合，由 <see cref="CommandRouter"/> 折算；
 /// 约定与实现由 <c>GameOptimizer.Worker.Tests</c> 的退出码矩阵锁定）。
+/// ERR-05：未处理异常（命令处理函数抛出的契约外异常、顶层兜底）同样折算为本集合内的
+/// <see cref="Failure"/> 并尽力写入 <c>worker.log</c> —— 进程不以运行时崩溃码退出。
 /// </summary>
 internal static class WorkerExitCodes
 {
     /// <summary>成功。</summary>
     public const int Success = 0;
 
-    /// <summary>执行失败（用例如实报告失败或结构性拒绝）。</summary>
+    /// <summary>执行失败（用例报告失败 / 结构性拒绝 / 未处理异常经 ERR-05 兜底折算）。</summary>
     public const int Failure = 1;
 
     /// <summary>

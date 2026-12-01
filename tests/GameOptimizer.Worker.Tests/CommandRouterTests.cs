@@ -119,6 +119,53 @@ public sealed class CommandRouterTests
         Assert.Empty(useCases.Calls);
     }
 
+    /// <summary>
+    /// ERR-05：命令处理函数抛出的契约外异常折算为失败退出码 1 并以 Critical 留痕；
+    /// 日志明确区分"未处理异常"与处理函数内部已折算的用例失败。
+    /// </summary>
+    [Fact]
+    public void Run_HandlerThrows_FoldsToFailureAndLogsTheUnhandledException()
+    {
+        var logger = new CollectingLogger();
+        var useCases = new FakeWorkerUseCases
+        {
+            SelfCheckFailure = new InvalidOperationException("注入的契约外异常"),
+        };
+
+        var exit = Run(logger, useCases, SelfCheckCommand);
+
+        Assert.Equal(WorkerExitCodes.Failure, exit);
+        Assert.True(logger.Has(LogLevel.Critical, "未处理异常"));
+        Assert.True(logger.Has(LogLevel.Critical, "非用例失败"));
+        Assert.True(logger.Has(LogLevel.Critical, "注入的契约外异常"));
+    }
+
+    /// <summary>ERR-05 顶层兜底：未处理异常折算为 1 并调用留痕动作；正常退出码不被改写。</summary>
+    [Fact]
+    public void TopLevelGuard_FoldsUnhandledExceptionToFailureAndInvokesTheLogAction()
+    {
+        Exception? logged = null;
+
+        var exit = Program.GuardedRun(
+            () => throw new InvalidOperationException("顶层异常"),
+            exception => logged = exception);
+
+        Assert.Equal(WorkerExitCodes.Failure, exit);
+        var captured = Assert.IsType<InvalidOperationException>(logged);
+        Assert.Equal("顶层异常", captured.Message);
+    }
+
+    [Fact]
+    public void TopLevelGuard_PreservesTheNormalExitCode()
+    {
+        var logged = false;
+
+        var exit = Program.GuardedRun(() => WorkerExitCodes.Usage, _ => logged = true);
+
+        Assert.Equal(WorkerExitCodes.Usage, exit);
+        Assert.False(logged);
+    }
+
     [Fact]
     public void Run_Version_DoesNotTouchSystemState()
     {

@@ -146,8 +146,8 @@ sequenceDiagram
 | `src/GameOptimizer.Core/Status/HardwareModels.cs` | 只读硬件能力模型（PWR-04）：`PowerSupplyStatus`（交流 / 电池 / 未知、电池信息与电量）与 `ProcessorTopology`（物理 / 逻辑核心、EfficiencyClass、处理器组、当前相关性） |
 | `src/GameOptimizer.Windows/SystemInterop/WindowsSystemHardwareInspector.cs` | 只读硬件探针（PWR-04）：`GetSystemPowerStatus` / `GetLogicalProcessorInformationEx` / 处理器组与当前相关性；未定义值映射为未知，P/Invoke 按 SEC-04 硬化 |
 | `src/GameOptimizer.App/MainWindow.xaml` / `.xaml.cs` | 导航外壳和页面选择 |
-| `src/GameOptimizer.Worker/Program.cs` | Worker 入口：数据目录供应 + 日志建立，随后交给命令路由 |
-| `src/GameOptimizer.Worker/CommandRouter.cs` | 命令表分发与退出码契约（`IWorkerUseCases` 接缝可替换，矩阵由 `Worker.Tests` 锁定）：八个固定命令经 `RunFixedCommand` 单点校验"只接受命令本身"；回调结局同时追加进优化事件记录（MAINT-04） |
+| `src/GameOptimizer.Worker/Program.cs` | Worker 入口：数据目录供应 + 日志建立，随后交给命令路由；ERR-05 顶层异常兜底（未处理异常折算为退出码 `1` 并尽力写入 `worker.log`） |
+| `src/GameOptimizer.Worker/CommandRouter.cs` | 命令表分发与退出码契约（`IWorkerUseCases` 接缝可替换，矩阵由 `Worker.Tests` 锁定）：八个固定命令经 `RunFixedCommand` 单点校验"只接受命令本身"；回调结局同时追加进优化事件记录（MAINT-04）；ERR-05 命令处理函数抛出的契约外异常折算为 `Failure` 并写 Critical 日志 |
 | `src/GameOptimizer.Worker/SelfCheckReportLogger.cs` / `StateSnapshotCommandRunner.cs` | MAINT-04 从 `CommandRouter` 外提：前者把纯结构化 `DiagnosticsReport` 逐分节渲染为日志行（含 PWR-04 的 `selfcheck[供电状态]` / `selfcheck[核心拓扑]`，可直接注入测试），后者承载 FEAT-06 三命令的参数形态、逐项留痕与退出码折算；`export-state` 另把 FEAT-12 保留策略删除的最旧快照与删除失败写入 `worker.log` |
 | `src/GameOptimizer.Worker/WorkerUseCases.cs` | Worker 组合根：逐命令装配 Core 用例与 Windows 适配器 |
 | `src/GameOptimizer.Core/Events/OptimizationExplanation.cs` | FEAT-34 稳定原因 / 动作 / 策略事实与每调用有界事件批次；Core 决策携带事实，Worker / 自愈入口负责独立关联，单调耗时只解释动作，不改变系统写入或退出码 |

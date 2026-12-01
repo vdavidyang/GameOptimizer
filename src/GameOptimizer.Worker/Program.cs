@@ -14,10 +14,67 @@ namespace GameOptimizer.Worker;
 /// <see cref="CommandRouter"/>（约定见 <see cref="WorkerExitCodes"/>）。
 /// WMI 回调命令（optimize-anticheat / optimize-game-affinity）对齐旧版 PowerShell 的
 /// -Silent / -GameAffinity -Silent 行为：配置与日志均来自机器级数据目录（不依赖用户 profile）。
+/// <para>ERR-05：顶层兜底 —— 任何未处理异常折算为 <see cref="WorkerExitCodes.Failure"/> 并尽力写入
+/// <c>worker.log</c>。Session 0 崩溃对用户与安装器都不可见，且运行时崩溃码不在退出码矩阵内。</para>
 /// </summary>
 internal static class Program
 {
-    private static int Main(string[] args)
+    private static int Main(string[] args) =>
+        GuardedRun(() => Run(args), TryLogFatal);
+
+    /// <summary>
+    /// 顶层异常兜底（ERR-05）：动作抛出的未处理异常按文档化的失败退出码折算，并调用留痕动作。
+    /// 进程级致命异常（栈溢出、CLR 终止）不可捕获，不在此列；可捕获的异常绝不以运行时崩溃码退出。
+    /// </summary>
+    internal static int GuardedRun(Func<int> body, Action<Exception> logFatal)
+    {
+        try
+        {
+            return body();
+        }
+        catch (Exception ex)
+        {
+            logFatal(ex);
+            return WorkerExitCodes.Failure;
+        }
+    }
+
+    /// <summary>尽力把未处理异常写进 <c>worker.log</c>；日志设施本身不可用时退回标准错误，绝不再抛。</summary>
+    private static void TryLogFatal(Exception exception)
+    {
+        try
+        {
+            var locations = new ProgramDataLocations();
+            var provider = new FileLoggerProvider(new FileLoggerOptions { FilePath = locations.WorkerLogPath });
+            using var loggerFactory = LoggerFactory.Create(builder =>
+            {
+                builder.SetMinimumLevel(LogLevel.Information);
+                builder.AddProvider(provider);
+            });
+            loggerFactory.CreateLogger("GameOptimizer.Worker").LogCritical(
+                exception,
+                "未处理异常（已折算为退出码 {ExitCode}）：{ExceptionType}：{Message}",
+                WorkerExitCodes.Failure,
+                exception.GetType().Name,
+                exception.Message);
+        }
+        catch (Exception loggingFailure)
+        {
+            // 数据目录尚未建立 / 磁盘错误：日志写不进去就退回标准错误（Session 0 无宿主时同为空操作）。
+            // 不改变退出码，也不把日志失败伪装成处理成功（ERR-05）。
+            try
+            {
+                Console.Error.WriteLine(
+                    $"GameOptimizer.Worker 未处理异常（无法写入 worker.log：{loggingFailure.Message}）：{exception}");
+            }
+            catch (Exception)
+            {
+                // 控制台不可用（无宿主进程）：兜底报告到此为止，退出码契约不受影响。
+            }
+        }
+    }
+
+    private static int Run(string[] args)
     {
         var locations = new ProgramDataLocations();
 
