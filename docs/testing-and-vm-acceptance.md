@@ -27,19 +27,21 @@ Windows 的 Cross symlink 用例另按提升身份门控，与 `GAMEOPTIMIZER_IT
 
 ```powershell
 # Release 构建：零警告、零错误（本地宽松；CI 构建步骤另加 -warnaserror 机控）
-dotnet build GameOptimizer.slnx -c Release --nologo
+# CI-11：所有 build / test 入口统一传 -p:Platform=x64，产物恒在 bin\x64\<cfg>；
+# check-repo-hygiene.ps1 会拒绝平台无关的 bin\Release / bin\Debug 树。
+dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=x64
 
 # 确定性测试项目
-dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo
-dotnet test tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj -c Release --nologo
-dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo
-dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
-dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo
+dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo -p:Platform=x64
+dotnet test tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj -c Release --nologo -p:Platform=x64
+dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo -p:Platform=x64
+dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo -p:Platform=x64
+dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo -p:Platform=x64
 
 # 真实系统集成检查（9 例只读 + 2 例 WMI 写入验证 + 1 例真实注册表写入判别，共 12 例），仅在隔离 VM 运行；
 # 未设置环境变量时报告为 skipped，不计入通过数
 $env:GAMEOPTIMIZER_ITEST = '1'
-dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
+dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo -p:Platform=x64
 Remove-Item Env:GAMEOPTIMIZER_ITEST
 
 # 代码覆盖率：四组 cobertura + 分层并集摘要 + ratchet（强制层 Core / Worker / App / Windows，行 + 分支双口径）
@@ -52,8 +54,8 @@ pwsh scripts/build-winui.ps1
 
 # 竞争 / 时序敏感用例的夜间重复门（TEST-06：Category=Concurrency 标记用例 × 20 次，
 # 失败上传 trx；不属于提交 / 发布门禁，CI 通道 concurrency-repeat.yml；本地等价命令）
-dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo --filter "Category=Concurrency"
-dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo --filter "Category=Concurrency"
+dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo -p:Platform=x64 --filter "Category=Concurrency"
+dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo -p:Platform=x64 --filter "Category=Concurrency"
 
 # 交互式 UI 自动化冒烟（自提升；不在解决方案 / 确定性计数；CI 通道 ui-smoke.yml）
 # 只读交互；桌面需无人操作；证据写入被忽略的 artifacts/ui-smoke/<时间戳>/

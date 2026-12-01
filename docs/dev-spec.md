@@ -37,6 +37,11 @@
 - 逐次基线记录（WORKER-01 起的计数、构建门禁与"行为不变"证据）见 [测试基线历史索引](development/test-baseline-history.md)与[完整原文归档](archive/test-baseline-history-detail-2026-11-30.md)；本表只维护当前计数。
 - 只读集成检查与隔离 VM 验收政策、环境门控说明见 [testing-and-vm-acceptance.md](testing-and-vm-acceptance.md)。
 
+构建输出口径（CI-11）：`GameOptimizer.slnx` 只声明 x64 平台（每个项目显式映射到 x64），所有
+build / test / publish 入口都显式传 `-p:Platform=x64`，产物统一落在 `bin\x64\<Configuration>\...`
+（解决方案级与项目级一致；`--no-build` 消费点因此可定位）。`check-repo-hygiene.ps1` 额外扫描工作区：
+出现平台无关的 `bin\Debug` / `bin\Release` 树（旧口径或漏传参数的入口）即失败并要求删除。
+
 ### 覆盖率基线
 
 维护规则：覆盖率与测试计数同步更新（门禁运行后随代码变更更新并注明日期）。机器判据是

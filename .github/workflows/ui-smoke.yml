@@ -55,9 +55,10 @@ jobs:
       - name: 构建应用与冒烟套件（Release）
         shell: pwsh
         run: |
-          dotnet build src/GameOptimizer.App/GameOptimizer.App.csproj -c Release --nologo
+          # CI-11：统一构建口径 —— 显式 -p:Platform=x64，脚本的默认路径与本步骤产物一致。
+          dotnet build src/GameOptimizer.App/GameOptimizer.App.csproj -c Release --nologo -p:Platform=x64
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet build tests/GameOptimizer.UiSmoke/GameOptimizer.UiSmoke.csproj -c Release --nologo
+          dotnet build tests/GameOptimizer.UiSmoke/GameOptimizer.UiSmoke.csproj -c Release --nologo -p:Platform=x64
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # 脚本内部自检提权状态：runner 会话通常已提权（-NoElevate 直跑）；截图、逐场景报告与

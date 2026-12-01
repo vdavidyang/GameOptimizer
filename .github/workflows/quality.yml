@@ -94,13 +94,14 @@ jobs:
       - name: 构建（Release，零警告零错误）
         shell: pwsh
         run: |
-          dotnet build GameOptimizer.slnx -c Release --nologo -warnaserror
+          # CI-11：统一构建口径 —— 所有 build / test 都显式 -p:Platform=x64（产物恒在 bin\x64\...）。
+          dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=x64 -warnaserror
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: 架构守卫（独立于产品覆盖率）
         shell: pwsh
         run: |
-          dotnet test tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj -c Release --nologo --logger "trx;LogFileName=architecture-tests.trx" --results-directory artifacts/test-results
+          dotnet test tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj -c Release --nologo -p:Platform=x64 --logger "trx;LogFileName=architecture-tests.trx" --results-directory artifacts/test-results
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: 上传架构守卫结果

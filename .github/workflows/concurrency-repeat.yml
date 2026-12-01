@@ -37,10 +37,12 @@ jobs:
             ${{ runner.os }}-nuget-
 
       # 20 次迭代共享一次构建（--no-build）；每次迭代把 trx 落到独立目录，失败上传取证。
+      # CI-11：构建与 --no-build 测试必须带同一个 -p:Platform=x64，否则测试宿主会在
+      # bin\x64\Release 里找程序集、而这次构建把产物写到了 bin\Release（干净工作区必然失败）。
       - name: 构建（Release）
         shell: pwsh
         run: |
-          dotnet build GameOptimizer.slnx -c Release --nologo
+          dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=x64
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: 竞争用例重复 20 次（Core + App）
@@ -53,7 +55,7 @@ jobs:
             foreach ($project in @('tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj', 'tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj')) {
               $name = [IO.Path]::GetFileNameWithoutExtension($project)
               $trx = "artifacts/concurrency/$name-it$i.trx"
-              dotnet test $project -c Release --no-build --nologo --filter "Category=Concurrency" --logger "trx;LogFileName=$name-it$i.trx" --results-directory artifacts/concurrency
+              dotnet test $project -c Release --no-build --nologo -p:Platform=x64 --filter "Category=Concurrency" --logger "trx;LogFileName=$name-it$i.trx" --results-directory artifacts/concurrency
               if ($LASTEXITCODE -ne 0) { $failed += "$name#$i" }
             }
           }

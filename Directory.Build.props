@@ -14,8 +14,11 @@
     <AnalysisLevel>latest</AnalysisLevel>
 
     <!-- Fixed x64 release configuration (plan §3 P2): the product only ships 64-bit.
-         Force Platform=x64 regardless of entry point (plain dotnet build passes AnyCPU at solution level,
-         which WindowsAppSDKSelfContained rejects as a non-Windows architecture). -->
+         CI-11: GameOptimizer.slnx declares x64 as its only solution platform (with an explicit
+         x64 project mapping per project), so solution-level and project-level builds both land
+         in bin/x64/<Configuration>/; every entry point still passes -p:Platform=x64 explicitly
+         and check-repo-hygiene.ps1 rejects platform-less bin trees. The condition below stays
+         as the project-level / IDE fallback only (plain `dotnet build <csproj>` without a platform). -->
     <Platform Condition="'$(Platform)' == '' or '$(Platform)' == 'AnyCPU'">x64</Platform>
     <Platforms>x64</Platforms>
 

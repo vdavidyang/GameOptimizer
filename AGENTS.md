@@ -140,18 +140,21 @@ linked archive reports and task records — the rules themselves are current, no
 # tag-driven release pipeline (CI-only — TreatWarningsAsErrors is deliberately
 # NOT set in Directory.Build.props, so the local command above stays permissive
 # and warnings are simply reported).
-dotnet build GameOptimizer.slnx -c Release --nologo
+# CI-11: every build / test entry point passes -p:Platform=x64, so all outputs
+# land in bin\x64\<Configuration>\ (check-repo-hygiene.ps1 rejects platform-less
+# bin\Release trees produced by a forgotten flag).
+dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=x64
 
 # All deterministic tests — current counts are maintained in docs/dev-spec.md (all green).
 # Real-system integration tests auto-skip unless GAMEOPTIMIZER_ITEST=1.
-dotnet test GameOptimizer.slnx -c Release --nologo
+dotnet test GameOptimizer.slnx -c Release --nologo -p:Platform=x64
 
 # Iterate with a focused project instead of the full suite
-dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo
-dotnet test tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj -c Release --nologo
-dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo
-dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo
-dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo
+dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo -p:Platform=x64
+dotnet test tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj -c Release --nologo -p:Platform=x64
+dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo -p:Platform=x64
+dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo -p:Platform=x64
+dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo -p:Platform=x64
 
 # Code coverage: per-suite cobertura + merged layer summary + ratchet gate.
 # Artifacts land in artifacts/coverage/ (summary.md / summary.json); the baseline
