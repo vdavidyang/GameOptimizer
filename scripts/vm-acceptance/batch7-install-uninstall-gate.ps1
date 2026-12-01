@@ -60,7 +60,7 @@ $data = "$env:ProgramData\GameOptimizer"
 $worker = "$inst\Worker\GameOptimizer.Worker.exe"
 $uninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer'
 $ownedFilterNames = @('SGuardProcessCreated', 'GameProcessCreated', 'GameProcessExited', 'GameProcessLaunched')
-$appShortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\GameOptimizer\GameOptimizer.lnk"
+$appShortcut = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\GameOptimizer\GameOptimizer.lnk"
 $setup = Get-ChildItem "$repo\dist\GameOptimizer-*-Setup.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 $harness = "$PSScriptRoot\AcceptanceHarness\bin\Release\net10.0-windows10.0.19041.0\AcceptanceHarness.exe"
 Write-Output "安装目录：$inst"
@@ -100,6 +100,7 @@ Check '静默安装 / 升级退出码 0（App 被请求退出后继续）' ($p1.
 Start-Sleep -Seconds 2
 Check 'App 已被关闭（不会在运行中被覆盖）' ($null -eq (Get-Process -Name 'GameOptimizer.App' -ErrorAction SilentlyContinue))
 Check '安装目录完整（App + Worker + Uninstall.exe 启动器 + UninstallCore.exe）' ((Test-Path "$inst\GameOptimizer.App.exe") -and (Test-Path $worker) -and (Test-Path "$inst\Uninstall.exe") -and (Test-Path "$inst\UninstallCore.exe"))
+Check '开始菜单快捷方式在 all-users 位置（INS-05）' (Test-Path $appShortcut)
 Check '卸载注册表项在 64 位视图' ($null -ne (Get-Reg64 $uninstallKey))
 Check '32 位视图无本工具键' ($null -eq (Get-Reg32 'SOFTWARE\GameOptimizer'))
 

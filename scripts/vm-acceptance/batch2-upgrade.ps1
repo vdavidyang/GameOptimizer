@@ -144,8 +144,9 @@ Check '旧 core 目录已删除' (-not (Test-Path "$inst\core"))
 Check '旧入口 bat 已删除' (-not (Test-Path "$inst\启动优化工具.bat"))
 Check '旧 GuiHost.exe 已删除' (-not (Test-Path "$inst\GameOptimizer.GuiHost.exe"))
 Check '旧开始菜单快捷方式已删除' (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\GameOptimizer\鱼腥味的游戏优化工具箱(脚本版).lnk"))
-$newLnk = $ws.CreateShortcut("$env:USERPROFILE\Desktop\鱼腥味的游戏优化工具箱.lnk")
-Check '旧桌面快捷方式已被新安装重建且指向新 App' ((Test-Path "$env:USERPROFILE\Desktop\鱼腥味的游戏优化工具箱.lnk") -and ($newLnk.TargetPath -eq "$inst\GameOptimizer.App.exe")) "目标=$($newLnk.TargetPath)"
+$newLnk = $ws.CreateShortcut("$env:PUBLIC\Desktop\鱼腥味的游戏优化工具箱.lnk")
+Check '旧桌面快捷方式已被新安装重建且指向新 App（INS-05：公共桌面）' ((Test-Path "$env:PUBLIC\Desktop\鱼腥味的游戏优化工具箱.lnk") -and ($newLnk.TargetPath -eq "$inst\GameOptimizer.App.exe")) "目标=$($newLnk.TargetPath)"
+Check '旧"当前用户"桌面快捷方式已随迁移成功清理（INS-05）' (-not (Test-Path "$env:USERPROFILE\Desktop\鱼腥味的游戏优化工具箱.lnk"))
 Check '$INSTDIR\games.json 保留（导入来源）' (Test-Path "$inst\games.json")
 Check '机器级 games.json 此时尚不存在（导入未发生）' (-not (Test-Path "$data\games.json"))
 
