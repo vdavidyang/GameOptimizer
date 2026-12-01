@@ -36,6 +36,12 @@ name: Build Release
 #   build-winui.ps1 不执行——本地分发 / 复验直接调用 scripts/sign-release.ps1（SBOM 可用
 #   dotnet-CycloneDX 复现）；本地构建的 Setup.exe 保持未签名，唯一分发形态是 CI 的 Release 附件。
 # * REL-04：Worker 与本地同样启用 PublishReadyToRun，并独立验证 PE 的 RTR native header。
+#
+# CI-12（发布工作流安全加固）：① 所有事件上下文 / 步骤输出经 `env:` 传入 pwsh（不拼进
+# 命令行或双引号串，消除表达式注入面；非法版本在解析步骤以校验失败退出）；② 最小权限逐 job
+# 声明——顶层 contents: read，仅创建 Release 的 build job 提升为 write；③ 全部 Action 钉到
+# 提交 SHA（注释标出对应版本，Dependabot 周更继续覆盖）；④ 按 ref 的 concurrency 组串行化，
+# 并发重打 tag 不再竞争 Release 附件（排队而非取消在途上传）。
 on:
   push:
     tags:
@@ -47,8 +53,14 @@ on:
         required: true
         type: string
 
+# CI-12：最小权限基线 —— 所有 job 只看读取仓库；仅创建 Release 的 build job 提升权限。
 permissions:
-  contents: write # 用于创建 GitHub Release 并上传附件
+  contents: read
+
+# CI-12：同一 ref 的发布串行执行，避免并发运行在 Release 附件上互相覆盖；不取消在途运行。
+concurrency:
+  group: build-release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   # TEST-07：UI 冒烟发布门。上一发布 tag 之后有 UI 面变更才运行（无变更跳过，build 照常）；
@@ -58,7 +70,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout（全历史：需要与上一发布 tag 做 UI 面变更比对）
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -72,13 +84,13 @@ jobs:
 
       - name: 安装 .NET SDK（global.json 固定版本）
         if: steps.ui_changes.outputs.smoke == 'true'
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
       - name: 缓存 NuGet 包（~/.nuget/packages）
         if: steps.ui_changes.outputs.smoke == 'true'
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', 'Directory.Packages.props') }}
@@ -118,7 +130,7 @@ jobs:
 
       - name: 上传冒烟证据（截图 + report.json）
         if: always() && steps.ui_changes.outputs.smoke == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ui-smoke
           path: artifacts/ui-smoke/
@@ -131,28 +143,36 @@ jobs:
     runs-on: windows-latest
     # 挂死任务不能占满 runner 的六小时配额；正常全链路（构建 + 测试 + 发布 + NSIS）远低于该上限。
     timeout-minutes: 60
+    # CI-12：只有本 job 创建 Release 并上传附件；ui-smoke 与其余步骤只剩只读权限。
+    permissions:
+      contents: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # REL-01：单一版本入口。tag push 取 tag 名，手动触发取显式输入；
       # 只接受 vX.Y.Z 三段数字版本，不合法时此步骤失败（构建尚未开始）。
+      # CI-12：事件上下文经 env 传入，不拼进 pwsh 双引号串（自由文本输入不进 shell 解析）。
       - name: 解析发布版本（REL-01：单一版本入口，非法输入在构建前失败）
         id: release_version
         shell: pwsh
+        env:
+          GO_EVENT_NAME: ${{ github.event_name }}
+          GO_INPUT_VERSION: ${{ inputs.version }}
+          GO_REF_NAME: ${{ github.ref_name }}
         run: |
-          $candidate = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.version }}" } else { "${{ github.ref_name }}" }
-          ./scripts/resolve-release-version.ps1 -Candidate "$candidate" -RequireExplicit
+          $candidate = if ($env:GO_EVENT_NAME -eq "workflow_dispatch") { $env:GO_INPUT_VERSION } else { $env:GO_REF_NAME }
+          ./scripts/resolve-release-version.ps1 -Candidate $candidate -RequireExplicit
 
       - name: 安装 .NET SDK（global.json 固定版本）
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
       # NuGet 包缓存：键含 SDK 钉版与应用包版本的哈希；还原失败或缓存损坏时
       # NuGet 会退化为全量还原，正确性不受影响（CI-02）。
       - name: 缓存 NuGet 包（~/.nuget/packages）
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', 'Directory.Packages.props') }}
@@ -171,9 +191,12 @@ jobs:
       # 只靠评审拦不住。本地与 scripts/build-winui.ps1 仍不加该开关，保持迭代期宽松。
       - name: 构建（Release，零警告零错误，与安装器同源版本）
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.release_version.outputs.version }}
         run: |
           # CI-11：统一构建口径 —— 显式 -p:Platform=x64（产物恒在 bin\x64\...）。
-          dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=x64 -warnaserror -p:Version=${{ steps.release_version.outputs.version }}
+          # CI-12：已校验的版本经 env 传入（不再把表达式拼进命令行）。
+          dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=x64 -warnaserror -p:Version=$env:RELEASE_VERSION
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: 测试（Core + App + Windows + Worker；集成组默认跳过）
@@ -195,7 +218,7 @@ jobs:
       # 测试失败时只有控制台日志不够：上传 trx 供逐用例定位（CI-02）。
       - name: 上传测试结果（失败时）
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: test-results
           path: artifacts/test-results/**/*.trx
@@ -206,10 +229,12 @@ jobs:
       # 全部取解析出的发布版本，关于页、更新检查、诊断报告与快照随之一致。
       - name: 发布 App 与 Worker（自包含 win-x64，与安装器同源版本）
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.release_version.outputs.version }}
         run: |
-          dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=${{ steps.release_version.outputs.version }} -o artifacts/publish/app --nologo
+          dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=$env:RELEASE_VERSION -o artifacts/publish/app --nologo
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet publish src/GameOptimizer.Worker/GameOptimizer.Worker.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=${{ steps.release_version.outputs.version }} -p:PublishReadyToRun=true -o artifacts/publish/worker --nologo
+          dotnet publish src/GameOptimizer.Worker/GameOptimizer.Worker.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=$env:RELEASE_VERSION -p:PublishReadyToRun=true -o artifacts/publish/worker --nologo
           if ($LASTEXITCODE -ne 0) { exit 1 }
           ./scripts/verify-worker-readytorun.ps1
 
@@ -250,8 +275,10 @@ jobs:
       # 安装器自身的版本资源（VIProductVersion，REL-01）。
       - name: 编译 NSIS 卸载启动器（INS-04）
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.release_version.outputs.version }}
         run: |
-          $ver = "${{ steps.release_version.outputs.version }}"
+          $ver = $env:RELEASE_VERSION
           $root = Resolve-Path "."
           # INS-04：先编译卸载启动器（可传播退出码的 Uninstall.exe 包装进程），
           # 主安装器在安装段把它复制到 $INSTDIR；卸载逻辑仍写入 UninstallCore.exe。
@@ -271,8 +298,10 @@ jobs:
 
       - name: 打包 NSIS 主安装器
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.release_version.outputs.version }}
         run: |
-          $ver = "${{ steps.release_version.outputs.version }}"
+          $ver = $env:RELEASE_VERSION
           $root = Resolve-Path "."
           makensis.exe /DVERSION=$ver /DROOT="$root" src/Installer/GameOptimizer.nsi
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -293,11 +322,13 @@ jobs:
       # 不一致时在此失败，不产出 SHA-256 清单、不进入发布。
       - name: 版本一致性断言（REL-01）
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.release_version.outputs.version }}
         run: |
           $setupItem = Get-ChildItem -Path "." -Filter "GameOptimizer-*-Setup.exe" | Select-Object -First 1
           if (-not $setupItem) { throw "installer not found: GameOptimizer-*-Setup.exe" }
           ./scripts/verify-release-version.ps1 `
-            -ExpectedVersion "${{ steps.release_version.outputs.version }}" `
+            -ExpectedVersion $env:RELEASE_VERSION `
             -AppExe "artifacts/publish/app/GameOptimizer.App.exe" `
             -WorkerExe "artifacts/publish/worker/GameOptimizer.Worker.exe" `
             -SetupExe $setupItem.FullName
@@ -316,10 +347,12 @@ jobs:
       # 在签名之后生成并随 Release 上传。
       - name: 生成 SBOM（CycloneDX 6.3.2，REL-03）
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.release_version.outputs.version }}
         run: |
           dotnet tool install --global CycloneDX --version 6.3.2
           $env:Path = "$env:USERPROFILE\.dotnet\tools;$env:Path"
-          $ver = "${{ steps.release_version.outputs.version }}"
+          $ver = $env:RELEASE_VERSION
           New-Item -ItemType Directory -Force -Path "artifacts/sbom" | Out-Null
           dotnet-CycloneDX src/GameOptimizer.App/GameOptimizer.App.csproj -dpr -ipr -sv $ver -o artifacts/sbom -fn "GameOptimizer-$ver-app-sbom.json"
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -332,7 +365,7 @@ jobs:
         run: ./scripts/build-release-checksums.ps1 -Path "GameOptimizer-*-Setup.exe"
 
       - name: 上传安装包为工作流产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: GameOptimizer-${{ github.ref_name }}
           path: |
@@ -342,7 +375,7 @@ jobs:
           if-no-files-found: error
 
       - name: 创建 Release 并上传附件
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         if: startsWith(github.ref, 'refs/tags/')
         with:
           name: GameOptimizer ${{ github.ref_name }}

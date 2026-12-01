@@ -197,7 +197,7 @@ sequenceDiagram
 | `scripts/resolve-release-version.ps1` | 发布版本单一入口（REL-01）：接受 `X.Y.Z` 三段数字版本（可选 `v`/`V` 前缀），非法输入在构建前失败；CI（tag 名 / 手动输入）与 build-winui.ps1 共用同一校验口径，无 tag 的纯本地构建回退 `1.0.0` |
 | `scripts/verify-release-version.ps1` | 打包后版本一致性断言（REL-01）：App / Worker / 安装器的版本资源与 Worker `--version` 的标准输出必须全部等于解析出的发布版本，不一致不产出 SHA-256 清单 |
 | `scripts/build-release-checksums.ps1` | 发布产物 SHA-256 校验清单（`SHA256SUMS.txt`）生成，tag Release workflow 与 build-winui.ps1 共用 |
-| `.github/workflows/build-release.yml` | CI 构建与 tag Release 打包（`SHA256SUMS.txt` 随 Release 附件发布）；版本单一入口（REL-01）：手动触发必须显式输入版本，非法 tag 在构建前失败，`-p:Version` 与 NSIS `/DVERSION` 同源，打包后断言一致性 |
+| `.github/workflows/build-release.yml` | CI 构建与 tag Release 打包（`SHA256SUMS.txt` 随 Release 附件发布）；版本单一入口（REL-01）：手动触发必须显式输入版本，非法 tag 在构建前失败，`-p:Version` 与 NSIS `/DVERSION` 同源，打包后断言一致性；CI-12：事件上下文与步骤输出经 `env:` 进入 pwsh、顶层 `contents: read` 且仅发布 job 提升 write、Action 钉提交 SHA、按 ref 的 concurrency 组串行化 |
 | `.github/workflows/quality.yml` | 常规 push / PR 质量门禁（CI-04）：仓库卫生与文档检查无条件运行，代码变更（`scripts/detect-code-changes.ps1` 分类）时额外执行 Release `-warnaserror` 构建及 Architecture.Tests（CI-08）；产品测试与覆盖率由 coverage 工作流执行，UI 选择器回归在常规质量门禁执行（CI-09） |
 | `.github/workflows/coverage.yml` | 覆盖率采集与 ratchet 门禁（Core / Worker / App / Windows 四层行与分支均强制，CI-10；见 [dev-spec](dev-spec.md#覆盖率基线)） |
 | `.github/workflows/codeql.yml` | CodeQL（csharp）安全静态分析（CI-03）：定时 + PR + push main 触发，手动构建模式显式 `dotnet build`，告警进 Security 标签页分诊、不作 PR 门禁 |

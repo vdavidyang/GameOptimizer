@@ -35,16 +35,16 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: 安装 .NET SDK（global.json 固定版本）
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
       # 与 coverage.yml 同款键：同一版本的包缓存可以互相复用。
       - name: 缓存 NuGet 包（~/.nuget/packages）
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', 'Directory.Packages.props') }}
@@ -54,7 +54,7 @@ jobs:
       # 手动构建模式：数据库由下方显式构建步骤生成；默认查询套件起步，
       # 首扫告警分诊清零后再评估 security-extended（CI-03 验收口径）。
       - name: 初始化 CodeQL（csharp）
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: csharp
           build-mode: manual
@@ -69,6 +69,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: 执行 CodeQL 分析并上传 SARIF
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: "/language:csharp"
