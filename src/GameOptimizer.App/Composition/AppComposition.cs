@@ -52,6 +52,9 @@ internal static class AppComposition
         services.AddSingleton<IGameDataLocations>(locations);
         services.AddSingleton<IProcessPriorityStore, IfeoPriorityStore>();
         services.AddSingleton<IProcessController, WindowsProcessController>();
+        // FEAT-36：运行中进程的只读事实探针（优先级类 / 亲和性掩码 / 内存优先级 / 电源节流；
+        // 一次 QUERY_LIMITED 句柄，字段级失败如实返回；不读映像路径，零写入）。
+        services.AddSingleton<IRunningProcessInspector, WindowsRunningProcessInspector>();
         services.AddSingleton<ISystemInformation, WindowsSystemInformation>();
         services.AddSingleton<IWmiSubscriptionManager, WmiSubscriptionManager>();
         services.AddSingleton<LegacyWmiSubscriptionFinder>();
@@ -139,6 +142,8 @@ internal static class AppComposition
         services.AddSingleton<GamePriorityService>();
         // FEAT-18：运行时"立即优化"与 Worker 回调同一套身份约束核验（条目带安装目录约束时查映像路径）。
         services.AddSingleton<RuntimeOptimizationService>();
+        // FEAT-36：运行态生效核对（只读；复用运行时优化的期望口径与身份约束，零写入、零事件记录、不轮询）。
+        services.AddSingleton<RuntimeVerificationService>();
         services.AddSingleton<GameAffinityService>();
         services.AddSingleton<GameAffinitySubscriptionService>();
         services.AddSingleton<GameAffinitySubscriptionRefresher>();

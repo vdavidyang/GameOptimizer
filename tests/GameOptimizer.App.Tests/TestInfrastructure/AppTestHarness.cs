@@ -52,6 +52,7 @@ internal sealed class AppTestHarness : IDisposable
     public FakePowerPlanStateStore PowerPlanStateStore { get; } = new();
     public FakePowerPlanInspector PowerPlanInspector { get; }
     public FakeProcessController Processes { get; } = new();
+    public FakeRunningProcessInspector RunningProcessInspector { get; } = new();
     public FakeSystemInformation SystemInformation { get; } = new();
     public FakeSystemHardwareInspector Hardware { get; } = new();
     public FakeLoLPathProber Prober { get; } = new();
@@ -66,6 +67,8 @@ internal sealed class AppTestHarness : IDisposable
     public GameLaunchSubscriptionService GameLaunchSubscriptions { get; }
     public PowerPlanService PowerPlans { get; }
     public RuntimeOptimizationService RuntimeOptimization { get; }
+    /// <summary>FEAT-36：运行态生效核对（只读；进程事实由假件注入，不触碰真实句柄）。</summary>
+    public RuntimeVerificationService RuntimeVerification { get; }
     public GameAffinityService GameAffinity { get; }
     public OneClickOptimizationService OneClick { get; }
     public GameAffinitySubscriptionRefresher AffinityRefresher { get; }
@@ -156,6 +159,9 @@ internal sealed class AppTestHarness : IDisposable
         PowerPlans = new PowerPlanService(PowerPlanAdapter, PowerPlanStateStore, Baseline);
         // FEAT-15：亲和性策略端口与拓扑探针接入两个即时优化服务（对齐组合根的注入形态）。
         RuntimeOptimization = new RuntimeOptimizationService(Processes, SystemInformation, AffinityPolicyPreferences, Hardware);
+        RuntimeVerification = new RuntimeVerificationService(
+            SettingsStore, Processes, RunningProcessInspector, SystemInformation,
+            AffinityPolicyPreferences, Hardware, SchedulingPolicyPreferences);
         GameAffinity = new GameAffinityService(Processes, AffinityPolicyPreferences, Hardware);
         OneClick = new OneClickOptimizationService(AntiCheatSubscriptions, GameAffinitySubscriptions, Priorities, PowerPlans, RuntimeOptimization, Baseline);
         // FEAT-21：Foreign 处置策略端口接入四条核对 Refresher（与组合根同形态，共享同一假件）。
@@ -215,7 +221,7 @@ internal sealed class AppTestHarness : IDisposable
             Worker, SnapshotLibrary, SchedulingPolicyPreferences, IfeoDriftRepairPreferences, Tracker, NullLogger<AutoOptimizeViewModel>.Instance);
 
     public GamePriorityViewModel CreateGamePriorityViewModel() =>
-        new(StatusService, SettingsService, Priorities, Reconciler, Transfer, Discovery,
+        new(StatusService, SettingsService, Priorities, Reconciler, Transfer, Discovery, RuntimeVerification,
             Tracker, NullLogger<GamePriorityViewModel>.Instance);
 
     public ToolsViewModel CreateToolsViewModel() =>

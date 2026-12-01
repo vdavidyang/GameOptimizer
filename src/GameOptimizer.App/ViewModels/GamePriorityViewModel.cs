@@ -75,6 +75,7 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
         SubscriptionReconciliationCoordinator reconciler,
         SettingsTransferService transfer,
         GameDiscoveryService discovery,
+        RuntimeVerificationService runtimeVerification,
         UiBusyTracker tracker,
         ILogger<GamePriorityViewModel> logger)
     {
@@ -86,7 +87,19 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
         _discovery = discovery;
         _logger = logger;
         _runner = new ExclusiveOperationRunner(tracker, logger, this);
+        // FEAT-36：运行态核对区块与页面共用同一忙碌门与在途登记（只读查询，不进入系统写入路径）。
+        RuntimeVerification = new RuntimeVerificationPanelViewModel(
+            runtimeVerification,
+            (operationName, operation) => _runner.RunAsync(operationName, async () =>
+            {
+                await operation();
+                return null;
+            }),
+            logger);
     }
+
+    /// <summary>运行中进程核对区块（FEAT-36，只读；由页面卡片绑定）。</summary>
+    public RuntimeVerificationPanelViewModel RuntimeVerification { get; }
 
     public ObservableCollection<GamePriorityItem> Games { get; } = [];
 
@@ -628,4 +641,6 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
         CommandRefresh.Notify(
             SetAllPrioritiesCommand,
             RemoveAllPrioritiesCommand);
+
+    partial void OnIsBusyChanged(bool value) => RuntimeVerification.NotifyBusyChanged(value);
 }
