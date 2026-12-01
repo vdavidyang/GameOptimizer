@@ -1,5 +1,4 @@
 using GameOptimizer.Core.Optimization;
-using Microsoft.Win32;
 
 namespace GameOptimizer.Windows.IO;
 
@@ -15,25 +14,11 @@ public sealed class RegistryAffinityPolicyPreferences : IAffinityPolicyPreferenc
     private const string PreferencePath = @"SOFTWARE\GameOptimizer\AffinityPolicy";
     private const string ValueName = "Policy";
 
-    public AffinityPolicy GetPolicy()
-    {
-        try
-        {
-            using var key = Registry.LocalMachine.OpenSubKey(PreferencePath);
-            return key?.GetValue(ValueName) is int value && value == (int)AffinityPolicy.HybridAware
-                ? AffinityPolicy.HybridAware
-                : AffinityPolicy.Standard;
-        }
-        catch (Exception)
-        {
-            // 静默降级为默认现行规则（保守方向，ERR-04 口径）：偏好读取失败绝不能让优化回调失败或改写其他系统状态。
-            return AffinityPolicy.Standard;
-        }
-    }
+    public AffinityPolicy GetPolicy() =>
+        RegistryDwordPreference.Read(PreferencePath, ValueName) == (int)AffinityPolicy.HybridAware
+            ? AffinityPolicy.HybridAware
+            : AffinityPolicy.Standard;
 
-    public void SavePolicy(AffinityPolicy policy)
-    {
-        using var key = Registry.LocalMachine.CreateSubKey(PreferencePath);
-        key.SetValue(ValueName, (int)policy, RegistryValueKind.DWord);
-    }
+    public void SavePolicy(AffinityPolicy policy) =>
+        RegistryDwordPreference.Write(PreferencePath, ValueName, (int)policy);
 }

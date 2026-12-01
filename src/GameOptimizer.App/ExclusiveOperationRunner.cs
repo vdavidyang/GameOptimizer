@@ -15,6 +15,12 @@ internal sealed class ExclusiveOperationRunner(
     Action<bool> setBusy,
     Action<string> setFailureMessage)
 {
+    /// <summary>页面宿主形态（MAINT-18）：忙碌标志与提示条都是页面的观察属性，委托由宿主属性直接组成。</summary>
+    public ExclusiveOperationRunner(UiBusyTracker tracker, ILogger logger, IOperationHost host)
+        : this(tracker, logger, () => host.IsBusy, value => host.IsBusy = value, message => host.LastMessage = message)
+    {
+    }
+
     /// <summary>忙碌拒绝时的提示语（写入页面提示条，并由调用方返回给对话框 / 日志展示）。</summary>
     public const string BusyRejectionMessage = "已有操作进行中，请稍后重试";
 

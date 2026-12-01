@@ -16,20 +16,10 @@ public sealed class RegistryHealthReminderPreferences : IHealthReminderPreferenc
     private const string DismissedValueName = "Dismissed";
     private const string DismissedSubjectsValueName = "DismissedSubjects";
 
-    public bool GetDismissed()
-    {
-        try
-        {
-            using var key = Registry.LocalMachine.OpenSubKey(PreferencePath);
-            return key?.GetValue(DismissedValueName) is int dismissed && dismissed != 0;
-        }
-        catch (Exception)
-        {
-            // 读取失败按保守方向折算（未关闭）：提醒卡的判定宁多勿漏，绝不把"读不到"猜成"已关闭"
-            //（ERR-04 口径：静默降级有注释、无正确性影响 —— 提醒卡只是呈现面）。
-            return false;
-        }
-    }
+    // 非 0 即已关闭：读取失败按保守方向折算（未关闭），提醒卡的判定宁多勿漏，
+    // 绝不把"读不到"猜成"已关闭"（ERR-04 口径，提醒卡只是呈现面）。
+    public bool GetDismissed() =>
+        RegistryDwordPreference.Read(PreferencePath, DismissedValueName) is int dismissed && dismissed != 0;
 
     public string GetDismissedSubjects()
     {
@@ -40,15 +30,15 @@ public sealed class RegistryHealthReminderPreferences : IHealthReminderPreferenc
         }
         catch (Exception)
         {
-            // 同上：读不到按"没有关闭记录"折算（提醒回归）。
+            // 读不到按"没有关闭记录"折算（提醒回归）。
             return string.Empty;
         }
     }
 
     public void SaveDismissal(bool dismissed, string dismissedSubjects)
     {
+        RegistryDwordPreference.Write(PreferencePath, DismissedValueName, dismissed ? 1 : 0);
         using var key = Registry.LocalMachine.CreateSubKey(PreferencePath, writable: true);
-        key.SetValue(DismissedValueName, dismissed ? 1 : 0, RegistryValueKind.DWord);
         key.SetValue(DismissedSubjectsValueName, dismissedSubjects, RegistryValueKind.String);
     }
 }

@@ -26,7 +26,7 @@ namespace GameOptimizer.App.ViewModels;
 /// 手动路径一改，待确认的预览立即作废（预览显示的条目数不能再代表另一个目录）。
 /// 修复计划同样两阶段：生成计划只读，"执行所选修复"只执行用户勾选的条目，执行后自动复检。
 /// </remarks>
-public partial class ToolsViewModel : ObservableObject
+public partial class ToolsViewModel : ObservableObject, IOperationHost
 {
     private readonly CrossCacheService _crossCleaner;
     private readonly IDiagnosticsService _diagnostics;
@@ -67,7 +67,7 @@ public partial class ToolsViewModel : ObservableObject
         // 与诊断报告的生成字段同源（掩码口径见 DiagnosticsReportText.MaskFreeText）。
         _maskDataDirectory = locations.DataDirectory;
         _maskUserName = Environment.UserName;
-        _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LastMessage = message);
+        _runner = new ExclusiveOperationRunner(tracker, logger, this);
         Deployment = new DeploymentPanelViewModel(
             deploymentCheck, callbackDrill, wizardPreferences, workerInstallation,
             _runner, () => IsBusy, NotifyCommands, message => LastMessage = message, BuildHealthMask, logger);
@@ -402,13 +402,14 @@ public partial class ToolsViewModel : ObservableObject
 
     private void NotifyCommands()
     {
-        CleanCrossCommand.NotifyCanExecuteChanged();
-        CleanCrossIgnoreRunningCommand.NotifyCanExecuteChanged();
-        ConfirmCleanCommand.NotifyCanExecuteChanged();
-        GenerateDiagnosticsCommand.NotifyCanExecuteChanged();
-        RunHealthCheckCommand.NotifyCanExecuteChanged();
-        DiagnoseAndPlanCommand.NotifyCanExecuteChanged();
-        ExecuteRepairCommand.NotifyCanExecuteChanged();
+        CommandRefresh.Notify(
+            CleanCrossCommand,
+            CleanCrossIgnoreRunningCommand,
+            ConfirmCleanCommand,
+            GenerateDiagnosticsCommand,
+            RunHealthCheckCommand,
+            DiagnoseAndPlanCommand,
+            ExecuteRepairCommand);
         Deployment.NotifyCommands();
         Snapshots?.NotifyCommands();
     }

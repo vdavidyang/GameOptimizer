@@ -357,14 +357,15 @@ public partial class SnapshotPanelViewModel : ObservableObject
 
     private void NotifyCommandStates()
     {
-        RefreshCommand.NotifyCanExecuteChanged();
-        CreateSnapshotCommand.NotifyCanExecuteChanged();
-        ViewDetailCommand.NotifyCanExecuteChanged();
-        VerifyCommand.NotifyCanExecuteChanged();
-        PreviewRestoreCommand.NotifyCanExecuteChanged();
-        ConfirmRestoreCommand.NotifyCanExecuteChanged();
-        RequestDeleteCommand.NotifyCanExecuteChanged();
-        ConfirmDeleteCommand.NotifyCanExecuteChanged();
+        CommandRefresh.Notify(
+            RefreshCommand,
+            CreateSnapshotCommand,
+            ViewDetailCommand,
+            VerifyCommand,
+            PreviewRestoreCommand,
+            ConfirmRestoreCommand,
+            RequestDeleteCommand,
+            ConfirmDeleteCommand);
 
         // 这些属性被 XAML 直接绑定（可见性 / 可用性），命令刷新不会替它们发通知。
         OnPropertyChanged(nameof(CanRefresh));

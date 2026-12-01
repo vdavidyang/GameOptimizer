@@ -57,7 +57,7 @@ public sealed partial class GamePriorityItem : ObservableObject
 /// 两条路径都不触碰电源计划，写入与订阅核对全部发生在 Core 用例内。
 /// 全部耗时操作异步执行，忙碌门控与在途登记由 <see cref="ExclusiveOperationRunner"/> 单点负责。
 /// </summary>
-public partial class GamePriorityViewModel : ObservableObject
+public partial class GamePriorityViewModel : ObservableObject, IOperationHost
 {
     private readonly IOptimizerStatusService _statusService;
     private readonly GameSettingsService _settingsService;
@@ -85,7 +85,7 @@ public partial class GamePriorityViewModel : ObservableObject
         _transfer = transfer;
         _discovery = discovery;
         _logger = logger;
-        _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LastMessage = message);
+        _runner = new ExclusiveOperationRunner(tracker, logger, this);
     }
 
     public ObservableCollection<GamePriorityItem> Games { get; } = [];
@@ -624,9 +624,8 @@ public partial class GamePriorityViewModel : ObservableObject
 
     private bool CanModifyAll() => CanModify;
 
-    private void NotifyBatchCommands()
-    {
-        SetAllPrioritiesCommand.NotifyCanExecuteChanged();
-        RemoveAllPrioritiesCommand.NotifyCanExecuteChanged();
-    }
+    private void NotifyBatchCommands() =>
+        CommandRefresh.Notify(
+            SetAllPrioritiesCommand,
+            RemoveAllPrioritiesCommand);
 }

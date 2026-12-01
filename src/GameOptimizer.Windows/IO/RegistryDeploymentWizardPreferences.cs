@@ -28,23 +28,10 @@ public sealed class RegistryDeploymentWizardPreferences : IDeploymentWizardPrefe
         _createKey = createKey;
     }
 
-    public bool GetPromptDismissed()
-    {
-        try
-        {
-            using var key = _openKey(PreferencePath);
-            // 只有确切的 1 视为已关闭提示（未知值不猜成已关闭，RegistryIfeoDriftRepairPreferences 同型）。
-            return key?.GetValue(ValueName) is 1;
-        }
-        catch (Exception)
-        {
-            return false;
-        }
-    }
+    // 只有确切的 1 视为已关闭提示（未知值不猜成已关闭，RegistryIfeoDriftRepairPreferences 同型）。
+    public bool GetPromptDismissed() =>
+        RegistryDwordPreference.Read(PreferencePath, ValueName, _openKey) is 1;
 
-    public void SavePromptDismissed()
-    {
-        using var key = _createKey(PreferencePath);
-        key.SetValue(ValueName, 1, RegistryValueKind.DWord);
-    }
+    public void SavePromptDismissed() =>
+        RegistryDwordPreference.Write(PreferencePath, ValueName, 1, _createKey);
 }

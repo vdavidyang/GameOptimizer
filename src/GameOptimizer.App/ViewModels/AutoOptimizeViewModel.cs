@@ -37,7 +37,7 @@ public sealed partial class OneClickStepItem : ObservableObject
 /// 读取失败时开关与一键禁用、提示与状态页同口径，绝不按内置默认列表重建现网 WQL 或写入系统。
 /// 系统访问全部经由 Core 用例，不触碰注册表/WMI。
 /// </summary>
-public partial class AutoOptimizeViewModel : ObservableObject
+public partial class AutoOptimizeViewModel : ObservableObject, IOperationHost
 {
     private readonly IOptimizerStatusService _statusService;
     private readonly GameSettingsService _settingsService;
@@ -59,8 +59,8 @@ public partial class AutoOptimizeViewModel : ObservableObject
     private CancellationTokenSource? _oneClickCancellation;
     private OneClickResult? _lastOneClick;
     private string? _pendingBaselinePath;
-    private bool _suppressSchedulingHintsWrite;
-    private bool _suppressIfeoDriftRepairWrite;
+    private readonly BackfillGuard _schedulingHintsBackfillGuard = new();
+    private readonly BackfillGuard _ifeoDriftRepairBackfillGuard = new();
 
     public AutoOptimizeViewModel(
         IOptimizerStatusService statusService,
@@ -96,7 +96,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
         _schedulingPolicy = schedulingPolicy;
         _ifeoDriftRepair = ifeoDriftRepair;
         _logger = logger;
-        _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LastMessage = message);
+        _runner = new ExclusiveOperationRunner(tracker, logger, this);
 
         // FEAT-11：档位区块与页面共用同一个独占执行器（切换与开关 / 一键全开互斥）。
         Profiles = new ScenarioProfileViewModel(
@@ -254,7 +254,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
     /// <summary>FEAT-31：调度提示总开关事件转发（页面 Toggled → VM）。回填 / 忙碌 / 同值不触发写入。</summary>
     public void ApplySchedulingHintsToggle(bool enabled)
     {
-        if (_suppressSchedulingHintsWrite || !SchedulingHintsEnabled || enabled == SchedulingHintsOn)
+        if (_schedulingHintsBackfillGuard.IsBackfilling || !SchedulingHintsEnabled || enabled == SchedulingHintsOn)
         {
             ForceSchedulingHintsBackfill(SchedulingHintsOn, AntiCheatSchedulingHintsOn);
             return;
@@ -267,7 +267,7 @@ public partial class AutoOptimizeViewModel : ObservableObject
     /// <summary>FEAT-31：反作弊子开关事件转发（同一份偏好记录的另一个字段）。</summary>
     public void ApplyAntiCheatSchedulingHintsToggle(bool enabled)
     {
-        if (_suppressSchedulingHintsWrite || !SchedulingHintsEnabled || enabled == AntiCheatSchedulingHintsOn)
+        if (_schedulingHintsBackfillGuard.IsBackfilling || !SchedulingHintsEnabled || enabled == AntiCheatSchedulingHintsOn)
         {
             ForceSchedulingHintsBackfill(SchedulingHintsOn, AntiCheatSchedulingHintsOn);
             return;
@@ -280,16 +280,12 @@ public partial class AutoOptimizeViewModel : ObservableObject
     /// <summary>FEAT-31：保存偏好（机器级 HKLM 写入，需管理员权限）；失败回读真实偏好回填并如实提示。</summary>
     private async Task SaveSchedulingHintsCoreAsync(bool enabled, bool antiCheat)
     {
-        try
+        if (await PreferenceSave.TrySaveAsync(_logger, "保存进程调度提示策略失败",
+                () => _schedulingPolicy.SavePolicy(new ProcessSchedulingPolicy(enabled, antiCheat))) is { } error)
         {
-            await Task.Run(() => _schedulingPolicy.SavePolicy(new ProcessSchedulingPolicy(enabled, antiCheat)));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "保存进程调度提示策略失败");
             var stored = await Task.Run(_schedulingPolicy.GetPolicy);
             ForceSchedulingHintsBackfill(stored.Enabled, stored.ApplyToAntiCheat);
-            LastMessage = $"进程调度提示保存失败（写入机器级设置需要管理员权限）：{ex.Message}";
+            LastMessage = $"进程调度提示保存失败（写入机器级设置需要管理员权限）：{error.Message}";
             return;
         }
 
@@ -304,34 +300,19 @@ public partial class AutoOptimizeViewModel : ObservableObject
     }
 
     /// <summary>程序化回填调度提示开关：同值也强制通知，保证控件从用户误选回退且不注册为用户编辑。</summary>
-    private void ForceSchedulingHintsBackfill(bool enabled, bool antiCheat)
-    {
-        _suppressSchedulingHintsWrite = true;
-        if (SchedulingHintsOn == enabled)
+    private void ForceSchedulingHintsBackfill(bool enabled, bool antiCheat) =>
+        _schedulingHintsBackfillGuard.Run(() =>
         {
-            OnPropertyChanged(nameof(SchedulingHintsOn));
-        }
-        else
-        {
-            SchedulingHintsOn = enabled;
-        }
-
-        if (AntiCheatSchedulingHintsOn == antiCheat)
-        {
-            OnPropertyChanged(nameof(AntiCheatSchedulingHintsOn));
-        }
-        else
-        {
-            AntiCheatSchedulingHintsOn = antiCheat;
-        }
-
-        _suppressSchedulingHintsWrite = false;
-    }
+            BackfillGuard.Set(enabled, () => SchedulingHintsOn, value => SchedulingHintsOn = value,
+                OnPropertyChanged, nameof(SchedulingHintsOn));
+            BackfillGuard.Set(antiCheat, () => AntiCheatSchedulingHintsOn, value => AntiCheatSchedulingHintsOn = value,
+                OnPropertyChanged, nameof(AntiCheatSchedulingHintsOn));
+        });
 
     /// <summary>FEAT-32：IFEO 漂移自愈开关事件转发（页面 Toggled → VM）。回填 / 忙碌 / 同值不触发写入。</summary>
     public void ApplyIfeoDriftRepairToggle(bool enabled)
     {
-        if (_suppressIfeoDriftRepairWrite || !IfeoDriftRepairEnabled || enabled == IfeoDriftRepairOn)
+        if (_ifeoDriftRepairBackfillGuard.IsBackfilling || !IfeoDriftRepairEnabled || enabled == IfeoDriftRepairOn)
         {
             ForceIfeoDriftRepairBackfill(IfeoDriftRepairOn);
             return;
@@ -344,16 +325,12 @@ public partial class AutoOptimizeViewModel : ObservableObject
     /// <summary>FEAT-32：保存自愈偏好（机器级 HKLM 写入，需管理员权限）；失败回读真实偏好回填并如实提示。</summary>
     private async Task SaveIfeoDriftRepairCoreAsync(bool enabled)
     {
-        try
+        if (await PreferenceSave.TrySaveAsync(_logger, "保存 IFEO 漂移自愈偏好失败",
+                () => _ifeoDriftRepair.Save(enabled)) is { } error)
         {
-            await Task.Run(() => _ifeoDriftRepair.Save(enabled));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "保存 IFEO 漂移自愈偏好失败");
             var stored = await Task.Run(_ifeoDriftRepair.GetEnabled);
             ForceIfeoDriftRepairBackfill(stored);
-            LastMessage = $"IFEO 漂移自愈保存失败（写入机器级设置需要管理员权限）：{ex.Message}";
+            LastMessage = $"IFEO 漂移自愈保存失败（写入机器级设置需要管理员权限）：{error.Message}";
             return;
         }
 
@@ -365,20 +342,10 @@ public partial class AutoOptimizeViewModel : ObservableObject
     }
 
     /// <summary>程序化回填自愈开关：同值也强制通知，保证控件从用户误选回退且不注册为用户编辑。</summary>
-    private void ForceIfeoDriftRepairBackfill(bool enabled)
-    {
-        _suppressIfeoDriftRepairWrite = true;
-        if (IfeoDriftRepairOn == enabled)
-        {
-            OnPropertyChanged(nameof(IfeoDriftRepairOn));
-        }
-        else
-        {
-            IfeoDriftRepairOn = enabled;
-        }
-
-        _suppressIfeoDriftRepairWrite = false;
-    }
+    private void ForceIfeoDriftRepairBackfill(bool enabled) =>
+        _ifeoDriftRepairBackfillGuard.Run(() =>
+            BackfillGuard.Set(enabled, () => IfeoDriftRepairOn, value => IfeoDriftRepairOn = value,
+                OnPropertyChanged, nameof(IfeoDriftRepairOn)));
 
     private void DispatchToggle(bool enabled, bool knownState, string displayName, Func<Task> operation)
     {
@@ -700,16 +667,15 @@ public partial class AutoOptimizeViewModel : ObservableObject
     private bool CanRevertOneClick() => !IsBusy && HasRevertableSteps;
 
     /// <summary>刷新全部受门控 / 门禁影响的命令可用性（一键、取消、撤销、基线恢复与两个立即优化）。</summary>
-    private void NotifyOperationCommands()
-    {
-        OptimizeAntiCheatNowCommand.NotifyCanExecuteChanged();
-        OptimizeGameAffinityNowCommand.NotifyCanExecuteChanged();
-        RunOneClickCommand.NotifyCanExecuteChanged();
-        CancelOneClickCommand.NotifyCanExecuteChanged();
-        RevertOneClickCommand.NotifyCanExecuteChanged();
-        PreviewBaselineRestoreCommand.NotifyCanExecuteChanged();
-        ConfirmBaselineRestoreCommand.NotifyCanExecuteChanged();
-    }
+    private void NotifyOperationCommands() =>
+        CommandRefresh.Notify(
+            OptimizeAntiCheatNowCommand,
+            OptimizeGameAffinityNowCommand,
+            RunOneClickCommand,
+            CancelOneClickCommand,
+            RevertOneClickCommand,
+            PreviewBaselineRestoreCommand,
+            ConfirmBaselineRestoreCommand);
 
     // ---- 恢复到一键前（FEAT-20：消费 FEAT-14 基线快照；两段式确认与快照库 FEAT-12 同型） ----
 

@@ -36,7 +36,7 @@ public sealed record OptimizationEventSessionCard(string TimeRange, string Summa
 /// 文案全部由结构化字段（<see cref="OperationStatus"/> 与命令名）在本页推导，
 /// 事件记录不含 Core 用例的中文消息（COPY-01 取向）。
 /// </summary>
-public partial class EventsViewModel : ObservableObject
+public partial class EventsViewModel : ObservableObject, IOperationHost
 {
     /// <summary>一次读取并呈现的最大条数（记录文件按大小轮转，面板只取尾部）。</summary>
     public const int MaxEvents = 200;
@@ -51,7 +51,7 @@ public partial class EventsViewModel : ObservableObject
     private readonly ExclusiveOperationRunner _runner;
     private readonly ILogger<EventsViewModel> _logger;
     private readonly string _sourcePrefix;
-    private bool _suppressEventNotificationWrite;
+    private readonly BackfillGuard _eventNotificationBackfillGuard = new();
     private IReadOnlyList<OptimizationEvent> _loaded = [];
     private IReadOnlyList<OptimizationEventSession> _sessions = [];
     private OptimizationEventStatisticsSummary? _stats;
@@ -72,7 +72,7 @@ public partial class EventsViewModel : ObservableObject
         _sourcePrefix = $"记录文件：{locations.OptimizationEventsPath}";
         EventSourceText = _sourcePrefix;
         _logger = logger;
-        _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LastMessage = message);
+        _runner = new ExclusiveOperationRunner(tracker, logger, this);
     }
 
     [ObservableProperty]
@@ -156,7 +156,7 @@ public partial class EventsViewModel : ObservableObject
     /// </summary>
     public void ApplyEventNotificationToggle(bool enabled)
     {
-        if (_suppressEventNotificationWrite)
+        if (_eventNotificationBackfillGuard.IsBackfilling)
         {
             return;
         }
@@ -175,15 +175,11 @@ public partial class EventsViewModel : ObservableObject
             "保存新会话通知偏好",
             async () =>
             {
-                try
+                if (await PreferenceSave.TrySaveAsync(_logger, "保存新会话通知偏好失败",
+                        () => _eventNotificationPreferences.Save(enabled)) is { } error)
                 {
-                    await Task.Run(() => _eventNotificationPreferences.Save(enabled));
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "保存新会话通知偏好失败");
                     ForceEventNotificationToggle(!enabled);
-                    LastMessage = $"新会话通知保存失败（写入机器级设置需要管理员权限），已恢复为{(enabled ? "关闭" : "开启")}：{ex.Message}";
+                    LastMessage = $"新会话通知保存失败（写入机器级设置需要管理员权限），已恢复为{(enabled ? "关闭" : "开启")}：{error.Message}";
                     return null;
                 }
 
@@ -212,20 +208,10 @@ public partial class EventsViewModel : ObservableObject
             });
 
     /// <summary>程序化回填通知开关：同值也强制通知，保证控件从用户误选回退且不注册为用户编辑。</summary>
-    private void ForceEventNotificationToggle(bool value)
-    {
-        _suppressEventNotificationWrite = true;
-        if (EventNotificationsEnabled == value)
-        {
-            OnPropertyChanged(nameof(EventNotificationsEnabled));
-        }
-        else
-        {
-            EventNotificationsEnabled = value;
-        }
-
-        _suppressEventNotificationWrite = false;
-    }
+    private void ForceEventNotificationToggle(bool value) =>
+        _eventNotificationBackfillGuard.Run(() =>
+            BackfillGuard.Set(value, () => EventNotificationsEnabled, enabled => EventNotificationsEnabled = enabled,
+                OnPropertyChanged, nameof(EventNotificationsEnabled)));
 
     /// <summary>
     /// 导出会话报告（FEAT-30）：把当前已读尾部按会话导出为 Markdown / CSV 证据文件，写入用户

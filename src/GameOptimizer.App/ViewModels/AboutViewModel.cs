@@ -17,7 +17,7 @@ public partial class AboutViewModel : ObservableObject
     private readonly UpdateCheckService _updates;
     private readonly IUpdateCheckPreferences _preferences;
     private readonly ILogger<AboutViewModel> _logger;
-    private bool _suppressPreferenceWrite;
+    private readonly BackfillGuard _preferenceWriteGuard = new();
     private bool _startupCheckAttempted;
     private CancellationTokenSource? _checkCancellation;
 
@@ -31,9 +31,7 @@ public partial class AboutViewModel : ObservableObject
         _logger = logger;
 
         // 偏好读取失败由适配器按默认关处理；构造期赋值不触发写回。
-        _suppressPreferenceWrite = true;
-        CheckOnStartup = preferences.GetCheckOnStartup();
-        _suppressPreferenceWrite = false;
+        _preferenceWriteGuard.Run(() => CheckOnStartup = preferences.GetCheckOnStartup());
     }
 
     public string ProjectUrl { get; } = "https://github.com/vdavidyang/GameOptimizer";
@@ -227,7 +225,7 @@ public partial class AboutViewModel : ObservableObject
     /// <summary>偏好变更即持久化；写入失败回退开关并给出说明（偏好属于机器级设置，写入需要管理员权限）。</summary>
     partial void OnCheckOnStartupChanged(bool value)
     {
-        if (_suppressPreferenceWrite)
+        if (_preferenceWriteGuard.IsBackfilling)
         {
             return;
         }
@@ -241,19 +239,15 @@ public partial class AboutViewModel : ObservableObject
     /// <summary>启动检查偏好的即选即存（fire-and-forget）：失败回退开关（抑制回写）与提示保持同一执行流。</summary>
     private async Task SaveStartupPreferenceAsync(bool value)
     {
-        try
+        if (await PreferenceSave.TrySaveAsync(_logger, "保存启动时自动检查更新偏好失败",
+                () => _preferences.SaveCheckOnStartup(value)) is { } error)
         {
-            await Task.Run(() => _preferences.SaveCheckOnStartup(value));
-            PreferenceMessageText = string.Empty;
-            _logger.LogInformation("启动时自动检查更新偏好已保存：{Enabled}", value);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "保存启动时自动检查更新偏好失败");
-            _suppressPreferenceWrite = true;
-            CheckOnStartup = !value;
-            _suppressPreferenceWrite = false;
+            _preferenceWriteGuard.Run(() => CheckOnStartup = !value);
             PreferenceMessageText = "启动检查设置保存失败（需要管理员权限）；已恢复为关闭。";
+            return;
         }
+
+        PreferenceMessageText = string.Empty;
+        _logger.LogInformation("启动时自动检查更新偏好已保存：{Enabled}", value);
     }
 }

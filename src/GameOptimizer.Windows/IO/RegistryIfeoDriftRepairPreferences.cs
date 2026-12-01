@@ -28,23 +28,9 @@ public sealed class RegistryIfeoDriftRepairPreferences : IIfeoDriftRepairPrefere
         _createKey = createKey;
     }
 
-    public bool GetEnabled()
-    {
-        try
-        {
-            using var key = _openKey(PreferencePath);
-            // 只有确切的 1 视为开启（未知值不猜成开启，RegistryProcessSchedulingPolicyPreferences 同型）。
-            return key?.GetValue(ValueName) is 1;
-        }
-        catch (Exception)
-        {
-            return false;
-        }
-    }
+    // 只有确切的 1 视为开启（未知值不猜成开启，RegistryProcessSchedulingPolicyPreferences 同型）。
+    public bool GetEnabled() => RegistryDwordPreference.Read(PreferencePath, ValueName, _openKey) is 1;
 
-    public void Save(bool enabled)
-    {
-        using var key = _createKey(PreferencePath);
-        key.SetValue(ValueName, enabled ? 1 : 0, RegistryValueKind.DWord);
-    }
+    public void Save(bool enabled) =>
+        RegistryDwordPreference.Write(PreferencePath, ValueName, enabled ? 1 : 0, _createKey);
 }

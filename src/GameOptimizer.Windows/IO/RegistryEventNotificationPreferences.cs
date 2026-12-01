@@ -1,5 +1,4 @@
 using GameOptimizer.Core.Events;
-using Microsoft.Win32;
 
 namespace GameOptimizer.Windows.IO;
 
@@ -13,22 +12,9 @@ public sealed class RegistryEventNotificationPreferences : IEventNotificationPre
     private const string PreferencePath = @"SOFTWARE\GameOptimizer\EventNotification";
     private const string ValueName = "Enabled";
 
-    public bool GetEnabled()
-    {
-        try
-        {
-            using var key = Registry.LocalMachine.OpenSubKey(PreferencePath);
-            return key?.GetValue(ValueName) is int value && value != 0;
-        }
-        catch (Exception)
-        {
-            return false;
-        }
-    }
+    // 非 0 即开启（未知非零值也按开启折算，RegistryUpdateCheckPreferences 同型）。
+    public bool GetEnabled() => RegistryDwordPreference.Read(PreferencePath, ValueName) is int value && value != 0;
 
-    public void Save(bool enabled)
-    {
-        using var key = Registry.LocalMachine.CreateSubKey(PreferencePath);
-        key.SetValue(ValueName, enabled ? 1 : 0, RegistryValueKind.DWord);
-    }
+    public void Save(bool enabled) =>
+        RegistryDwordPreference.Write(PreferencePath, ValueName, enabled ? 1 : 0);
 }

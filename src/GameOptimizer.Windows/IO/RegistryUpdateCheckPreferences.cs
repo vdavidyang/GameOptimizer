@@ -1,5 +1,4 @@
 using GameOptimizer.Core.Updates;
-using Microsoft.Win32;
 
 namespace GameOptimizer.Windows.IO;
 
@@ -13,22 +12,10 @@ public sealed class RegistryUpdateCheckPreferences : IUpdateCheckPreferences
     private const string PreferencePath = @"SOFTWARE\GameOptimizer\UpdateCheck";
     private const string ValueName = "CheckOnStartup";
 
-    public bool GetCheckOnStartup()
-    {
-        try
-        {
-            using var key = Registry.LocalMachine.OpenSubKey(PreferencePath);
-            return key?.GetValue(ValueName) is int value && value != 0;
-        }
-        catch (Exception)
-        {
-            return false;
-        }
-    }
+    // 非 0 即开启（未知非零值也按开启折算，RegistryEventNotificationPreferences 同型）。
+    public bool GetCheckOnStartup() =>
+        RegistryDwordPreference.Read(PreferencePath, ValueName) is int value && value != 0;
 
-    public void SaveCheckOnStartup(bool enabled)
-    {
-        using var key = Registry.LocalMachine.CreateSubKey(PreferencePath);
-        key.SetValue(ValueName, enabled ? 1 : 0, RegistryValueKind.DWord);
-    }
+    public void SaveCheckOnStartup(bool enabled) =>
+        RegistryDwordPreference.Write(PreferencePath, ValueName, enabled ? 1 : 0);
 }

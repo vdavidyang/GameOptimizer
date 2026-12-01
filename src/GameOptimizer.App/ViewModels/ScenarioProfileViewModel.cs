@@ -261,10 +261,11 @@ public partial class ScenarioProfileViewModel : ObservableObject
 
     private void NotifyCommandStates()
     {
-        RefreshCommand.NotifyCanExecuteChanged();
-        SaveCurrentCommand.NotifyCanExecuteChanged();
-        SwitchCommand.NotifyCanExecuteChanged();
-        RetryCommand.NotifyCanExecuteChanged();
+        CommandRefresh.Notify(
+            RefreshCommand,
+            SaveCurrentCommand,
+            SwitchCommand,
+            RetryCommand);
 
         // 这些属性被 XAML 直接绑定（IsEnabled / 可见性），命令刷新不会替它们发通知。
         OnPropertyChanged(nameof(CanRefresh));
