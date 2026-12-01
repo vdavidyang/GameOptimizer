@@ -51,6 +51,12 @@ public sealed class OneClickOptimizationServiceTests
         public List<string> SetCalls { get; } = [];
         public List<string> RemoveCalls { get; } = [];
 
+        /// <summary>按进程名预置的现网 IFEO 事实（缺省为"两值都不存在"）；OC-01 pre-state 判定用。</summary>
+        public Dictionary<string, GamePriorityStatus> States { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>非 null 时读取现网事实抛出该异常（逐条隔离矩阵）。</summary>
+        public Exception? InspectFailure { get; set; }
+
         public OperationResult SetPriority(string processName, CpuPriority cpu, IoPriority io)
         {
             SetCalls.Add(processName);
@@ -63,10 +69,31 @@ public sealed class OneClickOptimizationServiceTests
             return PriorityRemovalResult.Removed;
         }
 
-        public GamePriorityStatus GetPriorityState(string processName) => new() { Process = processName };
+        public GamePriorityStatus GetPriorityState(string processName)
+        {
+            if (InspectFailure is not null)
+            {
+                throw InspectFailure;
+            }
+
+            return States.TryGetValue(processName, out var seeded)
+                ? seeded
+                : new() { Process = processName };
+        }
 
         public IReadOnlyList<string> GetBackedUpProcessNames() => [];
     }
+
+    /// <summary>本工具已写入（有快照备份）且现网两值与目标值一致的 IFEO 事实（Classify → Owned）。</summary>
+    private static GamePriorityStatus OwnedState(GameDefinition game) => new()
+    {
+        Process = game.Process,
+        CpuPresent = true,
+        IoPresent = true,
+        CpuValue = (int)game.Cpu,
+        IoValue = (int)game.Io,
+        OwnedBackup = true,
+    };
 
     private sealed class FakePowerPlanAdapter : IPowerPlanAdapter
     {
@@ -387,6 +414,78 @@ public sealed class OneClickOptimizationServiceTests
         service.Revert(result.RevertPlan);
         Assert.DoesNotContain(KnownIdentifiers.AntiCheatWmiFilterName, manager.RemovedFilters);
         Assert.DoesNotContain(KnownIdentifiers.GameAffinityWmiFilterName, manager.RemovedFilters);
+    }
+
+    /// <summary>
+    /// ONECLICK-01：一键前全部游戏已处于本工具目标值（Owned）→ IFEO 步骤归类为已应用，
+    /// 撤销计划不含该步骤、不携带任何游戏；其余步骤照常可撤销。
+    /// </summary>
+    [Fact]
+    public void Enable_GamePrioritiesAlreadyOwned_NotReverted()
+    {
+        var store = new FakePriorityStore();
+        foreach (var game in Games)
+        {
+            store.States[game.Process] = OwnedState(game);
+        }
+
+        var service = CreateService(store: store);
+        var result = service.Enable(Request());
+
+        var step = result.Steps.Single(s => s.Id == OneClickStepIds.GamePriority);
+        Assert.Equal(OperationStatus.Succeeded, step.Status);
+        Assert.Equal(OneClickStepChange.AlreadyApplied, step.Change);
+        // 写仍是幂等的（不改变状态），但撤销集不包含这部分。
+        Assert.Equal(Games.Length, store.SetCalls.Count);
+
+        Assert.NotNull(result.RevertPlan);
+        Assert.DoesNotContain(OneClickStepIds.GamePriority, result.RevertPlan.StepIds);
+        Assert.Empty(result.RevertPlan.Games);
+        service.Revert(result.RevertPlan);
+        Assert.Empty(store.RemoveCalls);
+    }
+
+    /// <summary>
+    /// ONECLICK-01：部分游戏一键前已是目标值 → 撤销计划只携带本次真正改变的游戏子集，
+    /// 撤销只对这些条目执行 IFEO 恢复。
+    /// </summary>
+    [Fact]
+    public void Enable_PartialGamePreState_RevertPlanContainsOnlyChangedGames()
+    {
+        var store = new FakePriorityStore { States = { [Games[0].Process] = OwnedState(Games[0]) } };
+        var service = CreateService(store: store);
+
+        var result = service.Enable(Request());
+
+        var step = result.Steps.Single(s => s.Id == OneClickStepIds.GamePriority);
+        Assert.Equal(OneClickStepChange.Changed, step.Change);
+        var plan = Assert.IsType<OneClickRevertPlan>(result.RevertPlan);
+        Assert.Contains(OneClickStepIds.GamePriority, plan.StepIds);
+        var game = Assert.Single(plan.Games);
+        Assert.Equal(Games[1].Process, game.Process);
+
+        service.Revert(plan);
+        Assert.Equal([Games[1].Process], store.RemoveCalls);
+    }
+
+    /// <summary>
+    /// ONECLICK-01：现网读取失败的条目无法证明一键前状态，按订阅步骤同一保守口径不放进撤销集
+    /// （读取失败不阻断写入步骤本身）。
+    /// </summary>
+    [Fact]
+    public void Enable_GamePreStateReadFails_ConservativeNoRevert()
+    {
+        var store = new FakePriorityStore { InspectFailure = new InvalidOperationException("拒绝访问。") };
+        var service = CreateService(store: store);
+
+        var result = service.Enable(Request());
+
+        var step = result.Steps.Single(s => s.Id == OneClickStepIds.GamePriority);
+        Assert.Equal(OperationStatus.Succeeded, step.Status);
+        Assert.Equal(OneClickStepChange.AlreadyApplied, step.Change);
+        Assert.NotNull(result.RevertPlan);
+        Assert.DoesNotContain(OneClickStepIds.GamePriority, result.RevertPlan.StepIds);
+        Assert.Empty(result.RevertPlan.Games);
     }
 
     /// <summary>

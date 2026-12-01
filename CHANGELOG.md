@@ -109,6 +109,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- ONECLICK-01：一键全开的 IFEO 步骤先逐条读取现网归属并与目标值比对，一键前已处于目标值（本工具写入且有备份）的游戏归为"已应用"；撤销计划只携带本次真正改变的游戏子集，撤销不再把一键前已设置的游戏回滚到更早状态。
 - WMI-06：WMI 枚举（`searcher.Get()`）、对象写入（`Put`）与删除（`Delete`）也显式使用共享的 30 秒操作超时（此前只有连接阶段受 `ConnectionOptions.Timeout` 约束）；WinMgmt 停止或提供程序挂起时订阅查询 / 启用 / 禁用不再有无限等待窗口。
 - PWR-05：`powercfg` 无法启动时，电源方案改名与删除和其他命令一样折算为结构化失败（不再向用例层抛异常）；`PowerPlanService` 的删除 / 既有方案更新入口同样把适配器契约外异常折算为失败结果，错误文案与运行层失败一致。
 - MIG-03：`migrate-wmi` 对目标列表为空的订阅不再生成空查询（此前会抛参数异常使整次迁移崩溃），改以 `SkippedEmptyTargets` 结构化跳过并由散落清理移除旧订阅；单条订阅的契约外异常折算为该条 `Failed` 且不影响另一条，迁移失败与终验残留同时进 `Error`。
