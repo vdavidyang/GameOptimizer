@@ -75,7 +75,10 @@ public sealed class WmiSubscriptionInspector : IWmiSubscriptionInspector
     {
         // 名称来自本工具常量，但仍按 P1 纪律做 WQL 单引号转义，防御性一致。
         var escaped = name.Replace("'", "''", StringComparison.Ordinal);
-        using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT * FROM {className} WHERE Name = '{escaped}'"));
+        using var searcher = new ManagementObjectSearcher(
+            scope,
+            new ObjectQuery($"SELECT * FROM {className} WHERE Name = '{escaped}'"),
+            WmiNamespaces.NewEnumerationOptions());
         using var results = searcher.Get();
         foreach (var instance in results)
         {
@@ -115,6 +118,20 @@ internal static class WmiNamespaces
         scope.Options.Timeout = OperationTimeout;
         return scope;
     }
+
+    /// <summary>
+    /// 枚举操作的统一选项（WMI-06）：<see cref="ConnectionOptions.Timeout"/> 只覆盖连接 / 操作阶段，
+    /// <c>searcher.Get()</c> 的**枚举过程**由 <see cref="System.Management.EnumerationOptions.Timeout"/> 约束 ——
+    /// 两条路径都必须显式设置，否则 WinMgmt 停止 / 提供程序挂起时枚举可以无限等待。
+    /// 每次返回新实例，不跨调用共享选项对象。
+    /// </summary>
+    public static System.Management.EnumerationOptions NewEnumerationOptions() => new() { Timeout = OperationTimeout };
+
+    /// <summary>写入操作的统一选项（WMI-06）：<c>Put</c> 同样受 30 秒上限约束。</summary>
+    public static PutOptions NewPutOptions() => new() { Timeout = OperationTimeout };
+
+    /// <summary>删除操作的统一选项（WMI-06）：<c>Delete</c> 同样受 30 秒上限约束。</summary>
+    public static DeleteOptions NewDeleteOptions() => new() { Timeout = OperationTimeout };
 }
 
 internal static class WmiClasses

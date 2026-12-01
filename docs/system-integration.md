@@ -25,7 +25,7 @@
 | 游戏退出还原电源计划（FEAT-08，默认关） | `GameProcessExited` | `GameExitPowerPlanRestoreConsumer` | `restore-power-plan` |
 | 游戏启动自动激活电源计划（FEAT-13，默认关） | `GameProcessLaunched` | `GameLaunchPowerPlanConsumer` | `activate-power-plan` |
 
-Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造监听 `Win32_Process` 事件的 WQL：三条创建事件订阅轮询间隔为 5 秒，退出事件订阅为 10 秒（`__InstanceDeletionEvent`，与创建事件同一套名称条件、引号转义与空集合拒绝；退出事件频率低于启动、10 秒在还原时延与 WMI 轮询开销之间取保守值，FEAT-08 定案）。Consumer 命令包含带引号的 Worker 绝对路径和明确的工作目录，不依赖 PATH 或用户环境变量。所有 `ManagementScope` 经 `WmiNamespaces` 工厂（`OpenSubscription()` / `OpenCimV2()`）打开，共用同一 30 秒操作超时。
+Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造监听 `Win32_Process` 事件的 WQL：三条创建事件订阅轮询间隔为 5 秒，退出事件订阅为 10 秒（`__InstanceDeletionEvent`，与创建事件同一套名称条件、引号转义与空集合拒绝；退出事件频率低于启动、10 秒在还原时延与 WMI 轮询开销之间取保守值，FEAT-08 定案）。Consumer 命令包含带引号的 Worker 绝对路径和明确的工作目录，不依赖 PATH 或用户环境变量。所有 `ManagementScope` 经 `WmiNamespaces` 工厂（`OpenSubscription()` / `OpenCimV2()`）打开，共用同一 30 秒操作超时。WMI-06：连接超时之外，枚举（`EnumerationOptions.Timeout`）、写入（`PutOptions.Timeout`）与删除（`DeleteOptions.Timeout`）也统一显式设置同一上限——`ConnectionOptions.Timeout` 不覆盖 `searcher.Get()` 的枚举过程；WinMgmt 停止或提供程序挂起时，Inspect / Enable / Disable 都在有限时间返回结构化失败（真实停服注入待隔离 VM 补证，见任务档案）。
 
 ### 所有权与失败规则
 

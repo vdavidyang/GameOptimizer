@@ -41,7 +41,7 @@ public sealed class WindowsSystemInformation : ISystemInformation
         try
         {
             var scope = WmiNamespaces.OpenCimV2();
-            using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery("SELECT NumberOfLogicalProcessors FROM Win32_ComputerSystem"));
+            using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery("SELECT NumberOfLogicalProcessors FROM Win32_ComputerSystem"), WmiNamespaces.NewEnumerationOptions());
             using var results = searcher.Get();
             foreach (var instance in results)
             {

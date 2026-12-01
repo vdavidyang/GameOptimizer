@@ -90,4 +90,29 @@ public sealed class WindowsSystemInformationTests
         Assert.Equal(WmiNamespaces.Subscription, scope.Path.NamespacePath, ignoreCase: true);
         Assert.Equal(WmiNamespaces.OperationTimeout, scope.Options.Timeout);
     }
+
+    /// <summary>
+    /// WMI-06：连接之外的枚举 / 写入 / 删除三类操作也显式带同一 30 秒上限 ——
+    /// <see cref="System.Management.ConnectionOptions.Timeout"/> 不覆盖 <c>searcher.Get()</c> 的枚举过程。
+    /// </summary>
+    [Fact]
+    public void WmiNamespaces_OperationOptions_AllCarrySharedTimeout()
+    {
+        Assert.Equal(WmiNamespaces.OperationTimeout, WmiNamespaces.NewEnumerationOptions().Timeout);
+        Assert.Equal(WmiNamespaces.OperationTimeout, WmiNamespaces.NewPutOptions().Timeout);
+        Assert.Equal(WmiNamespaces.OperationTimeout, WmiNamespaces.NewDeleteOptions().Timeout);
+    }
+
+    /// <summary>每个调用点拿到独立选项实例：调用方修改一个不会污染后续操作。</summary>
+    [Fact]
+    public void WmiNamespaces_OperationOptions_AreNotSharedInstances()
+    {
+        var first = WmiNamespaces.NewEnumerationOptions();
+        var second = WmiNamespaces.NewEnumerationOptions();
+
+        first.Timeout = TimeSpan.FromSeconds(1);
+
+        Assert.NotSame(first, second);
+        Assert.Equal(WmiNamespaces.OperationTimeout, second.Timeout);
+    }
 }

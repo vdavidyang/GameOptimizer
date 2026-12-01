@@ -35,8 +35,9 @@ public sealed class WmiSubscriptionManager : IWmiSubscriptionManager
     /// 进程内门闩的等待上限（RES-01），取"跨进程锁等待（30 秒）+ 一次 WMI 操作超时（30 秒）"。
     /// 注意这不是"覆盖持有者最坏占用"的定值（DOC-05 定案：只改注释不改值）：一次
     /// <see cref="Inspect"/> / <see cref="Create"/> 会串行发出多个 scope 查询（filter / consumer /
-    /// binding 各自独立查询，见 WmiSubscriptionInspector / WmiSubscriptionBindings），每个查询各有
-    /// 30 秒上限，持有者最坏可占用门闩 90 秒以上 —— 等待方按本上限超时得到结构化失败是设计内
+    /// binding 各自独立查询，见 WmiSubscriptionInspector / WmiSubscriptionBindings；连接、枚举、
+    /// 写入与删除四类操作各自显式设置 30 秒上限，见 WmiNamespaces，WMI-06），持有者最坏可占用门闩
+    /// 90 秒以上 —— 等待方按本上限超时得到结构化失败是设计内
     /// 行为（有界等待：等待方退出而不无限阻塞，持有方的操作不受影响），超时不代表持有方挂起。
     /// </summary>
     internal static readonly TimeSpan GateWaitTimeout = TimeSpan.FromTicks(
