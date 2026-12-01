@@ -50,12 +50,11 @@ public partial class DeploymentPanelViewModel : ObservableObject
 
     private bool CanRun() => !_isPageBusy();
 
-    internal void NotifyCommands()
-    {
-        RunDeploymentCheckCommand.NotifyCanExecuteChanged();
-        RunCallbackDrillCommand.NotifyCanExecuteChanged();
-        DismissDeploymentPromptCommand.NotifyCanExecuteChanged();
-    }
+    internal void NotifyCommands() =>
+        CommandRefresh.Notify(
+            RunDeploymentCheckCommand,
+            RunCallbackDrillCommand,
+            DismissDeploymentPromptCommand);
 
     internal void Render()
     {

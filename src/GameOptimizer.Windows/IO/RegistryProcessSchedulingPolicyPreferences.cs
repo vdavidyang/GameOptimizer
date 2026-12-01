@@ -34,26 +34,15 @@ public sealed class RegistryProcessSchedulingPolicyPreferences : IProcessSchedul
         _createKey = createKey;
     }
 
-    public ProcessSchedulingPolicy GetPolicy()
-    {
-        try
-        {
-            using var key = _openKey(PreferencePath);
-            return new ProcessSchedulingPolicy(
-                Enabled: key?.GetValue(EnabledValueName) is 1,
-                ApplyToAntiCheat: key?.GetValue(AntiCheatValueName) is 1);
-        }
-        catch (Exception)
-        {
-            // 静默降级为默认双关（保守方向，ERR-04 口径）：偏好读取失败绝不能让回调发起调度提示调用。
-            return ProcessSchedulingPolicy.Default;
-        }
-    }
+    // 两个值都只有确切的 1 视为开启（未知值不猜成开启）。
+    public ProcessSchedulingPolicy GetPolicy() =>
+        new(
+            Enabled: RegistryDwordPreference.Read(PreferencePath, EnabledValueName, _openKey) is 1,
+            ApplyToAntiCheat: RegistryDwordPreference.Read(PreferencePath, AntiCheatValueName, _openKey) is 1);
 
     public void SavePolicy(ProcessSchedulingPolicy policy)
     {
-        using var key = _createKey(PreferencePath);
-        key.SetValue(EnabledValueName, policy.Enabled ? 1 : 0, RegistryValueKind.DWord);
-        key.SetValue(AntiCheatValueName, policy.ApplyToAntiCheat ? 1 : 0, RegistryValueKind.DWord);
+        RegistryDwordPreference.Write(PreferencePath, EnabledValueName, policy.Enabled ? 1 : 0, _createKey);
+        RegistryDwordPreference.Write(PreferencePath, AntiCheatValueName, policy.ApplyToAntiCheat ? 1 : 0, _createKey);
     }
 }

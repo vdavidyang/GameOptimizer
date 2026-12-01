@@ -62,8 +62,8 @@ public partial class StatusViewModel : ObservableObject
     private readonly IOptimizationEventLog _eventLog;
     private readonly ILogger<StatusViewModel> _logger;
     private readonly ExclusiveOperationRunner _runner;
-    private bool _suppressPolicySelectionWrite;
-    private bool _suppressForeignPolicyWrite;
+    private readonly BackfillGuard _policySelectionBackfillGuard = new();
+    private readonly BackfillGuard _foreignPolicyBackfillGuard = new();
     private IReadOnlyList<string> _healthAttentionSubjects = [];
     private string _healthAttentionBaseText = string.Empty;
 
@@ -357,7 +357,7 @@ public partial class StatusViewModel : ObservableObject
     /// <summary>页面 SelectionChanged 转发：程序化回填 / 越界 / 不可选用 / 忙碌期间一律不触发写回。</summary>
     public void ApplyAffinityPolicySelection(int index)
     {
-        if (_suppressPolicySelectionWrite || index < 0 || index >= AffinityPolicyOptions.Count)
+        if (_policySelectionBackfillGuard.IsBackfilling || index < 0 || index >= AffinityPolicyOptions.Count)
         {
             return;
         }
@@ -387,15 +387,11 @@ public partial class StatusViewModel : ObservableObject
             "保存亲和性策略偏好",
             async () =>
             {
-                try
+                if (await PreferenceSave.TrySaveAsync(_logger, "保存亲和性策略偏好失败",
+                        () => _affinityPolicyPreferences.SavePolicy(policy)) is { } error)
                 {
-                    await Task.Run(() => _affinityPolicyPreferences.SavePolicy(policy));
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "保存亲和性策略偏好失败");
                     ForcePolicySelection(SelectedAffinityPolicyIndex);
-                    AffinityPolicyNoteText = $"亲和性策略保存失败（需要管理员权限），已恢复为原选择：{ex.Message}";
+                    AffinityPolicyNoteText = $"亲和性策略保存失败（需要管理员权限），已恢复为原选择：{error.Message}";
                     return null;
                 }
 
@@ -408,20 +404,10 @@ public partial class StatusViewModel : ObservableObject
             });
 
     /// <summary>程序化回填下拉选中项：同值也强制通知，保证控件从用户误选回退且不注册为用户编辑。</summary>
-    private void ForcePolicySelection(int index)
-    {
-        _suppressPolicySelectionWrite = true;
-        if (SelectedAffinityPolicyIndex == index)
-        {
-            OnPropertyChanged(nameof(SelectedAffinityPolicyIndex));
-        }
-        else
-        {
-            SelectedAffinityPolicyIndex = index;
-        }
-
-        _suppressPolicySelectionWrite = false;
-    }
+    private void ForcePolicySelection(int index) =>
+        _policySelectionBackfillGuard.Run(() =>
+            BackfillGuard.Set(index, () => SelectedAffinityPolicyIndex, value => SelectedAffinityPolicyIndex = value,
+                OnPropertyChanged, nameof(SelectedAffinityPolicyIndex)));
 
     /// <summary>
     /// 页面 Foreign 开关事件转发：程序化回填 / 忙碌期间不触发写回；偏好即选即存（机器级 HKLM 写入，
@@ -429,7 +415,7 @@ public partial class StatusViewModel : ObservableObject
     /// </summary>
     public void ApplyForeignPolicyToggle(bool enabled)
     {
-        if (_suppressForeignPolicyWrite)
+        if (_foreignPolicyBackfillGuard.IsBackfilling)
         {
             return;
         }
@@ -448,15 +434,11 @@ public partial class StatusViewModel : ObservableObject
             "保存 Foreign 订阅处置策略",
             async () =>
             {
-                try
+                if (await PreferenceSave.TrySaveAsync(_logger, "保存 Foreign 订阅处置策略失败",
+                        () => _foreignPolicyPreferences.SaveReportForeignOnly(enabled)) is { } error)
                 {
-                    await Task.Run(() => _foreignPolicyPreferences.SaveReportForeignOnly(enabled));
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "保存 Foreign 订阅处置策略失败");
                     ForceForeignPolicy(!enabled);
-                    ForeignPolicyNoteText = $"Foreign 策略保存失败（需要管理员权限），已恢复为原状态：{ex.Message}";
+                    ForeignPolicyNoteText = $"Foreign 策略保存失败（需要管理员权限），已恢复为原状态：{error.Message}";
                     return null;
                 }
 
@@ -470,20 +452,10 @@ public partial class StatusViewModel : ObservableObject
             });
 
     /// <summary>程序化回填 Foreign 开关：同值也强制通知，保证控件从用户误选回退且不注册为用户编辑。</summary>
-    private void ForceForeignPolicy(bool value)
-    {
-        _suppressForeignPolicyWrite = true;
-        if (ReportForeignOnly == value)
-        {
-            OnPropertyChanged(nameof(ReportForeignOnly));
-        }
-        else
-        {
-            ReportForeignOnly = value;
-        }
-
-        _suppressForeignPolicyWrite = false;
-    }
+    private void ForceForeignPolicy(bool value) =>
+        _foreignPolicyBackfillGuard.Run(() =>
+            BackfillGuard.Set(value, () => ReportForeignOnly, enabled => ReportForeignOnly = enabled,
+                OnPropertyChanged, nameof(ReportForeignOnly)));
 
     /// <summary>
     /// 健康提醒卡回填（FEAT-24）：判定由状态用例随查询产出（Core 内完成，无第二诊断入口）。

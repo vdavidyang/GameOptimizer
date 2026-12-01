@@ -1,5 +1,4 @@
 using GameOptimizer.Core.Optimization;
-using Microsoft.Win32;
 
 namespace GameOptimizer.Windows.IO;
 
@@ -14,24 +13,10 @@ public sealed class RegistryWmiForeignSubscriptionPreferences : IWmiForeignSubsc
     private const string PreferencePath = @"SOFTWARE\GameOptimizer\SubscriptionPolicy";
     private const string ValueName = "ReportForeignOnly";
 
-    public bool GetReportForeignOnly()
-    {
-        try
-        {
-            using var key = Registry.LocalMachine.OpenSubKey(PreferencePath);
-            return key?.GetValue(ValueName) is int value && value != 0;
-        }
-        catch (Exception)
-        {
-            // 静默降级为默认关（保守方向，ERR-04 口径）：策略读取失败绝不能改变核对的重建语义，
-            // Foreign 仍按现行口径收敛（与 FEAT-15 策略端口的降级形态一致）。
-            return false;
-        }
-    }
+    // 非 0 即只报告（读取失败 / 未知值都按关闭折算：Foreign 仍按现行口径收敛，与 FEAT-15 降级形态一致）。
+    public bool GetReportForeignOnly() =>
+        RegistryDwordPreference.Read(PreferencePath, ValueName) is int value && value != 0;
 
-    public void SaveReportForeignOnly(bool reportForeignOnly)
-    {
-        using var key = Registry.LocalMachine.CreateSubKey(PreferencePath);
-        key.SetValue(ValueName, reportForeignOnly ? 1 : 0, RegistryValueKind.DWord);
-    }
+    public void SaveReportForeignOnly(bool reportForeignOnly) =>
+        RegistryDwordPreference.Write(PreferencePath, ValueName, reportForeignOnly ? 1 : 0);
 }
