@@ -2,6 +2,7 @@ using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Snapshot;
+using GameOptimizer.Core.Status;
 
 namespace GameOptimizer.Core.Optimization;
 
@@ -73,6 +74,13 @@ public sealed class GamePriorityService
     }
 
     public PriorityRemovalResult RemoveSingle(string processName) => _store.RemovePriority(processName);
+
+    /// <summary>
+    /// 读取单个游戏现网的 IFEO 优先级事实并按该游戏的目标值归类所有权（OC-01 的只读 pre-state 面）：
+    /// 一键全开据此判定哪些条目一键前已处于本工具目标状态。适配器只提供事实，归类在 Core 完成（IFEO-01）。
+    /// </summary>
+    public GamePriorityStatus InspectPriority(GameDefinition game) =>
+        _store.GetPriorityState(game.Process).Classify(game.Cpu, game.Io);
 
     private OperationItemResult SetPriority(string displayName, string processName, CpuPriority cpu, IoPriority io)
     {

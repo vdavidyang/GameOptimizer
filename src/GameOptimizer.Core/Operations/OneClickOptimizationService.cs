@@ -48,8 +48,9 @@ public sealed record OneClickStepResult(string Id, string Name, OperationStatus 
 }
 
 /// <summary>
-/// 撤销计划（OC-01）：一键开启时捕获的"本次真正创建的步骤"与"一键当时的游戏列表"快照。
-/// 撤销只消费这份计划 —— 不重新读当前配置，一键之后新增的游戏不在恢复范围内。
+/// 撤销计划（OC-01）：一键开启时捕获的"本次真正创建的步骤"与"本次真正改变的游戏条目"快照。
+/// 撤销只消费这份计划 —— 不重新读当前配置；一键之后新增的游戏与一键前已处于目标状态的游戏
+/// 都不在恢复范围内（后者撤销时保持不动）。
 /// </summary>
 public sealed record OneClickRevertPlan(IReadOnlyList<string> StepIds, IReadOnlyList<GameDefinition> Games);
 
@@ -130,8 +131,9 @@ public sealed class OneClickOptimizationService
     /// <summary>
     /// 依次执行全部步骤；返回逐步骤结果（失败不阻断后续步骤）。
     /// <paramref name="progress"/> 在每个步骤完成后收到该步骤结果（供 UI 逐步展示进度）。
-    /// 每个持久步骤先读取 pre-state（OC-01）：一键前已开启的订阅 / 已存在的电源计划归类为
-    /// 已应用，不进撤销集；撤销计划同时快照一键当时的游戏列表。
+    /// 每个持久步骤先读取 pre-state（OC-01）：一键前已开启的订阅 / 已存在的电源计划 /
+    /// 已处于本工具目标值的 IFEO 条目归类为已应用，不进撤销集；撤销计划只携带本次真正改变的
+    /// 游戏条目（IFEO 撤销范围）。
     /// </summary>
     public OneClickResult Enable(OneClickRequest request, CancellationToken cancellation = default, IProgress<OneClickStepResult>? progress = null)
     {
@@ -141,32 +143,36 @@ public sealed class OneClickOptimizationService
         var steps = new List<OneClickStepResult>();
 
         steps.Add(RunStep(OneClickStepIds.AntiCheatSubscription, StepName(OneClickStepIds.AntiCheatSubscription), cancellation,
-            () => RunAntiCheatSubscriptionStep(request)));
+            () => RunAntiCheatSubscriptionStep(request)).Result);
         progress?.Report(steps[^1]);
 
         steps.Add(RunStep(OneClickStepIds.AntiCheatImmediate, StepName(OneClickStepIds.AntiCheatImmediate), cancellation,
-            () => RunAntiCheatImmediateStep(request)));
+            () => RunAntiCheatImmediateStep(request)).Result);
         progress?.Report(steps[^1]);
 
-        steps.Add(RunStep(OneClickStepIds.GamePriority, StepName(OneClickStepIds.GamePriority), cancellation,
-            () => RunGamePriorityStep(request)));
+        var gamePriority = RunStep(OneClickStepIds.GamePriority, StepName(OneClickStepIds.GamePriority), cancellation,
+            () => RunGamePriorityStep(request));
+        steps.Add(gamePriority.Result);
         progress?.Report(steps[^1]);
 
         steps.Add(RunStep(OneClickStepIds.GameAffinitySubscription, StepName(OneClickStepIds.GameAffinitySubscription), cancellation,
-            () => RunGameAffinitySubscriptionStep(request)));
+            () => RunGameAffinitySubscriptionStep(request)).Result);
         progress?.Report(steps[^1]);
 
-        steps.Add(RunStep(OneClickStepIds.PowerPlan, StepName(OneClickStepIds.PowerPlan), cancellation, RunPowerPlanStep));
+        steps.Add(RunStep(OneClickStepIds.PowerPlan, StepName(OneClickStepIds.PowerPlan), cancellation, RunPowerPlanStep).Result);
         progress?.Report(steps[^1]);
 
         var revertableSteps = steps
             .Where(s => s.Succeeded && s.Change == OneClickStepChange.Changed)
             .Select(s => s.Id)
             .ToList();
+        var revertableGames = revertableSteps.Contains(OneClickStepIds.GamePriority)
+            ? gamePriority.RevertGames ?? []
+            : [];
         return new OneClickResult(steps)
         {
-            // 快照一键当时的游戏列表：撤销不得看到一键之后新增的条目（OC-01）。
-            RevertPlan = revertableSteps.Count > 0 ? new OneClickRevertPlan(revertableSteps, request.Games.ToList()) : null,
+            // OC-01：只快照本次真正改变的游戏条目 —— 一键前已处于目标值的条目撤销时保持不动。
+            RevertPlan = revertableSteps.Count > 0 ? new OneClickRevertPlan(revertableSteps, revertableGames) : null,
             Baseline = baseline,
         };
     }
@@ -209,7 +215,11 @@ public sealed class OneClickOptimizationService
         return new StepOutcome(OperationItemResult.Skipped(OneClickStepIds.AntiCheatImmediate, "当前无运行中的反作弊进程"));
     }
 
-    /// <summary>步骤三：写入全部游戏 IFEO 优先级（空列表跳过；失败明细与 FailedCount 同口径，ERR-02）。</summary>
+    /// <summary>
+    /// 步骤三：写入全部游戏 IFEO 优先级（空列表跳过；失败明细与 FailedCount 同口径，ERR-02）。
+    /// OC-01：先逐条读取现网事实并按该游戏目标值归类（IFEO-01 只读面）——只有本次真正改变的条目
+    /// 进入撤销集；一键前已是本工具目标值（Owned）的条目归类为已应用，撤销时保持不动。
+    /// </summary>
     private StepOutcome RunGamePriorityStep(OneClickRequest request)
     {
         if (request.Games.Count == 0)
@@ -217,15 +227,44 @@ public sealed class OneClickOptimizationService
             return new StepOutcome(OperationItemResult.Skipped(OneClickStepIds.GamePriority, "游戏列表为空"));
         }
 
+        var changedGames = new List<GameDefinition>();
+        foreach (var game in request.Games)
+        {
+            if (!IsAlreadyApplied(game))
+            {
+                changedGames.Add(game);
+            }
+        }
+
         var batch = _gamePriorities.SetAll(request.Games);
         return !batch.HasFailures
             ? new StepOutcome(
                 OperationItemResult.Success(OneClickStepIds.GamePriority, $"已写入 {batch.SucceededCount} 项"),
-                OneClickStepChange.Changed)
+                changedGames.Count == 0 ? OneClickStepChange.AlreadyApplied : OneClickStepChange.Changed,
+                changedGames)
             : new StepOutcome(OperationItemResult.Failure(
                 OneClickStepIds.GamePriority,
                 // 明细与 FailedCount 同一口径（ERR-02）：枚举失败同样计入"失败 N 项"并列出。
                 $"成功 {batch.SucceededCount} 项，失败 {batch.FailedCount} 项：{string.Join("；", batch.Items.Where(i => i.Status.IsFailure()).Select(i => $"{i.Target}：{i.Message}"))}"));
+    }
+
+    /// <summary>
+    /// IFEO pre-state 判定（OC-01）：本工具已写入（有快照备份）且现网两值与目标值一致的条目
+    /// 属"一键前已处于目标状态"；读取失败（查询失败或异常）无法证明该条目不是本次写入的，
+    /// 与订阅步骤的保守口径一致 —— 不放进撤销集。
+    /// </summary>
+    private bool IsAlreadyApplied(GameDefinition game)
+    {
+        try
+        {
+            var preState = _gamePriorities.InspectPriority(game);
+            return !preState.QuerySucceeded || preState.Ownership == IfeoPriorityOwnership.Owned;
+        }
+        catch (Exception)
+        {
+            // 单条读取失败不阻断整步：该条目不进撤销集（无法证明一键前状态）。
+            return true;
+        }
     }
 
     /// <summary>步骤四：开启游戏相关性订阅（pre-state 保留，OC-01）。</summary>
@@ -253,7 +292,8 @@ public sealed class OneClickOptimizationService
     /// <summary>
     /// 撤销一键全开中本次真正创建的步骤（UI 恢复入口，OC-01）：只回滚
     /// <see cref="OneClickRevertPlan.StepIds"/> —— 一键前已开启的订阅 / 已存在的电源计划不在其中；
-    /// IFEO 按一键当时的游戏列表恢复。不可撤销 / 未知的步骤 ID 记为跳过；撤销失败如实报告。
+    /// IFEO 只恢复 <see cref="OneClickRevertPlan.Games"/>（本次真正改变的条目），一键前已处于目标值的
+    /// 条目保持不动。不可撤销 / 未知的步骤 ID 记为跳过；撤销失败如实报告。
     /// </summary>
     public BatchOperationResult Revert(OneClickRevertPlan plan)
     {
@@ -326,24 +366,30 @@ public sealed class OneClickOptimizationService
     private static string StepName(string id) =>
         PlannedSteps.FirstOrDefault(s => s.Id == id)?.Name ?? id;
 
-    /// <summary>步骤动作的产出：条目结局 + 对持久系统状态的改动分类（撤销集只收 Changed，OC-01）。</summary>
-    private sealed record StepOutcome(OperationItemResult Item, OneClickStepChange Change = OneClickStepChange.None);
+    /// <summary>步骤动作的产出：条目结局 + 对持久系统状态的改动分类（撤销集只收 Changed，OC-01）+ 本次真正改变的游戏条目。</summary>
+    private sealed record StepOutcome(
+        OperationItemResult Item,
+        OneClickStepChange Change = OneClickStepChange.None,
+        IReadOnlyList<GameDefinition>? RevertGames = null);
 
-    private OneClickStepResult RunStep(string id, string name, CancellationToken cancellation, Func<StepOutcome> action)
+    private (OneClickStepResult Result, IReadOnlyList<GameDefinition>? RevertGames) RunStep(
+        string id, string name, CancellationToken cancellation, Func<StepOutcome> action)
     {
         if (cancellation.IsCancellationRequested)
         {
-            return new OneClickStepResult(id, name, OperationStatus.Skipped, "已取消");
+            return (new OneClickStepResult(id, name, OperationStatus.Skipped, "已取消"), null);
         }
 
         try
         {
             var outcome = action();
-            return new OneClickStepResult(id, name, outcome.Item.Status, outcome.Item.Message, outcome.Change);
+            return (
+                new OneClickStepResult(id, name, outcome.Item.Status, outcome.Item.Message, outcome.Change),
+                outcome.RevertGames);
         }
         catch (Exception ex)
         {
-            return new OneClickStepResult(id, name, OperationStatus.Failed, ex.Message);
+            return (new OneClickStepResult(id, name, OperationStatus.Failed, ex.Message), null);
         }
     }
 }
