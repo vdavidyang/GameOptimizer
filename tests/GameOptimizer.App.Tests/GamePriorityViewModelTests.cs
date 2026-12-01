@@ -912,6 +912,59 @@ public sealed class GamePriorityViewModelTests
         Assert.Contains("写入导出文件失败", vm.LastMessage);
     }
 
+    /// <summary>
+    /// UI-06：配置损坏 / 读取失败时拒绝导出 —— 此时的列表只是内置默认的展示兜底（CFG-01），
+    /// 导出它会把默认值伪装成用户保存的配置；原因必须在提示条可见。
+    /// </summary>
+    [Theory]
+    [InlineData(SettingsLoadOutcome.Corrupt)]
+    [InlineData(SettingsLoadOutcome.Transient)]
+    public async Task PrepareExport_ConfigUnreadable_IsBlockedWithVisibleReason(SettingsLoadOutcome outcome)
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        harness.SettingsStore.Outcome = outcome;
+        harness.SettingsStore.FallbackReason = "配置文件损坏";
+
+        var content = await vm.PrepareExportAsync();
+
+        Assert.Null(content);
+        Assert.Contains("已取消导出", vm.LastMessage);
+        Assert.Contains("配置不可读", vm.LastMessage);
+        Assert.Contains("内置默认值", vm.LastMessage);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+    }
+
+    /// <summary>
+    /// UI-06：配置不存在（Missing，内置默认列表就是合法基线）时仍允许导出，但预览必须携带
+    /// 来源（<see cref="SettingsSource.Defaults"/>）并在提示条与预览对话框警示"不是已保存的配置"。
+    /// 导出文本格式不变：写出的文件可被同一读取器读回。
+    /// </summary>
+    [Fact]
+    public async Task PrepareExport_MissingConfig_CarriesBuiltInDefaultsSourceAndWarning()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+        harness.SettingsStore.Outcome = SettingsLoadOutcome.Missing;
+        harness.SettingsStore.Source = SettingsSource.Defaults;
+
+        var content = await vm.PrepareExportAsync();
+
+        Assert.NotNull(content);
+        Assert.Equal(SettingsSource.Defaults, content.Source);
+        Assert.Contains("内置默认列表", vm.LastMessage);
+        Assert.Contains("内置默认列表", ViewModelText.ExportSourceWarning(content.Source));
+
+        var target = Path.Combine(harness.TransferDirectory, "defaults-export.json");
+        var error = await vm.WriteExportAsync(target, content);
+
+        Assert.Null(error);
+        Assert.Contains("配置已导出", vm.LastMessage);
+        Assert.Equal(2, new JsonGameSettingsStore(target).Load().Settings.Games.Count);
+    }
+
     [Fact]
     public async Task PreviewImport_ComputesDiffWithoutWriting()
     {

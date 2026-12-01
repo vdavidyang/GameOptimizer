@@ -37,7 +37,8 @@ public sealed class ExclusiveOperationRunnerTests
 
         Assert.Equal(ExclusiveOperationRunner.BusyRejectionMessage, result);
         Assert.True(gate.Busy);
-        Assert.Null(gate.Message);
+        // UI-06：忙碌拒绝写入页面提示条（不再静默），由运行器的唯一实现负责。
+        Assert.Equal(ExclusiveOperationRunner.BusyRejectionMessage, gate.Message);
         Assert.Equal(0, gate.Notifies);
         Assert.False(tracker.IsBusy);
     }
@@ -119,7 +120,7 @@ public sealed class ExclusiveOperationRunnerTests
 
         Assert.Equal(ExclusiveOperationRunner.BusyRejectionMessage, result);
         Assert.True(gate.Busy);
-        Assert.Null(gate.Message);
+        Assert.Equal(ExclusiveOperationRunner.BusyRejectionMessage, gate.Message);
         // 拒绝路径不额外登记在途：仍只有本用例自己登记的那一个。
         Assert.True(tracker.IsBusy);
         scope.Dispose();

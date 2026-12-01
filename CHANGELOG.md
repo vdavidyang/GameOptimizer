@@ -109,6 +109,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- UI-06：配置结局与操作反馈可见性 —— 导出预览携带配置来源（`SettingsExportContent.Source`，不进入导出文本）：配置损坏 / 读取失败时**拒绝导出**并在提示条给出修复指引（界面列表只是内置默认的展示兜底，不能伪装成已保存的配置），文件不存在时允许导出但预览对话框以警告样式与提示条同时标注"内置默认列表、不是已保存的本机配置"；忙碌期间被拒绝的操作不再静默——`ExclusiveOperationRunner` 把拒绝语统一写入页面提示条（返回值仍供对话框 / 日志使用）；新增文案进 `ViewModelText` 单源。
 - INS-05：安装器目录门禁与快捷方式 Shell 上下文 —— 交互目录页与静默安装（`/S` + `/D=`）都拒绝盘符根、UNC 服务器 / 共享根、主要系统根目录与"非空且非本工具安装"的目录（标记含新栈 App / Worker 与旧版 `SetAntiCheatOptimizer.ps1` / `GuiHost.exe`，旧版就地升级不受影响；静默退出码 `5`，零写入），杜绝装进共享目录（如 `D:\Games`）后卸载递归删除用户文件；快捷方式改为 all-users 上下文（公共桌面 / 所有用户开始菜单，安装 / 卸载对称，旧"当前用户"残留一并清理），跨账户 UAC 提权时快捷方式出现在实际用户可见位置；卸载的递归删除前重跑同一根目录守卫并复核本工具标记（卸载器被复制到磁盘根目录运行、含 `/FORCE` 时拒绝整目录删除），卸载启动器收尾由 `rmdir /s` 改为非递归清理（只删自身文件、目录已空才移除）。残余边界登记为开放风险条目 57。
 - CI-12：发布工作流安全加固 —— 版本输入与步骤输出经 `env:` 传入 pwsh（自由文本不再进入 shell 解析，非法版本在解析步骤以校验失败退出）；权限改为逐 job 声明（顶层只读，仅发布 job `contents: write`）；全部 GitHub Actions 钉到提交 SHA（Dependabot 周更继续覆盖）；新增按 ref 的 `concurrency` 组，串行化同一 ref 的发布。
 - CI-11：构建输出树统一为单一口径 —— `GameOptimizer.slnx` 只声明 x64 平台并逐项目映射，所有 build / test / publish 入口显式传 `-p:Platform=x64`，产物恒在 `bin\x64\<Configuration>\`（不再出现 `bin\Release` 与 `bin\x64\Release` 双树、`--no-build` 读到陈旧程序集）；卫生门新增平台无关 `bin\Debug` / `bin\Release` 树的断言，UI 冒烟默认应用路径同步为 `bin\x64`。

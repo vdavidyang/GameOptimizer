@@ -8,10 +8,16 @@ using GameOptimizer.Core.Optimization;
 namespace GameOptimizer.Core.Settings;
 
 /// <summary>
-/// 导出内容（预览后写入）：与 games.json 同 schema 的完整文本 + 条目计数。
+/// 导出内容（预览后写入）：与 games.json 同 schema 的完整文本 + 条目计数 + 内容来源。
 /// 预览与写盘共用同一份文本，因此"用户确认时看到的内容"与"落盘的内容"逐字节相同。
+/// <see cref="Source"/>（UI-06）只用于预览时的来源提示：<see cref="SettingsSource.Defaults"/>
+/// 表示当前没有机器级配置文件，导出的是内置默认列表而不是用户保存的配置；它不进入导出文本。
 /// </summary>
-public sealed record SettingsExportContent(string Text, int GamesExported, int AntiCheatExported);
+public sealed record SettingsExportContent(
+    string Text,
+    int GamesExported,
+    int AntiCheatExported,
+    SettingsSource Source = SettingsSource.File);
 
 /// <summary>
 /// 导入候选文件的读取与逐条校验结果（FEAT-03 确认前的差异预览）。语义：
@@ -132,11 +138,13 @@ public sealed class SettingsTransferService
         (_store, _reconciler, _exportWriter) = (store, reconciler, exportWriter);
 
     /// <summary>按 games.json 格式生成导出内容（不写盘；预览与写入共用此文本）。
-    /// 身份约束字段（FEAT-18 <c>InstallRoot</c>）在导出前剥离 —— 见 <see cref="StripIdentityFields"/>。</summary>
-    public SettingsExportContent BuildExportContent(OptimizerSettings settings) => new(
+    /// 身份约束字段（FEAT-18 <c>InstallRoot</c>）在导出前剥离 —— 见 <see cref="StripIdentityFields"/>。
+    /// <paramref name="source"/>（UI-06）只随内容携带、用于预览的来源提示，不影响导出文本。</summary>
+    public SettingsExportContent BuildExportContent(OptimizerSettings settings, SettingsSource source = SettingsSource.File) => new(
         JsonGameSettingsStore.Serialize(StripIdentityFields(settings)),
         settings.Games.Count,
-        settings.AntiCheat.Count);
+        settings.AntiCheat.Count,
+        source);
 
     /// <summary>
     /// 导出前的身份约束剥离（FEAT-18 隐私定案）：<c>InstallRoot</c> 是本机绝对路径，而导出文件以

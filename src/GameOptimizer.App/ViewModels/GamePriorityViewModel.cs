@@ -483,17 +483,28 @@ public partial class GamePriorityViewModel : ObservableObject
     // ---- 配置导出 / 导入（FEAT-03；文件选择器在页面代码后置，View 侧不触碰配置本身） ----
 
     /// <summary>
-    /// 生成导出内容供预览（不写盘）。返回 null 表示未生成（忙碌被拒或读取失败，提示条已更新）。
+    /// 生成导出内容供预览（不写盘）。返回 null 表示未生成（忙碌被拒或配置不可读，提示条已更新）。
+    /// UI-06：配置损坏 / 读取失败时拒绝导出 —— 此时的列表只是内置默认的展示兜底（CFG-01），
+    /// 导出它会把默认值伪装成用户保存的配置；文件不存在（Missing）时允许导出，但预览携带
+    /// "内置默认列表"警示（来源经 <see cref="SettingsExportContent.Source"/> 传递）。
     /// </summary>
     public async Task<SettingsExportContent?> PrepareExportAsync()
     {
         SettingsExportContent? content = null;
         var error = await _runner.RunAsync("准备导出内容", async () =>
         {
-            var settings = await Task.Run(() => _settingsService.Load().Settings);
-            content = _transfer.BuildExportContent(settings);
-            LastMessage = $"导出预览已生成：游戏 {content.GamesExported} 项，反作弊 {content.AntiCheatExported} 项（尚未写入文件）";
-            _logger.LogInformation("配置导出预览：游戏 {Games} 项，反作弊 {AntiCheat} 项", content.GamesExported, content.AntiCheatExported);
+            var load = await Task.Run(() => _settingsService.Load());
+            if (!load.CanApplyToSystem)
+            {
+                LastMessage = ViewModelText.ExportBlocked(load);
+                _logger.LogWarning("配置导出被拒绝（{Outcome}）：{Message}", load.Outcome, LastMessage);
+                return LastMessage;
+            }
+
+            content = _transfer.BuildExportContent(load.Settings, load.Source);
+            LastMessage = ViewModelText.ExportPreviewMessage(content);
+            _logger.LogInformation("配置导出预览：游戏 {Games} 项，反作弊 {AntiCheat} 项（来源 {Source}）",
+                content.GamesExported, content.AntiCheatExported, content.Source);
             return null;
         }, NotifyBatchCommands);
 
@@ -507,7 +518,7 @@ public partial class GamePriorityViewModel : ObservableObject
         {
             var result = await Task.Run(() => _transfer.WriteExport(targetPath, content));
             LastMessage = result.Succeeded
-                ? $"配置已导出：{targetPath}（游戏 {content.GamesExported} 项，反作弊 {content.AntiCheatExported} 项）"
+                ? ViewModelText.ExportWritten(content, targetPath)
                 : result.Error!;
             return result.Succeeded ? null : result.Error;
         }, NotifyBatchCommands);
