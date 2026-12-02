@@ -2,7 +2,7 @@
 
 GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常规门禁应与真实注册表 / WMI / 电源计划写入隔离；安装及系统行为须在一次性 Windows VM 中验证。
 
-> 最后核对：2026-11-30（文档审计：PWR-04 验收行改为核对 FEAT-15 策略卡；五套测试、四层覆盖率强制门禁与 UI 发布条件不变）。
+> 最后核对：2026-12-03（文档审计：集成检查计数 12 → 13，纳入 FEAT-36 运行时读回用例；五套测试、四层覆盖率强制门禁与 UI 发布条件不变）。
 
 ## 测试层级
 
@@ -13,11 +13,11 @@ GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常
 | App ViewModel 交互回归 | `tests/GameOptimizer.App.Tests` | 引用 WinUI App 工程但不实例化 XAML：内存假件驱动真实 Core 用例装配 ViewModel，确定性锁定状态回填、忙碌门控、订阅开关、一键全开/撤销、游戏编辑校验、优化事件面板的映射 / 排序 / 脱敏 / 只读边界、配置导出 / 导入的门控 / 结果文案 / 导入后订阅重建，以及自检诊断报告的渲染 / 脱敏只重画不重读 / 门控 / 零系统写（不触碰 WMI / 注册表 / powercfg）。csproj 设 `CopyLocalLockFileAssemblies=true`：`UseWinUI=true` 使测试工程保持 Library、包运行时资产默认不复制（testhost 启动即崩），显式开启后复制 |
 | Windows 适配器测试 | `tests/GameOptimizer.Windows.Tests` | 解析、受控文件系统 / 自建进程与进程间原语（命名互斥量：跨进程锁 / 单实例，每例独立名字、不触 WMI / 注册表 / powercfg）测试默认运行 |
 | Worker 命令路由测试 | `tests/GameOptimizer.Worker.Tests` | 确定性运行：假 `IWorkerUseCases` 与假 `IOptimizationEventLog` 注入真实 `CommandRouter`，锁定命令 × 关键分支的退出码矩阵（含三个快照命令的参数形态与旗标）与固定命令约定，并锁定回调结局 → 事件字段的折算（不触碰 WMI / 注册表 / powercfg / 真实进程）；另含 `SelfCheckReportLogger` 的直接渲染用例（注入结构化诊断报告断言日志行，MAINT-04） |
-| Windows 集成检查 | `tests/GameOptimizer.Windows.Tests` | 检查当前 Windows 环境的测试要求 `GAMEOPTIMIZER_ITEST=1`；未设置时在测试报告中显示为 skipped（`IntegrationFactAttribute` 发现期置 `Skip`，不混入通过数——TEST-04），设置后 12 例真实执行：`SystemIntegrationTests` 9 例是只读冒烟检查（FEAT-16 起含本机游戏安装扫描的真机只读冒烟），`WmiMigrationIntegrationTests` 2 例含 WMI 写入（自建唯一命名对象并清理），`IfeoExpandSzRestoreIntegrationTests` 1 例含真实注册表写入（IFEO-03 判别：外部 REG_EXPAND_SZ 接管 → 还原 → 未展开原文逐字写回；专用测试进程名 + finally 确定性清理）；均不等于完整安装 / 升级验收 |
+| Windows 集成检查 | `tests/GameOptimizer.Windows.Tests` | 检查当前 Windows 环境的测试要求 `GAMEOPTIMIZER_ITEST=1`；未设置时在测试报告中显示为 skipped（`IntegrationFactAttribute` 发现期置 `Skip`，不混入通过数——TEST-04），设置后 13 例真实执行：`SystemIntegrationTests` 9 例是只读冒烟检查（FEAT-16 起含本机游戏安装扫描的真机只读冒烟），`WmiMigrationIntegrationTests` 2 例含 WMI 写入（自建唯一命名对象并清理），`IfeoExpandSzRestoreIntegrationTests` 1 例含真实注册表写入（IFEO-03 判别：外部 REG_EXPAND_SZ 接管 → 还原 → 未展开原文逐字写回；专用测试进程名 + finally 确定性清理），`WindowsRunningProcessInspectorTests` 1 例自建子进程做运行态读回（FEAT-36：优先级 / 亲和性 / 电源节流状态；子进程自行退出，不残留系统状态）；均不等于完整安装 / 升级验收 |
 | 交互式 UI 自动化冒烟 | `tests/GameOptimizer.UiSmoke`（经 `pwsh scripts/ui-smoke.ps1`） | **需无人操作的可交互提升会话，不在解决方案与默认计数中**；CI / VM 触发通道为 `.github/workflows/ui-smoke.yml`（手动 + 每周，交互式 windows runner，不混入确定性门禁），另由 `build-release.yml` 按 CI-09 变更范围在发布前运行。FlaUI / UIA3 只读驱动真实 App：七页 × 1040×720 / 800×600、200% 文本缩放、深色主题、高对比度，断言导航 / 标题 / 可访问名称 / 键盘焦点 / 关键控件水平边界 / 刷新后开关状态可读 / 忙碌禁用 / 错误 InfoBar、只读对话框路径（编辑 / 预设 / 导出 / 导入取消、快照两阶段门控与 dry-run 预览）与“关键说明文本不得裁切 / 不得被挤成竖排”探测点，截图与结构化节点证据写入被忽略的 `artifacts/ui-smoke/`；不改系统显示缩放（非 100% 会话用 `--expect-dpi-percent` 断言），文本缩放 / 主题 / 高对比度含崩溃标记还原。覆盖范围与未覆盖项见 [UI-03 档案](development/review-tasks/2026-11-07/UI-03.md)；讲述人端到端朗读与人工视觉走查仍属人工 / 后续工作（开放风险条目 8） |
 | 安装与系统行为 | 隔离 Windows 10/11 x64 VM | 更改 WMI、IFEO、电源计划、迁移、ACL 或卸载行为时需要验证 |
 
-设置 `GAMEOPTIMIZER_ITEST=1` 前，先检查集成测试源码，并只在适合的测试机上运行。修改系统状态的验收使用可还原快照的 VM。隔离 VM 批次运行 `dotnet test` 时把确定性用例与 12 例集成检查**分开计数**（报告中的 `skipped` 不混入通过数，未设置环境变量的运行不得记为"集成检查已执行"）。
+设置 `GAMEOPTIMIZER_ITEST=1` 前，先检查集成测试源码，并只在适合的测试机上运行。修改系统状态的验收使用可还原快照的 VM。隔离 VM 批次运行 `dotnet test` 时把确定性用例与 13 例集成检查**分开计数**（报告中的 `skipped` 不混入通过数，未设置环境变量的运行不得记为"集成检查已执行"）。
 
 Windows 的 Cross symlink 用例另按提升身份门控，与 `GAMEOPTIMIZER_ITEST` 无关；缺少权限时报告 skipped。汇总时按 TRX 的逐条 `UnitTestResult outcome` 计数，不能仅依赖可能与条目不一致的 `Counters.notExecuted`。
 
@@ -38,7 +38,7 @@ foreach ($project in $projects) {
     dotnet test $project.Path -c Release --nologo -p:Platform=x64
 }
 
-# 真实系统集成检查（9 例只读 + 2 例 WMI 写入验证 + 1 例真实注册表写入判别，共 12 例），仅在隔离 VM 运行；
+# 真实系统集成检查（9 例只读 + 2 例 WMI 写入验证 + 1 例真实注册表写入判别 + 1 例运行态读回，共 13 例），仅在隔离 VM 运行；
 # 未设置环境变量时报告为 skipped，不计入通过数
 $env:GAMEOPTIMIZER_ITEST = '1'
 dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo -p:Platform=x64
@@ -70,7 +70,11 @@ pwsh scripts/check-repo-hygiene.ps1
 pwsh scripts/check-doc-links.ps1
 ```
 
-该门禁同时校验页内与跨文件锚点（按 GitHub slug 规则：小写、去标点与 emoji、空格转 `-`）、HTML `id` / `name` 显式锚点、代码围栏配平、每份文档唯一 H1 与标题层级不跳级；`{#id}` 不是 GitHub 锚点语法，会被判为断链。脚本还会扫描尚未 `git add` 的新文档，并对 README / 使用指南 / 故障排查三份用户文档点查易漂移计数 / 已废止行为短语（如"四个开关 / 三张系统状态卡 / 拓扑只用于呈现 / Windows 节能默认值"）——这三份文档只描述当前形态，出现即失败。2026-11-20 起，门禁还会校验表格分隔行（表头后直接跟数据行会失败）、每轮 `review-tasks/<轮次>/INDEX.md` 是否在 [docs/README.md](README.md) 登记、已收口计划是否移入 `archive/`，以及任务编号是否跨轮重复（历史重号 `MAINT-06` / `UI-03` 已在[任务档案总索引](development/review-tasks/README.md)登记，新增重号失败）。2026-11-22 起，门禁还会校验 docs/README.md 轮次行状态与对应计划状态头的一致性（轮次行标记进行中而计划已收口即失败）、archive/ 计划行的状态列必须是“已归档”；现行文档的「最后核对 / 更新于」日期戳早于该文件最后一次提交时打印非失败提示（刷新戳或复核内容即消除）。
+该门禁同时校验页内与跨文件锚点（按 GitHub slug 规则：小写、去标点与 emoji、空格转 `-`）、HTML `id` / `name` 显式锚点、代码围栏配平、每份文档唯一 H1 与标题层级不跳级；`{#id}` 不是 GitHub 锚点语法，会被判为断链。脚本还会扫描尚未 `git add` 的新文档，并对 README / 使用指南 / 故障排查三份用户文档点查易漂移计数 / 已废止行为短语（如"四个开关 / 三张系统状态卡 / 拓扑只用于呈现 / Windows 节能默认值"）——这三份文档只描述当前形态，出现即失败。2026-11-20 起，门禁还会校验表格分隔行（表头后直接跟数据行会失败）、每轮 `review-tasks/<轮次>/INDEX.md` 是否在 [docs/README.md](README.md) 登记、已收口计划是否移入 `archive/`，以及任务编号是否跨轮重复（历史重号 `MAINT-06` / `UI-03` 已在[任务档案总索引](development/review-tasks/README.md)登记，新增重号失败）。2026-11-22 起，门禁还会校验 docs/README.md 轮次行状态与对应计划状态头的一致性（轮次行标记进行中而计划已收口即失败）、archive/ 计划行的状态列必须是“已归档”；现行文档的「最后核对 / 更新于」日期戳早于该文件最后一次提交时打印非失败提示（刷新戳或复核内容即消除）。2026-12-03 起，门禁还校验[开放风险登记表](development/open-risks.md)的风险编号在全表（主表与已接受表合计）唯一。
+
+### UI 冒烟影响范围选择
+
+[`detect-ui-changes.ps1`](../scripts/detect-ui-changes.ps1) 定义发布前的保守影响范围；[`test-ui-change-selector.ps1`](../scripts/test-ui-change-selector.ps1) 在隔离 Git 夹具验证代码 / 依赖 / 文档、首次发布及差异失败矩阵，quality 每次运行。
 
 ### 测试类别（MAINT-19）
 
@@ -175,7 +179,7 @@ TEST-07 起为发布前置：`build-release.yml` 的 `ui-smoke` job 在 UI 面�
 | 安装 / 升级前的运行中程序门禁（INS-01，`batch7` §2） | App 运行中执行静默覆盖安装；另以交互模式点一次安装 | 静默：安装器请求 App 正常退出（`taskkill` 不带 `/F`）后继续，退出码 `0`，App 已关闭且安装目录完整；等不到退出则以退出码 `3` 中止且不改动任何文件。交互：出现"请关闭后重试"弹窗（`取消` 中止、不改动文件），文案与 `$RunningImage` 指向正确 —— 弹窗属人工核对项 |
 | 卸载清理失败（INS-01，`batch7` §3–§5） | 停 `WinMgmt` 注入清理失败后运行卸载；恢复 WMI 后重试；再以 `/FORCE` 重跑一次 | 失败：卸载器退出码 `1`，**安装文件 / Worker / 卸载注册表项 / 快捷方式全部保留**，`worker.log` 记录失败步骤；WMI 恢复后两条创建事件订阅仍完整（batch7 只启用这两条，退出还原订阅默认关闭、不在该批次内；回调链路未断）。重试：退出码 `0`、目录删除、四条订阅名均确认不存在（含默认关闭的退出还原与启动激活）。`/FORCE`：退出码 `0` 且目录删除，日志说明残留订阅的后果 |
 | 注册表双视图（INS-01，`batch1` §2/§7、`batch7` §2/§5） | 全新安装 → 卸载；另做一次旧版覆盖升级 | 安装后 `InstallDir` 与卸载项在**64 位视图**，32 位视图无本工具键；卸载后两个视图都不留空壳（`HKLM\SOFTWARE\GameOptimizer` 与 `...\Uninstall\GameOptimizer`） |
-| 安装目录门禁与快捷方式 Shell 上下文（INS-05，`batch1` §2/§7、`batch7` §2/§5） | ① 在含无关文件的目录上静默安装（`/S /D=<非空目录>`），另覆盖盘符根 / UNC 共享根目标；② 干净快照全新安装 → 静默卸载；③ 以另一管理员账户 UAC 提权安装 | ① 静默安装退出码 `5`，目标目录内容与注册表零变化（交互模式为留在目录页的校验弹窗，人工核对项）；② 快捷方式位于公共桌面（`%PUBLIC%\Desktop`）与所有用户开始菜单（`%ProgramData%\Microsoft\Windows\Start Menu\Programs\GameOptimizer`），卸载后删除、安装目录删除；③ 快捷方式出现在公共位置而非提权账户的个人桌面（人工核对项）—— 见 [INS-05 任务档案](development/review-tasks/2026-11-30/INS-05.md)、[开放风险登记表](development/open-risks.md)条目 57 |
+| 安装目录门禁与快捷方式 Shell 上下文（INS-05，`batch1` §2/§7、`batch7` §2/§5） | ① 在含无关文件的目录上静默安装（`/S /D=<非空目录>`），另覆盖盘符根 / UNC 共享根目标；② 干净快照全新安装 → 静默卸载；③ 以另一管理员账户 UAC 提权安装 | ① 静默安装退出码 `5`，目标目录内容与注册表零变化（交互模式为留在目录页的校验弹窗，人工核对项）；② 快捷方式位于公共桌面（`%PUBLIC%\Desktop`）与所有用户开始菜单（`%ProgramData%\Microsoft\Windows\Start Menu\Programs\GameOptimizer`），卸载后删除、安装目录删除；③ 快捷方式出现在公共位置而非提权账户的个人桌面（人工核对项）—— 见 [INS-05 任务档案](development/review-tasks/2026-11-30/INS-05.md)、[开放风险登记表](development/open-risks.md)条目 60 |
 | 自检诊断报告内容核对（FEAT-04，真机手工核对，非隔离 VM 验收行） | 在已启用订阅 / 有 IFEO 备份 / 已建电源计划的真实机器上：工具页"生成报告"，另在 Worker 上跑一次 `selfcheck` 对照 `worker.log` 逐节行 | 报告各分节齐全且与机器真实状态一致（系统能力、供电状态与 AC/DC 矩阵摘要、核心拓扑、反作弊 / 游戏亲和性两条创建订阅与游戏退出还原 / 启动激活两条 opt-in 订阅（FEAT-27）的三要素与内容归属、IFEO 备份名单与 IFEO 归属、电源计划激活态与同名冲突、Worker 路径、ACL 加固口径、配置来源与计数）；分节查询失败只标注该节；勾选"脱敏"后用户名与绝对路径不再出现在文本中；复制到剪贴板的内容与页面一致；全程未发生任何系统状态变化；未开启的 opt-in 订阅按"三要素均不存在 / 未开启"如实显示、不生成修复项 |
 | 供电状态与核心拓扑的只读呈现（PWR-04） | 在笔记本上分别用电池 / 插电打开"状态总览"与工具页诊断并刷新；另在混合架构或 >64 逻辑处理器机器上核对同一卡片与 `selfcheck[核心拓扑]` | 供电卡片显示实际状态（交流 / 电池）与电池电量，查询失败显示"未知"而不是交流电；拓扑卡片显示物理 / 逻辑核心数、EfficiencyClass、处理器组与当前进程掩码，CCD 标注未知；混合架构卡片显示当前亲和性策略并可切换为混合架构感知（FEAT-15），非混合架构显示"不适用"；>64 逻辑处理器标注末核绑定保守拒绝；仅呈现路径全程零系统写入，切换策略的写入由 FEAT-15 行覆盖 —— 见 [PWR-04 任务档案](development/review-tasks/2026-10-31/PWR-04.md)、[开放风险登记表](development/open-risks.md)条目 42 |
 | 并发与生命周期（LIFECYCLE-01，真机时序，不属隔离 VM 行） | ① 双击两次 App；② 启动后立刻关闭窗口；③ 在 App 启动维护进行中运行安装器的 `migrate-wmi`（或 `uninstall`）；④ 让四条回调命令几乎同时触发 | ① 第二个实例提示"已在运行"后退出，`games.json` 无第二次导入痕迹；② 窗口延迟关闭（InfoBar 提示），维护完成后自动关闭，`gui.log` 有"后台维护完成"且订阅三要素齐全；③ `worker.log` 里两个进程的 WMI 操作不交错，最终三要素完整或如实报"等待锁超时"；④ `optimize-events.jsonl` 行数 = 四次回调各自的条目数之和，无半行（面板读不到的行不会出现）；见 [LIFECYCLE-01 任务档案](development/review-tasks/2026-10-24/LIFECYCLE-01.md) 与[开放风险登记表](development/open-risks.md)条目 17 |
