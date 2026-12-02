@@ -165,6 +165,45 @@
                 </StackPanel>
             </Border>
 
+            <!-- FEAT-37：自动优化心跳（只读派生事实）—— 从事件记录已读尾部聚合"最近一次各命令成功回调"；
+                 关闭 = 零事件记录读取；长期未触发 / 回调过但从未成功经健康提醒通道提示。 -->
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="14,10" Margin="0,0,0,8"
+                    AutomationProperties.AutomationId="StatusHeartbeatCard"
+                    AutomationProperties.Name="自动优化心跳">
+                <StackPanel Spacing="4">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2">
+                            <TextBlock Text="自动优化心跳" Style="{StaticResource AppCardTitleStyle}"
+                                       AutomationProperties.AutomationId="StatusHeartbeatCardTitle" />
+                            <TextBlock Text="{x:Bind ViewModel.HeartbeatStateText, Mode=OneWay}" FontSize="13"
+                                       FontWeight="SemiBold" TextWrapping="Wrap"
+                                       Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                       AutomationProperties.AutomationId="StatusHeartbeatState" />
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" x:Name="HeartbeatToggle" VerticalAlignment="Top" MinWidth="150"
+                                  Content="心跳检查（默认开）"
+                                  IsChecked="{x:Bind ViewModel.HeartbeatEnabled, Mode=OneWay}"
+                                  IsEnabled="{x:Bind ViewModel.HeartbeatToggleEnabled, Mode=OneWay}"
+                                  Checked="OnHeartbeatToggleChanged"
+                                  Unchecked="OnHeartbeatToggleChanged"
+                                  AutomationProperties.AutomationId="StatusHeartbeatToggle"
+                                  AutomationProperties.Name="心跳检查开关" />
+                    </Grid>
+                    <TextBlock Text="{x:Bind ViewModel.HeartbeatDetailText, Mode=OneWay}"
+                               Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap"
+                               IsTextSelectionEnabled="True"
+                               AutomationProperties.AutomationId="StatusHeartbeatDetail" />
+                    <TextBlock Text="{x:Bind ViewModel.HeartbeatNoteText, Mode=OneWay}"
+                               Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap"
+                               Visibility="{x:Bind ToVisibility(ViewModel.HasHeartbeatNote), Mode=OneWay}"
+                               AutomationProperties.AutomationId="StatusHeartbeatNote" />
+                </StackPanel>
+            </Border>
+
             <TextBlock Text="游戏优先级" Style="{StaticResource AppCardTitleStyle}" Margin="0,8,0,0" />
             <ListView ItemsSource="{x:Bind ViewModel.Games}" SelectionMode="None"
                       AutomationProperties.AutomationId="StatusGamesList"

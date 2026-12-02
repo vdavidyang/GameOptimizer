@@ -12,7 +12,7 @@ public sealed record ProcessOptimizationResult(string Target, int ProcessId, Ope
     public IReadOnlyList<OptimizationActionOutcome> Actions { get; init; } = [];
 
     internal ProcessOptimizationResult Explain(OptimizationAction action, OptimizationReason reason, long started,
-        AffinityPolicyResolution? policy = null, OptimizationPolicySource? source = null) => this with
+        AffinityPolicyResolution? policy = null, OptimizationPolicySource? source = null, double? startupToActionMs = null) => this with
     {
         Actions = [new(Status, OptimizationExplanation.Measured(action, reason, started) with
         {
@@ -20,6 +20,7 @@ public sealed record ProcessOptimizationResult(string Target, int ProcessId, Ope
             RequestedPolicy = policy is null ? null : policy.FallbackCode is not null ? AffinityPolicy.HybridAware : policy.Applied,
             AppliedPolicy = policy?.Applied,
             Fallback = policy?.FallbackCode,
+            StartupToActionMs = startupToActionMs,
         })],
     };
 }
@@ -162,13 +163,18 @@ public sealed class RuntimeOptimizationService
                 {
                     _processes.SetPriority(process.Id, ToProcessPriorityClass(target.Priority));
                     actions.Add(new(Operations.OperationStatus.Succeeded,
-                        OptimizationExplanation.Measured(action, OptimizationReason.Applied, started)));
+                        OptimizationExplanation.Measured(action, OptimizationReason.Applied, started) with
+                        {
+                            // FEAT-37：启动时间不可读时如实缺席（null），不影响动作结局。
+                            StartupToActionMs = OptimizationExplanation.StartupToAction(process.StartTime, DateTimeOffset.Now),
+                        }));
                     action = OptimizationAction.Affinity;
                     started = Stopwatch.GetTimestamp();
                     _processes.SetAffinityMask(process.Id, hybridMasks ? resolution.EfficiencyCoreMask : lastCoreMask);
                     var affinity = new ProcessOptimizationResult(target.Name, process.Id, Operations.OperationStatus.Succeeded)
                         .Explain(action, resolution.FallbackCode is null ? OptimizationReason.Applied : OptimizationReason.AffinityFallback,
-                            started, resolution, OptimizationPolicySource.Global);
+                            started, resolution, OptimizationPolicySource.Global,
+                            OptimizationExplanation.StartupToAction(process.StartTime, DateTimeOffset.Now));
                     actions.AddRange(affinity.Actions);
                     items.Add(new ProcessOptimizationResult(
                         target.Name, process.Id, Operations.OperationStatus.Succeeded,

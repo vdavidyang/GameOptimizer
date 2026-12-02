@@ -1,6 +1,6 @@
 # 架构总览
 
-> 最后核对：2026-12-02（FEAT-35：配置备份清单 / 预览 / 恢复 / 保留的用例与工具页卡片）。
+> 最后核对：2026-12-02（FEAT-35：配置备份清单 / 预览 / 恢复 / 保留的用例与工具页卡片；FEAT-36 运行态生效核对；FEAT-37 回调心跳与生效时延）。
 
 ## 项目定位
 
@@ -52,7 +52,7 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 
 | 页面 | 主要职责 |
 | --- | --- |
-| 状态总览 | 系统状态只读、策略偏好可写：四张系统状态卡（三条订阅 + 游戏电源计划）、供电状态 / 电池与处理器拓扑两张只读信息卡（PWR-04，查询失败显示未知）、Foreign 订阅处置（FEAT-21）、健康提醒（FEAT-24）、亲和性策略（FEAT-15）、进程调度提示（FEAT-31）、IFEO 漂移自愈（FEAT-32）与配置来源；策略卡片按各自的确认路径写机器级偏好 |
+| 状态总览 | 系统状态只读、策略偏好可写：四张系统状态卡（三条订阅 + 游戏电源计划）、供电状态 / 电池与处理器拓扑两张只读信息卡（PWR-04，查询失败显示未知）、Foreign 订阅处置（FEAT-21）、健康提醒（FEAT-24）、亲和性策略（FEAT-15）、进程调度提示（FEAT-31）、IFEO 漂移自愈（FEAT-32）、回调心跳（FEAT-37）与配置来源；策略卡片按各自的确认路径写机器级偏好 |
 | 自动优化 | 反作弊 / 游戏 WMI 订阅、游戏退出还原订阅（FEAT-08，默认关）、游戏启动自动激活订阅（FEAT-13，默认关）、电源计划、即时操作、一键启用与撤销；场景配置档（FEAT-11：把游戏列表与五个开关保存为命名档案，一键在"游戏 / 日常"之间切换，切换前自动保存"上一档"）；两条进程调度提示开关（FEAT-31）与 IFEO 漂移自愈开关（FEAT-32）是机器级偏好，不随配置档切换 |
 | 优化事件 | 只读呈现 Worker 回调写进机器级事件记录的最近结局（时间 / 操作 / 目标 / PID / 结局），按"一次游戏启动"的时间窗近似会话以卡片呈现（含目标与结局汇总），可按开关隐藏 PID；FEAT-34 支持详情展开与筛选，FEAT-30 / 34 支持把当前已读尾部导出为 Markdown / CSV；系统状态只读，导出只写用户自选文件 |
 | 游戏优先级 | 按进程配置 IFEO CPU / I/O 优先级并显示写入状态；列表条目可手工新增 / 编辑 / 删除，可从内置预设库（`GamePresetCatalog`）勾选批量添加（预设只写 `games.json`，不启用订阅），也可导出 / 导入与 `games.json` 同 schema 的配置文件（先预览、确认后才写盘，导入前备份原配置）；编辑对话框可为单个游戏设置可选安装目录约束（FEAT-18）与三项每游戏策略覆盖（FEAT-19，默认跟随全局）；列表上方的"运行中进程核对（只读）"区（FEAT-36，默认折叠）读取运行中游戏 / 反作弊进程的实时优先级、主组亲和性、内存优先级与电源节流，与运行时优化期望逐项对照，只读、不轮询、走页面忙碌门控 |
@@ -113,7 +113,8 @@ sequenceDiagram
 - **进程目标准入单点（SEC-05）**：`ProcessTargetPolicy` 定义受保护系统进程（12 个）、进程名形状与拒绝原因；旧配置导入、全部配置变更入口（新增 / 编辑 / 反作弊新增 / 批量添加 / 配置导入 / 快照恢复 / 配置档切换）与运行时目标生成 / IFEO 写入 / 回调共用同一判定，手工编辑 `games.json` 也不能绕过。策略只做进程名准入，不做路径识别或签名校验。
 - **绑定查询单点（WMI-03）**：`__FilterToConsumerBinding` 的枚举、`__RELPATH` 后缀精确匹配与删除收敛在 Windows 适配器的 `WmiSubscriptionBindings`，检查器 / 旧订阅适配器 / 事务清理共用；原始 Store 不再反向调用编排层，依赖方向固定为"编排 → 原始操作面"。
 - **幂等协调**：订阅按完整度核对、电源计划按固定 GUID 认领（显示名只用于创建 / 改回标准名称 / 同名冲突提示），避免无控制地重复创建；电源计划创建失败会删除本次复制出的方案。
-- **结构化状态与故障隔离**：Inspector 将状态输入 `OptimizerStatusService`；单个检查器失败不应抹掉其他区块的结果。FEAT-24：健康提醒判定与状态查询合并为同一次编排——订阅状态本就是查询产物，额外补一次只读 ACL 检查与 Worker 回调期望值，`HealthAttentionStatus` 随状态返回（条件与健康修复计划同向：订阅 Partial / 内容漂移、ACL 漂移；查询失败与配置不可用折算为不可用、不出卡；空列表"应禁用"不在提醒面——启动核对自动收敛）。
+- **结构化状态与故障隔离**：Inspector 将状态输入 `OptimizerStatusService`；单个检查器失败不应抹掉其他区块的结果。FEAT-24：健康提醒判定与状态查询合并为同一次编排——订阅状态本就是查询产物，额外补一次只读 ACL 检查与 Worker 回调期望值，`HealthAttentionStatus` 随状态返回（条件与健康修复计划同向：订阅 Partial / 内容漂移、ACL 漂移；查询失败与配置不可用折算为不可用、不出卡；空列表"应禁用"不在提醒面——启动核对自动收敛）。FEAT-37：请求心跳时同一次编排额外做一次有界事件尾读（偏好关闭 / 配置不可用时零读取），以"订阅齐全 + 目标非空"确定应有回调的四条命令；长期未触发 / 回调过但从未成功追加健康提醒主题，心跳不可用本身不使健康判定失效（观测面，原因在心跳卡）。
+- **回调心跳与生效时延（FEAT-37）**：`OptimizationHeartbeat.Summarize` 是纯函数（不读文件、不写盘），对已读尾部按命令给出最近成功 / 最近事件 / 计数与 `Normal / Stale / NeverSucceeded / NotExpected`；状态页心跳卡与开关走 `IHeartbeatPreferences`（`HKLM\...\Heartbeat`，默认开、阈值 7 天，关 = 零事件记录读取）。事件 v2 的 `explanation.startupToActionMs` 由运行时优化用例在成功动作上计算（`RunningProcess.StartTime` 可选，读不到如实缺席；0–30 天校验），随既有事件批次进入 Worker 记录，事件详情与会话导出透出；它是"进程启动 → 动作写入"的观测值，不是游戏时长或性能收益。
 - **电源策略分段与只读硬件能力（PWR-04）**：游戏电源计划的 12 项设置由 Core 的 `GamePowerPlanSettings` 持有 AC / DC 两列——AC 保持性能优先值，DC 把 10 项降级为 Windows Balanced 的电池默认值，最大处理器状态与异类线程调度策略两列相同（前者防止模板把上限压到 99%，后者因混合架构语义未验证）。Windows 适配器无条件写入两列，由系统按供电状态选择；写入端不按当前供电状态分支，未知供电不会漏写。新增 `ISystemHardwareInspector`（供电状态 / 电池事实 / 物理与逻辑核心 / EfficiencyClass / 处理器组 / 当前进程相关性）：默认策略下只进入状态页、诊断报告与 Worker `selfcheck` 的呈现链路，不查询拓扑；用户显式选择混合架构感知（FEAT-15）后，同一探针按逐核心 `GROUP_AFFINITY` 事实参与游戏 / 反作弊选核。查询失败显示未知、绝不猜成交流电或非混合架构；CCD 无公开接口，明示未知。默认路径仍不查询拓扑，SYS-01 的末核绑定 / 清 bit 0 / >64 保守拒绝保持不变。
 - **只读外发检查（FEAT-10 / NET-01）**：`UpdateCheckService.CheckAsync` 只消费 `IReleaseFeed` 的结构化结果（新版本 / 无更新 / 网络失败 / 超时 / 响应不可解析 / 调用方取消），不抛异常、不下载、不改系统状态；端口与用例都是异步签名并接收 `CancellationToken`，预先取消不再发起查询。适配器对公开 Releases 列表发一次 GET（10 秒上限以可链接令牌实现、系统代理、无认证 / Cookie / 机器标识），按共享的 `ReleaseVersion.TryParseTag` 选最高 `vX.Y.Z`、跳过草稿 / 预发布并丢弃非 `github.com` 的发布 URL；调用方取消与截止超时分别折算为 `Canceled` / `Timeout`，`HttpClient` 自身无限超时并负责释放 handler，生产路径没有同步等待异步。启动检查偏好经 `IUpdateCheckPreferences` 存为机器级应用设置（`HKLM\SOFTWARE\GameOptimizer\UpdateCheck`，默认关），与 IFEO / WMI / 电源计划等系统调度状态相互独立。
 - **读侧纯函数聚合（FEAT-09）**：优化事件页不解析记录里的自由文本，也不新增写入面；消费侧的会话分组是 `OptimizationEventSessions` 的纯函数（时间窗切段 + 会话内目标聚类），规则版本化，界面把"约 N 分钟"与版本一起标注；会话卡片与统计卡呈现覆盖时长（FEAT-28：`CoverageDuration` = 首末事件时间差的只读派生事实，分组排序保证非负；分钟数向下取整、单事件会话不显示——"回调覆盖窗口"而非精确游玩时长，FEAT-08"不做精确会话跟踪"边界延伸）。分组只作用于已读尾部，不回填历史，也不推断"游戏结束"语义。
@@ -158,6 +159,8 @@ sequenceDiagram
 | `src/GameOptimizer.Core/ProductVersion.cs` | 产品版本解析单源（MAINT-07）：入口程序集版本（Worker / App 各自的版本），无法解析时回退 Core 程序集版本，再不可得 `0.0.0`；诊断报告（FEAT-04）与快照 `ToolVersion`（FEAT-06）共用 |
 | `src/GameOptimizer.Core/Optimization/SubscriptionDescriptor.cs` | 订阅描述符与消费实现（MAINT-06）：一条 WMI 订阅的全部差异位（固定名 / 目标选择 ± FEAT-19 参与 / 创建或退出事件 WQL / "应禁用"文案 / 核对主题 / 列表来源）以静态代码注册于各订阅 Service 类；Enable / Disable / Inspect / 期望查询 / CFG-01 门禁与 WMI-02 核对的唯一实现是泛型 `DescriptorSubscriptionService` / `DescriptorSubscriptionRefresher`，四对 Service / Refresher 塌缩为门面（公共签名、WQL 语义与文案逐字节不变；新增第五条订阅 = 注册描述符 + 声明门面，不做运行时动态注册） |
 | `src/GameOptimizer.Core/Events/OptimizationEventSessions.cs` | 事件记录的消费侧会话分组（FEAT-09）：纯函数、规则版本化；按空闲窗口切段并在会话内按目标聚类，只对已读尾部生效；`Summarize` 输出单会话结构化摘要（FEAT-30） |
+| `src/GameOptimizer.Core/Events/OptimizationHeartbeat.cs` | 回调心跳聚合（FEAT-37）：纯函数对已读尾部按回调命令聚合最近成功 / 最近事件 / 事件与成功计数，输出 Normal / Stale / NeverSucceeded / NotExpected；阈值判定为"超过"（恰好等于仍正常），从未触发的零事件命令不参与健康提醒；零文件 I/O、零写盘 |
+| `src/GameOptimizer.Core/Status/IHeartbeatPreferences.cs` / `src/GameOptimizer.Windows/IO/RegistryHeartbeatPreferences.cs` | 心跳偏好端口与适配器（FEAT-37）：`HKLM\SOFTWARE\GameOptimizer\Heartbeat` 的 `Enabled`（默认开，关 = 零事件记录读取）与 `StaleAfterDays`（默认 7，折算到 1–30）；读取失败按默认值折算，写入失败上抛 |
 | `src/GameOptimizer.Core/Events/SessionReportExporter.cs` | 会话报告文件导出（FEAT-30）：Markdown（UTF-8 无 BOM）/ CSV（UTF-8 带 BOM）写入用户自选路径，内容 = 页面所见，写入经共享原子写入单元 |
 | `src/GameOptimizer.App/ViewModels/EventsViewModel.cs` | 优化事件面板：会话卡片映射、会话 / 行排序、PID 脱敏与只读刷新门控 |
 | `src/GameOptimizer.Core/Updates/UpdateCheckService.cs` | 只读更新检查用例（FEAT-10 / NET-01）：异步消费 `IReleaseFeed` 的结构化结果并比较版本，六种结局不抛异常（取消与超时分列）；`ReleaseVersion.TryParseTag` 与适配器共用标签解析口径 |

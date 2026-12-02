@@ -1,6 +1,8 @@
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.IO;
+using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Status;
@@ -607,8 +609,183 @@ public sealed class OptimizerStatusServiceTests
         Assert.False(attention.JudgmentAvailable);
     }
 
+    // ---- FEAT-37 回调心跳：一次有界事件尾部读取 + 健康提醒主题 ----
+
+    private static readonly DateTimeOffset HeartbeatNow = new(2026, 12, 2, 12, 0, 0, TimeSpan.FromHours(8));
+
+    private static OptimizationEvent HeartbeatEvent(DateTimeOffset at, string operation, OperationStatus status) =>
+        new(at, operation, "目标", 1234, status) { Version = 2, Source = OptimizationEventSource.Worker };
+
+    private static OptimizerStatusService CreateHeartbeatService(
+        IReadOnlyList<OptimizationEvent>? events,
+        Exception? failure = null,
+        bool enabled = true,
+        SettingsLoadOutcome outcome = SettingsLoadOutcome.Ok,
+        Func<string, string, WmiSubscriptionState>? wmi = null,
+        FakeEventLog? log = null)
+    {
+        log ??= new FakeEventLog(events, failure);
+        return CreateService(
+            new FakeWmiInspector(wmi ?? CompleteExpected),
+            new FakePowerPlanInspector(() => new PowerPlanStatus { Exists = true }),
+            new FakePriorityInspector(p => OwnedFacts(p, CpuPriority.High, IoPriority.High)),
+            new FakeHardwareInspector(),
+            new FixedStore(TestSettings, outcome: outcome),
+            eventLog: log,
+            heartbeatPreferences: new FakeHeartbeatPreferences { Enabled = enabled },
+            timeProvider: new FixedTimeProvider(HeartbeatNow),
+            worker: new WorkerInstallation(WorkerPath));
+    }
+
+    [Fact]
+    public void GetStatus_HeartbeatNotRequested_ZeroEventLogRead()
+    {
+        var log = new FakeEventLog([HeartbeatEvent(HeartbeatNow, KnownIdentifiers.WorkerCommandOptimizeAntiCheat, OperationStatus.Succeeded)]);
+        var service = CreateHeartbeatService(null, log: log);
+
+        var status = service.GetStatus(StatusRequest.Default);
+
+        Assert.Equal(HeartbeatAvailability.NotRequested, status.Heartbeat.Availability);
+        Assert.Null(status.Heartbeat.Summary);
+        Assert.Equal(0, log.ReadCalls);
+    }
+
+    [Fact]
+    public void GetStatus_HeartbeatDisabled_ZeroEventLogReadAndNoHeartbeatSubject()
+    {
+        var log = new FakeEventLog();
+        var service = CreateHeartbeatService(null, enabled: false, log: log);
+
+        var status = service.GetStatus(new StatusRequest { IncludeHeartbeat = true });
+
+        Assert.Equal(HeartbeatAvailability.Disabled, status.Heartbeat.Availability);
+        Assert.False(status.Heartbeat.Enabled);
+        Assert.Null(status.Heartbeat.Summary);
+        Assert.Equal(0, log.ReadCalls);
+        Assert.True(status.HealthAttention.JudgmentAvailable);
+        Assert.DoesNotContain("自动优化回调心跳", status.HealthAttention.Subjects);
+    }
+
+    [Fact]
+    public void GetStatus_HeartbeatFreshSuccess_ReportsNormalWithoutHeartbeatSubject()
+    {
+        var lastSuccess = HeartbeatNow.AddHours(-1);
+        var service = CreateHeartbeatService(
+            [HeartbeatEvent(lastSuccess, KnownIdentifiers.WorkerCommandOptimizeAntiCheat, OperationStatus.Succeeded)]);
+
+        var status = service.GetStatus(new StatusRequest { IncludeHeartbeat = true });
+
+        Assert.Equal(HeartbeatAvailability.Available, status.Heartbeat.Availability);
+        var command = Assert.Single(
+            status.Heartbeat.Summary!.Commands,
+            c => c.Operation == KnownIdentifiers.WorkerCommandOptimizeAntiCheat);
+        Assert.Equal(HeartbeatCommandState.Normal, command.State);
+        Assert.Equal(lastSuccess, command.LastSuccessAt);
+        Assert.Equal(1, command.Events);
+        Assert.Equal(1, command.Succeeded);
+
+        // 其余期望命令从未触发（零事件）不提醒；四条订阅齐全且无漂移 → 健康面为空。
+        Assert.True(status.HealthAttention.JudgmentAvailable);
+        Assert.DoesNotContain("自动优化回调心跳", status.HealthAttention.Subjects);
+    }
+
+    [Fact]
+    public void GetStatus_HeartbeatExactlyAtThreshold_StillNormal()
+    {
+        var service = CreateHeartbeatService(
+            [HeartbeatEvent(HeartbeatNow.AddDays(-7), KnownIdentifiers.WorkerCommandOptimizeAntiCheat, OperationStatus.Succeeded)]);
+
+        var command = Assert.Single(
+            service.GetStatus(new StatusRequest { IncludeHeartbeat = true }).Heartbeat.Summary!.Commands,
+            c => c.Operation == KnownIdentifiers.WorkerCommandOptimizeAntiCheat);
+
+        // 阈值判定是"超过"（严格大于）：恰好 7 天仍在阈值内。
+        Assert.Equal(HeartbeatCommandState.Normal, command.State);
+    }
+
+    [Fact]
+    public void GetStatus_HeartbeatStaleSuccess_SurfacesHeartbeatHealthSubject()
+    {
+        var service = CreateHeartbeatService(
+            [HeartbeatEvent(HeartbeatNow.AddDays(-8), KnownIdentifiers.WorkerCommandOptimizeAntiCheat, OperationStatus.Succeeded)]);
+
+        var status = service.GetStatus(new StatusRequest { IncludeHeartbeat = true });
+
+        var command = Assert.Single(
+            status.Heartbeat.Summary!.Commands,
+            c => c.Operation == KnownIdentifiers.WorkerCommandOptimizeAntiCheat);
+        Assert.Equal(HeartbeatCommandState.Stale, command.State);
+        Assert.True(status.Heartbeat.Summary.NeedsAttention);
+        Assert.Contains("自动优化回调心跳", status.HealthAttention.Subjects);
+    }
+
+    [Fact]
+    public void GetStatus_HeartbeatCallbacksNeverSucceeded_SurfacesHeartbeatHealthSubject()
+    {
+        var service = CreateHeartbeatService(
+            [HeartbeatEvent(HeartbeatNow.AddHours(-2), KnownIdentifiers.WorkerCommandOptimizeAntiCheat, OperationStatus.Failed)]);
+
+        var status = service.GetStatus(new StatusRequest { IncludeHeartbeat = true });
+
+        var command = Assert.Single(
+            status.Heartbeat.Summary!.Commands,
+            c => c.Operation == KnownIdentifiers.WorkerCommandOptimizeAntiCheat);
+        Assert.Equal(HeartbeatCommandState.NeverSucceeded, command.State);
+        Assert.Equal(1, command.Events);
+        Assert.Equal(0, command.Succeeded);
+        Assert.Contains("自动优化回调心跳", status.HealthAttention.Subjects);
+    }
+
+    [Fact]
+    public void GetStatus_HeartbeatEventLogUnreadable_UnavailableAndNoHeartbeatSubject()
+    {
+        var service = CreateHeartbeatService([], failure: new IOException("记录文件不可读"));
+
+        var status = service.GetStatus(new StatusRequest { IncludeHeartbeat = true });
+
+        Assert.Equal(HeartbeatAvailability.Unavailable, status.Heartbeat.Availability);
+        Assert.Contains("事件记录读取失败", status.Heartbeat.UnavailableReason);
+        Assert.Contains("记录文件不可读", status.Heartbeat.UnavailableReason);
+        Assert.Null(status.Heartbeat.Summary);
+        // 心跳不可用不使健康判定失效：心跳卡如实呈现原因，健康中心没有心跳修复项。
+        Assert.True(status.HealthAttention.JudgmentAvailable);
+        Assert.DoesNotContain("自动优化回调心跳", status.HealthAttention.Subjects);
+    }
+
+    [Fact]
+    public void GetStatus_HeartbeatWithCorruptConfig_UnavailableAndZeroRead()
+    {
+        var log = new FakeEventLog();
+        var service = CreateHeartbeatService(null, outcome: SettingsLoadOutcome.Corrupt, log: log);
+
+        var status = service.GetStatus(new StatusRequest { IncludeHeartbeat = true });
+
+        Assert.Equal(HeartbeatAvailability.Unavailable, status.Heartbeat.Availability);
+        Assert.Contains("自动优化已暂停", status.Heartbeat.UnavailableReason);
+        Assert.Equal(0, log.ReadCalls);
+    }
+
+    [Fact]
+    public void GetStatus_HeartbeatAbsentSubscription_ReportedNotExpected()
+    {
+        var service = CreateHeartbeatService(
+            [],
+            wmi: (filter, consumer) => filter == KnownIdentifiers.AntiCheatWmiFilterName
+                ? new WmiSubscriptionState { FilterName = filter, ConsumerName = consumer }
+                : CompleteExpected(filter, consumer));
+
+        var status = service.GetStatus(new StatusRequest { IncludeHeartbeat = true });
+
+        var command = Assert.Single(
+            status.Heartbeat.Summary!.Commands,
+            c => c.Operation == KnownIdentifiers.WorkerCommandOptimizeAntiCheat);
+        Assert.Equal(HeartbeatCommandState.NotExpected, command.State);
+        Assert.False(status.Heartbeat.Summary.NeedsAttention);
+    }
+
     /// <summary>布景装配（FEAT-24）：原五参构造点统一走本助手，健康提醒判定所需的 ACL / 位置 / Worker
-    /// 缺省为健康现场（既有用例零断言改动即可全绿）。</summary>
+    /// 缺省为健康现场（既有用例零断言改动即可全绿）。FEAT-37：心跳依赖缺省为"关闭记录读取的空假件"，
+    /// 既有用例（不请求心跳）零事件记录读取。</summary>
     private static OptimizerStatusService CreateService(
         IWmiSubscriptionInspector wmiInspector,
         IPowerPlanInspector powerPlanInspector,
@@ -617,7 +794,10 @@ public sealed class OptimizerStatusServiceTests
         IGameSettingsStore settingsStore,
         IDataDirectoryAclInspector? aclInspector = null,
         IGameDataLocations? locations = null,
-        WorkerInstallation? worker = null) => new(
+        WorkerInstallation? worker = null,
+        IOptimizationEventLog? eventLog = null,
+        IHeartbeatPreferences? heartbeatPreferences = null,
+        TimeProvider? timeProvider = null) => new(
             wmiInspector,
             powerPlanInspector,
             priorityInspector,
@@ -625,7 +805,48 @@ public sealed class OptimizerStatusServiceTests
             settingsStore,
             aclInspector ?? new HealthyAclInspector(),
             locations ?? new FixedLocations(),
-            worker ?? new WorkerInstallation(@"C:\Program Files\GameOptimizer\GameOptimizer.Worker.exe"));
+            worker ?? new WorkerInstallation(@"C:\Program Files\GameOptimizer\GameOptimizer.Worker.exe"),
+            eventLog ?? new FakeEventLog(),
+            heartbeatPreferences ?? new FakeHeartbeatPreferences(),
+            timeProvider ?? TimeProvider.System);
+
+    /// <summary>事件记录假件（FEAT-37）：返回预置事件或抛出读取失败；读取次数供"零查询"断言。</summary>
+    private sealed class FakeEventLog(
+        IReadOnlyList<OptimizationEvent>? events = null,
+        Exception? failure = null) : IOptimizationEventLog
+    {
+        public int ReadCalls { get; private set; }
+
+        public OptimizationEventAppendResult Append(IReadOnlyList<OptimizationEvent> events) => OptimizationEventAppendResult.Ok;
+
+        public IReadOnlyList<OptimizationEvent> ReadRecent(int maxCount)
+        {
+            ReadCalls++;
+            return failure is not null ? throw failure : events ?? [];
+        }
+    }
+
+    /// <summary>心跳偏好假件（FEAT-37）：默认开、阈值 7 天。</summary>
+    private sealed class FakeHeartbeatPreferences : IHeartbeatPreferences
+    {
+        public bool Enabled { get; set; } = true;
+
+        public int StaleAfterDays { get; set; } = IHeartbeatPreferences.DefaultStaleAfterDays;
+
+        public bool GetEnabled() => Enabled;
+
+        public int GetStaleAfterDays() => StaleAfterDays;
+
+        public void SaveEnabled(bool enabled) => Enabled = enabled;
+    }
+
+    /// <summary>固定时钟（FEAT-37）：心跳阈值断言不依赖真实时间。</summary>
+    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now.ToUniversalTime();
+
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+    }
 
     /// <summary>缺省 ACL 假件：已加固、查询成功（健康提醒无 ACL 主题）。</summary>
     private sealed class HealthyAclInspector : IDataDirectoryAclInspector

@@ -2,7 +2,7 @@
 
 本文说明机器级配置、备份行为和从旧 PowerShell / WPF 版本升级的路径。主要实现位于 `GameOptimizer.Core`（`Settings` / `Profiles` / `Snapshot` / `Events` / `Logging` 命名空间）与 `GameOptimizer.Windows` 的 `GameOptimizer.Windows.IO` 命名空间（文件系统适配器）。
 
-> 最后核对：2026-12-02（FEAT-35：配置备份族的清单 / 只读预览 / 两阶段恢复 / 保留策略）。
+> 最后核对：2026-12-02（FEAT-35：配置备份族的清单 / 只读预览 / 两阶段恢复 / 保留策略；FEAT-37：事件 v2 启动时延字段与读侧心跳聚合）。
 
 ## 数据位置与所有权
 
@@ -55,10 +55,11 @@
 - **读侧会话分组不改文件（FEAT-09）**：`OptimizationEventSessions` 只对调用方传入的已读尾部事件做纯函数分组，规则版本为 `GroupingRulesVersion = 1`，空闲窗口 120 秒。规则是"时间窗切段 + 会话内目标聚类"：相邻事件间隔超过窗口即新会话，会话内按目标首次出现顺序聚类；回调整体行（目标为空）归入它落入的会话。分组不解析消息文本、不推断"游戏结束"、不回填历史，界面如实标注"约"与规则版本。文件格式与写入路径零变化。
 - **读侧时间窗统计不改文件（FEAT-22）**：`OptimizationEventStatistics.Summarize` 对同一批已读尾部事件做纯函数聚合（近 7 / 30 天按回调命令分列的结局计数 + 复用 FEAT-09 分组取"最近一次会话"），失败计数沿用 `IsFailure` 口径（ERR-02）。统计只覆盖传入尾部（不回填历史），窗口边界含端点；呈现层（优化效果摘要卡）只含计数与命令名，PID 与目标明细保留在会话卡片层（FEAT-28：最近会话行附覆盖时长——会话模型自身的派生事实，不新增记录字段）。文件格式与写入路径零变化、不新增文件或字段。
 - **读侧会话摘要与会话报告导出不改文件（FEAT-30）**：`OptimizationEventSessions.Summarize` 对单个会话做纯函数聚合（结局计数与枚举失败单列、非空目标数、不同非零 PID 的"涉及进程数"、回调整体行数；原因与策略来自 FEAT-34 可选扩展，历史行显示未采集），不改分组规则（`GroupingRulesVersion` 仍为 1）。导出把当前已读尾部按会话写成 Markdown（UTF-8 无 BOM）或 CSV（UTF-8 带 BOM）的用户自选文件——内容与页面所见同源（PID 脱敏跟随页面开关），写入经共享原子写入单元（FILE-01），零系统写入、尚无事件记录不落盘。导出跟随当前筛选并增补详情列，不新增机器级文件。
+- **读侧回调心跳不改文件（FEAT-37）**：`OptimizationHeartbeat.Summarize` 对同一批已读尾部事件做纯函数聚合（每个回调命令最近一次成功时刻 / 最近一次事件时刻 / 事件与成功计数，按调用方给定顺序输出），阈值判定为"超过阈值才算长期未触发"（恰好等于仍正常）。状态页一次有界尾读（500 条）；偏好关闭、配置不可用或未请求时零读取。未期望命令（订阅未开启 / 无目标）只呈现为"未启用"，不参与健康提醒；读取失败如实折算不可用，不折算成"从未触发"（ERR-01）。文件格式与写入路径零变化、不新增文件或字段。
 
 ### 可解释时间线扩展（FEAT-34）
 
-基础字段名与 status 含义不变；新生产者显式写 `version: 2`，可选 `source`（Worker / App）、`correlationId`（每次调用随机 GUID，32 位 N 格式）、`explanation`。旧读取器忽略新增字段，仍能读取动作结局，但无法解释原因、关联或耗时；新读取器保留旧行、缺字段不补造。未知 version 保留基础五字段而忽略扩展；未知原因 / 动作码或损坏的 explanation 将整块详情降为未知，基础结局保留；基础格式坏行与截断尾行跳过。没有日志迁移或影子事件库。
+基础字段名与 status 含义不变；新生产者显式写 `version: 2`，可选 `source`（Worker / App）、`correlationId`（每次调用随机 GUID，32 位 N 格式）、`explanation`。旧读取器忽略新增字段，仍能读取动作结局，但无法解释原因、关联或耗时；新读取器保留旧行、缺字段不补造。未知 version 保留基础五字段而忽略扩展；未知原因 / 动作码或损坏的 explanation 将整块详情降为未知，基础结局保留；基础格式坏行与截断尾行跳过。没有日志迁移或影子事件库。FEAT-37 在同一 `explanation` 内追加可选 `startupToActionMs`：旧记录缺字段保持 null，读取端按 0..2592000000（30 天）校验，越界按未采集。
 
 `explanation` 只允许结构化枚举与数值，无错误消息、完整路径、用户名、命令行或凭据：
 
@@ -67,6 +68,7 @@
 | `action` | Callback / LoadConfiguration / LocateProcess / VerifyIdentity / Priority / Affinity / PowerThrottling / MemoryPriority / RestorePowerPlan / ActivatePowerPlan / IfeoRepair / Truncated |
 | `reason` | 稳定原因码，来源于决策位置，见下文；缺失或 Unknown 不能按 PID 或 status 猜测 |
 | `durationMs` | 单调 Stopwatch 动作耗时，毫秒，最多三位小数，0..86400000；未采集为 null，不是游戏时长或性能收益 |
+| `startupToActionMs` | 进程启动 → 动作写入的时延（FEAT-37），毫秒，最多三位小数，0..2592000000；仅成功动作记录，启动时间不可读 / 历史记录为 null，不是动作耗时或性能收益 |
 | `policySource` | Global（反作弊 / 调度提示）/ Inherited（游戏继承）/ Override（单游戏覆盖） |
 | `requestedPolicy` / `appliedPolicy` | Standard / HybridAware；只记录已有策略，不新增算法 |
 | `fallback` | TopologyUnavailable / TopologyReadFailed / TopologyIncomplete / NotHybrid / MultipleGroups / EmptyMasks |
