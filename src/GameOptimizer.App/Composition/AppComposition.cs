@@ -233,6 +233,8 @@ internal static class AppComposition
     /// <summary>App 层编排与在途服务（启动维护、延迟关窗计数、新会话通知监视器）。</summary>
     internal static IServiceCollection AddAppServices(this IServiceCollection services, JsonGameSettingsStore settingsStore)
     {
+        services.AddSingleton<IExternalLinkLauncher, ShellExternalLinkLauncher>();
+
         // MAINT-11：启动维护编排（导入 / 迁移 / 核对的折算与日志单源）；候选探测在组合根接线
         // （SEC-02 生产口径：当前用户 + 安装目录 + 其他用户仅元数据），导入器内保持信任边界。
         services.AddSingleton(sp => new StartupMaintenanceService(

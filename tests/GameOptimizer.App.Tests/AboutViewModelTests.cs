@@ -1,6 +1,8 @@
+using System.ComponentModel;
 using GameOptimizer.App.Tests.TestInfrastructure;
 using GameOptimizer.App.ViewModels;
 using GameOptimizer.Core.Updates;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace GameOptimizer.App.Tests;
@@ -11,6 +13,23 @@ namespace GameOptimizer.App.Tests;
 /// </summary>
 public sealed class AboutViewModelTests
 {
+    private sealed class RecordingLogger : ILogger<AboutViewModel>
+    {
+        public List<(LogLevel Level, Exception? Exception)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, exception));
+    }
+
     private const string ReleaseUrl =
         "https://github.com/vdavidyang/GameOptimizer/releases/tag/v9.9.9";
 
@@ -299,20 +318,23 @@ public sealed class AboutViewModelTests
     }
 
     [Fact]
-    public void OpenReleasePage_UnresolvableUrl_FailsIntoLogWithoutThrowing()
+    public void OpenReleasePage_WhenLaunchFails_LogsWithoutThrowing()
     {
         var harness = new AppTestHarness();
-        var viewModel = harness.CreateAboutViewModel();
+        var logger = new RecordingLogger();
+        var failure = new Win32Exception(1155);
+        harness.ExternalLinks.ExceptionToThrow = failure;
+        var viewModel = harness.CreateAboutViewModel(logger);
         var unresolvable = "not-a-real-protocol://无效地址";
-        harness.ReleaseFeed.Response = ReleaseFeedResult.Found("v9.9.9", unresolvable);
         viewModel.ReleasePageUrl = unresolvable;
 
-        // Process.Start(UseShellExecute) 对不可解析协议同步抛 Win32Exception：
-        // 命令须折算进日志而不是崩页面（成功路径会真的打开浏览器，不在单测执行，如实登记）。
         var exception = Record.Exception(() => viewModel.OpenReleasePageCommand.Execute(null));
 
         Assert.Null(exception);
+        Assert.Equal(new[] { unresolvable }, harness.ExternalLinks.LaunchedUrls);
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Same(failure, entry.Exception);
         Assert.Equal(unresolvable, viewModel.ReleasePageUrl);
-        Assert.False(harness.Tracker.IsBusy);
     }
 }

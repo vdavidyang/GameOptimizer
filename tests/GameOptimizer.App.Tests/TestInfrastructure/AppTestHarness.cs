@@ -18,6 +18,7 @@ using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
 using GameOptimizer.Core.Updates;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace GameOptimizer.App.Tests.TestInfrastructure;
@@ -102,6 +103,7 @@ internal sealed class AppTestHarness : IDisposable
     /// <summary>FEAT-35：配置备份目录与清单（备份目录 = 设置存储声明的 games.json 同目录）。</summary>
     public SettingsBackupService SettingsBackups { get; }
     public FakeReleaseFeed ReleaseFeed { get; } = new();
+    public FakeExternalLinkLauncher ExternalLinks { get; } = new();
     /// <summary>FEAT-33：部署体检首次提示偏好与演练的 Worker 试运行假件。</summary>
     public FakeDeploymentWizardPreferences WizardPreferences { get; } = new();
     public FakeWorkerProcessRunner WorkerRunner { get; } = new();
@@ -243,8 +245,8 @@ internal sealed class AppTestHarness : IDisposable
     public EventsViewModel CreateEventsViewModel(IOptimizationEventLog events, IGameDataLocations locations) =>
         new(events, locations, Tracker, EventNotificationPreferences, EventNotificationWatcher, SessionReportExport, NullLogger<EventsViewModel>.Instance);
 
-    public AboutViewModel CreateAboutViewModel() =>
-        new(Updates, UpdateCheckPreferences, NullLogger<AboutViewModel>.Instance);
+    public AboutViewModel CreateAboutViewModel(ILogger<AboutViewModel>? logger = null) =>
+        new(Updates, UpdateCheckPreferences, ExternalLinks, logger ?? NullLogger<AboutViewModel>.Instance);
 
     /// <summary>MAINT-19：释放本实例的临时目录（导出夹具 / 快照目录）；进程退出时兜底清扫全部实例。</summary>
     public void Dispose()
