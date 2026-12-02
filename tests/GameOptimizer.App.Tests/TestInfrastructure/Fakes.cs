@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using GameOptimizer.App;
 using GameOptimizer.App.EventNotifications;
 using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.Diagnostics;
@@ -1065,6 +1066,22 @@ internal sealed class FakeReleaseFeed : IReleaseFeed
         }
 
         return Response;
+    }
+}
+
+internal sealed class FakeExternalLinkLauncher : IExternalLinkLauncher
+{
+    public List<string> LaunchedUrls { get; } = [];
+
+    public Exception? ExceptionToThrow { get; set; }
+
+    public void Launch(string url)
+    {
+        LaunchedUrls.Add(url);
+        if (ExceptionToThrow is not null)
+        {
+            throw ExceptionToThrow;
+        }
     }
 }
 

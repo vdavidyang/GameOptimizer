@@ -16,6 +16,7 @@ public partial class AboutViewModel : ObservableObject
 
     private readonly UpdateCheckService _updates;
     private readonly IUpdateCheckPreferences _preferences;
+    private readonly IExternalLinkLauncher _externalLinks;
     private readonly ILogger<AboutViewModel> _logger;
     private readonly BackfillGuard _preferenceWriteGuard = new();
     private bool _startupCheckAttempted;
@@ -24,10 +25,12 @@ public partial class AboutViewModel : ObservableObject
     public AboutViewModel(
         UpdateCheckService updates,
         IUpdateCheckPreferences preferences,
+        IExternalLinkLauncher externalLinks,
         ILogger<AboutViewModel> logger)
     {
         _updates = updates;
         _preferences = preferences;
+        _externalLinks = externalLinks;
         _logger = logger;
 
         // 偏好读取失败由适配器按默认关处理；构造期赋值不触发写回。
@@ -137,8 +140,7 @@ public partial class AboutViewModel : ObservableObject
 
         try
         {
-            System.Diagnostics.Process.Start(
-                new System.Diagnostics.ProcessStartInfo(ReleasePageUrl) { UseShellExecute = true });
+            _externalLinks.Launch(ReleasePageUrl);
         }
         catch (Exception ex)
         {
@@ -151,8 +153,7 @@ public partial class AboutViewModel : ObservableObject
     {
         try
         {
-            System.Diagnostics.Process.Start(
-                new System.Diagnostics.ProcessStartInfo(ProjectUrl) { UseShellExecute = true });
+            _externalLinks.Launch(ProjectUrl);
         }
         catch (Exception ex)
         {
