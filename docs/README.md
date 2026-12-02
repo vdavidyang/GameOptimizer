@@ -2,7 +2,7 @@
 
 本文是项目文档的**唯一索引**：`AGENTS.md`、`CONTRIBUTING.md` 只链接本文，不再各自维护文档地图。了解当前行为时，应优先查阅源码与下列现行说明；`archive/` 下的报告保留各阶段的历史决策和验证快照，不替代当前代码核对。
 
-> 最后核对：2026-12-02（2026-11-30 轮实施中：16 项任务完成，FEAT-35 / FEAT-36 完成，FEAT-37 执行中；2026-11-28 轮已完成 13 / 15；2026-11-24 轮保持已归档）。
+> 最后核对：2026-12-03（2026-11-30 轮已收口 19 / 19（16 项任务 + FEAT-35 / FEAT-36 / FEAT-37）；2026-11-28 轮已完成 13 / 15；2026-11-24 轮保持已归档；2026-12-03 文档审计：状态头、索引描述与维护约定同步）。
 
 ## 按目的查找
 
@@ -26,9 +26,9 @@
 | [Windows 系统集成](system-integration.md) | 权限、IFEO 所有权、WMI 订阅、亲和性、电源计划、安装与卸载 | 现行 |
 | [数据与迁移](data-and-migrations.md) | `games.json` / `profiles.json`、ProgramData 路径与 ACL、旧配置导入、状态快照、迁移顺序和备份 | 现行 |
 | [测试与 VM 验收](testing-and-vm-acceptance.md) | 确定性测试、环境门控集成检查、安装与系统行为验收清单 | 现行 |
-| [发布检查单](release-checklist.md) | 发布前置逐项核对清单（确定性门禁 / UI 冒烟结论 / 风险台账 S1 门禁 / VM 验收 / 发布链产物）；TEST-07 建立并承载 UI 冒烟结论项，DOC-06 追加 S1 门禁项，REL-03 追加 SBOM 与签名结论项 | 现行 |
+| [发布检查单](release-checklist.md) | 发布前置逐项核对清单（确定性门禁 / UI 冒烟结论 / 风险台账 S1 门禁 / VM 验收 / 发布链产物）；TEST-07 建立并承载 UI 冒烟结论项，DOC-06 追加 S1 门禁项，REL-03 追加 SBOM 与签名结论项，REL-04 追加 Worker R2R 结论项 | 现行 |
 | [故障排查](troubleshooting.md) | 症状、日志位置、只读诊断和后续处理 | 现行 |
-| [开发规格（dev-spec）](dev-spec.md) | 当前测试基线、文档事实来源归属、评审定案索引 | 现行 |
+| [开发规格（dev-spec）](dev-spec.md) | 当前测试基线、文档事实来源归属与现行规范入口（历史定案已迁至 [决策历史账本](development/decision-history.md)） | 现行 |
 | [开放风险登记表](development/open-risks.md) | 条件触发与已接受风险的统一检索面（条件条目带严重度 S1–S3 与取证窗口，S1 为发布门禁——DOC-06） | 现行 |
 | [风险取证详情](development/open-risk-evidence.md) | 开放风险逐项的长取证步骤与处置方向；现行状态以风险登记表为准 | 现行 |
 | [CHANGELOG](../CHANGELOG.md) | 版本变更（Keep a Changelog；新条目写入 `[Unreleased]`） | 现行 |
@@ -45,7 +45,7 @@
 | [2026-11-30](development/review-tasks/2026-11-30/INDEX.md) | 本轮 16 项问题与工程任务 + 3 项功能（FEAT-35 / FEAT-36 / FEAT-37）全部收口（19 / 19，2026-12-02）；逐项证据与未验证面见档案 | 历史记录（已收口） |
 | [2026-11-28](development/review-tasks/2026-11-28/INDEX.md) | 本轮 15 项；当前已建档案 15，逐项证据与未验证面见档案 | 进行中，已落地 13 / 15 |
 | [2026-11-24](development/review-tasks/2026-11-24/INDEX.md) | 本轮 18 / 18 已收口（2026-11-28）：13 项问题任务与功能 FEAT-29 / FEAT-30 / FEAT-31 / FEAT-32 / FEAT-33 全部完成；Phase 7 的隔离 VM 取证与签名证书按机会触发顺延（见各档案与计划 Phase 7 行）；逐项状态以索引表为准 | 历史记录（已收口） |
-| [2026-11-22](development/review-tasks/2026-11-22/INDEX.md) | 本轮 14 项问题任务（P1 1 + P2 4 + P3 9）+ 功能候选 2（FEAT-27 / FEAT-28）+ 补充立项 IFEO-03 全部收口（16 / 16，2026-11-22）；逐项状态以索引表为准 | 历史记录（已收口） |
+| [2026-11-22](development/review-tasks/2026-11-22/INDEX.md) | 本轮 14 项问题任务（P1 1 + P2 4 + P3 9，含补充立项 IFEO-03）+ 功能候选 2（FEAT-27 / FEAT-28）全部收口（16 / 16，2026-11-22）；逐项状态以索引表为准 | 历史记录（已收口） |
 | [2026-11-20](development/review-tasks/2026-11-20/INDEX.md) | 本轮 21 项任务（P2 3 + P3 11 + 功能候选 7，FEAT-20 ~ FEAT-26）全部完成；逐项状态以索引表为准 | 历史记录（已收口） |
 | [2026-11-17](development/review-tasks/2026-11-17/INDEX.md) | 本轮 9 项任务（P1 2 + P2 5 + 功能候选 2）全部完成（8 项于 2026-11-18；并入的 PRIV-01 于 2026-11-20 完成）；逐项状态以索引表为准 | 历史记录（已收口） |
 | [2026-11-07](development/review-tasks/2026-11-07/INDEX.md) | 本轮 12 项任务（P0 2 + P1 3 + P2 2 + 功能候选 5）全部完成；逐项状态以索引表为准 | 历史记录（已收口） |
@@ -84,8 +84,5 @@
 - 轮次任务的逐项完成状态只在该轮 `INDEX.md` 与任务档案正文维护；本索引表只写轮次级摘要（任务总数 + 是否收口），不复制逐项进度，避免收口后状态漂移。
 - 每轮新增 `development/review-tasks/<轮次>/INDEX.md` 时必须同时在本索引补一行；计划收口后必须移入 `archive/` 并把本索引状态改为“已归档”。`scripts/check-doc-links.ps1` 会校验这两条对账，并额外校验轮次行状态与计划状态头一致（轮次行标记进行中而计划已收口即失败）；现行文档的「最后核对 / 更新于」日期戳早于该文件最后一次提交时，门禁会打印非失败提示（刷新戳或复核内容即消除）。
 - 任务编号在轮次内唯一。历史跨轮重号（`MAINT-06`、`UI-03`）已在[任务档案总索引](development/review-tasks/README.md)登记，正文引用必须带轮次；新增重号会被 `scripts/check-doc-links.ps1` 直接判为失败。
+- 开放风险编号在[开放风险登记表](development/open-risks.md)全表（主表与已接受表合计）唯一；重复编号会被 `scripts/check-doc-links.ps1` 判为失败，`open-risk-evidence.md` 的 `#risk-N` 锚点按编号对应。
 - 新增长期维护的文档时，在本文索引表中添加一行并标注状态；不要在 `AGENTS.md`、`CONTRIBUTING.md` 等处复制文档地图。
-
-### UI 冒烟选择脚本
-
-[`detect-ui-changes.ps1`](../scripts/detect-ui-changes.ps1) 定义发布前的保守影响范围；[`test-ui-change-selector.ps1`](../scripts/test-ui-change-selector.ps1) 在隔离 Git 夹具验证代码 / 依赖 / 文档、首次发布及差异失败矩阵，quality 每次运行。

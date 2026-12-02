@@ -2,7 +2,7 @@
 
 本文说明机器级配置、备份行为和从旧 PowerShell / WPF 版本升级的路径。主要实现位于 `GameOptimizer.Core`（`Settings` / `Profiles` / `Snapshot` / `Events` / `Logging` 命名空间）与 `GameOptimizer.Windows` 的 `GameOptimizer.Windows.IO` 命名空间（文件系统适配器）。
 
-> 最后核对：2026-12-02（FEAT-35：配置备份族的清单 / 只读预览 / 两阶段恢复 / 保留策略；FEAT-37：事件 v2 启动时延字段与读侧心跳聚合）。
+> 最后核对：2026-12-03（FEAT-35：配置备份族的清单 / 只读预览 / 两阶段恢复 / 保留策略；FEAT-37：事件 v2 启动时延字段与读侧心跳聚合；2026-12-03 文档审计：快照隐私口径修正，基线触发清单补 FEAT-32 IFEO 漂移自愈）。
 
 ## 数据位置与所有权
 
@@ -346,13 +346,13 @@ sequenceDiagram
 
 ## 全量状态快照（FEAT-06 / FEAT-12）
 
-快照围绕一份**版本化机器基线快照**工作：Worker 的 `export-state` 只读导出，`restore-state` 按快照恢复，`verify-state` 核对现网与快照（命令契约见[系统集成](system-integration.md#worker-命令契约)）；GUI 的“其他工具”页快照卡片通过 Core 的 `StateSnapshotLibraryService` 直接提供同一套创建 / 列表 / 详情 / 核对 / dry-run 预览 / 确认恢复 / 删除，**不调用 Worker 进程**（FEAT-12）。快照覆盖本工具拥有（或明确标记的外部）系统对象的事实：配置内容、IFEO 值与归属、订阅 WQL 与回调命令行、电源计划状态——不含游戏文件、PID、用户名等隐私数据；注意**回调命令行含 Worker 的绝对安装路径**，对外分享快照文件前请留意。
+快照围绕一份**版本化机器基线快照**工作：Worker 的 `export-state` 只读导出，`restore-state` 按快照恢复，`verify-state` 核对现网与快照（命令契约见[系统集成](system-integration.md#worker-命令契约)）；GUI 的“其他工具”页快照卡片通过 Core 的 `StateSnapshotLibraryService` 直接提供同一套创建 / 列表 / 详情 / 核对 / dry-run 预览 / 确认恢复 / 删除，**不调用 Worker 进程**（FEAT-12）。快照覆盖本工具拥有（或明确标记的外部）系统对象的事实：配置内容、IFEO 值与归属、订阅 WQL 与回调命令行、电源计划状态——不含游戏文件与 PID；配置中的安装目录约束（`InstallRoot`）与回调命令行的 Worker 绝对安装路径会原样保留，可能包含本机用户名，对外分享快照文件前请留意。
 
-文件默认写入 `%ProgramData%\GameOptimizer\snapshots\state-<yyyyMMdd-HHmmss>.json`（同一秒内已存在时追加 `-2`、`-3` 序号，避免 GUI / Worker 同秒创建互相覆盖；也可显式给路径），UTF-8 带缩进，原子写（GUID 唯一的临时文件 + 替换，失败时清理自己的临时文件；SET-05 起临时文件以 `WriteThrough` 创建并在替换前显式落盘）。文件名、临时名与内容都不含用户名 / PID；快照文件的唯一写入者是 `StateSnapshotFileStore`（GUI 快照卡片与 Worker `export-state` 都经它落盘）。目录在数据目录之下，继承加固 ACL；读取有与配置导入同口径的结构闸——**大小上限 5 MB**、`schemaVersion` 必须是当前版本（`1`），否则按 `TooLarge` / `UnsupportedVersion` 结构化拒绝，解析失败按 `Corrupt`，都不驱动任何写入。枚举字段（`settings.outcome` / `ifeo.ownership`）在 `Enum.TryParse` 之外再以 `Enum.IsDefined` 闭合（SNAP-01：`TryParse` 也接受 `"99"` 这类数字字符串，未闭合会把未定义枚举带进恢复面），未定义值按 `Corrupt` 拒绝。
+文件默认写入 `%ProgramData%\GameOptimizer\snapshots\state-<yyyyMMdd-HHmmss>.json`（同一秒内已存在时追加 `-2`、`-3` 序号，避免 GUI / Worker 同秒创建互相覆盖；也可显式给路径），UTF-8 带缩进，原子写（GUID 唯一的临时文件 + 替换，失败时清理自己的临时文件；SET-05 起临时文件以 `WriteThrough` 创建并在替换前显式落盘）。文件名与临时名不含用户名 / PID（快照内容中仅安装目录约束与回调命令行保留本机绝对路径，见上段）；快照文件的唯一写入者是 `StateSnapshotFileStore`（GUI 快照卡片与 Worker `export-state` 都经它落盘）。目录在数据目录之下，继承加固 ACL；读取有与配置导入同口径的结构闸——**大小上限 5 MB**、`schemaVersion` 必须是当前版本（`1`），否则按 `TooLarge` / `UnsupportedVersion` 结构化拒绝，解析失败按 `Corrupt`，都不驱动任何写入。枚举字段（`settings.outcome` / `ifeo.ownership`）在 `Enum.TryParse` 之外再以 `Enum.IsDefined` 闭合（SNAP-01：`TryParse` 也接受 `"99"` 这类数字字符串，未闭合会把未定义枚举带进恢复面），未定义值按 `Corrupt` 拒绝。
 
 **托管目录的列表 / 删除 / 保留（FEAT-12）**：GUI 列表只枚举该目录内的 `state-*.json`（按写入时间倒序），删除只允许该目录的直接子文件——目录外路径（例如显式导出到桌面或网络位置的快照）没有删除入口。写入托管目录成功后按“保留最近 10 份”删除最旧快照；本次刚写成的文件永不被删除（粗粒度时间戳 / 时钟回拨也不误删），被删路径与删除失败原因随写入结果返回并写入日志（GUI 写 `gui.log`，Worker 写 `worker.log`），删除失败不推翻本次写入。显式导出到托管目录之外时不触发保留策略。删除是真实的文件删除、没有回收站，界面上必须二次确认；保留策略也不归档，第 11 份快照创建后最旧的一份即消失。
 
-**首次系统写入前的自动基线快照（FEAT-14）**：系统写入用例（订阅 `Enable`、IFEO 写入、电源计划创建、一键全开）在写入前经 `BaselineSnapshotGuard.Ensure` 做一次薄检查——快照目录内还没有 `state-baseline-*.json` 时先捕获一份当前系统状态写入 `state-baseline-<yyyyMMdd-HHmmss>.json`（复用 FEAT-06 的捕获管线与文件写入，不新增写语义），让“什么都没改过”的原始状态始终有据可回。已存在时零写入不重复；创建失败返回结构化失败结局并继续原操作（快照是保险，不是写入前提），一键与开关路径会把结局并入提示条，启动核对则写入日志。基线快照**不参与“保留最近 10 份”淘汰**，始终保留；它同样出现在 GUI 快照列表中，可正常核对、dry-run 预览与确认恢复。空目标列表（订阅应禁用）、同名电源方案冲突、恢复类路径（IFEO 恢复 / 订阅禁用 / 电源计划删除）都是零写入或还原方向，不触发基线。Worker 回调不接线该闸：回调只在订阅已存在时发生，而全新安装的订阅只能经 GUI 创建（基线在此之前已就位）。
+**首次系统写入前的自动基线快照（FEAT-14）**：系统写入用例（订阅 `Enable`、IFEO 写入、电源计划创建、一键全开，以及 FEAT-32 IFEO 漂移自愈的首次实际重写）在写入前经 `BaselineSnapshotGuard.Ensure` 做一次薄检查——快照目录内还没有 `state-baseline-*.json` 时先捕获一份当前系统状态写入 `state-baseline-<yyyyMMdd-HHmmss>.json`（复用 FEAT-06 的捕获管线与文件写入，不新增写语义），让“什么都没改过”的原始状态始终有据可回。已存在时零写入不重复；创建失败返回结构化失败结局并继续原操作（快照是保险，不是写入前提），一键与开关路径会把结局并入提示条，启动核对则写入日志。基线快照**不参与“保留最近 10 份”淘汰**，始终保留；它同样出现在 GUI 快照列表中，可正常核对、dry-run 预览与确认恢复。空目标列表（订阅应禁用）、同名电源方案冲突、恢复类路径（IFEO 恢复 / 订阅禁用 / 电源计划删除）都是零写入或还原方向，不触发基线。Worker 回调不接线该闸：回调只在订阅已存在时发生，而全新安装的订阅只能经 GUI 创建（基线在此之前已就位）。
 
 根对象（小驼峰）：
 

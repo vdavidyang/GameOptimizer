@@ -49,6 +49,11 @@
 #      actual directory. Same historical exemptions as check 10; bare listing
 #      names without a scripts/ prefix (the AGENTS.md layout tree) are out of
 #      scope (evaluated residual gap, recorded in the DOC-07 archive).
+#  12. open-risk registry IDs are unique: every numeric first-column row in
+#      docs/development/open-risks.md (main + accepted tables) is a risk ID.
+#      The 2026-12-02 audit found the INS-05 accepted entry reusing "57" —
+#      the ID SET-05's atomic-write risk already owned — so the evidence
+#      file's #risk-57 anchor silently resolved to the wrong entry.
 #
 # Anchors follow GitHub's slug rules: heading text is lowercased, inline Markdown
 # is stripped, characters other than letters / digits / spaces / '-' / '_' are
@@ -69,7 +74,7 @@
 #      / stale count phrase in a live user-facing doc / dev-spec baseline prose
 #      total ≠ suite-table sum / suite or coverage drift / missing INDEX row / unarchived closed plan /
 #      round row contradicting the plan's status header / unregistered duplicate
-#      task ID / not a git working tree
+#      task ID / duplicate open-risk ID / not a git working tree
 
 [CmdletBinding()]
 param()
@@ -456,6 +461,23 @@ if (Test-Path -LiteralPath $docsIndexPath) {
     }
 }
 
+# --- pass 6c: open-risk registry IDs must be unique ---------------------------
+# The 2026-12-02 audit: INS-05's accepted entry was registered as "57" while
+# SET-05's atomic-write risk already owned that number, and nothing failed —
+# the registry carried two risks under one ID, so open-risk-evidence.md's
+# #risk-57 anchor silently resolved to the wrong entry. Every numeric
+# first-column row in open-risks.md (main + accepted tables) is a risk ID.
+$riskIdProblems = [System.Collections.Generic.List[string]]::new()
+$riskRegistryPath = Join-Path $repoRoot 'docs/development/open-risks.md'
+if (Test-Path -LiteralPath $riskRegistryPath) {
+    $riskIds = foreach ($line in (Get-Content -LiteralPath $riskRegistryPath)) {
+        if ($line -match '^\|\s*(\d+)\s*\|') { $Matches[1] }
+    }
+    foreach ($dupe in ($riskIds | Group-Object | Where-Object Count -gt 1)) {
+        $riskIdProblems.Add("docs/development/open-risks.md -> 风险编号重复：$($dupe.Name)（$($dupe.Count) 条）；开放风险编号必须全表唯一（主表与已接受表合计）")
+    }
+}
+
 # --- pass 6b: fenced code blocks referencing scripts/ paths must exist --------
 # DOC-07 (2026-11-24): the gate validated relative links but not the paths
 # inside fenced code blocks — AGENTS.md's scripts listing drifted from the
@@ -491,7 +513,7 @@ foreach ($file in $scriptPathFiles) {
     }
 }
 
-$failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count + $tableProblems.Count + $staleCounts.Count + $baselineMismatches.Count + $governance.Count + $missingScriptPaths.Count) -gt 0
+$failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count + $tableProblems.Count + $staleCounts.Count + $baselineMismatches.Count + $governance.Count + $missingScriptPaths.Count + $riskIdProblems.Count) -gt 0
 
 # --- pass 7: AGENTS.md size hint (warning only, never fails the gate) ---------
 # DOC-04 (2026-11-08) kept the "AGENTS.md vs specialized docs" residual
@@ -582,6 +604,10 @@ if ($governance.Count -gt 0) {
     Write-Host 'Review-round governance problems:' -ForegroundColor Red
     $governance | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
 }
+if ($riskIdProblems.Count -gt 0) {
+    Write-Host 'Open-risk registry problems:' -ForegroundColor Red
+    $riskIdProblems | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+}
 if ($missingScriptPaths.Count -gt 0) {
     Write-Host 'Missing scripts/ paths referenced inside fenced code blocks (live docs):' -ForegroundColor Red
     $missingScriptPaths | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
@@ -594,5 +620,5 @@ if ($failed) {
     exit 1
 }
 
-Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) + $tableCount table(s) + $scriptPathRefCount fenced scripts-path reference(s) across $($files.Count) Markdown file(s); dev-spec totals, solution suites and coverage baseline agree; review-round governance OK" -ForegroundColor Green
+Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) + $tableCount table(s) + $scriptPathRefCount fenced scripts-path reference(s) across $($files.Count) Markdown file(s); dev-spec totals, solution suites and coverage baseline agree; review-round governance and open-risk IDs OK" -ForegroundColor Green
 exit 0
