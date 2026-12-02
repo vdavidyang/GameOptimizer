@@ -211,7 +211,8 @@ public sealed class GameAffinityService
             _processes.SetAffinityMask(process.Id, newMask);
             items.Add(new ProcessOptimizationResult(
                 game.Name, process.Id, Operations.OperationStatus.Succeeded, successMessage)
-                .Explain(OptimizationAction.Affinity, resolution.FallbackCode is null ? OptimizationReason.Applied : OptimizationReason.AffinityFallback, started, resolution, source));
+                .Explain(OptimizationAction.Affinity, resolution.FallbackCode is null ? OptimizationReason.Applied : OptimizationReason.AffinityFallback, started, resolution, source,
+                    OptimizationExplanation.StartupToAction(process.StartTime, DateTimeOffset.Now)));
         }
         catch (Exception ex)
         {

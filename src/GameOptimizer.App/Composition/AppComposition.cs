@@ -111,6 +111,9 @@ internal static class AppComposition
         // FEAT-24：健康提醒卡的机器级关闭标记（HKLM\SOFTWARE\GameOptimizer\HealthReminder，
         // UpdateCheck 先例 —— 提醒推导零写入，写入只发生在用户显式点击关闭时）。
         services.AddSingleton<IHealthReminderPreferences, RegistryHealthReminderPreferences>();
+        // FEAT-37：回调心跳偏好（HKLM\SOFTWARE\GameOptimizer\Heartbeat，默认开、阈值 7 天）——
+        // 关闭时状态页与健康提醒都不读事件记录（零查询）；时延来自事件记录派生，无第二写语义。
+        services.AddSingleton<IHeartbeatPreferences, RegistryHeartbeatPreferences>();
         // FEAT-25：新会话通知（opt-in 默认关）—— 偏好存 HKLM 机器级键；App 内通知条形态
         //（开工评审定案，不走系统 toast：unpackaged 应用通知需要身份注册，与零系统写入验收面冲突）。
         services.AddSingleton<Core.Events.IEventNotificationPreferences, RegistryEventNotificationPreferences>();
@@ -125,6 +128,8 @@ internal static class AppComposition
     internal static IServiceCollection AddCore(this IServiceCollection services, ProgramDataLocations locations, JsonGameSettingsStore settingsStore)
     {
         services.AddSingleton<IGameSettingsStore>(settingsStore);
+        // FEAT-37：心跳判定基准时刻走 TimeProvider（与事件统计的注入时钟同口径），生产用系统时钟。
+        services.AddSingleton(TimeProvider.System);
         // P6：旧版用户级配置 → 机器级配置目录的一次性导入（仅机器级配置不存在时执行）。
         services.AddSingleton(new LegacyUserSettingsImporter(locations.GamesJsonPath, settingsStore));
         // P3 优化功能用例（系统访问全部经 Core 接口 → Windows 适配器；P5 页面按需消费）。

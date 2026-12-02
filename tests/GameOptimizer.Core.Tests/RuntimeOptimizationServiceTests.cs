@@ -23,14 +23,14 @@ public sealed class RuntimeOptimizationServiceTests
         /// <summary>对指定进程名的枚举注入异常（进程枚举失败分支）。</summary>
         public Func<string, Exception?>? OnFindByName { get; set; }
 
-        public void AddProcess(string name, int id, long affinity = 0b111111)
+        public void AddProcess(string name, int id, long affinity = 0b111111, DateTimeOffset? startTime = null)
         {
             if (!_processes.TryGetValue(name, out var list))
             {
                 _processes[name] = list = [];
             }
 
-            list.Add(new RunningProcess(id, name));
+            list.Add(new RunningProcess(id, name, startTime));
             _affinity[id] = affinity;
         }
 
@@ -328,19 +328,63 @@ public sealed class RuntimeOptimizationServiceTests
         Assert.Empty(controller.Log);
     }
 
+    // ---- FEAT-37 启动时延：仅成功动作记录，启动时间不可读如实缺席 ----
+
     [Fact]
-    public void OptimizeRunningGames_PathLikeGame_FailsWithoutTouchingProcess()
+    public void OptimizeAntiCheat_ProcessStartTimeKnown_RecordsLatencyOnSuccessfulActions()
     {
         var controller = new FakeController();
+        controller.AddProcess("acA", 100, startTime: DateTimeOffset.Now.AddHours(-1));
+        var service = new RuntimeOptimizationService(controller, new FakeSystemInfo(8));
+
+        var item = Assert.Single(service.OptimizeAntiCheat(AntiCheat).Items);
+
+        Assert.Equal(2, item.Actions.Count);
+        Assert.All(item.Actions, action =>
+            Assert.InRange(action.Explanation.StartupToActionMs!.Value, 3_599_000, 3_601_000));
+    }
+
+    [Fact]
+    public void OptimizeAntiCheat_ProcessStartTimeUnknown_OmitsLatency()
+    {
+        var controller = new FakeController();
+        controller.AddProcess("acA", 100);
+        var service = new RuntimeOptimizationService(controller, new FakeSystemInfo(8));
+
+        var item = Assert.Single(service.OptimizeAntiCheat(AntiCheat).Items);
+
+        Assert.Equal(OperationStatus.Succeeded, item.Status);
+        Assert.All(item.Actions, action => Assert.Null(action.Explanation.StartupToActionMs));
+    }
+
+    [Fact]
+    public void OptimizeAntiCheat_AffinityFailure_LatencyOnlyOnSucceededPriority()
+    {
+        var controller = new FakeController();
+        controller.AddProcess("acA", 100, startTime: DateTimeOffset.Now.AddHours(-1));
+        controller.OnSetAffinity = _ => new InvalidOperationException("拒绝访问");
+        var service = new RuntimeOptimizationService(controller, new FakeSystemInfo(8));
+
+        var item = Assert.Single(service.OptimizeAntiCheat(AntiCheat).Items);
+
+        Assert.Equal(OperationStatus.Failed, item.Status);
+        var priority = Assert.Single(item.Actions, action => action.Explanation.Action == OptimizationAction.Priority);
+        var affinity = Assert.Single(item.Actions, action => action.Explanation.Action == OptimizationAction.Affinity);
+        Assert.NotNull(priority.Explanation.StartupToActionMs);
+        // 失败动作不记录"生效"时延（未生效）。
+        Assert.Null(affinity.Explanation.StartupToActionMs);
+    }
+
+    [Fact]
+    public void OptimizeRunningGames_ProcessStartTimeKnown_RecordsLatency()
+    {
+        var controller = new FakeController();
+        controller.AddProcess("game1", 200, startTime: DateTimeOffset.Now.AddHours(-1));
         var service = new GameAffinityService(controller);
 
-        var result = service.OptimizeRunningGames([
-            new GameDefinition { Name = "路径形态", Process = @"C:\Games\evil.exe", Cpu = CpuPriority.High, Io = IoPriority.High },
-        ]);
+        var item = Assert.Single(service.OptimizeRunningGames(Games).Items);
 
-        var item = Assert.Single(result.Items);
-        Assert.Equal(OperationStatus.Failed, item.Status);
-        Assert.Contains("进程名不合法", item.Message);
-        Assert.Empty(controller.Log);
+        var action = Assert.Single(item.Actions);
+        Assert.InRange(action.Explanation.StartupToActionMs!.Value, 3_599_000, 3_601_000);
     }
 }

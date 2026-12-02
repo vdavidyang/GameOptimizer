@@ -59,11 +59,13 @@ public partial class StatusViewModel : ObservableObject
     private readonly IWmiForeignSubscriptionPreferences _foreignPolicyPreferences;
     private readonly IProcessSchedulingPolicyPreferences _schedulingPolicyPreferences;
     private readonly IHealthReminderPreferences _healthReminderPreferences;
+    private readonly IHeartbeatPreferences _heartbeatPreferences;
     private readonly IOptimizationEventLog _eventLog;
     private readonly ILogger<StatusViewModel> _logger;
     private readonly ExclusiveOperationRunner _runner;
     private readonly BackfillGuard _policySelectionBackfillGuard = new();
     private readonly BackfillGuard _foreignPolicyBackfillGuard = new();
+    private readonly BackfillGuard _heartbeatBackfillGuard = new();
     private IReadOnlyList<string> _healthAttentionSubjects = [];
     private string _healthAttentionBaseText = string.Empty;
 
@@ -73,6 +75,7 @@ public partial class StatusViewModel : ObservableObject
         IWmiForeignSubscriptionPreferences foreignPolicyPreferences,
         IProcessSchedulingPolicyPreferences schedulingPolicyPreferences,
         IHealthReminderPreferences healthReminderPreferences,
+        IHeartbeatPreferences heartbeatPreferences,
         IOptimizationEventLog eventLog,
         UiBusyTracker tracker,
         ILogger<StatusViewModel> logger)
@@ -82,6 +85,7 @@ public partial class StatusViewModel : ObservableObject
         _foreignPolicyPreferences = foreignPolicyPreferences;
         _schedulingPolicyPreferences = schedulingPolicyPreferences;
         _healthReminderPreferences = healthReminderPreferences;
+        _heartbeatPreferences = heartbeatPreferences;
         _eventLog = eventLog;
         _logger = logger;
         // 刷新失败折算到六张状态卡（既有呈现面）；策略保存失败在操作体内折算到策略说明文字，
@@ -110,6 +114,7 @@ public partial class StatusViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(RefreshCommand))]
     [NotifyPropertyChangedFor(nameof(AffinityPolicyEnabled))]
     [NotifyPropertyChangedFor(nameof(ForeignPolicyEnabled))]
+    [NotifyPropertyChangedFor(nameof(HeartbeatToggleEnabled))]
     public partial bool IsBusy { get; set; }
 
     // ---- 亲和性策略（FEAT-15，拓扑卡片旁的可选偏好）----
@@ -163,6 +168,31 @@ public partial class StatusViewModel : ObservableObject
     [ObservableProperty]
     public partial string HealthAttentionText { get; set; } = string.Empty;
 
+    // ---- 自动优化心跳（FEAT-37：事件记录尾部的派生事实，零系统写入）----
+
+    /// <summary>心跳检查开关（机器级偏好，默认开；程序化回填经 <see cref="ForceHeartbeat"/>，不注册为用户编辑）。</summary>
+    [ObservableProperty]
+    public partial bool HeartbeatEnabled { get; set; }
+
+    /// <summary>心跳总状态：正常 / 需要关注（N 项）/ 已关闭 / 不可用 / 未查询。</summary>
+    [ObservableProperty]
+    public partial string HeartbeatStateText { get; set; } = "检测中…";
+
+    /// <summary>各回调命令的最近一次成功回调（一行一个命令；只陈述已读记录内的事实）。</summary>
+    [ObservableProperty]
+    public partial string HeartbeatDetailText { get; set; } = string.Empty;
+
+    /// <summary>心跳开关的保存结果 / 失败说明（保存失败回退开关并在卡内提示）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasHeartbeatNote))]
+    public partial string HeartbeatNoteText { get; set; } = string.Empty;
+
+    /// <summary>是否有保存结果说明（为空时不占位）。</summary>
+    public bool HasHeartbeatNote => HeartbeatNoteText.Length > 0;
+
+    /// <summary>开关仅在无在途操作时可交互。</summary>
+    public bool HeartbeatToggleEnabled => !IsBusy;
+
     /// <summary>FEAT-31：进程调度提示的当前策略呈现（只读；开关在自动优化页，状态页只展示）。</summary>
     [ObservableProperty]
     public partial string SchedulingPolicyStateText { get; set; } = "检测中…";
@@ -182,7 +212,12 @@ public partial class StatusViewModel : ObservableObject
             async () =>
             {
                 // 系统查询是同步调用，放到线程池避免阻塞 UI 线程。
-                var status = await Task.Run(() => _statusService.GetStatus(new StatusRequest { IncludeGamePriorities = true }));
+                var status = await Task.Run(() => _statusService.GetStatus(new StatusRequest
+                {
+                    IncludeGamePriorities = true,
+                    // FEAT-37：心跳与状态同一次查询产出（偏好关闭时仍零事件记录读取）。
+                    IncludeHeartbeat = true,
+                }));
                 // FEAT-15：策略偏好与拓扑同批读取，刷新后回填下拉（回填不注册为用户编辑，不触发写回）。
                 var storedPolicy = await Task.Run(_affinityPolicyPreferences.GetPolicy);
                 // FEAT-21：Foreign 处置策略与状态同批读取，刷新后回填开关（回填不注册为用户编辑，不触发写回）。
@@ -198,6 +233,7 @@ public partial class StatusViewModel : ObservableObject
                 ForceForeignPolicy(reportForeignOnly);
                 DescribeSchedulingPolicy(schedulingPolicy);
                 LastIfeoRepairText = lastRepair;
+                ApplyHeartbeat(status.Heartbeat);
                 ApplyHealthAttention(status.HealthAttention, dismissed, dismissedSubjects);
                 _logger.LogInformation("状态刷新完成：反作弊订阅 {AntiCheat}，相关性订阅 {Affinity}，启动激活订阅 {GameLaunch}，电源计划 {PowerPlan}，游戏 {Games} 项",
                     status.AntiCheatWmi.IsComplete, status.GameAffinityWmi.IsComplete, status.GameLaunchWmi.IsComplete, status.PowerPlan.Exists, status.GameListCount);
@@ -461,6 +497,7 @@ public partial class StatusViewModel : ObservableObject
     /// 健康提醒卡回填（FEAT-24）：判定由状态用例随查询产出（Core 内完成，无第二诊断入口）。
     /// 用户关闭过"同一主题集"时不再提醒（机器级标记，UpdateCheck 先例）；出现新的可修复主题时提醒回归。
     /// 文案只含稳定主题名 —— 诊断全程只读、提醒卡零系统写入、不自动修复（FEAT-05 冻结边界）。
+    /// FEAT-37：心跳主题的查看入口是本页心跳卡（健康中心没有心跳修复项），文案指向心跳卡。
     /// </summary>
     private void ApplyHealthAttention(HealthAttentionStatus attention, bool dismissed, string dismissedSubjects)
     {
@@ -468,9 +505,13 @@ public partial class StatusViewModel : ObservableObject
         HasHealthAttention = attention.JudgmentAvailable
             && attention.HasRepairableItems
             && !(dismissed && SameSubjectSet(attention.Subjects, dismissedSubjects));
+        var heartbeatSubject = attention.Subjects.Contains("自动优化回调心跳", StringComparer.Ordinal);
         _healthAttentionBaseText = HasHealthAttention
             ? $"健康检查发现 {attention.Subjects.Count} 项可修复问题：{string.Join("、", attention.Subjects)}。"
-                + "可到「其他工具」页的健康中心逐项确认修复；本提醒不会自动执行任何修复。"
+                + (heartbeatSubject
+                    ? "心跳异常请在本页「自动优化心跳」卡查看各命令最近成功时间；其余可修复项可到「其他工具」页的健康中心逐项确认修复。"
+                    : "可到「其他工具」页的健康中心逐项确认修复。")
+                + "本提醒不会自动执行任何修复。"
             : string.Empty;
         HealthAttentionText = _healthAttentionBaseText;
     }
@@ -508,6 +549,158 @@ public partial class StatusViewModel : ObservableObject
 
                 return null;
             });
+
+    /// <summary>
+    /// 心跳卡回填（FEAT-37）：偏好与各命令的"最近一次成功回调"都由同一次状态查询产出。
+    /// 关闭 / 不可用时如实说明（零查询或读取失败不得折算成"从未触发"，ERR-01）；
+    /// 只有可用时才列出各命令状态，且措辞限定在"已读记录内"（事件尾部有界）。
+    /// </summary>
+    private void ApplyHeartbeat(HeartbeatStatus heartbeat)
+    {
+        ForceHeartbeat(heartbeat.Enabled);
+        switch (heartbeat.Availability)
+        {
+            case HeartbeatAvailability.NotRequested:
+                HeartbeatStateText = "未查询";
+                HeartbeatDetailText = string.Empty;
+                break;
+            case HeartbeatAvailability.Disabled:
+                HeartbeatStateText = "已关闭";
+                HeartbeatDetailText = "心跳检查已关闭：状态页与健康提醒都不读取事件记录（零查询）。";
+                break;
+            case HeartbeatAvailability.Unavailable:
+                HeartbeatStateText = "不可用";
+                HeartbeatDetailText = heartbeat.UnavailableReason ?? "心跳不可用。";
+                break;
+            default:
+                RenderHeartbeat(heartbeat.Summary!);
+                break;
+        }
+    }
+
+    private void RenderHeartbeat(OptimizationHeartbeatSummary summary)
+    {
+        var needingAttention = summary.Commands.Count(
+            command => command.State == HeartbeatCommandState.Stale
+                || (command.State == HeartbeatCommandState.NeverSucceeded && command.Events > 0));
+        HeartbeatStateText = needingAttention > 0
+            ? $"需要关注（{needingAttention} 项）"
+            : summary.Commands.Any(command => command.State == HeartbeatCommandState.Normal)
+                ? "正常"
+                : summary.Commands.All(command => command.State == HeartbeatCommandState.NotExpected)
+                    ? "未启用（订阅未开启或无目标）"
+                    : "等待首次自动优化回调";
+        HeartbeatDetailText = string.Join(
+            Environment.NewLine,
+            summary.Commands.Select(command => DescribeHeartbeatCommand(command, summary)));
+    }
+
+    /// <summary>
+    /// 单命令心跳的呈现：未期望命令只说明未启用；三态按"正常 / 长期未触发 / 从未成功"分列，
+    /// 时延用本地时间与相对时长 —— 事件尾部有界，措辞统一为"已读记录内"。
+    /// </summary>
+    private static string DescribeHeartbeatCommand(
+        HeartbeatCommandStatus command, OptimizationHeartbeatSummary summary)
+    {
+        var name = HeartbeatCommandName(command.Operation);
+        return command.State switch
+        {
+            HeartbeatCommandState.NotExpected => $"{name}：未启用（订阅未开启或无目标）",
+            HeartbeatCommandState.Normal =>
+                $"{name}：正常（最近成功 {DescribeMoment(command.LastSuccessAt!.Value)}，"
+                + $"{DescribeAge(summary.EvaluatedAt - command.LastSuccessAt.Value)}）",
+            HeartbeatCommandState.Stale =>
+                $"{name}：长期未触发（最近成功 {DescribeMoment(command.LastSuccessAt!.Value)}，"
+                + $"{DescribeAge(summary.EvaluatedAt - command.LastSuccessAt.Value)}；"
+                + $"阈值 {(int)summary.StaleAfter.TotalDays} 天）",
+            _ => command.Events > 0
+                ? $"{name}：回调过但从未成功（共 {command.Events} 次，最近回调 {DescribeMoment(command.LastEventAt!.Value)}）"
+                : $"{name}：已读记录内无回调",
+        };
+    }
+
+    private static string DescribeMoment(DateTimeOffset value) =>
+        value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
+
+    private static string DescribeAge(TimeSpan age) =>
+        age < TimeSpan.FromMinutes(1) ? "不到 1 分钟前"
+        : age < TimeSpan.FromHours(1) ? $"约 {Math.Max(1, (int)age.TotalMinutes)} 分钟前"
+        : age < TimeSpan.FromDays(1) ? $"约 {(int)age.TotalHours} 小时前"
+        : $"约 {(int)age.TotalDays} 天前";
+
+    /// <summary>回调命令的呈现名（稳定命令名 → 用户可读名称；未知命令原样显示）。</summary>
+    private static string HeartbeatCommandName(string operation) => operation switch
+    {
+        KnownIdentifiers.WorkerCommandOptimizeAntiCheat => "反作弊自动优化",
+        KnownIdentifiers.WorkerCommandOptimizeGameAffinity => "游戏相关性自动优化",
+        KnownIdentifiers.WorkerCommandRestorePowerPlan => "游戏退出还原电源计划",
+        KnownIdentifiers.WorkerCommandActivatePowerPlan => "游戏启动激活电源计划",
+        _ => operation,
+    };
+
+    /// <summary>
+    /// 页面心跳开关事件转发：程序化回填 / 忙碌期间不触发写回；偏好即选即存（机器级 HKLM 写入，
+    /// 需管理员权限）经独占执行器执行，失败回退开关并在本卡说明文字如实提示（不改写状态卡）。
+    /// 开启后立即刷新一次，让各命令心跳在本次操作内出现。
+    /// </summary>
+    public void ApplyHeartbeatToggle(bool enabled)
+    {
+        if (_heartbeatBackfillGuard.IsBackfilling)
+        {
+            return;
+        }
+
+        if (enabled == HeartbeatEnabled || IsBusy)
+        {
+            ForceHeartbeat(HeartbeatEnabled);
+            return;
+        }
+
+        _ = SaveHeartbeatAsync(enabled);
+    }
+
+    private async Task SaveHeartbeatAsync(bool enabled)
+    {
+        var saved = false;
+        await _runner.RunAsync(
+            "保存心跳偏好",
+            async () =>
+            {
+                if (await PreferenceSave.TrySaveAsync(_logger, "保存心跳偏好失败",
+                        () => _heartbeatPreferences.SaveEnabled(enabled)) is { } error)
+                {
+                    ForceHeartbeat(!enabled);
+                    HeartbeatNoteText = $"心跳偏好保存失败（需要管理员权限），已恢复为原状态：{error.Message}";
+                    return null;
+                }
+
+                ForceHeartbeat(enabled);
+                HeartbeatNoteText = enabled
+                    ? "已开启：状态页按事件记录尾部显示各命令最近一次成功回调。"
+                    : "已关闭：心跳检查不再读取事件记录（零查询），健康提醒也不再包含心跳主题。";
+                if (!enabled)
+                {
+                    HeartbeatStateText = "已关闭";
+                    HeartbeatDetailText = "心跳检查已关闭：状态页与健康提醒都不读取事件记录（零查询）。";
+                }
+
+                _logger.LogInformation("心跳偏好已保存：{Enabled}", enabled);
+                saved = true;
+                return null;
+            });
+
+        // 开启后补一次刷新（此时独占执行器已释放忙碌门）—— 关闭状态无需读取任何记录。
+        if (saved && enabled)
+        {
+            await RefreshAsync();
+        }
+    }
+
+    /// <summary>程序化回填心跳开关：同值也强制通知，保证控件从用户误选回退且不注册为用户编辑。</summary>
+    private void ForceHeartbeat(bool value) =>
+        _heartbeatBackfillGuard.Run(() =>
+            BackfillGuard.Set(value, () => HeartbeatEnabled, enabled => HeartbeatEnabled = enabled,
+                OnPropertyChanged, nameof(HeartbeatEnabled)));
 
     private static GameListItem BuildGameListItem(GameDefinition game, IReadOnlyList<GamePriorityStatus> priorities)
     {

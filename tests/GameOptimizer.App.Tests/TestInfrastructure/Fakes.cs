@@ -1240,6 +1240,36 @@ internal sealed class FakeHealthReminderPreferences : IHealthReminderPreferences
     }
 }
 
+/// <summary>内存版心跳偏好（FEAT-37）：默认开、阈值 7 天；保存记录与失败注入，与 FEAT-24 假件同形态。</summary>
+internal sealed class FakeHeartbeatPreferences : IHeartbeatPreferences
+{
+    public bool Enabled { get; set; } = true;
+
+    public int StaleAfterDays { get; set; } = IHeartbeatPreferences.DefaultStaleAfterDays;
+
+    public bool ThrowOnSave { get; set; }
+
+    public int SaveCalls { get; private set; }
+
+    public List<bool> Saved { get; } = [];
+
+    public bool GetEnabled() => Enabled;
+
+    public int GetStaleAfterDays() => StaleAfterDays;
+
+    public void SaveEnabled(bool enabled)
+    {
+        SaveCalls++;
+        if (ThrowOnSave)
+        {
+            throw new UnauthorizedAccessException("对注册表项 GameOptimizer 的访问被拒绝");
+        }
+
+        Enabled = enabled;
+        Saved.Add(enabled);
+    }
+}
+
 /// <summary>内存版新会话通知偏好（FEAT-25）：默认关，保存记录最近写入、可注入失败。</summary>
 internal sealed class FakeEventNotificationPreferences : IEventNotificationPreferences
 {

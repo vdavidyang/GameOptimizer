@@ -448,6 +448,34 @@ public sealed class JsonOptimizationEventLogTests : IDisposable
         Assert.Contains("\"reason\":\"Applied\"", json);
     }
 
+    [Fact]
+    public void StartupToActionLatency_RoundTripsAndOutOfRangeIsNotCollected()
+    {
+        var log = new JsonOptimizationEventLog(_filePath);
+        var row = Event() with
+        {
+            Version = 2,
+            Explanation = new()
+            {
+                Action = OptimizationAction.Affinity,
+                Reason = OptimizationReason.Applied,
+                StartupToActionMs = 1234.5,
+            },
+        };
+        Assert.True(log.Append([row]).Succeeded);
+        Assert.Equal(1234.5, log.ReadRecent(1)[0].Explanation!.StartupToActionMs);
+
+        // 负值 / 超过 30 天的值不可信：按未采集折算，基础结局仍在（FEAT-37 兼容规则）。
+        File.WriteAllLines(_filePath,
+        [
+            ValidLine[..^1] + ",\"version\":2,\"explanation\":{\"startupToActionMs\":-0.5}}",
+            ValidLine[..^1] + ",\"version\":2,\"explanation\":{\"startupToActionMs\":2592000001}}",
+        ]);
+        var read = log.ReadRecent(10);
+        Assert.Equal(2, read.Count);
+        Assert.All(read, entry => Assert.Null(entry.Explanation!.StartupToActionMs));
+    }
+
     [Theory]
     [InlineData("\"version\":2", false)]
     [InlineData("\"version\":999,\"explanation\":{\"reason\":\"Applied\"}", false)]
@@ -456,6 +484,8 @@ public sealed class JsonOptimizationEventLogTests : IDisposable
     [InlineData("\"version\":2,\"explanation\":[]", false)]
     [InlineData("\"version\":2,\"source\":\"9\",\"correlationId\":\"invalid\",\"explanation\":{\"durationMs\":-1,\"omittedEvents\":0}", true)]
     [InlineData("\"version\":2,\"explanation\":{\"reason\":\"Applied\",\"future\":\"ignored\"}", true)]
+    [InlineData("\"version\":2,\"explanation\":{\"startupToActionMs\":-1}", true)]
+    [InlineData("\"version\":2,\"explanation\":{\"startupToActionMs\":2592000001}", true)]
     public void FutureOrIncompleteExtensions_KeepBaseOutcome(string extension, bool hasDetail)
     {
         File.WriteAllLines(_filePath, [ValidLine, ValidLine[..^1] + "," + extension + "}", "not-json", "{\"timestamp\":"]);

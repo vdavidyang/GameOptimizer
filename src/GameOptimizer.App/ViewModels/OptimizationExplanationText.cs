@@ -23,6 +23,8 @@ internal static class OptimizationExplanationText
             $"动作：{Action(detail?.Action)}",
             $"原因：{Reason(detail?.Reason)}（{detail?.Reason?.ToString() ?? "Unknown"}）",
             $"动作耗时：{(detail?.DurationMs is { } ms ? ms.ToString("0.###", CultureInfo.InvariantCulture) + " ms" : "未采集")}",
+            // FEAT-37：启动时延与动作耗时语义独立；旧记录 / 启动时间不可读时如实显示未采集。
+            $"生效时延：{(detail?.StartupToActionMs is { } latency ? latency.ToString("0.###", CultureInfo.InvariantCulture) + " ms（进程启动 → 动作写入）" : "未采集")}",
             $"调用关联：{entry.CorrelationId?.ToString("N") ?? "未采集"}",
         };
         if (detail?.PolicySource is { } source)

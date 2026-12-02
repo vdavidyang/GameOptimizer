@@ -47,6 +47,10 @@ public sealed partial class StatusPage : AppPageBase
     private void OnForeignPolicyToggleChanged(object sender, RoutedEventArgs e) =>
         ViewModel.ApplyForeignPolicyToggle(ForeignPolicyToggle.IsChecked == true);
 
+    /// <summary>FEAT-37：心跳检查开关的用户操作转发（程序化回填在 ViewModel 内有守卫，不触发写回）。</summary>
+    private void OnHeartbeatToggleChanged(object sender, RoutedEventArgs e) =>
+        ViewModel.ApplyHeartbeatToggle(HeartbeatToggle.IsChecked == true);
+
     /// <summary>FEAT-24：健康提醒卡"转到健康中心"按钮（导航是宿主职责，页面不触碰导航壳）。</summary>
     private void OnHealthCenterNavigationClick(object sender, RoutedEventArgs e) =>
         HealthCenterNavigationRequested?.Invoke(this, EventArgs.Empty);

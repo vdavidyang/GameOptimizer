@@ -1,15 +1,22 @@
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Settings;
 
 namespace GameOptimizer.Core.Status;
 
-/// <summary>状态查询请求（当前仅支持是否附加每个游戏进程的 IFEO 优先级状态）。</summary>
+/// <summary>状态查询请求：默认只查询系统状态；可附加逐游戏 IFEO 状态与回调心跳。</summary>
 public sealed record StatusRequest
 {
     public static StatusRequest Default { get; } = new();
 
     /// <summary>是否逐游戏查询 IFEO 优先级写入状态（每游戏一次注册表读取）。</summary>
     public bool IncludeGamePriorities { get; init; }
+
+    /// <summary>
+    /// 是否附加回调心跳（FEAT-37，一次事件记录尾部读取）：偏好关闭 / 配置不可用时零读取；
+    /// 默认不查询，由状态页显式请求。
+    /// </summary>
+    public bool IncludeHeartbeat { get; init; }
 }
 
 /// <summary>只读状态汇总结果（结构化，供 UI / DTO 使用，不依赖文本标记解析）。</summary>
@@ -65,8 +72,55 @@ public sealed class OptimizerStatus
     /// <summary>
     /// 健康提醒判定（FEAT-24，只读）：由同一次查询的状态推导"健康中心会提供修复项"的主题清单。
     /// 未生成判定时为 <see cref="HealthAttentionStatus.Unavailable"/>（不出提醒卡）。
+    /// FEAT-37：请求了心跳且存在"长期未触发 / 回调过但从未成功"时追加心跳主题。
     /// </summary>
     public HealthAttentionStatus HealthAttention { get; init; } = HealthAttentionStatus.Unavailable;
+
+    /// <summary>
+    /// 回调心跳（FEAT-37，只读派生事实）：仅在 <see cref="StatusRequest.IncludeHeartbeat"/> 时查询；
+    /// 默认 <see cref="HeartbeatStatus.NotRequested"/>（零事件记录读取）。
+    /// </summary>
+    public HeartbeatStatus Heartbeat { get; init; } = HeartbeatStatus.NotRequested;
+}
+
+/// <summary>心跳查询的可用性（FEAT-37）：未请求 / 用户关闭 / 可用 / 不可用（配置或事件记录读不到）。</summary>
+public enum HeartbeatAvailability
+{
+    NotRequested,
+    Disabled,
+    Available,
+    Unavailable,
+}
+
+/// <summary>
+/// 回调心跳（FEAT-37）：派生事实，零系统写入、零新增订阅或轮询。
+/// <see cref="Enabled"/> 是机器级偏好的回填值（关闭时 <see cref="HeartbeatAvailability.Disabled"/>，
+/// 且整个查询不读事件记录）；<see cref="UnavailableReason"/> 只在
+/// <see cref="HeartbeatAvailability.Unavailable"/> 时非空，读取失败绝不折算成"从未触发"（ERR-01）。
+/// </summary>
+/// <param name="Availability">查询可用性。</param>
+/// <param name="Enabled">心跳偏好是否开启（关闭时无事件记录读取）。</param>
+/// <param name="UnavailableReason">不可用原因（仅 Unavailable）。</param>
+/// <param name="Summary">可用时的聚合结果。</param>
+public sealed record HeartbeatStatus(
+    HeartbeatAvailability Availability,
+    bool Enabled,
+    string? UnavailableReason,
+    OptimizationHeartbeatSummary? Summary)
+{
+    /// <summary>未请求心跳（默认）。</summary>
+    public static HeartbeatStatus NotRequested { get; } = new(HeartbeatAvailability.NotRequested, true, null, null);
+
+    /// <summary>偏好关闭：零事件记录读取。</summary>
+    public static HeartbeatStatus Disabled { get; } = new(HeartbeatAvailability.Disabled, false, null, null);
+
+    /// <summary>心跳不可用（配置不可用 / 事件记录或偏好读取失败）：如实携带原因，不猜。</summary>
+    public static HeartbeatStatus Unavailable(string reason, bool enabled = true) =>
+        new(HeartbeatAvailability.Unavailable, enabled, reason, null);
+
+    /// <summary>心跳可用。</summary>
+    public static HeartbeatStatus From(OptimizationHeartbeatSummary summary) =>
+        new(HeartbeatAvailability.Available, true, null, summary);
 }
 
 /// <summary>
@@ -78,7 +132,7 @@ public sealed class OptimizerStatus
 /// </summary>
 /// <param name="JudgmentAvailable">判定是否可信（false = 查询或配置不可用，提醒卡必须隐藏）。</param>
 /// <param name="HasRepairableItems">是否存在可修复项。</param>
-/// <param name="Subjects">可修复项的主题名（固定顺序：反作弊订阅 → 游戏相关性订阅 → 退出还原订阅 → 启动激活订阅 → 数据目录 ACL）。</param>
+/// <param name="Subjects">可修复项的主题名（固定顺序：反作弊订阅 → 游戏相关性订阅 → 退出还原订阅 → 启动激活订阅 → 数据目录 ACL → 自动优化回调心跳）。</param>
 public sealed record HealthAttentionStatus(
     bool JudgmentAvailable,
     bool HasRepairableItems,

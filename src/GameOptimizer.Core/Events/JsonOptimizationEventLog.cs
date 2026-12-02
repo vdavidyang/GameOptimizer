@@ -286,6 +286,9 @@ public sealed class JsonOptimizationEventLog : IOptimizationEventLog
             {
                 DurationMs = detail.DurationMs is >= 0 and <= 86_400_000 ? detail.DurationMs : null,
                 OmittedEvents = detail.OmittedEvents is > 0 ? detail.OmittedEvents : null,
+                // FEAT-37：启动时延只在 0–30 天内可信；越界 / 负值按未采集（旧记录缺字段本就是 null）。
+                StartupToActionMs = detail.StartupToActionMs is >= 0 and <= OptimizationExplanation.MaxStartupToActionMs
+                    ? detail.StartupToActionMs : null,
             };
         }
         catch (JsonException)

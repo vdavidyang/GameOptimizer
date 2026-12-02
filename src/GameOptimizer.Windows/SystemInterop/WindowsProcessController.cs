@@ -18,7 +18,7 @@ public sealed class WindowsProcessController : IProcessController
             var result = new List<RunningProcess>(processes.Length);
             foreach (var process in processes)
             {
-                result.Add(new RunningProcess(process.Id, process.ProcessName));
+                result.Add(new RunningProcess(process.Id, process.ProcessName, ReadStartTime(process)));
             }
 
             return result;
@@ -29,6 +29,23 @@ public sealed class WindowsProcessController : IProcessController
             {
                 process.Dispose();
             }
+        }
+    }
+
+    /// <summary>
+    /// 读取进程启动时间（FEAT-37，可选事实）：受保护进程 / 已退出进程读不到时返回 null ——
+    /// 事件里的启动时延如实缺席，优先级与亲和性操作不受影响（本 catch 的降级是已声明的最佳努力）。
+    /// </summary>
+    private static DateTimeOffset? ReadStartTime(Process process)
+    {
+        try
+        {
+            return new DateTimeOffset(process.StartTime);
+        }
+        catch (Exception)
+        {
+            // 启动时间只是可选时延；读不到不改变任何优化动作与结局。
+            return null;
         }
     }
 

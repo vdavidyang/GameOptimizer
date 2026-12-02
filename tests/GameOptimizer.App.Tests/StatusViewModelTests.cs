@@ -362,10 +362,119 @@ public sealed class StatusViewModelTests
         Assert.Contains("记录文件不可读", failing.LastIfeoRepairText);
     }
 
+    // —— 自动优化心跳卡（FEAT-37）：事件尾部派生事实、三态呈现与开关 ——
+
+    [Fact]
+    public async Task Refresh_Heartbeat_RendersNormalAndNotExpectedStates()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateStatusViewModel();
+        harness.AntiCheatSubscriptions.Enable(
+            harness.SettingsService.Load().Settings.AntiCheat, Callback(KnownIdentifiers.WorkerCommandOptimizeAntiCheat));
+        harness.GameAffinitySubscriptions.Enable(
+            harness.SettingsService.Load().Settings.Games, Callback(KnownIdentifiers.WorkerCommandOptimizeGameAffinity));
+        harness.Events.Events.Add(new OptimizationEvent(
+            DateTimeOffset.Now.AddMinutes(-5), KnownIdentifiers.WorkerCommandOptimizeAntiCheat, "反作弊", 100, OperationStatus.Succeeded));
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.True(vm.HeartbeatEnabled);
+        Assert.Equal("正常", vm.HeartbeatStateText);
+        Assert.Contains("反作弊自动优化：正常", vm.HeartbeatDetailText);
+        Assert.Contains("游戏相关性自动优化：已读记录内无回调", vm.HeartbeatDetailText);
+        Assert.Contains("游戏退出还原电源计划：未启用", vm.HeartbeatDetailText);
+        Assert.Contains("游戏启动激活电源计划：未启用", vm.HeartbeatDetailText);
+        Assert.False(vm.HasHeartbeatNote);
+    }
+
+    [Fact]
+    public async Task Refresh_HeartbeatStale_SurfacesAttentionAndHealthSubject()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateStatusViewModel();
+        harness.AntiCheatSubscriptions.Enable(
+            harness.SettingsService.Load().Settings.AntiCheat, Callback(KnownIdentifiers.WorkerCommandOptimizeAntiCheat));
+        harness.GameAffinitySubscriptions.Enable(
+            harness.SettingsService.Load().Settings.Games, Callback(KnownIdentifiers.WorkerCommandOptimizeGameAffinity));
+        harness.Events.Events.Add(new OptimizationEvent(
+            DateTimeOffset.Now.AddDays(-10), KnownIdentifiers.WorkerCommandOptimizeAntiCheat, "反作弊", 100, OperationStatus.Succeeded));
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.Equal("需要关注（1 项）", vm.HeartbeatStateText);
+        Assert.Contains("长期未触发", vm.HeartbeatDetailText);
+        Assert.Contains("阈值 7 天", vm.HeartbeatDetailText);
+        // FEAT-37：长期未触发走 FEAT-24 健康提醒通道（主题名稳定、截图友好），并指向本页心跳卡。
+        Assert.True(vm.HasHealthAttention);
+        Assert.Contains("自动优化回调心跳", vm.HealthAttentionText);
+        Assert.Contains("「自动优化心跳」卡", vm.HealthAttentionText);
+    }
+
+    [Fact]
+    public async Task HeartbeatToggle_Disable_PersistsAndShowsDisabledState()
+    {
+        var harness = new AppTestHarness();
+        var vm = harness.CreateStatusViewModel();
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Assert.True(vm.HeartbeatEnabled);
+
+        vm.ApplyHeartbeatToggle(false);
+        await TestWait.UntilAsync(() => !vm.IsBusy && harness.HeartbeatPreferences.SaveCalls == 1, "心跳偏好已保存");
+
+        Assert.False(harness.HeartbeatPreferences.Enabled);
+        Assert.False(vm.HeartbeatEnabled);
+        Assert.Equal("已关闭", vm.HeartbeatStateText);
+        Assert.Contains("零查询", vm.HeartbeatDetailText);
+
+        // 关闭后刷新仍显示已关闭（状态用例不读事件记录，Core 侧零读取由 Core 测试锁定）。
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Assert.Equal("已关闭", vm.HeartbeatStateText);
+    }
+
+    [Fact]
+    public async Task HeartbeatToggle_Enable_PersistsAndRefreshesHeartbeat()
+    {
+        var harness = new AppTestHarness();
+        harness.HeartbeatPreferences.Enabled = false;
+        var vm = harness.CreateStatusViewModel();
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Assert.Equal("已关闭", vm.HeartbeatStateText);
+
+        harness.AntiCheatSubscriptions.Enable(
+            harness.SettingsService.Load().Settings.AntiCheat, Callback(KnownIdentifiers.WorkerCommandOptimizeAntiCheat));
+        harness.Events.Events.Add(new OptimizationEvent(
+            DateTimeOffset.Now.AddMinutes(-2), KnownIdentifiers.WorkerCommandOptimizeAntiCheat, "反作弊", 100, OperationStatus.Succeeded));
+
+        vm.ApplyHeartbeatToggle(true);
+        await TestWait.UntilAsync(
+            () => !vm.IsBusy && vm.HeartbeatEnabled && vm.HeartbeatStateText == "正常",
+            "心跳开启后刷新完成");
+
+        Assert.True(harness.HeartbeatPreferences.Enabled);
+        Assert.Contains("反作弊自动优化：正常", vm.HeartbeatDetailText);
+    }
+
+    [Fact]
+    public async Task HeartbeatToggle_SaveFails_RevertsAndExplains()
+    {
+        var harness = new AppTestHarness();
+        harness.HeartbeatPreferences.ThrowOnSave = true;
+        var vm = harness.CreateStatusViewModel();
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        vm.ApplyHeartbeatToggle(false);
+        await TestWait.UntilAsync(() => !vm.IsBusy && harness.HeartbeatPreferences.SaveCalls == 1, "心跳偏好保存失败已处理");
+
+        Assert.True(vm.HeartbeatEnabled);
+        Assert.True(vm.HasHeartbeatNote);
+        Assert.Contains("心跳偏好保存失败", vm.HeartbeatNoteText);
+        Assert.Contains("已恢复为原状态", vm.HeartbeatNoteText);
+    }
+
     [Fact]
     public async Task Refresh_StatusServiceThrows_AllItemsErrorAndBusyReleased()
     {
-        var vm = new StatusViewModel(new ThrowingStatusService(), new FakeAffinityPolicyPreferences(), new FakeWmiForeignSubscriptionPreferences(), new FakeProcessSchedulingPolicyPreferences(), new FakeHealthReminderPreferences(), new TestInfrastructure.FakeOptimizationEventLog(), new UiBusyTracker(), NullLogger<StatusViewModel>.Instance);
+        var vm = new StatusViewModel(new ThrowingStatusService(), new FakeAffinityPolicyPreferences(), new FakeWmiForeignSubscriptionPreferences(), new FakeProcessSchedulingPolicyPreferences(), new FakeHealthReminderPreferences(), new FakeHeartbeatPreferences(), new TestInfrastructure.FakeOptimizationEventLog(), new UiBusyTracker(), NullLogger<StatusViewModel>.Instance);
 
         await vm.RefreshCommand.ExecuteAsync(null);
 

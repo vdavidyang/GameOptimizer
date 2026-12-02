@@ -2,8 +2,12 @@ using System.Diagnostics;
 
 namespace GameOptimizer.Core.Optimization;
 
-/// <summary>运行中的进程快照（供用例层逐进程操作与报告）。</summary>
-public sealed record RunningProcess(int Id, string Name);
+/// <summary>
+/// 运行中的进程快照（供用例层逐进程操作与报告）。
+/// <see cref="StartTime"/> 是可选的事实（FEAT-37）：只用于事件里的"启动 → 动作写入"时延，
+/// 启动时间不可读（受保护进程 / 已退出）时为 null，不影响优先级与亲和性操作。
+/// </summary>
+public sealed record RunningProcess(int Id, string Name, DateTimeOffset? StartTime = null);
 
 /// <summary>
 /// 运行中进程的优先级与亲和性操作（系统适配层接口，实现位于 GameOptimizer.Windows）。

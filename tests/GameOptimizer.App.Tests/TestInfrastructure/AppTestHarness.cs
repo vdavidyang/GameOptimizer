@@ -119,6 +119,9 @@ internal sealed class AppTestHarness : IDisposable
     public FakeOptimizationEventLog Events { get; } = new();
 
     public FakeHealthReminderPreferences HealthReminderPreferences { get; } = new();
+
+    /// <summary>FEAT-37：心跳偏好假件（默认开、阈值 7 天）。</summary>
+    public FakeHeartbeatPreferences HeartbeatPreferences { get; } = new();
     public FakeEventNotificationPreferences EventNotificationPreferences { get; } = new();
     public FakeEventNotificationWatcher EventNotificationWatcher { get; } = new();
     public UpdateCheckService Updates { get; }
@@ -176,7 +179,8 @@ internal sealed class AppTestHarness : IDisposable
         // FEAT-35：配置备份清单 / 预览 / 恢复（恢复走同一设置存储的写前备份单元）。
         SettingsBackups = new SettingsBackupService(Locations, SettingsStore, Reconciler);
         Transfer = new SettingsTransferService(SettingsStore, Reconciler);
-        StatusService = new OptimizerStatusService(WmiManager, PowerPlanInspector, PriorityStore, Hardware, SettingsStore, AclInspector, Locations, Worker);
+        StatusService = new OptimizerStatusService(WmiManager, PowerPlanInspector, PriorityStore, Hardware, SettingsStore, AclInspector, Locations, Worker,
+            Events, HeartbeatPreferences, TimeProvider.System);
         CrossCleaner = new CrossCacheService(Prober, Scanner);
         // FEAT-11：场景配置档（档案目录为内存假件；写前备份目标是设置存储声明的临时 games.json）。
         ScenarioProfiles = new ScenarioProfileService(
@@ -213,7 +217,7 @@ internal sealed class AppTestHarness : IDisposable
     }
 
     public StatusViewModel CreateStatusViewModel() =>
-        new(StatusService, AffinityPolicyPreferences, ForeignPolicyPreferences, SchedulingPolicyPreferences, HealthReminderPreferences, Events, Tracker, NullLogger<StatusViewModel>.Instance);
+        new(StatusService, AffinityPolicyPreferences, ForeignPolicyPreferences, SchedulingPolicyPreferences, HealthReminderPreferences, HeartbeatPreferences, Events, Tracker, NullLogger<StatusViewModel>.Instance);
 
     public AutoOptimizeViewModel CreateAutoOptimizeViewModel() =>
         new(StatusService, SettingsService, AntiCheatSubscriptions, GameAffinitySubscriptions, GameExitSubscriptions,
