@@ -42,5 +42,7 @@ public sealed class WorkerProcessRunnerTests
         Assert.False(result.Succeeded);
         Assert.Null(result.ExitCode);
         Assert.Contains("未退出", result.Error!);
+        Assert.Equal(GameOptimizer.Core.Maintenance.ProcessTerminationOutcome.TreeKilled, result.TerminationOutcome);
+        Assert.True(result.ProcessId > 0);
     }
 }

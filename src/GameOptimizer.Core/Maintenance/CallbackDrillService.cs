@@ -41,10 +41,22 @@ public interface IWorkerProcessRunner
 }
 
 /// <summary>一次进程启动的结局：退出码，或超时 / 启动失败的结构化原因。</summary>
-public sealed record WorkerProcessRunResult(bool Succeeded, int? ExitCode = null, string? Error = null)
+public sealed record WorkerProcessRunResult(
+    bool Succeeded,
+    int? ExitCode = null,
+    string? Error = null,
+    ProcessTerminationOutcome? TerminationOutcome = null,
+    int? ProcessId = null)
 {
     public static WorkerProcessRunResult Ok(int exitCode) => new(true, exitCode);
-    public static WorkerProcessRunResult Fail(string error) => new(false, Error: error);
+    public static WorkerProcessRunResult Fail(
+        string error,
+        ProcessTerminationOutcome? terminationOutcome = null,
+        int? processId = null) => new(
+            false,
+            Error: error,
+            TerminationOutcome: terminationOutcome,
+            ProcessId: processId);
 }
 
 /// <summary>
