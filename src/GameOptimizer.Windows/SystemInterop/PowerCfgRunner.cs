@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using GameOptimizer.Core.Maintenance;
 
 namespace GameOptimizer.Windows.SystemInterop;
 
@@ -10,7 +11,13 @@ namespace GameOptimizer.Windows.SystemInterop;
 /// <see cref="Error"/> 非 null 表示运行层失败（如超时被终止），此时 <see cref="ExitCode"/> 无意义（恒为 -1）。
 /// <see cref="ProcessId"/> 是子进程 PID，仅供诊断与测试核对进程树已被终止。
 /// </summary>
-internal sealed record PowerCfgRunResult(int ExitCode, string Output, string StandardError, string? Error = null, int ProcessId = 0);
+internal sealed record PowerCfgRunResult(
+    int ExitCode,
+    string Output,
+    string StandardError,
+    string? Error = null,
+    int ProcessId = 0,
+    ProcessTerminationOutcome? TerminationOutcome = null);
 
 internal sealed record PowerCfgEncodingResolution(uint OemCodePage, Encoding? Encoding, string? Error)
 {
@@ -24,8 +31,8 @@ internal sealed record PowerCfgEncodingResolution(uint OemCodePage, Encoding? En
 /// - 参数经 <see cref="ProcessStartInfo.ArgumentList"/> 逐项传递，不做手工引号拼接 ——
 ///   方案名含 <c>"</c> 时不会被拆成多个参数或截断；
 /// - stdout / stderr 双管道异步排空 —— 旧实现只读 stdout，stderr 只重定向不读取，撑满管道缓冲即死锁；
-/// - 超时强制结束整个进程树、等待退出并**排空输出回调**后返回明确错误 —— 旧实现忽略 <c>WaitForExit</c> 返回值，
-///   超时后读 <c>ExitCode</c> 抛异常、子进程残留，电源计划可能停在半创建状态；
+    /// - 超时强制结束整个进程树、等待退出并**排空输出回调**后返回明确错误 —— 终止结局必须可确认，
+    ///   不把杀树失败或状态未知报告成成功清理；
     /// - 输出按**系统** OEM 代码页解码（<c>GetOEMCP</c>，由"非 Unicode 程序的语言"决定），与用户文化无关；
     ///   无法确认系统代码页或对应编码时，运行层 fail-closed，不猜用户文化 / 控制台编码。
 /// </summary>
@@ -134,13 +141,14 @@ internal static partial class PowerCfgRunner
         if (!process.WaitForExit(timeoutMilliseconds))
         {
             // 终止后仍要排空回调（见 TerminateProcessTree），再读取已产生的尾部输出。
-            TerminateProcessTree(process);
+            var termination = TerminateProcessTree(process);
             return new PowerCfgRunResult(
                 ExitCode: -1,
                 Output: stdout.ToString(),
                 StandardError: stderr.ToString(),
-                Error: $"{fileName} 在 {timeoutMilliseconds / 1000.0:0.#} 秒内未退出，已终止进程树",
-                ProcessId: process.Id);
+                Error: $"{fileName} 在 {timeoutMilliseconds / 1000.0:0.#} 秒内未退出（{DescribeTermination(termination)}）",
+                ProcessId: process.Id,
+                TerminationOutcome: termination);
         }
 
         // 事件模式下的收尾：无参 WaitForExit 等待异步读取回调排空（进程已退出，立即返回），
@@ -165,32 +173,22 @@ internal static partial class PowerCfgRunner
         }
     }
 
-    private static void TerminateProcessTree(Process process)
+    internal static ProcessTerminationOutcome TerminateProcessTree(Process process)
     {
-        try
-        {
-            process.Kill(entireProcessTree: true);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
-        {
-            // 进程在超时与终止之间自行退出：超时事实已由返回值承载，终止失败无需再报告。
-        }
-
-        try
-        {
-            // WaitForExit(int) 只等进程退出，不保证异步输出回调排空（PWR-03）。
-            // 先有界等待终止生效，确认退出后再用无参 WaitForExit 排空回调，
-            // 避免超时结果丢掉 kill 前已产生的尾部 stderr / stdout。
-            if (process.WaitForExit(5_000))
-            {
-                process.WaitForExit();
-            }
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
-        {
-            // 句柄失效不影响"已终止"结论。
-        }
+        return ProcessTreeTermination.Terminate(
+            () => process.HasExited,
+            () => process.Kill(entireProcessTree: true),
+            process.WaitForExit,
+            process.WaitForExit);
     }
+
+    private static string DescribeTermination(ProcessTerminationOutcome outcome) => outcome switch
+    {
+        ProcessTerminationOutcome.ExitedBeforeKill => "进程在终止前自行退出",
+        ProcessTerminationOutcome.TreeKilled => "已终止进程树（已确认）",
+        ProcessTerminationOutcome.KillFailed => "终止进程树失败",
+        _ => "无法确认进程树是否退出",
+    };
 
     internal static PowerCfgEncodingResolution ResolveEncodingForTest(
         Func<uint> getOemCodePage,

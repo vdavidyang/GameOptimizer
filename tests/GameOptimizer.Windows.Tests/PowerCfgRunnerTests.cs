@@ -69,6 +69,7 @@ public sealed class PowerCfgRunnerTests
         Assert.NotNull(run.Error);
         Assert.Contains("已终止进程树", run.Error);
         Assert.Equal(-1, run.ExitCode);
+        Assert.Equal(GameOptimizer.Core.Maintenance.ProcessTerminationOutcome.TreeKilled, run.TerminationOutcome);
 
         // 超时的子进程必须真的被终止（无残留）：PID 已退出或已不存在。
         Process? leftover;
@@ -96,6 +97,7 @@ public sealed class PowerCfgRunnerTests
         Assert.NotNull(run.Error);
         Assert.Contains("已终止进程树", run.Error);
         Assert.Contains("timeout-tail", run.StandardError);
+        Assert.Equal(GameOptimizer.Core.Maintenance.ProcessTerminationOutcome.TreeKilled, run.TerminationOutcome);
     }
 
     [Fact]

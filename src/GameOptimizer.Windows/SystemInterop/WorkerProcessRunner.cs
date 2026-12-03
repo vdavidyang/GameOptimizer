@@ -53,8 +53,11 @@ public sealed class WorkerProcessRunner : IWorkerProcessRunner
 
             if (!process.WaitForExit(_timeout))
             {
-                TryKillTree(process);
-                return WorkerProcessRunResult.Fail($"进程在 {_timeout.TotalSeconds:0} 秒内未退出，已终止其进程树");
+                var termination = TryKillTree(process);
+                return WorkerProcessRunResult.Fail(
+                    $"进程在 {_timeout.TotalSeconds:0} 秒内未退出（{DescribeTermination(termination)}）",
+                    termination,
+                    process.Id);
             }
 
             _ = stdout.Result; // 进程已退出后再取排空结果不会阻塞；内容不解析。
@@ -68,15 +71,20 @@ public sealed class WorkerProcessRunner : IWorkerProcessRunner
     }
 
     /// <summary>超时清理：整棵树终止；终止失败不掩盖主失败原因（进程可能恰在超时窗口内自行退出）。</summary>
-    private static void TryKillTree(Process process)
+    internal static ProcessTerminationOutcome TryKillTree(Process process)
     {
-        try
-        {
-            process.Kill(entireProcessTree: true);
-        }
-        catch (Exception)
-        {
-            // 明知无报告面的兜底终止：失败只影响清理，不影响已折算的超时结论。
-        }
+        return ProcessTreeTermination.Terminate(
+            () => process.HasExited,
+            () => process.Kill(entireProcessTree: true),
+            process.WaitForExit,
+            process.WaitForExit);
     }
+
+    private static string DescribeTermination(ProcessTerminationOutcome outcome) => outcome switch
+    {
+        ProcessTerminationOutcome.ExitedBeforeKill => "进程在终止前自行退出",
+        ProcessTerminationOutcome.TreeKilled => "已终止进程树（已确认）",
+        ProcessTerminationOutcome.KillFailed => "终止进程树失败",
+        _ => "无法确认进程树是否退出",
+    };
 }
