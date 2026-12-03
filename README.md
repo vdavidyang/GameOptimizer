@@ -1,5 +1,7 @@
 # 鱼腥味的游戏优化工具箱
 
+> 状态：现行用户入口；详细操作以 [docs/使用指南.md](docs/使用指南.md) 为准。
+
 ![GitHub last commit](https://img.shields.io/github/last-commit/vdavidyang/GameOptimizer) ![GitHub release](https://img.shields.io/github/v/release/vdavidyang/GameOptimizer) ![GitHub license](https://img.shields.io/github/license/vdavidyang/GameOptimizer)
 
 > 最后核对：2026-12-03（FEAT-35 配置急救与备份管理 / FEAT-36 运行态生效核对 / FEAT-37 回调心跳与生效时延；2026-12-03 文档审计：基线触发清单补 IFEO 漂移自愈、快照隐私口径与卸载偏好清单修正）
@@ -117,7 +119,7 @@
 
 | 路径 | 内容 |
 | --- | --- |
-| `%ProgramData%\GameOptimizer\games.json` | 游戏 / 反作弊列表（带 `schemaVersion` 的根对象格式，可直接用文本编辑器修改） |
+| `%ProgramData%\GameOptimizer\games.json` | 游戏 / 反作弊列表（带 `schemaVersion` 的根对象格式；管理员可在备份后手工编辑，格式错误或配置不可读时自动优化会暂停） |
 | `%ProgramData%\GameOptimizer\profiles.json` | 场景配置档（游戏 / 反作弊列表与五个开关的命名快照，支持保存、切换与删除） |
 | `%ProgramData%\GameOptimizer\logs\gui.log` | 界面操作日志（含每次状态查询与修改结果） |
 | `%ProgramData%\GameOptimizer\logs\worker.log` | 后台 Worker 日志（WMI 回调、旧订阅迁移、卸载清理） |
@@ -190,7 +192,7 @@ cd "C:\Program Files\GameOptimizer\Worker"
 
 ## 🛡️ Windows Defender / 杀软排除说明
 
-本工具会修改注册表（IFEO）、创建 WMI 永久订阅、调整进程优先级与电源计划，部分杀毒软件（尤其 Windows Defender）可能将其**误报为病毒或隔离**（这是误报，并非真实威胁）。当前未做 Authenticode 签名。
+由于程序需要修改 IFEO、WMI、进程调度和电源计划，部分安全软件可能将其判定为高风险行为。请先核对下载来源、SHA-256、发布说明和签名状态，再决定是否放行；不要为了消除告警而添加宽泛排除项。
 
 PowerShell 命令、Windows 安全中心操作步骤与注意事项见[使用指南的杀软排除说明](docs/使用指南.md#-windows-defender--杀软排除说明)。
 
@@ -203,7 +205,7 @@ PowerShell 命令、Windows 安全中心操作步骤与注意事项见[使用指
 Get-FileHash -Algorithm SHA256 .\GameOptimizer-<版本>-Setup.exe
 ```
 
-> 口径说明：哈希校验能发现**下载损坏或被中途替换**的安装包；它**不构成来源保证**——清单与安装包发布在同一 Release，若发布渠道被攻破两者可能被一同替换。来源验证需要 Authenticode 签名，当前尚未实施（见 [开放风险登记表](docs/development/open-risks.md)）。
+> 口径说明：哈希校验能发现**下载损坏或被中途替换**的安装包；它**不构成来源保证**——清单与安装包发布在同一 Release，若发布渠道被攻破两者可能被一同替换。来源验证需要 Authenticode 签名；签名状态以该 Release 的发布说明和[发布检查单](docs/release-checklist.md)为准。
 
 ## 🔨 开发者：构建与测试
 
@@ -229,7 +231,7 @@ pwsh scripts/build-winui.ps1
 | `tests/GameOptimizer.Windows.Tests` | 解析类单测默认运行；触碰真实 WMI/注册表/powercfg 的集成测试用 `GAMEOPTIMIZER_ITEST=1` 门控（隔离环境执行），未启用时报告为 skipped |
 | `tests/GameOptimizer.Worker.Tests` | Worker 命令路由与退出码矩阵：假 `IWorkerUseCases` 注入真实 `CommandRouter`，不触碰系统状态 |
 
-> 发布为**自包含多文件**（`PublishSingleFile` 不可用：会导致窗口子类化时 `DllNotFoundException` 杀进程）；`Setup.exe` 是唯一分发形式（免签名），tag Release 由 CI 生成 `SHA256SUMS.txt` 校验清单随附件发布（见上文[验证下载的安装包](#-验证下载的安装包)）。
+> 发布为**自包含多文件**（`PublishSingleFile` 不可用：会导致窗口子类化时 `DllNotFoundException` 杀进程）；`Setup.exe` 是唯一分发形式；本地构建默认未签名，正式 Release 的签名状态以发布说明和[发布检查单](docs/release-checklist.md)为准。tag Release 由 CI 生成 `SHA256SUMS.txt` 校验清单随附件发布（见上文[验证下载的安装包](#-验证下载的安装包)）。
 
 ## ❓ 常见问题
 
@@ -255,7 +257,7 @@ A：到"关于"页点"检查更新"即可，它只对 GitHub 上的公开发布�
 A：旧版入口已在新版本中移除；覆盖安装新版后所有功能都在图形界面里，WMI 订阅会自动迁移，游戏列表会自动合并，无需手动处理。
 
 **Q：杀毒软件报毒？**  
-A：因涉及注册表 / WMI 修改，部分杀软可能误报。请添加信任、将安装目录加入 Defender 排除项，或[查看源码](src/)验证安全性；详见上文「🛡️ Windows Defender / 杀软排除说明」。
+A：由于程序会修改 IFEO、WMI、进程调度和电源计划，安全软件可能将这些行为判定为高风险。请先核对下载来源、SHA-256、发布说明和签名状态；确认来源可信后，再按需添加精确的安装目录排除项，避免使用宽泛排除项。详见上文「🛡️ Windows Defender / 杀软排除说明」。
 
 ## ⚠️ 免责声明
 

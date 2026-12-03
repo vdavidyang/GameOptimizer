@@ -1,7 +1,7 @@
 # VM-01 验收工具（scripts/vm-acceptance）
 
 [VM-01 任务档案](../../docs/development/review-tasks/2026-10-06/VM-01.md)全链路验收矩阵的
-可执行实现，2026-10-07 验收（[记录](../../docs/vm-acceptance-2026-10-07.md)）后收编保留。
+可执行实现，2026-10-07 验收（[记录](../../docs/archive/vm-acceptance-2026-10-07.md)）后收编保留。
 按 [testing-and-vm-acceptance.md](../../docs/testing-and-vm-acceptance.md) 的验收政策，凡改动
 WMI / IFEO / 电源计划 / 迁移 / 卸载行为，都可复用本目录在隔离 VM 或授权机器上重跑矩阵。
 

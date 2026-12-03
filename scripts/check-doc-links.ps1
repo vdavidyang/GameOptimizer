@@ -464,9 +464,9 @@ if (Test-Path -LiteralPath $docsIndexPath) {
 # --- pass 6c: open-risk registry IDs must be unique ---------------------------
 # The 2026-12-02 audit: INS-05's accepted entry was registered as "57" while
 # SET-05's atomic-write risk already owned that number, and nothing failed —
-# the registry carried two risks under one ID, so open-risk-evidence.md's
-# #risk-57 anchor silently resolved to the wrong entry. Every numeric
-# first-column row in open-risks.md (main + accepted tables) is a risk ID.
+# the registry carried two risks under one ID. Every numeric first-column row
+# in open-risks.md (main + accepted tables) is a risk ID; the registry is the
+# single live risk index and there is no separate evidence-anchor document.
 $riskIdProblems = [System.Collections.Generic.List[string]]::new()
 $riskRegistryPath = Join-Path $repoRoot 'docs/development/open-risks.md'
 if (Test-Path -LiteralPath $riskRegistryPath) {

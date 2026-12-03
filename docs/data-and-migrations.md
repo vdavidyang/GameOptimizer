@@ -1,5 +1,7 @@
 # 数据格式与迁移
 
+> 状态：现行规范；配置格式、写入单元与迁移顺序以源码和本文为准。
+
 本文说明机器级配置、备份行为和从旧 PowerShell / WPF 版本升级的路径。主要实现位于 `GameOptimizer.Core`（`Settings` / `Profiles` / `Snapshot` / `Events` / `Logging` 命名空间）与 `GameOptimizer.Windows` 的 `GameOptimizer.Windows.IO` 命名空间（文件系统适配器）。
 
 > 最后核对：2026-12-03（FEAT-35：配置备份族的清单 / 只读预览 / 两阶段恢复 / 保留策略；FEAT-37：事件 v2 启动时延字段与读侧心跳聚合；2026-12-03 文档审计：快照隐私口径修正，基线触发清单补 FEAT-32 IFEO 漂移自愈）。

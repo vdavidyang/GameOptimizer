@@ -1,5 +1,7 @@
 # GameOptimizer 文档导航
 
+> 状态：现行文档索引；本文是项目文档的唯一导航入口。
+
 本文是项目文档的**唯一索引**：`AGENTS.md`、`CONTRIBUTING.md` 只链接本文，不再各自维护文档地图。了解当前行为时，应优先查阅源码与下列现行说明；`archive/` 下的报告保留各阶段的历史决策和验证快照，不替代当前代码核对。
 
 > 最后核对：2026-12-03（2026-11-30 轮已收口 19 / 19（16 项任务 + FEAT-35 / FEAT-36 / FEAT-37）；2026-11-28 轮已完成 13 / 15；2026-11-24 轮保持已归档；2026-12-03 文档审计：状态头、索引描述与维护约定同步）。
@@ -30,7 +32,6 @@
 | [故障排查](troubleshooting.md) | 症状、日志位置、只读诊断和后续处理 | 现行 |
 | [开发规格（dev-spec）](dev-spec.md) | 当前测试基线、文档事实来源归属与现行规范入口（历史定案已迁至 [决策历史账本](development/decision-history.md)） | 现行 |
 | [开放风险登记表](development/open-risks.md) | 条件触发与已接受风险的统一检索面（条件条目带严重度 S1–S3 与取证窗口，S1 为发布门禁——DOC-06） | 现行 |
-| [风险取证详情](development/open-risk-evidence.md) | 开放风险逐项的长取证步骤与处置方向；现行状态以风险登记表为准 | 现行 |
 | [CHANGELOG](../CHANGELOG.md) | 版本变更（Keep a Changelog；新条目写入 `[Unreleased]`） | 现行 |
 | [CLAUDE.md](../CLAUDE.md) | 指向 `AGENTS.md` 的指针 | 现行 |
 | [工程评审执行计划 2026-11-30](archive/engineering-review-execution-plan-2026-11-30.md) | 16 项问题与工程任务（P1 2 + P2 8 + P3 6）的定义、验收矩阵与执行顺序；3 项直接立项功能（FEAT-35 / FEAT-36 / FEAT-37）经 2026-12-02 用户指示纳入执行范围 | 已归档（已收口 19 / 19，2026-12-02） |
@@ -59,7 +60,7 @@
 
 | 文档 | 内容 | 状态 |
 | --- | --- | --- |
-| [VM-01 全链路验收记录（2026-10-07）](vm-acceptance-2026-10-07.md) | 开发机全链路验收矩阵结果、验收期间修复的缺陷、未验收项 | 历史快照 |
+| [VM-01 全链路验收记录（2026-10-07）](archive/vm-acceptance-2026-10-07.md) | 开发机全链路验收矩阵结果、验收期间修复的缺陷、未验收项 | 历史快照 |
 | [测试基线历史](development/test-baseline-history.md) | 各次变更后的测试计数、构建门禁与“行为不变”证据索引；逐条完整原文见归档 | 历史索引 |
 | [覆盖率测量历史](development/coverage-history.md) | 按日期保留的覆盖率测量、容差决策与重录背景；现行基线见 dev-spec | 历史记录 |
 | [评审定案历史](development/decision-history.md) | 各轮历史决策及后续替代指针；不作为现行行为规范 | 历史记录 |
@@ -84,5 +85,5 @@
 - 轮次任务的逐项完成状态只在该轮 `INDEX.md` 与任务档案正文维护；本索引表只写轮次级摘要（任务总数 + 是否收口），不复制逐项进度，避免收口后状态漂移。
 - 每轮新增 `development/review-tasks/<轮次>/INDEX.md` 时必须同时在本索引补一行；计划收口后必须移入 `archive/` 并把本索引状态改为“已归档”。`scripts/check-doc-links.ps1` 会校验这两条对账，并额外校验轮次行状态与计划状态头一致（轮次行标记进行中而计划已收口即失败）；现行文档的「最后核对 / 更新于」日期戳早于该文件最后一次提交时，门禁会打印非失败提示（刷新戳或复核内容即消除）。
 - 任务编号在轮次内唯一。历史跨轮重号（`MAINT-06`、`UI-03`）已在[任务档案总索引](development/review-tasks/README.md)登记，正文引用必须带轮次；新增重号会被 `scripts/check-doc-links.ps1` 直接判为失败。
-- 开放风险编号在[开放风险登记表](development/open-risks.md)全表（主表与已接受表合计）唯一；重复编号会被 `scripts/check-doc-links.ps1` 判为失败，`open-risk-evidence.md` 的 `#risk-N` 锚点按编号对应。
+- 开放风险编号在[开放风险登记表](development/open-risks.md)全表（主表与已接受表合计）唯一；重复编号会被 `scripts/check-doc-links.ps1` 判为失败。风险条目的当前状态与任务档案链接以登记表为准。
 - 新增长期维护的文档时，在本文索引表中添加一行并标注状态；不要在 `AGENTS.md`、`CONTRIBUTING.md` 等处复制文档地图。

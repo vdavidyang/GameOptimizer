@@ -1,5 +1,7 @@
 # Windows 系统集成
 
+> 状态：现行规范；Windows 系统写入与 Worker 契约以源码和本文为准。
+
 本文说明 GameOptimizer 拥有的 Windows 系统状态、Worker 的调用方式，以及卸载时会恢复或删除哪些内容。修改这些行为前，也要执行[测试与 VM 验收](testing-and-vm-acceptance.md)中的隔离虚拟机清单。
 
 > 最后核对：2026-12-03（FEAT-37：注册表偏好键清单追加 `Heartbeat`；其余沿用 2026-11-30 文档审计结论——PWR-04 的拓扑呈现与 FEAT-15 的可选选核路径分列，FEAT-33 部署体检向导与机器级偏好键清单；2026-12-03 文档审计：INS-05 残余边界引用改号 60）。
@@ -12,7 +14,7 @@
 - Worker 是内部 WinExe；不要为它增加普通用户快捷方式、启动项、交互输入或控制台 UI。
 - Worker 日志位于 `%ProgramData%\GameOptimizer\logs\worker.log`，GUI 日志位于同目录的 `gui.log`；四条回调命令还把结局追加进同目录的 `optimize-events.jsonl`（字段契约与轮转 / 追加口径单点维护在[数据与迁移 · 优化事件记录](data-and-migrations.md#优化事件记录feat-01)：两条优化回调逐目标，游戏退出还原 / 游戏启动激活各记一条回调整体行）。
 
-安装包尚未做 Authenticode 签名：tag Release 由 CI 在打包后生成 `SHA256SUMS.txt` 安装包哈希清单并随附件发布（SEC-03，校验方式见 README）；哈希只保证分发完整性、不构成来源保证，来源验证（签名）待证书 / 托管签名服务立项，见[开放风险登记表条目 7](development/open-risks.md)。
+本地构建默认未签名。正式 Release 的签名状态以该 Release 的发布说明和[发布检查单](release-checklist.md)为准；未配置签名证书时，流水线会如实发布未签名产物。所有 tag Release 都由 CI 生成 `SHA256SUMS.txt` 安装包哈希清单并随附件发布（SEC-03，校验方式见 README）；哈希只保证分发完整性、不构成来源保证。
 
 ## WMI 永久事件订阅
 
