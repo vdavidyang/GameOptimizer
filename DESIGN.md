@@ -2,7 +2,7 @@
 
 This document defines the visual language and interaction rules for the GameOptimizer desktop UI. Use it when adding pages, revising existing screens, or generating UI code. The goal is to make the product easier to read and to make system-operation results clear while preserving a native WinUI 3 experience.
 
-> Last reviewed: 2026-12-02 against the current seven-page WinUI shell.
+> Last reviewed: 2026-12-03 against the current seven-page WinUI shell.
 
 The section structure is informed by [VoltAgent/awesome-design-md](https://github.com/voltagent/awesome-design-md). The guidance below is specific to GameOptimizer; it does not copy a web brand or another product's visual identity.
 
@@ -66,6 +66,7 @@ Do not hard-code red, green, or orange values for the light theme. Never communi
 - Use a single border and 8–16 px padding for a card (current cards use 12–14 px horizontal and 8–10 px vertical). Keep card styling consistent within a page. A card should express one clear group; do not wrap every field in its own card.
 - Put primary actions beside the content they affect. Place page-level refresh near the page title; separate broad or destructive actions from routine actions.
 - Prefer natural content flow and scrolling. Avoid fixed heights that clip text. Long process names and paths may be elided, but users must have a way to inspect the full value.
+- Let dense page toolbars wrap into semantic action rows when text scaling or narrow windows would crowd controls. Keep refresh with the page title, group export actions together, and keep switches / progress indicators visible instead of forcing every control onto one line.
 - Use tables only when users need to compare repeated data across rows. At narrower widths, collapse secondary columns or switch to vertical rows; never crop switches, edit, or delete actions to fit.
 
 ## Depth and Shape
