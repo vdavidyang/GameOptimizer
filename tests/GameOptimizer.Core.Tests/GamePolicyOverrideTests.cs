@@ -464,6 +464,62 @@ public sealed class GamePolicyOverrideTests : IDisposable
         Assert.Contains(loaded.Warnings, w => w.Contains("games 段存在无效条目"));
     }
 
+    [Theory]
+    [InlineData("AffinityPolicyOverride", "99")]
+    [InlineData("AffinityPolicyOverride", "null")]
+    [InlineData("AffinityPolicyOverride", "[]")]
+    [InlineData("AffinityPolicyOverride", "{}")]
+    [InlineData("ExitRestoreParticipation", "99")]
+    [InlineData("ExitRestoreParticipation", "null")]
+    [InlineData("ExitRestoreParticipation", "[]")]
+    [InlineData("ExitRestoreParticipation", "{}")]
+    [InlineData("LaunchActivationParticipation", "99")]
+    [InlineData("LaunchActivationParticipation", "null")]
+    [InlineData("LaunchActivationParticipation", "[]")]
+    [InlineData("LaunchActivationParticipation", "{}")]
+    public void Load_OptionalEnumWithWrongJsonType_EntryIsInvalid(string property, string value)
+    {
+        var path = Path.Combine(_directory, $"invalid-{property}-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, $$"""
+            {
+              "schemaVersion": 1,
+              "games": [
+                { "Name": "坏类型", "Process": "bad.exe", "Cpu": 3, "Io": 3, "{{property}}": {{value}} },
+                { "Name": "合法项", "Process": "good.exe", "Cpu": 3, "Io": 3 }
+              ],
+              "antiCheat": []
+            }
+            """);
+
+        var loaded = new JsonGameSettingsStore(path).Load();
+
+        Assert.Equal(SettingsLoadOutcome.Ok, loaded.Outcome);
+        Assert.Single(loaded.Settings.Games);
+        Assert.Equal("good.exe", loaded.Settings.Games[0].Process);
+        Assert.Contains(loaded.Warnings, warning => warning.Contains("games 段存在无效条目"));
+    }
+
+    [Fact]
+    public void Load_OptionalEnumMissing_StillUsesInheritDefault()
+    {
+        var path = Path.Combine(_directory, "missing-optional-enums.json");
+        File.WriteAllText(path, """
+            {
+              "schemaVersion": 1,
+              "games": [ { "Name": "旧格式", "Process": "legacy.exe", "Cpu": 3, "Io": 3 } ],
+              "antiCheat": []
+            }
+            """);
+
+        var loaded = new JsonGameSettingsStore(path).Load();
+
+        var game = Assert.Single(loaded.Settings.Games);
+        Assert.Equal(GameAffinityPolicyOverride.Inherit, game.AffinityPolicyOverride);
+        Assert.Equal(GamePowerPlanParticipation.Inherit, game.ExitRestoreParticipation);
+        Assert.Equal(GamePowerPlanParticipation.Inherit, game.LaunchActivationParticipation);
+        Assert.Empty(loaded.Warnings);
+    }
+
     /// <summary>导出保留覆盖字段（不携带机器本地信息）、剥离身份约束路径（FEAT-18），条目数不变。</summary>
     [Fact]
     public void BuildExportContent_PreservesOverrideFieldsAndStripsInstallRoot()
