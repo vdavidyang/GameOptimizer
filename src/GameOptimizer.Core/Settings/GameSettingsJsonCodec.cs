@@ -45,6 +45,17 @@ internal static class GameSettingsJsonCodec
             ? parsedVersion
             : 0;
 
+    /// <summary>
+    /// 当前 games.json 根对象的两个必需配置段都存在且确实是数组。
+    /// 缺段与非数组不能折算为空列表，否则不完整的文件会驱动系统写入。
+    /// </summary>
+    internal static bool HasRequiredSegments(JsonElement root) =>
+        root.ValueKind == JsonValueKind.Object
+        && root.TryGetProperty("games", out var games)
+        && games.ValueKind == JsonValueKind.Array
+        && root.TryGetProperty("antiCheat", out var antiCheat)
+        && antiCheat.ValueKind == JsonValueKind.Array;
+
     /// <summary>games 段映射：缺失或非数组返回空列表，无效条目跳过并逐条警告。</summary>
     internal static List<GameDefinition> ReadGames(JsonElement root, List<string> warnings)
     {
