@@ -10,7 +10,7 @@
 - `src/GameOptimizer.Core` — 领域模型、用例、接口、日志；不依赖 WinUI / WMI / 注册表
 - `src/GameOptimizer.Windows` — 注册表 / WMI / 电源计划 / 进程 / 文件系统适配器
 - `src/GameOptimizer.Worker` — 无界面内部命令入口（WMI 回调 + 维护命令）
-- `src/Installer` — NSIS 安装脚本（唯一分发形式 Setup.exe）
+- `src/Installer` — NSIS 安装脚本（当前发布入口为 Setup.exe；签名状态按 Release 说明与发布检查单确认）
 
 依赖方向必须保持单向：`App / Worker → Core + Windows`，`Windows 实现 Core 接口`。
 

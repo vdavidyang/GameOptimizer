@@ -4,7 +4,7 @@
     GameOptimizer.App — WinUI 3 桌面界面（MVVM、导航与交互）。
     Unpackaged（WindowsPackageType=None）+ 自包含 Windows App SDK Runtime
     （WindowsAppSDKSelfContained=true，P2 确定的部署策略：安装包免装 Runtime、
-    免引导，代价是安装体积增大约 60MB）。requireAdministrator 由 app.manifest 提供。
+    免引导；相对于 Windows App SDK 元包，拆分 WinUI 包可减少约 60MB 的发布体积）。requireAdministrator 由 app.manifest 提供。
   -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>

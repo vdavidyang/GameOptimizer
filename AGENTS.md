@@ -206,7 +206,7 @@ GameOptimizer/
 │   ├── GameOptimizer.Windows/     # Adapters implementing Core interfaces (WMI / registry / powercfg / process / file)
 │   ├── GameOptimizer.App/         # WinUI 3 shell (unpackaged): composition root, 7 navigation pages + ViewModels, dialogs
 │   ├── GameOptimizer.Worker/      # Headless Session 0 Worker: CommandRouter, exit-code contract, snapshot/selfcheck commands
-│   ├── Installer/GameOptimizer.nsi # NSIS installer script (the only distribution form is Setup.exe)
+│   ├── Installer/GameOptimizer.nsi # NSIS installer script (the current release entry point is Setup.exe)
 │   └── Installer/GameOptimizer.UninstallLauncher.nsi # INS-04 exit-code-propagating Uninstall.exe launcher (compile before the main script)
 ├── tests/                         # Core / Architecture / App / Windows / Worker deterministic suites + UiSmoke (not in the solution)
 ├── scripts/                       # build-winui, build-release-checksums, coverage, check-repo-hygiene, check-doc-links, ui-smoke, resolve-release-version, verify-release-version, detect-code-changes, sign-release + vm-acceptance/ (isolated-VM acceptance batches)

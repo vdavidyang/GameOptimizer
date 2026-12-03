@@ -3,7 +3,7 @@
 ; 用法： makensis.exe /DVERSION=1.0.0 /DROOT=E:\path\to\repo src\Installer\GameOptimizer.nsi
 ;
 ; 部署策略（P2 确定）：自包含 Windows App SDK Runtime（WindowsAppSDKSelfContained=true）
-;   —— 安装包免装 Runtime、免引导组件，代价是安装体积增大约 170MB（见 P2 报告 §3）。
+;   —— 安装包免装 Runtime、免引导组件；自包含 App 发布目录约 170MB，实际 Setup.exe 大小取决于发布构建与压缩结果（见 P2 报告 §3）。
 ; Worker 安装到 $INSTDIR\Worker 子目录：P4 的 WMI CommandLineEventConsumer 将以绝对路径引用它。
 ; 机器级数据目录：%ProgramData%\GameOptimizer（SYSTEM / Administrators 完全控制，Users 只读）。
 ;
