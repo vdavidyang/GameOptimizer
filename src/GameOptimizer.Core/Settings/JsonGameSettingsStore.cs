@@ -137,6 +137,14 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             warnings.Add($"schemaVersion={schemaVersion} 非当前版本 {OptimizerSettings.CurrentSchemaVersion}，按当前规则解析");
         }
 
+        if (!GameSettingsJsonCodec.HasRequiredSegments(root))
+        {
+            return Defaults(
+                "games.json 缺少有效的 games / antiCheat 数组段（已回退内置默认列表）",
+                SettingsLoadOutcome.Corrupt,
+                warnings);
+        }
+
         var games = GameSettingsJsonCodec.ReadGames(root, warnings);
         var antiCheat = GameSettingsJsonCodec.ReadAntiCheat(root, warnings);
 

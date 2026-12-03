@@ -48,7 +48,7 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
     [Fact]
     public void Load_FileReplacedByDirectory_PreservesLastKnownGoodWithoutWritePermission()
     {
-        File.WriteAllText(_filePath, """{"games":[{"Name":"Mine","Process":"mine.exe","Cpu":3,"Io":2}]}""");
+        File.WriteAllText(_filePath, """{"games":[{"Name":"Mine","Process":"mine.exe","Cpu":3,"Io":2}],"antiCheat":[]}""");
         var store = new JsonGameSettingsStore(_filePath, TimeSpan.Zero);
         Assert.Equal(SettingsLoadOutcome.Ok, store.Load().Outcome);
         File.Delete(_filePath);
@@ -842,6 +842,41 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
 
         Assert.Equal(SettingsLoadOutcome.Corrupt, result.Outcome);
         Assert.False(result.CanApplyToSystem);
+    }
+
+    [Theory]
+    [InlineData("{ \"schemaVersion\": 1, \"games\": [ { \"Name\": \"游戏\", \"Process\": \"game.exe\", \"Cpu\": 3, \"Io\": 3 } ] }")]
+    [InlineData("{ \"schemaVersion\": 1, \"antiCheat\": [ { \"Name\": \"反作弊\", \"Process\": \"ac.exe\", \"Priority\": \"Idle\" } ] }")]
+    [InlineData("{ \"schemaVersion\": 1, \"games\": {}, \"antiCheat\": [] }")]
+    [InlineData("{ \"schemaVersion\": 1, \"games\": [], \"antiCheat\": \"not-an-array\" }")]
+    public void Load_MissingOrNonArrayRequiredSegment_IsCorruptAndNotApplicable(string content)
+    {
+        File.WriteAllText(_filePath, content);
+
+        var result = new JsonGameSettingsStore(_filePath).Load();
+
+        Assert.Equal(SettingsLoadOutcome.Corrupt, result.Outcome);
+        Assert.False(result.CanApplyToSystem);
+        Assert.Contains("games / antiCheat 数组段", result.FallbackReason);
+    }
+
+    [Fact]
+    public void Load_OneExplicitlyEmptySegmentAndOneValidSegment_IsOk()
+    {
+        File.WriteAllText(_filePath, """
+            {
+              "schemaVersion": 1,
+              "games": [],
+              "antiCheat": [ { "Name": "反作弊", "Process": "ac.exe", "Priority": "Idle" } ]
+            }
+            """);
+
+        var result = new JsonGameSettingsStore(_filePath).Load();
+
+        Assert.Equal(SettingsLoadOutcome.Ok, result.Outcome);
+        Assert.True(result.CanApplyToSystem);
+        Assert.Empty(result.Settings.Games);
+        Assert.Single(result.Settings.AntiCheat);
     }
 
     /// <summary>CFG-05 边界：空列表保存后再次加载仍为 Ok（写出的正是两段空数组，语义闭合）。</summary>
