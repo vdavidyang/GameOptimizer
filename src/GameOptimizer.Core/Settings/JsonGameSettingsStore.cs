@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using GameOptimizer.Core.Backup;
 using GameOptimizer.Core.Domain;
@@ -30,6 +31,9 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
 
     /// <summary>原子替换的重试次数（仅共享 / 锁定冲突；10 × 50 ms 覆盖一次扫描窗口）。</summary>
     private const int ReplaceAttempts = 10;
+
+    /// <summary>备份目标名发生并发碰撞时重新取名的上限。</summary>
+    private const int BackupNameAttempts = 10;
 
     /// <summary>旧数组迁移前备份的命名原因（<c>games.json.Legacy-&lt;时间戳&gt;.bak</c>）。</summary>
     private const string LegacyBackupReason = SettingsBackupReasons.Legacy;
@@ -260,8 +264,7 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             var reason = string.IsNullOrEmpty(options.BackupReason) ? DefaultBackupReason : options.BackupReason;
             try
             {
-                backupPath = $"{_filePath}.{reason}-{DateTime.Now:yyyyMMdd-HHmmss}.bak";
-                File.Copy(_filePath, backupPath, overwrite: true);
+                backupPath = CopyToUniqueBackup(reason);
             }
             catch (Exception ex)
             {
@@ -432,20 +435,44 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             SettingsLoadOutcome.Transient);
     }
 
-    /// <summary>备份原文件为 games.json.&lt;reason&gt;-时间戳.bak；失败返回 null（不影响主流程）。</summary>
+    /// <summary>
+    /// 备份原文件为 games.json.&lt;reason&gt;-时间戳-唯一标识.bak；创建始终不覆盖既有文件，
+    /// 失败返回 null（不影响损坏文件的主加载流程）。
+    /// </summary>
     private string? BackupFile(string reason)
     {
         try
         {
-            var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-            var backupPath = $"{_filePath}.{reason}-{stamp}.bak";
-            File.Copy(_filePath, backupPath, overwrite: true);
-            return backupPath;
+            return CopyToUniqueBackup(reason);
         }
         catch (Exception)
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// 在同目录创建不会覆盖旧文件的备份。毫秒时间戳便于人工排序，GUID 处理同一毫秒内的
+    /// 连续保存；即使极端并发真的撞名，也只重新生成新名字，不覆盖任何既有恢复点。
+    /// </summary>
+    private string CopyToUniqueBackup(string reason)
+    {
+        for (var attempt = 0; attempt < BackupNameAttempts; attempt++)
+        {
+            var timestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture);
+            var backupPath = $"{_filePath}.{reason}-{timestamp}-{Guid.NewGuid():N}.bak";
+            try
+            {
+                File.Copy(_filePath, backupPath, overwrite: false);
+                return backupPath;
+            }
+            catch (IOException) when (File.Exists(backupPath) || Directory.Exists(backupPath))
+            {
+                // 仅把目标名碰撞视为可重试；共享冲突、权限和磁盘错误继续向调用方报告。
+            }
+        }
+
+        throw new IOException($"无法为 games.json 生成唯一备份文件名（已尝试 {BackupNameAttempts} 次）");
     }
 
     /// <summary>

@@ -555,7 +555,7 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
 
         Assert.True(save.Succeeded, save.Error);
         Assert.NotNull(save.BackupPath);
-        Assert.Matches(@"games\.json\.Test-\d{8}-\d{6}\.bak$", save.BackupPath);
+        Assert.Matches(@"games\.json\.Test-\d{8}-\d{6}-\d{3}-[0-9a-f]{32}\.bak$", save.BackupPath);
         Assert.Equal(before, File.ReadAllBytes(save.BackupPath!));
         Assert.NotEqual(before, File.ReadAllBytes(_filePath));
     }
@@ -607,7 +607,7 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
 
         Assert.True(save.Succeeded, save.Error);
         Assert.NotNull(save.BackupPath);
-        Assert.Matches(@"games\.json\.Save-\d{8}-\d{6}\.bak$", save.BackupPath);
+        Assert.Matches(@"games\.json\.Save-\d{8}-\d{6}-\d{3}-[0-9a-f]{32}\.bak$", save.BackupPath);
         Assert.Equal(before, File.ReadAllBytes(save.BackupPath!));
         Assert.NotEqual(before, File.ReadAllBytes(_filePath));
     }
@@ -644,6 +644,39 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
         Assert.True(save.Succeeded, save.Error);
         Assert.Null(save.BackupPath);
         Assert.Empty(Directory.GetFiles(_directory, "*.bak"));
+    }
+
+    [Fact]
+    public void Save_ConsecutiveReplacements_CreateUniqueBackupsWithoutOverwriting()
+    {
+        var store = new JsonGameSettingsStore(_filePath);
+        var first = new OptimizerSettings
+        {
+            Games = [new() { Name = "第一份", Process = "first.exe", Cpu = CpuPriority.Normal, Io = IoPriority.Normal }],
+            AntiCheat = [],
+        };
+        var second = new OptimizerSettings
+        {
+            Games = [new() { Name = "第二份", Process = "second.exe", Cpu = CpuPriority.High, Io = IoPriority.High }],
+            AntiCheat = [],
+        };
+        var third = new OptimizerSettings
+        {
+            Games = [new() { Name = "第三份", Process = "third.exe", Cpu = CpuPriority.AboveNormal, Io = IoPriority.Low }],
+            AntiCheat = [],
+        };
+
+        Assert.True(store.Save(first).Succeeded);
+        var secondSave = store.Save(second);
+        var thirdSave = store.Save(third);
+
+        Assert.True(secondSave.Succeeded, secondSave.Error);
+        Assert.True(thirdSave.Succeeded, thirdSave.Error);
+        var backups = Directory.GetFiles(_directory, "games.json.Save-*.bak");
+        Assert.Equal(2, backups.Length);
+        Assert.NotEqual(secondSave.BackupPath, thirdSave.BackupPath);
+        Assert.Contains(backups, path => File.ReadAllText(path).Contains("first.exe", StringComparison.Ordinal));
+        Assert.Contains(backups, path => File.ReadAllText(path).Contains("second.exe", StringComparison.Ordinal));
     }
 
     /// <summary>保存为 UTF-8 无 BOM，属性名与既有 games.json 完全一致（根小写、条目 PascalCase）。</summary>
