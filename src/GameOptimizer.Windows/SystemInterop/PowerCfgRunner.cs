@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -13,6 +12,11 @@ namespace GameOptimizer.Windows.SystemInterop;
 /// </summary>
 internal sealed record PowerCfgRunResult(int ExitCode, string Output, string StandardError, string? Error = null, int ProcessId = 0);
 
+internal sealed record PowerCfgEncodingResolution(uint OemCodePage, Encoding? Encoding, string? Error)
+{
+    internal bool Succeeded => Encoding is not null && Error is null;
+}
+
 /// <summary>
 /// powercfg 子进程运行器（PWR-02 / PWR-03）：
 /// - **以固定全路径启动** <c>%WINDIR%\System32\powercfg.exe</c>，不按 PATH 解析 —— 维护 / 卸载以管理员或 SYSTEM
@@ -22,9 +26,8 @@ internal sealed record PowerCfgRunResult(int ExitCode, string Output, string Sta
 /// - stdout / stderr 双管道异步排空 —— 旧实现只读 stdout，stderr 只重定向不读取，撑满管道缓冲即死锁；
 /// - 超时强制结束整个进程树、等待退出并**排空输出回调**后返回明确错误 —— 旧实现忽略 <c>WaitForExit</c> 返回值，
 ///   超时后读 <c>ExitCode</c> 抛异常、子进程残留，电源计划可能停在半创建状态；
-/// - 输出按**系统** OEM 代码页解码（<c>GetOEMCP</c>，由"非 Unicode 程序的语言"决定），与用户文化无关 ——
-///   旧实现按 <c>CurrentCulture</c> 取页，SYSTEM / 服务的当前文化常为 en-US（OEM 437），
-///   解码中文方案名必然乱码；解码失败以替换字符兜底，绝不因个别字节抛异常。
+    /// - 输出按**系统** OEM 代码页解码（<c>GetOEMCP</c>，由"非 Unicode 程序的语言"决定），与用户文化无关；
+    ///   无法确认系统代码页或对应编码时，运行层 fail-closed，不猜用户文化 / 控制台编码。
 /// </summary>
 internal static partial class PowerCfgRunner
 {
@@ -38,11 +41,21 @@ internal static partial class PowerCfgRunner
     internal static string ExecutablePath { get; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "powercfg.exe");
 
-    /// <summary>系统 OEM 代码页（GetOEMCP 的原始值；测试锁定"取系统页而非用户文化页"）。</summary>
-    internal static uint OemCodePage { get; } = GetOemCodePageSafe();
+    private static readonly PowerCfgEncodingResolution EncodingResolution = ResolveEncoding(
+        GetOEMCP,
+        () => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance),
+        codePage => Encoding.GetEncoding(
+            codePage,
+            EncoderFallback.ReplacementFallback,
+            DecoderFallback.ReplacementFallback));
 
-    /// <summary>系统 OEM 代码页对应的编码（注册 CodePages provider + 替换兜底，首次访问时解析一次）。</summary>
-    internal static Encoding ConsoleEncoding { get; } = ResolveConsoleEncoding();
+    /// <summary>系统 OEM 代码页（GetOEMCP 的原始值；失败时为 0，不使用用户文化猜测）。</summary>
+    internal static uint OemCodePage => EncodingResolution.OemCodePage;
+
+    /// <summary>系统 OEM 代码页对应的编码；不可确认时为 null，所有生产运行在此之前失败。</summary>
+    internal static Encoding? ConsoleEncoding => EncodingResolution.Encoding;
+
+    internal static string? EncodingError => EncodingResolution.Error;
 
     /// <summary>以固定全路径运行 powercfg（参数逐项传递）；进程无法启动时抛异常（与既有契约一致）。</summary>
     public static PowerCfgRunResult Run(IReadOnlyList<string> arguments) =>
@@ -66,6 +79,11 @@ internal static partial class PowerCfgRunner
     /// <summary>测试接缝：注入可执行文件与参数列表，用真实子进程确定性构造 stderr 洪水 / 超时场景（不触真实 powercfg）。</summary>
     internal static PowerCfgRunResult Run(string fileName, IReadOnlyList<string> arguments, int timeoutMilliseconds)
     {
+        if (ConsoleEncoding is null)
+        {
+            return new PowerCfgRunResult(-1, string.Empty, string.Empty, EncodingError ?? "系统 OEM 编码不可用");
+        }
+
         var startInfo = CreateStartInfo(fileName);
         foreach (var argument in arguments)
         {
@@ -81,6 +99,11 @@ internal static partial class PowerCfgRunner
     /// </summary>
     internal static PowerCfgRunResult Run(string fileName, string arguments, int timeoutMilliseconds)
     {
+        if (ConsoleEncoding is null)
+        {
+            return new PowerCfgRunResult(-1, string.Empty, string.Empty, EncodingError ?? "系统 OEM 编码不可用");
+        }
+
         var startInfo = CreateStartInfo(fileName);
         startInfo.Arguments = arguments;
         return Execute(startInfo, fileName, timeoutMilliseconds);
@@ -94,8 +117,8 @@ internal static partial class PowerCfgRunner
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             CreateNoWindow = true,
-            StandardOutputEncoding = ConsoleEncoding,
-            StandardErrorEncoding = ConsoleEncoding,
+            StandardOutputEncoding = ConsoleEncoding!,
+            StandardErrorEncoding = ConsoleEncoding!,
         };
 
     private static PowerCfgRunResult Execute(ProcessStartInfo startInfo, string fileName, int timeoutMilliseconds)
@@ -169,46 +192,46 @@ internal static partial class PowerCfgRunner
         }
     }
 
-    private static uint GetOemCodePageSafe()
-    {
-        try
-        {
-            return GetOEMCP();
-        }
-        catch (Exception)
-        {
-            // kernel32 恒在，理论上不可达；退回用户文化推算，至少不阻断电源计划操作。
-            return (uint)CultureInfo.CurrentCulture.TextInfo.OEMCodePage;
-        }
-    }
+    internal static PowerCfgEncodingResolution ResolveEncodingForTest(
+        Func<uint> getOemCodePage,
+        Action registerProvider,
+        Func<int, Encoding> getEncoding) => ResolveEncoding(getOemCodePage, registerProvider, getEncoding);
 
-    private static Encoding ResolveConsoleEncoding()
+    private static PowerCfgEncodingResolution ResolveEncoding(
+        Func<uint> getOemCodePage,
+        Action registerProvider,
+        Func<int, Encoding> getEncoding)
     {
-        TryRegisterCodePagesProvider();
         try
         {
-            return Encoding.GetEncoding(
-                (int)OemCodePage,
-                EncoderFallback.ReplacementFallback,
-                DecoderFallback.ReplacementFallback);
-        }
-        catch (Exception)
-        {
-            // 旧实现的后备：拿不到系统 OEM 页时退回控制台代码页。
-            return Console.OutputEncoding;
-        }
-    }
+            var codePage = getOemCodePage();
+            if (codePage == 0)
+            {
+                return new(0, null, "GetOEMCP 返回 0，无法确认系统 OEM 代码页");
+            }
 
-    private static void TryRegisterCodePagesProvider()
-    {
-        try
-        {
-            // 936 / 437 等代码页在 .NET 上需要 CodePages provider；重复注册或宿主已注册时忽略。
-            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            try
+            {
+                registerProvider();
+            }
+            catch (Exception ex)
+            {
+                return new(codePage, null, $"注册系统 OEM 代码页 provider 失败：{ex.Message}");
+            }
+
+            try
+            {
+                var encoding = getEncoding((int)codePage);
+                return new(codePage, encoding, null);
+            }
+            catch (Exception ex)
+            {
+                return new(codePage, null, $"解析系统 OEM 代码页 {codePage} 失败：{ex.Message}");
+            }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // provider 不可用时由 ResolveConsoleEncoding 的兜底承接。
+            return new(0, null, $"读取系统 OEM 代码页失败：{ex.Message}");
         }
     }
 

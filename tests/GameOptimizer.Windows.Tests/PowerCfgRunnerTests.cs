@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using GameOptimizer.Windows.SystemInterop;
 using Xunit;
 
@@ -129,7 +130,7 @@ public sealed class PowerCfgRunnerTests
     [Fact]
     public void ConsoleEncoding_FollowsSystemOemCodePage_NotUserCulture()
     {
-        Assert.Equal((int)PowerCfgRunner.OemCodePage, PowerCfgRunner.ConsoleEncoding.CodePage);
+        Assert.Equal((int)PowerCfgRunner.OemCodePage, PowerCfgRunner.ConsoleEncoding!.CodePage);
         Assert.InRange(PowerCfgRunner.OemCodePage, 1u, uint.MaxValue - 1);
     }
 
@@ -157,7 +158,59 @@ public sealed class PowerCfgRunnerTests
     public void ConsoleEncoding_DecodeFallback_NeverThrowsOnArbitraryBytes()
     {
         // 锁定替换兜底配置：个别非法字节绝不把一次电源计划查询变成异常。
-        var decoded = PowerCfgRunner.ConsoleEncoding.GetString([0x81, 0xFF, 0xFE, 0x40]);
+        var decoded = PowerCfgRunner.ConsoleEncoding!.GetString([0x81, 0xFF, 0xFE, 0x40]);
         Assert.NotNull(decoded);
+    }
+
+    [Fact]
+    public void EncodingResolution_GetOemCodePageFailure_IsStructuredAndFailClosed()
+    {
+        var result = PowerCfgRunner.ResolveEncodingForTest(
+            () => throw new InvalidOperationException("oem unavailable"),
+            () => { },
+            _ => Encoding.UTF8);
+
+        Assert.False(result.Succeeded);
+        Assert.Null(result.Encoding);
+        Assert.Contains("读取系统 OEM 代码页失败", result.Error);
+    }
+
+    [Fact]
+    public void EncodingResolution_ProviderFailure_IsStructuredAndFailClosed()
+    {
+        var result = PowerCfgRunner.ResolveEncodingForTest(
+            () => 936,
+            () => throw new InvalidOperationException("provider unavailable"),
+            _ => Encoding.UTF8);
+
+        Assert.False(result.Succeeded);
+        Assert.Null(result.Encoding);
+        Assert.Contains("注册系统 OEM 代码页 provider 失败", result.Error);
+    }
+
+    [Fact]
+    public void EncodingResolution_EncodingFailure_IsStructuredAndFailClosed()
+    {
+        var result = PowerCfgRunner.ResolveEncodingForTest(
+            () => 936,
+            () => { },
+            _ => throw new NotSupportedException("encoding unavailable"));
+
+        Assert.False(result.Succeeded);
+        Assert.Null(result.Encoding);
+        Assert.Contains("解析系统 OEM 代码页 936 失败", result.Error);
+    }
+
+    [Fact]
+    public void EncodingResolution_ValidSystemCodePage_Succeeds()
+    {
+        var result = PowerCfgRunner.ResolveEncodingForTest(
+            () => 65001,
+            () => { },
+            codePage => Encoding.GetEncoding(codePage));
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(65001u, result.OemCodePage);
+        Assert.Equal(65001, result.Encoding!.CodePage);
     }
 }
