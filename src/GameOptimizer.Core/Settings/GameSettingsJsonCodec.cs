@@ -288,17 +288,22 @@ internal static class GameSettingsJsonCodec
     }
 
     /// <summary>
-    /// 读取可选的枚举字段（FEAT-19）：缺失 / 非字符串 = 默认值（值, true）；
-    /// 字符串且是已定义的枚举名（大小写不敏感）= 枚举值（值, true）；其余 = (默认值, false) ——
+    /// 读取可选的枚举字段（FEAT-19）：缺失 = 默认值（值, true）；
+    /// 存在时必须是字符串且为已定义的枚举名（大小写不敏感）= 枚举值（值, true）；其余 = (默认值, false) ——
     /// 调用方把整个条目视为无效（与 <see cref="ReadInstallRoot"/> 同一 fail-closed 口径）。
     /// 只接受名称字符串，不接受数字 —— 新字段没有历史数字形态需要兼容。
     /// </summary>
     private static (TEnum Value, bool Valid) ReadOptionalEnum<TEnum>(JsonElement item, string property, TEnum defaultValue)
         where TEnum : struct, Enum
     {
-        if (!item.TryGetProperty(property, out var element) || element.ValueKind != JsonValueKind.String)
+        if (!item.TryGetProperty(property, out var element))
         {
             return (defaultValue, true);
+        }
+
+        if (element.ValueKind != JsonValueKind.String)
+        {
+            return (defaultValue, false);
         }
 
         var value = element.GetString();
