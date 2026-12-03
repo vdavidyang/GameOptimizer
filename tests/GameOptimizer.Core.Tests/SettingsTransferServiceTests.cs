@@ -645,7 +645,7 @@ public sealed class SettingsTransferServiceTests : IDisposable
         Assert.Equal(1, result.OverwrittenCount);
         // 备份在覆盖之前产生且内容是覆盖前的原文件。
         Assert.NotNull(result.BackupPath);
-        Assert.Matches(@"games\.json\.Import-\d{8}-\d{6}\.bak$", result.BackupPath);
+        Assert.Matches(@"games\.json\.Import-\d{8}-\d{6}-\d{3}-[0-9a-f]{32}\.bak$", result.BackupPath);
         Assert.Equal(before, File.ReadAllBytes(result.BackupPath!));
     }
 

@@ -31,7 +31,7 @@ public sealed class SettingsBackupService
     public const int DefaultKeepPerReason = 10;
 
     private static readonly Regex FileNamePattern = new(
-        @"^(?<reason>[A-Za-z][A-Za-z0-9_-]*)-(?<stamp>\d{8}-\d{6})\.bak$",
+        @"^(?<reason>[A-Za-z][A-Za-z0-9_-]*)-(?<stamp>\d{8}-\d{6}(?:-\d{3})?)(?:-[0-9a-fA-F]{32})?\.bak$",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private readonly IGameDataLocations _locations;
@@ -521,8 +521,11 @@ public sealed class SettingsBackupService
 
         var reason = match.Groups["reason"].Value;
         var stamp = match.Groups["stamp"].Value;
+        var formats = stamp.Length == 19
+            ? new[] { "yyyyMMdd-HHmmss-fff" }
+            : new[] { "yyyyMMdd-HHmmss" };
         return DateTime.TryParseExact(
-            stamp, "yyyyMMdd-HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var timestamp)
+            stamp, formats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var timestamp)
             ? (reason, new DateTimeOffset(timestamp), true)
             : (reason, null, true);
     }
