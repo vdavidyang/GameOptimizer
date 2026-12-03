@@ -82,6 +82,8 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 Var DataDir      ; %ProgramData% 路径（安装/卸载段共用）
 Var ForceMode    ; "1" = 显式 /FORCE（卸载清理失败也强制删除安装文件）
 Var RunningImage ; 检测阶段发现的运行中映像名（空 = 本工具没有程序在运行）
+Var InstanceProbeStatus ; 运行中程序探测结论：0 = 未运行，1 = 运行，2 = 未知
+Var InstanceProbeError  ; 探测失败的可诊断原因（仅在 InstanceProbeStatus = 2 时使用）
 Var InstallDirProblem ; INS-05：安装目录校验结论（空 = 通过；否则为中文原因）
 
 ; ----------------------------- 基本信息 -----------------------------
@@ -186,7 +188,7 @@ FunctionEnd
     Pop $R1
   FunctionEnd
 
-  ; 输入 $R0 = 映像名；输出 $R0 = "1" 正在运行 / "0" 未运行。
+  ; 输入 $R0 = 映像名；输出 $R0 = "1" 正在运行 / "0" 未运行 / "2" 未知。
   ; 判定语言无关：tasklist 按映像名过滤，findstr 精确匹配（本地化的"没有运行的任务"提示不含映像名）。
   Function ${FUNCTION_PREFIX}IsProcessRunning
     Push $R1
@@ -194,15 +196,22 @@ FunctionEnd
     Push $R3
     StrCpy $R3 $R0 ; 待查映像名（$R0 之后要放返回值）
     nsExec::ExecToStack 'cmd /c tasklist /FI "IMAGENAME eq $R3" /NH | findstr /I /C:"$R3"'
-    Pop $R1 ; nsExec 退出码 = findstr 退出码（0 命中 / 1 未命中 / 其它 = 无法判定，按未运行继续）
+    Pop $R1 ; nsExec 退出码 = findstr 退出码（0 命中 / 1 未命中 / 其它 = 无法判定）
     Pop $R2 ; stdout（不使用）
-    StrCpy $R0 0
+    StrCpy $R0 2
+    StrCpy $InstanceProbeError "tasklist / findstr 退出码 $R1"
     StrCmp $R1 "0" 0 ${LABEL_PREFIX}check_negative
     StrCpy $R0 1
+    StrCpy $InstanceProbeError ""
     Goto ${LABEL_PREFIX}probe_done
   ${LABEL_PREFIX}check_negative:
-    StrCmp $R1 "1" ${LABEL_PREFIX}probe_done 0
-    DetailPrint "警告：无法确认 $R3 是否在运行（tasklist / findstr 退出码 $R1），按未运行继续。"
+    StrCmp $R1 "1" 0 ${LABEL_PREFIX}probe_unknown
+    StrCpy $R0 0
+    StrCpy $InstanceProbeError ""
+    Goto ${LABEL_PREFIX}probe_done
+  ${LABEL_PREFIX}probe_unknown:
+    ; 探测失败不能折算为"未运行"：调用方必须 fail-closed，避免覆盖运行中的文件。
+    DetailPrint "错误：无法确认 $R3 是否在运行（$InstanceProbeError）。安装 / 升级 / 卸载将中止。"
   ${LABEL_PREFIX}probe_done:
     Pop $R3
     Pop $R2
@@ -212,18 +221,32 @@ FunctionEnd
   ; 输出 $RunningImage（空 = 没有本工具的程序在运行；App 优先于 Worker，提示文案更有指向性）。
   Function ${FUNCTION_PREFIX}FindRunningInstance
     StrCpy $RunningImage ""
+    StrCpy $InstanceProbeStatus 0
+    StrCpy $InstanceProbeError ""
     StrCpy $R0 "GameOptimizer.App.exe"
     Call ${FUNCTION_PREFIX}IsProcessRunning
     StrCmp $R0 "1" ${LABEL_PREFIX}app_running
+    StrCmp $R0 "2" ${LABEL_PREFIX}app_unknown
     StrCpy $R0 "GameOptimizer.Worker.exe"
     Call ${FUNCTION_PREFIX}IsProcessRunning
     StrCmp $R0 "1" ${LABEL_PREFIX}worker_running
+    StrCmp $R0 "2" ${LABEL_PREFIX}worker_unknown
     Return
   ${LABEL_PREFIX}app_running:
     StrCpy $RunningImage "GameOptimizer.App.exe"
+    StrCpy $InstanceProbeStatus 1
     Return
   ${LABEL_PREFIX}worker_running:
     StrCpy $RunningImage "GameOptimizer.Worker.exe"
+    StrCpy $InstanceProbeStatus 1
+    Return
+  ${LABEL_PREFIX}app_unknown:
+    StrCpy $RunningImage "GameOptimizer.App.exe"
+    StrCpy $InstanceProbeStatus 2
+    Return
+  ${LABEL_PREFIX}worker_unknown:
+    StrCpy $RunningImage "GameOptimizer.Worker.exe"
+    StrCpy $InstanceProbeStatus 2
   FunctionEnd
 
   ; 请求 App 正常退出（taskkill 不带 /F = 发送 WM_CLOSE，走应用自己的关闭保护）。
@@ -242,6 +265,7 @@ FunctionEnd
   ; 保证没有本工具的程序在运行；做不到就带着退出码中止（不覆盖、不删除运行中的文件）。
   Function ${FUNCTION_PREFIX}EnsureInstancesClosed
     Call ${FUNCTION_PREFIX}FindRunningInstance
+    StrCmp $InstanceProbeStatus "2" ${LABEL_PREFIX}probe_failed
     StrCmp $RunningImage "" ${LABEL_PREFIX}instances_ok
 
     IfSilent ${LABEL_PREFIX}silent 0
@@ -257,6 +281,7 @@ FunctionEnd
     Call ${FUNCTION_PREFIX}RequestGracefulClose
     Sleep 1000
     Call ${FUNCTION_PREFIX}FindRunningInstance
+    StrCmp $InstanceProbeStatus "2" ${LABEL_PREFIX}probe_failed
     StrCmp $RunningImage "" ${LABEL_PREFIX}instances_ok
     IntOp $0 $0 + 1
     IntCmp $0 10 ${LABEL_PREFIX}give_up ${LABEL_PREFIX}prompt ${LABEL_PREFIX}prompt
@@ -273,11 +298,17 @@ FunctionEnd
   ${LABEL_PREFIX}wait:
     Sleep 1000
     Call ${FUNCTION_PREFIX}FindRunningInstance
+    StrCmp $InstanceProbeStatus "2" ${LABEL_PREFIX}probe_failed
     StrCmp $RunningImage "" ${LABEL_PREFIX}instances_ok
     IntOp $0 $0 + 1
     IntCmp $0 30 ${LABEL_PREFIX}silent_give_up ${LABEL_PREFIX}wait ${LABEL_PREFIX}wait
   ${LABEL_PREFIX}silent_give_up:
     DetailPrint "已中止：$RunningImage 仍在运行（静默模式不会强制结束用户程序）。请关闭 GameOptimizer 后重新运行。"
+    SetErrorLevel ${EXIT_INSTANCE_RUNNING}
+    Quit
+
+  ${LABEL_PREFIX}probe_failed:
+    DetailPrint "已中止：无法确认 $RunningImage 的运行状态（$InstanceProbeError）。未复制、删除或覆盖任何程序文件。"
     SetErrorLevel ${EXIT_INSTANCE_RUNNING}
     Quit
 
