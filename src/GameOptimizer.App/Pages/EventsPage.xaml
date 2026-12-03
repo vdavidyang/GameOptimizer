@@ -21,50 +21,48 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0" ColumnSpacing="12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column="0" Text="优化事件" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center"
-                       AutomationProperties.AutomationId="EventsPageTitle" />
-            <Button Grid.Column="1" Command="{x:Bind ViewModel.RefreshCommand}" Content="刷新" VerticalAlignment="Center"
-                    AutomationProperties.AutomationId="EventsRefreshButton" />
-            <!-- FEAT-30：会话报告导出（Markdown / CSV）。文件位置选择器留在呈现层（提升权限下
-                 Windows.Storage.Pickers 不可用，与诊断报告 / 配置导出同一选择器）；尚无事件记录时
-                 不落盘，由 ViewModel 如实提示（按钮不置灰：导出能力不依赖一次成功读取的状态同步）。 -->
-            <Button Grid.Column="2" Content="导出 Markdown" VerticalAlignment="Center" Click="OnExportMarkdownClicked"
-                    AutomationProperties.AutomationId="EventsExportMarkdownButton"
-                    AutomationProperties.Name="导出会话报告 Markdown" />
-            <Button Grid.Column="3" Content="导出 CSV" VerticalAlignment="Center" Click="OnExportCsvClicked"
-                    AutomationProperties.AutomationId="EventsExportCsvButton"
-                    AutomationProperties.Name="导出会话报告 CSV" />
-            <!-- FEAT-25：新会话通知开关（opt-in 默认关）。回填经 VM 的强制通知，程序化回填不注册为用户编辑；
-                 IsOn 只绑定 OneWay，用户切换经 Toggled 事件转发（与状态页策略开关同型）。 -->
-            <ToggleSwitch Grid.Column="4" IsOn="{x:Bind ViewModel.EventNotificationsEnabled, Mode=OneWay}"
-                          OnContent="新会话通知" OffContent="新会话通知" FontSize="12" VerticalAlignment="Center"
-                          AutomationProperties.AutomationId="EventsNotificationToggle"
-                          AutomationProperties.Name="新会话通知"
-                          Toggled="OnEventNotificationToggled"
-                          ToolTipService.ToolTip="开启后，本应用运行期间检测到新的优化会话时，在窗口顶部提醒一次（同一会话不重复提醒；应用未运行时不会有通知）。通知只含操作与结果，不含 PID 与路径。" />
-            <ToggleSwitch Grid.Column="5" IsOn="{x:Bind ViewModel.MaskSensitiveInfo, Mode=TwoWay}"
-                          OnContent="隐藏 PID" OffContent="隐藏 PID" FontSize="12" VerticalAlignment="Center"
-                          AutomationProperties.AutomationId="EventsMaskToggle"
-                          AutomationProperties.Name="隐藏 PID" />
-            <ProgressRing Grid.Column="6" IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center"
-                          AutomationProperties.AutomationId="EventsProgressRing"
-                          AutomationProperties.Name="优化事件读取进度" />
-            <TextBlock Grid.Column="7" Text="{x:Bind ViewModel.LastMessage, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
-                       VerticalAlignment="Center" TextWrapping="Wrap"
+        <!-- 事件页工具栏按语义分行：每行只承担一组操作，避免 200% 文本缩放或窄窗口把末尾开关
+             挤出客户区。控件的 AutomationId、绑定和事件处理保持稳定；增加高度而不是横向裁切。 -->
+        <StackPanel Grid.Row="0" Spacing="6">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <TextBlock Text="优化事件" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center"
+                           AutomationProperties.AutomationId="EventsPageTitle" />
+                <Button Command="{x:Bind ViewModel.RefreshCommand}" Content="刷新" VerticalAlignment="Center"
+                        AutomationProperties.AutomationId="EventsRefreshButton" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <!-- FEAT-30：会话报告导出（Markdown / CSV）。文件位置选择器留在呈现层（提升权限下
+                     Windows.Storage.Pickers 不可用，与诊断报告 / 配置导出同一选择器）；尚无事件记录时
+                     不落盘，由 ViewModel 如实提示（按钮不置灰：导出能力不依赖一次成功读取的状态同步）。 -->
+                <Button Content="导出 Markdown" VerticalAlignment="Center" Click="OnExportMarkdownClicked"
+                        AutomationProperties.AutomationId="EventsExportMarkdownButton"
+                        AutomationProperties.Name="导出会话报告 Markdown" />
+                <Button Content="导出 CSV" VerticalAlignment="Center" Click="OnExportCsvClicked"
+                        AutomationProperties.AutomationId="EventsExportCsvButton"
+                        AutomationProperties.Name="导出会话报告 CSV" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <!-- FEAT-25：新会话通知开关（opt-in 默认关）。回填经 VM 的强制通知，程序化回填不注册为用户编辑；
+                     IsOn 只绑定 OneWay，用户切换经 Toggled 事件转发（与状态页策略开关同型）。 -->
+                <ToggleSwitch IsOn="{x:Bind ViewModel.EventNotificationsEnabled, Mode=OneWay}"
+                              OnContent="新会话通知" OffContent="新会话通知" FontSize="12" VerticalAlignment="Center"
+                              AutomationProperties.AutomationId="EventsNotificationToggle"
+                              AutomationProperties.Name="新会话通知"
+                              Toggled="OnEventNotificationToggled"
+                              ToolTipService.ToolTip="开启后，本应用运行期间检测到新的优化会话时，在窗口顶部提醒一次（同一会话不重复提醒；应用未运行时不会有通知）。通知只含操作与结果，不含 PID 与路径。" />
+                <ToggleSwitch IsOn="{x:Bind ViewModel.MaskSensitiveInfo, Mode=TwoWay}"
+                              OnContent="隐藏 PID" OffContent="隐藏 PID" FontSize="12" VerticalAlignment="Center"
+                              AutomationProperties.AutomationId="EventsMaskToggle"
+                              AutomationProperties.Name="隐藏 PID" />
+                <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center"
+                              AutomationProperties.AutomationId="EventsProgressRing"
+                              AutomationProperties.Name="优化事件读取进度" />
+            </StackPanel>
+            <TextBlock Text="{x:Bind ViewModel.LastMessage, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
+                       TextWrapping="Wrap"
                        AutomationProperties.AutomationId="EventsLastMessage"
                        AutomationProperties.Name="优化事件读取结果" />
-        </Grid>
+        </StackPanel>
 
         <StackPanel Grid.Row="1" Spacing="6">
             <TextBlock Text="{x:Bind ViewModel.EventSourceText, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
