@@ -156,7 +156,13 @@ public sealed class WmiRecoveryCenterService
         if (!settings.CanApplyToSystem)
         {
             var error = $"配置不可作为系统写入依据（{settings.Outcome.Describe()}：{settings.FallbackReason}），未重建任何订阅";
-            var blocked = AllItems(item => new WmiRecoveryItemResult(item.Kind, item.Subject, false, false, Error: error));
+            var blocked = AllItems(item => new WmiRecoveryItemResult(
+                item.Kind,
+                item.Subject,
+                false,
+                false,
+                Error: error,
+                ReasonCode: WmiSubscriptionFailureReason.ConfigurationUnavailable));
             return Complete(WmiRecoveryAction.Rebuild, started, blocked);
         }
 
@@ -196,11 +202,13 @@ public sealed class WmiRecoveryCenterService
                 result.Succeeded,
                 Message: result.Succeeded ? "已移除订阅三要素" : null,
                 Error: result.Error,
-                RestoreOutcome: result.RestoreOutcome);
+                RestoreOutcome: result.RestoreOutcome,
+                ReasonCode: result.ReasonCode);
         }
         catch (Exception ex)
         {
-            return new WmiRecoveryItemResult(kind, subject, false, false, Error: ex.Message);
+            return new WmiRecoveryItemResult(
+                kind, subject, false, false, Error: ex.Message, ReasonCode: WmiSubscriptionFailureReason.Unknown);
         }
     }
 
@@ -219,11 +227,14 @@ public sealed class WmiRecoveryCenterService
                 result.ChangedSystem,
                 Message: result.Message,
                 Error: result.Error,
-                RestoreOutcome: result.RestoreOutcome);
+                RestoreOutcome: result.RestoreOutcome,
+                RefreshOutcome: result.Outcome,
+                ReasonCode: result.ReasonCode);
         }
         catch (Exception ex)
         {
-            return new WmiRecoveryItemResult(kind, subject, false, false, Error: ex.Message);
+            return new WmiRecoveryItemResult(
+                kind, subject, false, false, Error: ex.Message, ReasonCode: WmiSubscriptionFailureReason.Unknown);
         }
     }
 

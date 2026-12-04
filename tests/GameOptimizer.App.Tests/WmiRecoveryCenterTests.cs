@@ -170,12 +170,15 @@ public sealed class WmiRecoveryCenterTests
             commandLine: string.Empty);
         harness.WmiManager.CreateError = "锁被占用";
         harness.WmiManager.CreateRestoreOutcome = WmiSubscriptionRestoreOutcome.RestoreFailed;
+        harness.WmiManager.CreateReasonCode = WmiSubscriptionFailureReason.SystemLockUnavailable;
 
         var result = harness.Recovery.Rebuild();
         var antiCheat = result.Items.Single(item => item.Kind == WmiSubscriptionKind.AntiCheat);
 
         Assert.False(result.Succeeded);
         Assert.Equal(WmiSubscriptionRestoreOutcome.RestoreFailed, antiCheat.RestoreOutcome);
+        Assert.Equal(WmiSubscriptionFailureReason.SystemLockUnavailable, antiCheat.ReasonCode);
+        Assert.Equal(WmiRecoveryItemOutcomeCode.Failed, antiCheat.OutcomeCode);
         Assert.True(result.HasRestoreUncertainty);
     }
 

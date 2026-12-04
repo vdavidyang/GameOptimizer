@@ -34,6 +34,7 @@ public sealed class WmiSubscriptionManagerSystemLockTests
         Assert.False(result.Succeeded);
         Assert.Contains("创建订阅未执行", result.Error!, StringComparison.Ordinal);
         Assert.Contains("锁被另一进程持有", result.Error!, StringComparison.Ordinal);
+        Assert.Equal(WmiSubscriptionFailureReason.SystemLockUnavailable, result.ReasonCode);
         Assert.Equal(0, operations.TotalEntries);
         Assert.Equal(1, stateLock.Entries);
     }
@@ -49,6 +50,7 @@ public sealed class WmiSubscriptionManagerSystemLockTests
 
         Assert.False(result.Succeeded);
         Assert.Contains("移除订阅未执行", result.Error!, StringComparison.Ordinal);
+        Assert.Equal(WmiSubscriptionFailureReason.SystemLockUnavailable, result.ReasonCode);
         Assert.Equal(0, operations.TotalEntries);
     }
 

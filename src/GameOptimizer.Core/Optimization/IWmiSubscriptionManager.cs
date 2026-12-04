@@ -23,6 +23,14 @@ public sealed record WmiOperationResult(bool Succeeded, string? Error = null)
 {
     public static WmiOperationResult Ok { get; } = new(true);
 
+    /// <summary>稳定、非本地化的底层操作结局；与 <see cref="Succeeded"/> 保持同义以便日志 / 诊断消费。</summary>
+    public WmiOperationOutcomeCode OutcomeCode => Succeeded
+        ? WmiOperationOutcomeCode.Completed
+        : WmiOperationOutcomeCode.Failed;
+
+    /// <summary>失败的稳定原因代码；成功结果为 null。旧调用点未分类时使用 Unknown。</summary>
+    public WmiSubscriptionFailureReason? ReasonCode { get; init; }
+
     /// <summary>
     /// 失败时旧订阅快照恢复的结构化结局（WMI-04）：与 <see cref="Error"/> 中的中文结论并存，
     /// 让诊断 / 修复计划 / 日志分析不必解析本地化文本即可判定链路是否可能已断开。
@@ -30,11 +38,28 @@ public sealed record WmiOperationResult(bool Succeeded, string? Error = null)
     /// </summary>
     public WmiSubscriptionRestoreOutcome RestoreOutcome { get; init; } = WmiSubscriptionRestoreOutcome.NotAttempted;
 
-    public static WmiOperationResult Fail(string error) => new(false, error);
+    public static WmiOperationResult Fail(
+        string error,
+        WmiSubscriptionFailureReason reasonCode = WmiSubscriptionFailureReason.Unknown) =>
+        new(false, error) { ReasonCode = reasonCode };
 
     /// <summary>带结构化恢复结局的失败结果（中文文本仍由调用方给出，两者并存）。</summary>
-    public static WmiOperationResult Fail(string error, WmiSubscriptionRestoreOutcome restoreOutcome) =>
-        new(false, error) { RestoreOutcome = restoreOutcome };
+    public static WmiOperationResult Fail(
+        string error,
+        WmiSubscriptionRestoreOutcome restoreOutcome,
+        WmiSubscriptionFailureReason reasonCode = WmiSubscriptionFailureReason.Unknown) =>
+        new(false, error)
+        {
+            RestoreOutcome = restoreOutcome,
+            ReasonCode = reasonCode,
+        };
+}
+
+/// <summary>底层订阅管理操作的稳定结局代码（MAINT-22）；创建与移除的细分结局由上层结果枚举携带。</summary>
+public enum WmiOperationOutcomeCode
+{
+    Completed,
+    Failed,
 }
 
 /// <summary>

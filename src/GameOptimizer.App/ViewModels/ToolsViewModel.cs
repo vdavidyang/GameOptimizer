@@ -77,7 +77,7 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
         _maskUserName = Environment.UserName;
         _runner = new ExclusiveOperationRunner(tracker, logger, this);
         Recovery = new RecoveryPanelViewModel(
-            recovery, _runner, () => IsBusy, NotifyCommands, BuildMask);
+            recovery, _runner, () => IsBusy, NotifyCommands, BuildMask, logger);
         Deployment = new DeploymentPanelViewModel(
             deploymentCheck, callbackDrill, wizardPreferences, workerInstallation,
             _runner, () => IsBusy, NotifyCommands, message => LastMessage = message, BuildHealthMask, logger);

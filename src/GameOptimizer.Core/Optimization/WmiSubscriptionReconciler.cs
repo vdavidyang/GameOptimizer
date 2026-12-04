@@ -55,7 +55,8 @@ internal static class WmiSubscriptionReconciler
                         $"{subject}订阅结构不完整（{state.DescribeParts()}），已按当前配置补齐")
                     : WmiSubscriptionRefreshResult.Fail(
                         $"{subject}订阅结构不完整（{state.DescribeParts()}），补齐失败：{repaired.Error}",
-                        repaired.RestoreOutcome));
+                        repaired.RestoreOutcome,
+                        repaired.ReasonCode ?? WmiSubscriptionFailureReason.Unknown));
 
             case WmiSubscriptionCompleteness.Foreign:
                 if (reportForeignOnly)
@@ -73,12 +74,14 @@ internal static class WmiSubscriptionReconciler
                         $"{subject}订阅内容与当前配置不一致，已按当前配置重建")
                     : WmiSubscriptionRefreshResult.Fail(
                         $"{subject}订阅内容与当前配置不一致，重建失败：{rebuilt.Error}",
-                        rebuilt.RestoreOutcome));
+                        rebuilt.RestoreOutcome,
+                        rebuilt.ReasonCode ?? WmiSubscriptionFailureReason.Unknown));
 
             default:
                 // 查询失败由调用方在 Inspect 之后先行返回；这里是防御性兜底，不猜状态也不写系统。
                 return WmiSubscriptionRefreshResult.Fail(
-                    $"无法判定{subject}订阅状态（{state.Error}），未刷新");
+                    $"无法判定{subject}订阅状态（{state.Error}），未刷新",
+                    WmiSubscriptionFailureReason.SubscriptionStateQueryFailed);
         }
     }
 
@@ -105,6 +108,7 @@ internal static class WmiSubscriptionReconciler
             ? WmiSubscriptionRefreshResult.Disabled($"{subject}列表为空，已禁用订阅（不再监控任何进程）")
             : WmiSubscriptionRefreshResult.Fail(
                 $"{subject}列表为空，但禁用订阅失败（{state.DescribeParts()}）：{removed.Error}",
-                removed.RestoreOutcome);
+                removed.RestoreOutcome,
+                removed.ReasonCode ?? WmiSubscriptionFailureReason.Unknown);
     }
 }

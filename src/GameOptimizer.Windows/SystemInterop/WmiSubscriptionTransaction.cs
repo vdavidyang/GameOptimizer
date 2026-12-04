@@ -36,7 +36,9 @@ internal sealed class WmiSubscriptionTransaction
         catch (Exception ex)
         {
             // 读不到现网状态就无法保证可恢复：宁可失败，也不在"旧状态未知"的前提上先删后建。
-            return WmiOperationResult.Fail($"无法读取现网订阅快照（未做任何修改）：{ex.Message}");
+            return WmiOperationResult.Fail(
+                $"无法读取现网订阅快照（未做任何修改）：{ex.Message}",
+                WmiSubscriptionFailureReason.SnapshotReadFailed);
         }
 
         if (Matches(snapshot, request))
@@ -49,7 +51,9 @@ internal sealed class WmiSubscriptionTransaction
         // 步骤 1：临时命名下预创建，验证新内容可被 WMI 接受；失败时旧订阅一个对象都没动过。
         if (!TryCreateStaging(request, out var stagingError))
         {
-            return WmiOperationResult.Fail($"预创建校验失败（旧订阅保持原样）：{stagingError}");
+            return WmiOperationResult.Fail(
+                $"预创建校验失败（旧订阅保持原样）：{stagingError}",
+                WmiSubscriptionFailureReason.StagingValidationFailed);
         }
 
         // 步骤 2：精确删除旧三要素，再按已验证的内容重建 canonical 三要素。
@@ -75,7 +79,9 @@ internal sealed class WmiSubscriptionTransaction
         {
             var restore = RestoreSnapshot(snapshot, request.FilterName, request.ConsumerName);
             return WmiOperationResult.Fail(
-                $"{step}失败：{ex.Message}；{restore.Message}", restore.Outcome);
+                $"{step}失败：{ex.Message}；{restore.Message}",
+                restore.Outcome,
+                WmiSubscriptionFailureReason.ReplacementFailed);
         }
 
         // 步骤 3：组合验证（必须重新读取，不以"创建调用没抛异常"代替验证）。
@@ -88,7 +94,9 @@ internal sealed class WmiSubscriptionTransaction
         {
             var restore = RestoreSnapshot(snapshot, request.FilterName, request.ConsumerName);
             return WmiOperationResult.Fail(
-                $"订阅创建后无法复核：{ex.Message}；{restore.Message}", restore.Outcome);
+                $"订阅创建后无法复核：{ex.Message}；{restore.Message}",
+                restore.Outcome,
+                WmiSubscriptionFailureReason.VerificationReadFailed);
         }
 
         if (!Matches(verified, request))
@@ -98,7 +106,8 @@ internal sealed class WmiSubscriptionTransaction
                 $"订阅创建验证失败：filter={verified.Filter is not null}，"
                 + $"consumer={verified.Consumer is not null}，binding={verified.BindingExists}；"
                 + restore.Message,
-                restore.Outcome);
+                restore.Outcome,
+                WmiSubscriptionFailureReason.VerificationMismatch);
         }
 
         // 步骤 4：回收预创建对象（失败不改变结论：订阅已完整，残留可由下次创建精确回收）。
@@ -133,11 +142,14 @@ internal sealed class WmiSubscriptionTransaction
 
             return WmiOperationResult.Fail(
                 $"移除后仍残留对象：filter={left.Filter is not null}，"
-                + $"consumer={left.Consumer is not null}，binding={left.BindingExists}");
+                + $"consumer={left.Consumer is not null}，binding={left.BindingExists}",
+                WmiSubscriptionFailureReason.ObjectsRemain);
         }
         catch (Exception ex)
         {
-            return WmiOperationResult.Fail($"移除订阅失败：{ex.Message}");
+            return WmiOperationResult.Fail(
+                $"移除订阅失败：{ex.Message}",
+                WmiSubscriptionFailureReason.RemovalFailed);
         }
     }
 
