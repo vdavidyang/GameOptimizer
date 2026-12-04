@@ -1,0 +1,124 @@
+using GameOptimizer.Core.Diagnostics;
+using GameOptimizer.Core.Events;
+using GameOptimizer.Core.Health;
+using GameOptimizer.Core.Maintenance;
+using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.PowerPlan;
+using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Snapshot;
+using GameOptimizer.Core.Status;
+using GameOptimizer.Windows.Health;
+using GameOptimizer.Windows.IO;
+using GameOptimizer.Windows.SystemInterop;
+
+namespace GameOptimizer.Worker;
+
+/// <summary>
+/// Worker 的轻量组合根（MAINT-20）。
+/// 每个 Worker 命令仍然是短生命周期调用；本类只集中真实适配器的装配，
+/// 不引入常驻容器或跨命令共享的可变系统状态。传入的测试端口按回调实例复用，
+/// 其余 Windows 适配器按原命令语义逐次创建。
+/// </summary>
+internal sealed class WorkerComposition
+{
+    private readonly ProgramDataLocations _locations;
+    private readonly IAffinityPolicyPreferences? _affinityPolicy;
+    private readonly ISystemHardwareInspector? _hardware;
+    private readonly IProcessSchedulingPolicyPreferences? _schedulingPolicy;
+
+    public WorkerComposition(
+        ProgramDataLocations locations,
+        IAffinityPolicyPreferences? affinityPolicy = null,
+        ISystemHardwareInspector? hardware = null,
+        IProcessSchedulingPolicyPreferences? schedulingPolicy = null)
+    {
+        _locations = locations;
+        _affinityPolicy = affinityPolicy;
+        _hardware = hardware;
+        _schedulingPolicy = schedulingPolicy;
+    }
+
+    public static WorkerComposition CreateProduction(ProgramDataLocations locations) => new(locations);
+
+    public string? WorkerPath => Environment.ProcessPath;
+
+    public IWorkerUseCases CreateUseCases() => new WorkerUseCases(this);
+
+    internal IGameSettingsStore CreateSettingsStore() => new JsonGameSettingsStore(_locations.GamesJsonPath);
+
+    internal IAffinityPolicyPreferences CreateAffinityPolicy() =>
+        _affinityPolicy ?? new RegistryAffinityPolicyPreferences();
+
+    internal ISystemHardwareInspector CreateHardwareInspector() =>
+        _hardware ?? new WindowsSystemHardwareInspector();
+
+    internal IProcessSchedulingPolicyPreferences CreateSchedulingPolicy() =>
+        _schedulingPolicy ?? new RegistryProcessSchedulingPolicyPreferences();
+
+    internal RuntimeOptimizationService CreateRuntimeOptimizationService() =>
+        new(
+            new WindowsProcessController(),
+            new WindowsSystemInformation(),
+            CreateAffinityPolicy(),
+            CreateHardwareInspector(),
+            new WindowsProcessIdentityVerifier());
+
+    internal GameAffinityService CreateGameAffinityService() =>
+        new(
+            new WindowsProcessController(),
+            CreateAffinityPolicy(),
+            CreateHardwareInspector(),
+            new WindowsProcessIdentityVerifier());
+
+    internal ProcessSchedulingHintService CreateProcessSchedulingHintService()
+    {
+        var controller = new WindowsProcessSchedulingController();
+        return new ProcessSchedulingHintService(controller, controller);
+    }
+
+    internal GameExitPowerPlanService CreateGameExitPowerPlanService() =>
+        new(new WindowsProcessController(), new PowerPlanAdapter(), new PowerPlanStateStore());
+
+    internal GameLaunchPowerPlanService CreateGameLaunchPowerPlanService() =>
+        new(new PowerPlanAdapter(), new PowerPlanStateStore());
+
+    internal WmiLegacySubscriptionMigrator CreateWmiMigrator()
+    {
+        var finder = new LegacyWmiSubscriptionFinder();
+        return new WmiLegacySubscriptionMigrator(
+            new WmiSubscriptionManager(),
+            finder,
+            finder,
+            CreateSettingsStore());
+    }
+
+    internal UninstallCleanupService CreateUninstallCleanupService() =>
+        new(
+            new WmiSubscriptionManager(),
+            new IfeoPriorityStore(),
+            new PowerPlanService(new PowerPlanAdapter(), new PowerPlanStateStore()));
+
+    internal DiagnosticsService CreateDiagnosticsService() =>
+        new(
+            new WmiSubscriptionInspector(),
+            new PowerPlanInspector(),
+            new IfeoPriorityStore(),
+            new WindowsSystemInformation(),
+            CreateHardwareInspector(),
+            CreateSettingsStore(),
+            _locations,
+            new DataDirectoryAclInspector(),
+            new SystemHealthCheckService(new WindowsSystemHealthProbe(CreateHardwareInspector())),
+            new WorkerInstallation(WorkerPath ?? string.Empty),
+            new JsonOptimizationEventLog(_locations.OptimizationEventsPath));
+
+    internal StateSnapshotService CreateStateSnapshotService() =>
+        new(
+            CreateSettingsStore(),
+            new IfeoPriorityStore(),
+            new WmiSubscriptionManager(),
+            new PowerPlanService(new PowerPlanAdapter(), new PowerPlanStateStore()),
+            new PowerPlanAdapter(),
+            _locations,
+            new WorkerInstallation(WorkerPath ?? string.Empty));
+}

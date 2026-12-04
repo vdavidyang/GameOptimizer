@@ -102,7 +102,7 @@ internal static class Program
         return new CommandRouter(
             logger,
             locations,
-            new WorkerUseCases(locations),
+            WorkerComposition.CreateProduction(locations).CreateUseCases(),
             new JsonOptimizationEventLog(locations.OptimizationEventsPath),
             fileLoggerProvider).Run(args);
     }
