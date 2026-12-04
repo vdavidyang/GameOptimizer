@@ -266,22 +266,51 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
             Assert.Single(result.Warnings));
     }
 
-    /// <summary>更高 schemaVersion 不拒绝：警告后按当前规则解析（前向兼容口径）。</summary>
+    /// <summary>高版本 schema fail-closed：不猜未知字段，不更新 last-known-good，也不改写 / 备份原文件。</summary>
     [Fact]
-    public void Load_NewerSchemaVersion_WarnsAndStillParses()
+    public void Load_NewerSchemaVersion_IsCorruptAndPreservesFile()
     {
-        File.WriteAllText(_filePath, """
-            { "schemaVersion": 99, "games": [ { "Name": "合法项", "Process": "good.exe", "Cpu": 2, "Io": 1 } ], "antiCheat": [] }
-            """);
+        var original = """
+            {
+              "schemaVersion": 99,
+              "games": [ { "Name": "合法项", "Process": "good.exe", "Cpu": 2, "Io": 1, "futurePolicy": { "mode": "unknown" } } ],
+              "antiCheat": [],
+              "futureSection": { "keepMe": true }
+            }
+            """;
+        File.WriteAllText(_filePath, original);
         var store = new JsonGameSettingsStore(_filePath);
 
         var result = store.Load();
 
-        Assert.Equal(SettingsSource.File, result.Source);
-        Assert.Single(result.Settings.Games);
-        Assert.Equal(
-            $"schemaVersion=99 非当前版本 {OptimizerSettings.CurrentSchemaVersion}，按当前规则解析",
-            Assert.Single(result.Warnings));
+        Assert.Equal(SettingsSource.Defaults, result.Source);
+        Assert.Equal(SettingsLoadOutcome.Corrupt, result.Outcome);
+        Assert.False(result.CanApplyToSystem);
+        Assert.Empty(result.Warnings);
+        Assert.Contains("高于当前支持版本", result.FallbackReason);
+        Assert.Equal(original, File.ReadAllText(_filePath));
+        Assert.Empty(Directory.GetFiles(_directory, "games.json.*.bak"));
+    }
+
+    [Fact]
+    public void SaveMutation_HigherSchemaVersion_IsBlockedWithoutBackupOrRewrite()
+    {
+        var original = """{ "schemaVersion": 99, "games": [], "antiCheat": [], "future": true }""";
+        File.WriteAllText(_filePath, original);
+        var service = new GameSettingsService(new JsonGameSettingsStore(_filePath, TimeSpan.Zero));
+
+        var result = service.AddGame(new GameDefinition
+        {
+            Name = "新游戏",
+            Process = "new.exe",
+            Cpu = CpuPriority.Normal,
+            Io = IoPriority.Normal,
+        });
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("schemaVersion", result.Error);
+        Assert.Equal(original, File.ReadAllText(_filePath));
+        Assert.Empty(Directory.GetFiles(_directory, "games.json.*.bak"));
     }
 
     [Fact]

@@ -127,7 +127,8 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         RetryableFile.ReadTextWithRetry(_filePath, ReadAttempts, _readRetryDelay);
 
     /// <summary>
-    /// 根对象格式解析：schemaVersion 兼容性警告 + games / antiCheat 两段逐条映射（无效条目跳过并警告）。
+    /// 根对象格式解析：低版本 / 缺失版本保留兼容性警告，高版本 fail-closed；然后对 games / antiCheat 两段逐条映射
+    /// （无效条目跳过并警告）。高版本文件原样保留，不备份、不迁移、不作为系统写入依据。
     /// 两段都是显式空数组时是合法空配置（CFG-05：用户主动清空，订阅随之禁用）；
     /// 段缺失或"条目存在但全部无效"仍回退内置默认并记为"内容不可用"（文件在，但按它不是用户配置）。
     /// </summary>
@@ -136,6 +137,14 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         var warnings = new List<string>();
 
         var schemaVersion = GameSettingsJsonCodec.ReadSchemaVersion(root);
+        if (schemaVersion > OptimizerSettings.CurrentSchemaVersion)
+        {
+            return Defaults(
+                $"games.json 的 schemaVersion={schemaVersion} 高于当前支持版本 {OptimizerSettings.CurrentSchemaVersion}，"
+                + "为避免丢失未知字段已拒绝读取（请使用生成该文件的版本处理）",
+                SettingsLoadOutcome.Corrupt);
+        }
+
         if (schemaVersion != OptimizerSettings.CurrentSchemaVersion)
         {
             warnings.Add($"schemaVersion={schemaVersion} 非当前版本 {OptimizerSettings.CurrentSchemaVersion}，按当前规则解析");
