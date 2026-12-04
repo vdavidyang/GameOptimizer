@@ -68,4 +68,50 @@ public sealed class WmiSubscriptionBindingsTests
             "__EventFilter.Name=Other",
             "CommandLineEventConsumer.Name=Other"));
     }
+
+    [Fact]
+    public void MatchesEither_RecognizesOneSidedDanglingReferences()
+    {
+        // WMI recovery must be able to report a binding whose other endpoint is missing;
+        // a null reference on the non-target side does not make the target reference imprecise.
+        Assert.True(WmiSubscriptionBindings.MatchesEither(
+            new WmiSubscriptionBindings.Reference(FilterRelPath, null),
+            FilterRelPath,
+            ConsumerRelPath));
+        Assert.True(WmiSubscriptionBindings.MatchesEither(
+            new WmiSubscriptionBindings.Reference(null, ConsumerRelPath),
+            FilterRelPath,
+            ConsumerRelPath));
+        Assert.False(WmiSubscriptionBindings.MatchesEither(
+            new WmiSubscriptionBindings.Reference(null, null),
+            FilterRelPath,
+            ConsumerRelPath));
+    }
+
+    [Fact]
+    public void MatchesEither_UsesExactEndpointIdentityForSharedAndUnrelatedBindings()
+    {
+        var sharedFilter = new WmiSubscriptionBindings.Reference(
+            $@"\\MACHINE\root\subscription:{FilterRelPath}",
+            @"\\MACHINE\root\subscription:CommandLineEventConsumer.Name=""Shared""" );
+        var sharedConsumer = new WmiSubscriptionBindings.Reference(
+            @"\\MACHINE\root\subscription:__EventFilter.Name=""Shared""",
+            $@"\\MACHINE\root\subscription:{ConsumerRelPath}");
+        var unrelated = new WmiSubscriptionBindings.Reference(
+            @"\\MACHINE\root\subscription:__EventFilter.Name=""Other""",
+            @"\\MACHINE\root\subscription:CommandLineEventConsumer.Name=""Other""" );
+
+        // Delete-by-object intentionally matches a shared endpoint on either side.
+        Assert.True(WmiSubscriptionBindings.MatchesEither(sharedFilter, FilterRelPath, ConsumerRelPath));
+        Assert.True(WmiSubscriptionBindings.MatchesEither(sharedConsumer, FilterRelPath, ConsumerRelPath));
+        Assert.False(WmiSubscriptionBindings.MatchesEither(unrelated, FilterRelPath, ConsumerRelPath));
+
+        // A name containing the target text is still unrelated.
+        Assert.False(WmiSubscriptionBindings.MatchesEither(
+            new WmiSubscriptionBindings.Reference(
+                $@"\\MACHINE\root\subscription:{FilterRelPath}Extra",
+                @"\\MACHINE\root\subscription:CommandLineEventConsumer.Name=""Other"""),
+            FilterRelPath,
+            ConsumerRelPath));
+    }
 }
