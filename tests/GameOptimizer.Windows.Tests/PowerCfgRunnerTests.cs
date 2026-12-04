@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Windows.SystemInterop;
 using Xunit;
 
@@ -214,5 +215,33 @@ public sealed class PowerCfgRunnerTests
         Assert.True(result.Succeeded);
         Assert.Equal(65001u, result.OemCodePage);
         Assert.Equal(65001, result.Encoding!.CodePage);
+    }
+
+    [Fact]
+    public void Run_WhenEncodingIsUnavailable_FailsBeforeStartingProcess()
+    {
+        var resolution = new PowerCfgEncodingResolution(936, null, "encoding unavailable");
+
+        var listResult = PowerCfgRunner.RunWithEncodingForTest(
+            "definitely-not-started.exe", ["/noop"], 1_000, resolution);
+        var commandLineResult = PowerCfgRunner.RunWithEncodingForTest(
+            "definitely-not-started.exe", "/noop", 1_000, resolution);
+
+        Assert.Contains("encoding unavailable", listResult.Error);
+        Assert.Contains("encoding unavailable", commandLineResult.Error);
+        Assert.Equal(-1, listResult.ExitCode);
+        Assert.Equal(-1, commandLineResult.ExitCode);
+    }
+
+    [Theory]
+    [InlineData(ProcessTerminationOutcome.ExitedBeforeKill, "进程在终止前自行退出")]
+    [InlineData(ProcessTerminationOutcome.TreeKilled, "已终止进程树（已确认）")]
+    [InlineData(ProcessTerminationOutcome.KillFailed, "终止进程树失败")]
+    [InlineData(ProcessTerminationOutcome.ExitUnknown, "无法确认进程树是否退出")]
+    public void DescribeTermination_ReportsEveryStructuredOutcome(
+        ProcessTerminationOutcome outcome,
+        string expected)
+    {
+        Assert.Equal(expected, PowerCfgRunner.DescribeTerminationForTest(outcome));
     }
 }
