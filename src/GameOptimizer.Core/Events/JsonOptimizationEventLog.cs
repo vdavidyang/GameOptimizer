@@ -145,7 +145,9 @@ public sealed class JsonOptimizationEventLog : IOptimizationEventLog
     /// </summary>
     private static List<string> ReadTailLines(int maxCount, string path)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        // FileShare.Delete lets the writer rotate this file while this read handle is still open;
+        // the handle continues reading the old inode, while the path receives the new generation.
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var readEnd = stream.Length;
         if (readEnd == 0)
         {

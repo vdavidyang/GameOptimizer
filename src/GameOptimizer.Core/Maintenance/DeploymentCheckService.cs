@@ -162,7 +162,7 @@ public sealed class DeploymentCheckService
             if (!state.QuerySucceeded)
             {
                 details.Add($"{name}：查询失败（{state.Error ?? "原因未知"}）");
-                status = DeploymentCheckStatus.Unknown;
+                status = MoreSevere(status, DeploymentCheckStatus.Unknown);
                 continue;
             }
 
@@ -171,15 +171,15 @@ public sealed class DeploymentCheckService
                 case WmiSubscriptionCompleteness.Complete
                     when state.ContentCompleteness is WmiSubscriptionCompleteness.Foreign:
                     details.Add($"{name}：三要素齐全，但内容不是当前配置生成的（旧版本 / 其他工具接管）");
-                    status = DeploymentCheckStatus.ActionRequired;
+                    status = MoreSevere(status, DeploymentCheckStatus.ActionRequired);
                     break;
                 case WmiSubscriptionCompleteness.Partial:
                     details.Add($"{name}：订阅不完整（{state.DescribeParts()}）");
-                    status = DeploymentCheckStatus.ActionRequired;
+                    status = MoreSevere(status, DeploymentCheckStatus.ActionRequired);
                     break;
                 case WmiSubscriptionCompleteness.Unknown:
                     details.Add($"{name}：无法确认完整度");
-                    status = DeploymentCheckStatus.Unknown;
+                    status = MoreSevere(status, DeploymentCheckStatus.Unknown);
                     break;
                 case WmiSubscriptionCompleteness.Absent:
                     details.Add($"{name}：不存在（未开启或配置为空 —— 正常态）");
@@ -192,6 +192,19 @@ public sealed class DeploymentCheckService
 
         return new DeploymentCheckItem(DeploymentCheckKind.SubscriptionCompleteness, status, details);
     }
+
+    /// <summary>聚合逐项结局时保留最严重状态：Unknown &gt; ActionRequired &gt; Pass。</summary>
+    private static DeploymentCheckStatus MoreSevere(
+        DeploymentCheckStatus current,
+        DeploymentCheckStatus candidate) =>
+        Rank(candidate) > Rank(current) ? candidate : current;
+
+    private static int Rank(DeploymentCheckStatus status) => status switch
+    {
+        DeploymentCheckStatus.Unknown => 2,
+        DeploymentCheckStatus.ActionRequired => 1,
+        _ => 0,
+    };
 
     private static DeploymentCheckItem BuildDefender(DiagnosticsReport report)
     {

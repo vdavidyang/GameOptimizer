@@ -173,6 +173,31 @@ public sealed class DeploymentCheckServiceTests
         Assert.Contains(item.Details, detail => detail.Contains("游戏启动激活订阅") && detail.Contains("WMI 不可用"));
     }
 
+    [Fact]
+    public void Run_PartialAndUnknownSubscriptions_KeepUnknownAsMostSevere()
+    {
+        var partial = new WmiSubscriptionState
+        {
+            FilterName = KnownIdentifiers.AntiCheatWmiFilterName,
+            ConsumerName = KnownIdentifiers.AntiCheatWmiConsumerName,
+            FilterExists = true,
+            ConsumerExists = false,
+            BindingExists = false,
+        };
+        var failed = WmiSubscriptionState.Failed(
+            KnownIdentifiers.GameAffinityWmiFilterName,
+            KnownIdentifiers.GameAffinityWmiConsumerName,
+            "WMI 不可用");
+
+        var service = new DeploymentCheckService(new FakeDiagnostics(Report(antiCheat: partial, gameAffinity: failed)));
+
+        var item = Find(service.Run(), DeploymentCheckKind.SubscriptionCompleteness);
+
+        Assert.Equal(DeploymentCheckStatus.Unknown, item.Status);
+        Assert.Contains(item.Details, detail => detail.Contains("订阅不完整"));
+        Assert.Contains(item.Details, detail => detail.Contains("WMI 不可用"));
+    }
+
     // —— Defender（信息性面：只呈现，永不需要处理） ——
 
     [Fact]

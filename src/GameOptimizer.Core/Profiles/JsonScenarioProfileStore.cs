@@ -23,6 +23,12 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
     /// <summary>读取尝试次数（与 <see cref="JsonGameSettingsStore"/> 同口径：跨过杀软扫描 / 瞬时占用窗口）。</summary>
     private const int ReadAttempts = 3;
 
+    /// <summary>原子替换的重试次数（与 games.json / 导出写入同一有界冲突口径）。</summary>
+    private const int ReplaceAttempts = 10;
+
+    /// <summary>原子替换的重试间隔；只等待共享 / 锁定冲突。</summary>
+    private static readonly TimeSpan ReplaceRetryDelay = TimeSpan.FromMilliseconds(50);
+
     private static readonly JsonWriterOptions WriterOptions = new()
     {
         Indented = true,
@@ -115,7 +121,8 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
                 DurableFile.FlushToDisk(stream);
             }
 
-            File.Move(tempPath, _filePath, overwrite: true);
+            // SET-03 / MAINT-07：替换只对共享 / 锁定冲突做有界重试；权限、磁盘满等确定性失败立即返回。
+            RetryableFile.MoveWithRetry(tempPath, _filePath, ReplaceAttempts, ReplaceRetryDelay);
             return ScenarioProfileSaveResult.Ok;
         }
         catch (Exception ex)

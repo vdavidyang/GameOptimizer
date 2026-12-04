@@ -78,6 +78,10 @@ public static class PowerPlanOutputParser
         @"([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})",
         RegexOptions.Compiled);
 
+    private static readonly Regex ActiveSuffixRegex = new(
+        @"(?:^|\s)\*\s*(?:Active|活动)\s*$",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
     /// <summary>从任意 powercfg 输出中提取首个 GUID（无则 null）。</summary>
     public static string? ExtractGuid(string output)
     {
@@ -108,9 +112,11 @@ public static class PowerPlanOutputParser
             var remainder = trimmed[(match.Index + match.Length)..].Trim();
             // 去除 (活动) / (* 活动 *) / (Active) 标记后即为名称。
             var isActive = false;
-            foreach (var marker in new[] { "(* 活动 *)", "(活动)", "(Active)" })
+            foreach (var marker in new[] { "(* 活动 *)", "(* Active *)", "(活动)", "(Active)" })
             {
-                var comparison = marker == "(Active)" ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                var comparison = marker.Contains("Active", StringComparison.Ordinal)
+                    ? StringComparison.OrdinalIgnoreCase
+                    : StringComparison.Ordinal;
                 var index = remainder.IndexOf(marker, comparison);
                 if (index >= 0)
                 {
@@ -118,6 +124,15 @@ public static class PowerPlanOutputParser
                     remainder = remainder.Remove(index, marker.Length).Trim();
                     break;
                 }
+            }
+
+            // 某些 en-US / OEM 输出把活动标记写在名称括号之后："(Balanced) * Active"。
+            // 只识别完整的尾部标记，避免把方案名中的单词 Active 当成活动状态。
+            var activeSuffix = ActiveSuffixRegex.Match(remainder);
+            if (activeSuffix.Success)
+            {
+                isActive = true;
+                remainder = remainder[..activeSuffix.Index].Trim();
             }
 
             // 星号活动标记（Win10 尾部 / Win11 括号内前后），随后剥掉包裹名称的括号。

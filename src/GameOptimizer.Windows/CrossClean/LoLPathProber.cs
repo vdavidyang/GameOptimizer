@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using GameOptimizer.Core.CrossClean;
 using Microsoft.Win32;
@@ -16,6 +17,10 @@ namespace GameOptimizer.Windows.CrossClean;
 /// </remarks>
 public sealed class LoLPathProber : ILoLPathProber
 {
+    private static readonly Regex WeGameAppsPathRegex = new(
+        @"[A-Za-z]:\\(?:[^\\/:*?""<>|]+\\)*WeGameApps(?=$|\\)",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
     public string? FindInstallPathWithCross()
     {
         foreach (var candidate in CollectCandidates())
@@ -237,7 +242,10 @@ public sealed class LoLPathProber : ILoLPathProber
         return [library, Path.Combine(library, "英雄联盟")];
     }
 
-    /// <summary>从 WeGame config.json 原文解析自定义游戏库 WeGameApps 目录（保持出现顺序）；不含盘符开头的 WeGameApps 根时返回空。</summary>
+    /// <summary>
+    /// 从合法 WeGame config.json 的字符串值解析自定义游戏库 WeGameApps 目录（保持出现顺序）。
+    /// 先由 JSON 解码反斜杠，再在字符串值中提取盘符路径；不把原始 JSON 文本当作路径解析。
+    /// </summary>
     internal static IReadOnlyList<string> ParseWeGameConfigLibraries(string? configText)
     {
         if (string.IsNullOrEmpty(configText))
@@ -246,12 +254,49 @@ public sealed class LoLPathProber : ILoLPathProber
         }
 
         var roots = new List<string>();
-        foreach (Match match in Regex.Matches(configText, @"[A-Za-z]:\\(?:[^""\\]+\\)*WeGameApps"))
+        try
         {
-            roots.Add(match.Value);
+            using var document = JsonDocument.Parse(configText, new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true,
+            });
+            CollectWeGameRoots(document.RootElement, roots);
+        }
+        catch (JsonException)
+        {
+            // 配置不是合法 JSON：该数据源不参与候选发现。
         }
 
         return roots;
+    }
+
+    private static void CollectWeGameRoots(JsonElement element, List<string> roots)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.String:
+                foreach (Match match in WeGameAppsPathRegex.Matches(element.GetString() ?? string.Empty))
+                {
+                    roots.Add(match.Value);
+                }
+
+                break;
+            case JsonValueKind.Object:
+                foreach (var property in element.EnumerateObject())
+                {
+                    CollectWeGameRoots(property.Value, roots);
+                }
+
+                break;
+            case JsonValueKind.Array:
+                foreach (var item in element.EnumerateArray())
+                {
+                    CollectWeGameRoots(item, roots);
+                }
+
+                break;
+        }
     }
 
     /// <summary>读取 WeGame config.json 并展开库候选；文件缺失 / 不可读 / 解析失败返回空（不抛异常）。</summary>

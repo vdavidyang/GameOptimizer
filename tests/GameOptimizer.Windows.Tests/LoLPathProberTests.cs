@@ -111,7 +111,7 @@ public sealed class LoLPathProberTests : IDisposable
     public void ParseWeGameConfigLibraries_MultipleRoots_KeepsOrderAndAllowsSpaces()
     {
         const string configText = """
-            { "default": "D:\Program Files\WeGameApps", "child": "E:\Games\WeGameApps" }
+            { "default": "D:\\Program Files\\WeGameApps", "child": "E:\\Games\\WeGameApps" }
             """;
 
         Assert.Equal(
@@ -123,7 +123,7 @@ public sealed class LoLPathProberTests : IDisposable
     [Fact]
     public void ParseWeGameConfigLibraries_StopsAtWeGameAppsBoundary()
     {
-        const string configText = @"D:\Lib\WeGameApps\英雄联盟";
+        const string configText = """{ "path": "D:\\Lib\\WeGameApps\\英雄联盟" }""";
 
         Assert.Equal([@"D:\Lib\WeGameApps"], LoLPathProber.ParseWeGameConfigLibraries(configText));
     }
@@ -135,7 +135,8 @@ public sealed class LoLPathProberTests : IDisposable
     [InlineData(@"D:WeGameApps")]
     public void ParseWeGameConfigLibraries_NonDrivePrefixedText_NotMatched(string configText)
     {
-        Assert.Empty(LoLPathProber.ParseWeGameConfigLibraries(configText));
+        var escaped = configText.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
+        Assert.Empty(LoLPathProber.ParseWeGameConfigLibraries($"{{ \"path\": \"{escaped}\" }}"));
     }
 
     // ---- ReadWeGameConfigCandidates：config.json 文件源（缺失 / 不可读 / 乱码不抛异常） ----
@@ -149,11 +150,21 @@ public sealed class LoLPathProberTests : IDisposable
     [Fact]
     public void ReadWeGameConfigCandidates_WeGameAppsRoots_ExpandsTwoCandidatesPerRoot()
     {
-        var config = WriteFile("config.json", @"{ ""path"": ""D:\Lib\WeGameApps"" }");
+        var config = WriteFile("config.json", """{ "path": "D:\\Lib\\WeGameApps" }""");
 
         Assert.Equal(
             [@"D:\Lib\WeGameApps\英雄联盟", @"D:\Lib\WeGameApps\英雄联盟\英雄联盟"],
             LoLPathProber.ReadWeGameConfigCandidates(config));
+    }
+
+    [Fact]
+    public void ParseWeGameConfigLibraries_EscapedPathInsideNestedJson_IsDecodedBeforeMatching()
+    {
+        const string configText = """
+            { "libraries": [ { "root": "D:\\Games\\WeGameApps\\英雄联盟" } ] }
+            """;
+
+        Assert.Equal([@"D:\Games\WeGameApps"], LoLPathProber.ParseWeGameConfigLibraries(configText));
     }
 
     [Fact]

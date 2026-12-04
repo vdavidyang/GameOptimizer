@@ -163,6 +163,60 @@ public sealed class FileLoggerProviderTests : IDisposable
     }
 
     [Fact]
+    public void Log_RotationRetriesWhenReaderReleasesWithinWindow()
+    {
+        var provider = CreateProvider(maxBytes: 400, maxBackups: 2, appendAttempts: 10, retryDelay: TimeSpan.FromMilliseconds(25));
+        var logger = provider.CreateLogger("Test");
+        WriteFiller(logger, "f", 1, 4);
+
+        // Deliberately omit FileShare.Delete: this models a reader that can share bytes but still
+        // blocks Windows rename. Rotate must use the bounded sharing-conflict retry window.
+        var reader = new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        try
+        {
+            var releaser = new Thread(() =>
+            {
+                Thread.Sleep(80);
+                reader.Dispose();
+            })
+            {
+                IsBackground = true,
+            };
+            releaser.Start();
+
+            logger.LogInformation("读者释放后应完成轮转");
+            releaser.Join();
+        }
+        finally
+        {
+            reader.Dispose();
+        }
+
+        Assert.Contains("f1", File.ReadAllText($"{_filePath}.1"));
+        Assert.Contains("读者释放后应完成轮转", File.ReadAllText(_filePath));
+        Assert.Equal(0, provider.GetWriteStatistics().RotationFailures);
+    }
+
+    [Fact]
+    public void Log_RotationReaderHeldPastWindow_ContinuesAppendAndRecordsFailure()
+    {
+        var provider = CreateProvider(maxBytes: 400, maxBackups: 2, appendAttempts: 3, retryDelay: TimeSpan.FromMilliseconds(10));
+        var logger = provider.CreateLogger("Test");
+        WriteFiller(logger, "f", 1, 4);
+
+        // A reader without FILE_SHARE_DELETE keeps the generation open for the whole retry
+        // budget. Rotation must degrade to RotationError while the current batch is preserved.
+        using (var reader = new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            logger.LogInformation("读者持续占用时仍要追加");
+        }
+
+        Assert.Contains("读者持续占用时仍要追加", File.ReadAllText(_filePath));
+        Assert.False(File.Exists($"{_filePath}.1"));
+        Assert.True(provider.GetWriteStatistics().RotationFailures >= 1);
+    }
+
+    [Fact]
     public void Log_UnwritablePath_NeverThrowsAndCountsEveryFailure()
     {
         // 把目录当文件路径用：每次追加都必然失败。日志写失败不影响主流程，但计数必须如实累加。

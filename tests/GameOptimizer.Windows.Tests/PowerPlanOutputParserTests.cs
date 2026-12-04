@@ -62,6 +62,17 @@ public sealed class PowerPlanOutputParserTests
         Assert.False(schemes[1].IsActive);
     }
 
+    [Fact]
+    public void ParseSchemes_EnUsSuffixActiveMarkerAfterParenthesizedName_IsRecognized()
+    {
+        const string output = "Power Scheme GUID: 381b4222-f854-4d43-a04c-2d7b0f6c8e1c  (Balanced) * Active";
+
+        var scheme = Assert.Single(PowerPlanOutputParser.ParseSchemes(output));
+
+        Assert.Equal("Balanced", scheme.Name);
+        Assert.True(scheme.IsActive);
+    }
+
     /// <summary>
     /// VM-01 本机验收（2026-10-07，Windows 10 22H2 zh-CN）捕获的真实 /list 输出格式：
     /// 名称被 ASCII 括号包裹、活动方案在括号后带尾部星号。此前解析把 "(名称) *" 整体当作

@@ -39,7 +39,8 @@ public sealed record FileAppendStatistics(
 /// 通过大小检查并各自轮转，出现重复轮转 / 代际覆盖。锁等待有界（默认 ≈ 500 ms，与追加重试预算同量级），
 /// 拿不到锁时明确失败并计入可见统计，不无限阻塞 Worker 回调；锁文件长期保留（不参与轮转、不删除），
 /// 数据目录 ACL 的 (OI) 继承使其与日志同权。</item>
-/// <item>写入句柄仍以 <see cref="FileShare.Read"/> 打开（只允许别人读）：读方（日志页 / 事件面板）随时可开，
+/// <item>写入句柄仍以 <see cref="FileShare.Read"/> 打开（只允许别人读）：读方（日志页 / 事件面板）随时可开；
+/// 读方以 <c>FileShare.ReadWrite | FileShare.Delete</c> 打开，因此 Windows 允许轮转时重命名仍被读取的文件。
 /// 偶发的外部独占持有者（非常规工具）按既有 20 × 25 ms 预算重试。Core 不依赖 Windows 专有原语。</item>
 /// <item>重试只对共享冲突（ERROR_SHARING_VIOLATION 32 / ERROR_LOCK_VIOLATION 33）；路径不可写、磁盘满等
 /// 确定性失败立即如实返回，不做无谓等待，也不无限期阻塞 Worker 回调。</item>
@@ -274,8 +275,8 @@ public sealed class ReliableFileAppender
     }
 
     /// <summary>
-    /// 轮转（与既有政策一致：<c>.1</c> / <c>.2</c>）。失败不抛出，返回异常供调用方留痕：
-    /// 调用方继续追加原文件，宁可暂时超出上限，也不丢掉这次写入。
+    /// 轮转（与既有政策一致：<c>.1</c> / <c>.2</c>）。共享冲突按追加器同一预算有界重试；
+    /// 其他失败不抛出，返回异常供调用方留痕。调用方继续追加原文件，宁可暂时超出上限，也不丢掉这次写入。
     /// </summary>
     private Exception? Rotate()
     {
@@ -287,7 +288,7 @@ public sealed class ReliableFileAppender
                 var target = $"{_filePath}.{backup}";
                 if (File.Exists(source))
                 {
-                    File.Move(source, target, overwrite: true);
+                    RetryableFile.MoveWithRetry(source, target, _appendAttempts, _appendRetryDelay);
                 }
             }
 

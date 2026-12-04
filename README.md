@@ -4,7 +4,7 @@
 
 ![GitHub last commit](https://img.shields.io/github/last-commit/vdavidyang/GameOptimizer) ![GitHub release](https://img.shields.io/github/v/release/vdavidyang/GameOptimizer) ![GitHub license](https://img.shields.io/github/license/vdavidyang/GameOptimizer)
 
-> 最后核对：2026-12-04（FEAT-38 WMI / Worker 恢复中心、FEAT-39 脱敏支持包导出；同步 2026-12-04 任务档案与测试基线）
+> 最后核对：2026-12-04（FEAT-38 WMI / Worker 恢复中心、FEAT-39 脱敏支持包导出；M30-R01～R10 复核收口；同步任务档案与测试基线）
 
 一个用于优化游戏性能的 Windows 桌面工具（WinUI 3 / .NET 10），通过调整**游戏 / 反作弊进程**的 CPU 优先级与 I/O 优先级、绑定 CPU 亲和性、创建游戏专用电源计划，减少系统与后台进程对游戏资源的争抢，以缓解游戏卡顿、改善 LOW 帧表现。实际效果取决于硬件配置与游戏环境，详见[注意事项](#-注意事项)。
 
