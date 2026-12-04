@@ -50,10 +50,9 @@ public sealed class RetryableFileTests : IDisposable
     }
 
     [Fact]
-    public void ReadTextWithRetry_MissingFile_ExhaustsWindowAndReturnsLastError()
+    public void ReadTextWithRetry_MissingFile_ReturnsImmediatelyWithLastError()
     {
-        // 缺失文件（FileNotFoundException 是 IOException 子类）按可重试异常跨过整个窗口，
-        // 不上抛，由调用方按缺失定性；attempts 次尝试之间恰好 attempts-1 次等待（下界取证）。
+        // 缺失文件是稳定结局，不应把 CFG-03 的 Missing 判定拖过重试窗口。
         var path = Path.Combine(_directory, "missing.json");
         var watch = Stopwatch.StartNew();
 
@@ -61,7 +60,21 @@ public sealed class RetryableFileTests : IDisposable
 
         Assert.Null(text);
         Assert.IsType<FileNotFoundException>(error);
-        Assert.True(watch.ElapsedMilliseconds >= 60, $"重试窗口两次等待未发生：实测 {watch.ElapsedMilliseconds} ms");
+        Assert.True(watch.ElapsedMilliseconds < 30, $"稳定缺失不应进入重试等待：实测 {watch.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    public void ReadTextWithRetry_DirectoryAtPath_ReturnsImmediatelyWithDirectoryError()
+    {
+        var path = Path.Combine(_directory, "directory.json");
+        Directory.CreateDirectory(path);
+        var watch = Stopwatch.StartNew();
+
+        var (text, error) = RetryableFile.ReadTextWithRetry(path, attempts: 3, TimeSpan.FromMilliseconds(30));
+
+        Assert.Null(text);
+        Assert.IsType<UnauthorizedAccessException>(error);
+        Assert.True(watch.ElapsedMilliseconds < 30, $"目录占位不应进入重试等待：实测 {watch.ElapsedMilliseconds} ms");
     }
 
     [Fact]

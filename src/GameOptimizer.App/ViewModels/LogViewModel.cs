@@ -164,7 +164,7 @@ public partial class LogViewModel : ObservableObject
             return ["日志文件尚不存在"];
         }
 
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var reader = new StreamReader(stream);
         var lines = new Queue<string>(maxLines + 1);
         while (reader.ReadLine() is { } line)

@@ -979,6 +979,26 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
         Assert.Equal("mine.exe", game.Process);
     }
 
+    [Fact]
+    public void Load_AfterSuccessfulSave_UsesSavedSettingsAsLastKnownGood()
+    {
+        var store = new JsonGameSettingsStore(_filePath, TimeSpan.Zero);
+        var saved = new OptimizerSettings
+        {
+            Games = [new() { Name = "已保存", Process = "saved.exe", Cpu = CpuPriority.High, Io = IoPriority.High }],
+            AntiCheat = [],
+        };
+
+        Assert.True(store.Save(saved).Succeeded);
+        using var lockHandle = new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.None);
+
+        var result = store.Load();
+
+        Assert.Equal(SettingsLoadOutcome.Transient, result.Outcome);
+        Assert.Equal(SettingsSource.LastKnownGood, result.Source);
+        Assert.Equal("saved.exe", Assert.Single(result.Settings.Games).Process);
+    }
+
     /// <summary>瞬时占用（扫描窗口）在重试内结束后必须恢复为正常读取，而不是降级成"不可用"。
     /// 重试间隔取宽余量（500 ms ≫ 20 ms 释放延迟）：全量套件并行负载下计时线程可能被饿，窄窗口会偶发误报。</summary>
     [Fact]

@@ -29,6 +29,12 @@ public sealed class StateSnapshotFileStore
 
     private const string BaselineFilePattern = "state-baseline-*.json";
 
+    /// <summary>原子替换的重试次数（与配置 / 档案 / 导出写入共用 MAINT-07 的有界语义）。</summary>
+    private const int ReplaceAttempts = 10;
+
+    /// <summary>原子替换的重试间隔；只等待共享 / 锁定冲突。</summary>
+    private static readonly TimeSpan ReplaceRetryDelay = TimeSpan.FromMilliseconds(50);
+
     private static readonly JsonWriterOptions WriterOptions = new()
     {
         Indented = true,
@@ -122,7 +128,8 @@ public sealed class StateSnapshotFileStore
                 DurableFile.FlushToDisk(stream);
             }
 
-            File.Move(tempPath, path, overwrite: true);
+            // SET-03 / MAINT-07：替换只对共享 / 锁定冲突做有界重试；确定性失败立即返回。
+            RetryableFile.MoveWithRetry(tempPath, path, ReplaceAttempts, ReplaceRetryDelay);
             tempPath = null;
 
             var (pruned, failures) = PruneOldSnapshots(path);
@@ -130,7 +137,10 @@ public sealed class StateSnapshotFileStore
         }
         catch (Exception ex)
         {
-            TryDelete(tempPath);
+            if (tempPath is not null)
+            {
+                RetryableFile.DeleteOwnTempFile(tempPath);
+            }
             return new StateSnapshotWriteResult(false, path, $"写入状态快照失败：{ex.Message}");
         }
     }
@@ -257,26 +267,6 @@ public sealed class StateSnapshotFileStore
         }
 
         return (pruned, failures);
-    }
-
-    private static void TryDelete(string? path)
-    {
-        if (path is null)
-        {
-            return;
-        }
-
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch (Exception)
-        {
-            // 清理临时文件失败不改变写入结论（SET-03 同一取向）。
-        }
     }
 
     public StateSnapshotReadResult Read(string path)

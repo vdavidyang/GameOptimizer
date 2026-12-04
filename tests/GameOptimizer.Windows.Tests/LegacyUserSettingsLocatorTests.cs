@@ -153,6 +153,20 @@ public sealed class LegacyUserSettingsLocatorTests : IDisposable
         Assert.Empty(candidates);
     }
 
+    [Fact]
+    public void FindCandidates_IsReadOnlyAndDoesNotCreateImportLocks()
+    {
+        var path = WriteUserConfig("alice", """{ "schemaVersion": 1, "games": [], "antiCheat": [] }""");
+        var before = File.ReadAllText(path);
+
+        _ = new LegacyUserSettingsLocator(_usersRoot)
+            .FindCandidates(includeCurrentUser: false, includeOtherUserProfiles: true);
+
+        Assert.Equal(before, File.ReadAllText(path));
+        Assert.False(File.Exists(path + ".lock"));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path)!, "*.bak", SearchOption.TopDirectoryOnly));
+    }
+
     private string WriteUserConfig(string owner, string content)
     {
         var configDirectory = Path.Combine(_usersRoot, owner, "AppData", "Local", "GameOptimizer");

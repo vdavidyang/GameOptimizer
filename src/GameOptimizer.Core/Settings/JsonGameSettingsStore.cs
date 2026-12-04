@@ -288,6 +288,8 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             }
 
             ReplaceWithRetry(tempPath);
+            // 保存成功后，这个实例的展示兜底也必须代表刚写入的版本；后续瞬时读取失败不能回显编辑前配置。
+            _lastKnownGood = settings;
             return SettingsSaveResult.Ok with { BackupPath = backupPath };
         }
         catch (Exception ex)
