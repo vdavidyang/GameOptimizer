@@ -71,26 +71,26 @@
                     <TextBlock Text="检查四条订阅的 filter、consumer、binding 完整性，识别 Foreign、staging 残留、悬空 binding 与 Worker 回调摘要。检查只读；暂停或按当前配置重建必须逐次确认。"
                                Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button Command="{x:Bind ViewModel.InspectRecoveryCommand}" Content="检查现场"
+                        <Button Command="{x:Bind ViewModel.Recovery.InspectRecoveryCommand}" Content="检查现场"
                                 Style="{ThemeResource AccentButtonStyle}"
                                 AutomationProperties.AutomationId="ToolsRecoveryInspectButton"
                                 AutomationProperties.Name="检查 WMI 与 Worker 恢复现场" />
                         <Button Click="PauseRecovery_Click" Content="暂停全部自动化…"
-                                IsEnabled="{x:Bind ViewModel.HasRecoveryReport, Mode=OneWay}"
+                                IsEnabled="{x:Bind ViewModel.Recovery.HasReport, Mode=OneWay}"
                                 AutomationProperties.AutomationId="ToolsRecoveryPauseButton"
                                 AutomationProperties.Name="确认暂停全部自动化" />
                         <Button Click="RebuildRecovery_Click" Content="按当前配置重建…"
-                                IsEnabled="{x:Bind ViewModel.HasRecoveryReport, Mode=OneWay}"
+                                IsEnabled="{x:Bind ViewModel.Recovery.HasReport, Mode=OneWay}"
                                 AutomationProperties.AutomationId="ToolsRecoveryRebuildButton"
                                 AutomationProperties.Name="确认按当前配置重建订阅" />
                     </StackPanel>
-                    <TextBlock Text="{x:Bind ViewModel.RecoveryStatusText, Mode=OneWay}" TextWrapping="Wrap"
+                    <TextBlock Text="{x:Bind ViewModel.Recovery.StatusText, Mode=OneWay}" TextWrapping="Wrap"
                                AutomationProperties.AutomationId="ToolsRecoveryStatusText" />
                     <TextBox IsReadOnly="True" FontFamily="Consolas" IsSpellCheckEnabled="False"
                              AcceptsReturn="True" TextWrapping="Wrap" MinHeight="0" MaxHeight="360"
-                             Text="{x:Bind ViewModel.RecoveryText, Mode=OneWay}"
+                             Text="{x:Bind ViewModel.Recovery.Text, Mode=OneWay}"
                              ScrollViewer.VerticalScrollBarVisibility="Auto"
-                             Visibility="{x:Bind ToVisibility(ViewModel.HasRecoveryReport), Mode=OneWay}"
+                             Visibility="{x:Bind ToVisibility(ViewModel.Recovery.HasReport), Mode=OneWay}"
                              AutomationProperties.AutomationId="ToolsRecoveryResultBox"
                              AutomationProperties.Name="WMI 与 Worker 恢复现场结果" />
                 </StackPanel>
