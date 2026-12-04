@@ -8,7 +8,7 @@ using FlaUI.UIA3;
 
 namespace GameOptimizer.UiSmoke;
 
-// TEST-06 分类说明：本文件保留的 26 处 Thread.Sleep 全部是交互自动化驱动器的**节奏控制**——
+// TEST-06 分类说明：本文件保留的 27 处 Thread.Sleep 全部是交互自动化驱动器的**节奏控制**——
 // 在 FlaUI 自带的重试 / 超时原语（UiTimeout 等待条件、WaitUntil* 之外）给真实窗口的出现、
 // 动画收尾与用户感知级的间隔留出物理时间。它们不是"等待测试结果"的固定猜测：结果的判定
 // 都落在 FlaUI 条件等待与显式断言上。本套件不在确定性门禁内（需无人操作的可交互提升会话），
