@@ -1,3 +1,4 @@
+using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Settings;
 using Xunit;
 
@@ -364,6 +365,30 @@ public sealed class LegacyUserSettingsImporterTests : IDisposable
         Assert.Single(result.RejectedProcesses);
     }
 
+    [Theory]
+    [InlineData(SettingsLoadOutcome.Corrupt, "配置损坏")]
+    [InlineData(SettingsLoadOutcome.Transient, "配置读取失败")]
+    public void Import_WhenTargetBecomesUnavailable_RefusesBeforeWritingOrConsumingLegacy(
+        SettingsLoadOutcome outcome,
+        string expected)
+    {
+        var targetPath = Path.Combine(_directory, "games.json");
+        var legacyPath = WriteLegacyFile("alice", """
+            { "schemaVersion": 1, "games": [ { "Name": "自定义", "Process": "mine.exe", "Cpu": 3, "Io": 3 } ], "antiCheat": [] }
+            """);
+        var targetStore = new UnavailableStore(outcome);
+        var importer = new LegacyUserSettingsImporter(targetPath, targetStore);
+
+        var result = importer.Import([CurrentUser(legacyPath, "alice")]);
+
+        Assert.False(result.Performed);
+        Assert.Contains(expected, result.Reason);
+        Assert.Equal(0, targetStore.SaveCalls);
+        Assert.True(File.Exists(legacyPath));
+        Assert.False(File.Exists(targetPath));
+        Assert.Empty(result.Backups);
+    }
+
     [Fact]
     public void Import_PathLikeProcessName_IsRejectedAsInvalidEntry()
     {
@@ -402,5 +427,29 @@ public sealed class LegacyUserSettingsImporterTests : IDisposable
         var path = Path.Combine(directory, "games.json");
         File.WriteAllText(path, content);
         return path;
+    }
+
+    private sealed class UnavailableStore(SettingsLoadOutcome outcome) : IGameSettingsStore
+    {
+        public int SaveCalls { get; private set; }
+
+        public SettingsLoadResult Load() => new()
+        {
+            Settings = new OptimizerSettings(),
+            Outcome = outcome,
+            FallbackReason = "注入的目标配置不可用",
+        };
+
+        public SettingsSaveResult Save(OptimizerSettings settings)
+        {
+            SaveCalls++;
+            return SettingsSaveResult.Ok;
+        }
+
+        public SettingsSaveResult Save(OptimizerSettings settings, SettingsWriteOptions options)
+        {
+            SaveCalls++;
+            return SettingsSaveResult.Ok;
+        }
     }
 }

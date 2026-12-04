@@ -276,11 +276,22 @@ public sealed class SettingsTransferService
                 : "导入文件没有可用的有效条目，未修改任何数据");
         }
 
-        var (merged, addedCount, overwrittenCount) = Merge(_store.Load().Settings, preview.Candidate);
+        var loaded = _store.Load();
+        if (!loaded.CanApplyToSystem)
+        {
+            return SettingsImportResult.Skipped(
+                $"当前配置不可作为导入基准，未修改任何数据：{loaded.DescribeUnavailable()}");
+        }
+
+        var (merged, addedCount, overwrittenCount) = Merge(loaded.Settings, preview.Candidate);
 
         // SET-03：写前备份在配置写入工作单元的锁内完成（备份与写回之间没有其他写者可插入）；
         // 备份失败即取消写回，宁可本次不导入，也不留下无法回退的覆盖。
-        var save = _store.Save(merged, new SettingsWriteOptions { BackupReason = ImportBackupReason });
+        var save = SettingsWriteGate.SaveAfterLoad(
+            _store,
+            loaded,
+            merged,
+            new SettingsWriteOptions { BackupReason = ImportBackupReason });
         if (!save.Succeeded)
         {
             if (save.BackupFailed)

@@ -486,6 +486,30 @@ public sealed class ScenarioProfileServiceTests : IDisposable
         Assert.Equal(0, _profiles.SaveCalls);
     }
 
+    [Theory]
+    [InlineData(SettingsLoadOutcome.Corrupt, "配置损坏")]
+    [InlineData(SettingsLoadOutcome.Transient, "配置读取失败")]
+    public void SwitchTo_UnusableSettings_RefusesBeforePreviousSlotOrSystemWrite(
+        SettingsLoadOutcome outcome,
+        string expected)
+    {
+        _settings.Outcome = outcome;
+        _profiles.Catalog = new ScenarioProfileCatalog
+        {
+            Profiles = [Profile("p-game", "游戏模式", SettingsWith(("CS2", "cs2")))],
+        };
+
+        var result = CreateService().SwitchTo("p-game");
+
+        Assert.False(result.Succeeded);
+        Assert.Contains(expected, result.Error);
+        Assert.Equal(0, _settings.SaveCalls);
+        Assert.Equal(0, _profiles.SaveCalls);
+        Assert.Empty(_wmi.Requests);
+        Assert.Empty(_wmi.Removed);
+        Assert.False(_powerPlans.HasGamePlan);
+    }
+
     [Fact]
     public void SwitchTo_UnknownProfile_Fails()
     {

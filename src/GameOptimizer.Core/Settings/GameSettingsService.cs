@@ -119,7 +119,7 @@ public sealed class GameSettingsService
             return new BatchOperationResult(items);
         }
 
-        var save = _store.Save(settings);
+        var save = SettingsWriteGate.SaveAfterLoad(_store, loaded, settings);
         if (save.Succeeded)
         {
             return new BatchOperationResult(items);
@@ -255,9 +255,7 @@ public sealed class GameSettingsService
     public SettingsSaveResult SaveSettings(OptimizerSettings settings)
     {
         var loaded = _store.Load();
-        return loaded.CanApplyToSystem
-            ? _store.Save(settings)
-            : SettingsSaveResult.Fail(loaded.DescribeUnavailable());
+        return SettingsWriteGate.SaveAfterLoad(_store, loaded, settings);
     }
 
     private static bool HasProcess(IReadOnlyList<GameDefinition> games, string process) =>
@@ -283,6 +281,6 @@ public sealed class GameSettingsService
             return result;
         }
 
-        return _store.Save(loaded.Settings);
+        return SettingsWriteGate.SaveAfterLoad(_store, loaded, loaded.Settings);
     }
 }

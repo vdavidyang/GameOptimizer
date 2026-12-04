@@ -339,7 +339,12 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             Games = games,
             AntiCheat = antiCheat,
         };
-        var save = Save(migrated, new SettingsWriteOptions { BackupReason = LegacyBackupReason });
+        // Explicit legacy-format migration: the parsed legacy document is the admitted source;
+        // this write remains inside the same lock / backup / durable replace unit.
+        var save = SettingsWriteGate.SaveRecovery(
+            this,
+            migrated,
+            new SettingsWriteOptions { BackupReason = LegacyBackupReason });
         if (save.BackupFailed)
         {
             warnings.Add("迁移前备份 games.json 失败");
