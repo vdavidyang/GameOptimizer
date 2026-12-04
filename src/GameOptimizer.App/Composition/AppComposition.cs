@@ -71,6 +71,7 @@ internal static class AppComposition
         services.AddSingleton<IGameInstallationScanner, WindowsGameInstallationScanner>();
         // 状态查询链路（P2）：IProcessPriorityInspector 由 IfeoPriorityStore 同一单例实现。
         services.AddSingleton<IWmiSubscriptionInspector, WmiSubscriptionInspector>();
+        services.AddSingleton<IWmiRecoveryInspector, WmiRecoveryInspector>();
         services.AddSingleton<IPowerPlanInspector, PowerPlanInspector>();
         services.AddSingleton<IProcessPriorityInspector>(sp => sp.GetRequiredService<IProcessPriorityStore>());
         // PWR-04：只读供电状态与处理器拓扑探针（状态页 / 诊断报告呈现，不参与核心选择）。
@@ -227,6 +228,8 @@ internal static class AppComposition
         services.AddSingleton<DeploymentCheckService>();
         services.AddSingleton<CallbackDrillService>();
         services.AddSingleton<UpdateCheckService>();
+        // FEAT-38：恢复中心复用四条既有订阅服务 / Refresher，不创建第二套 WMI 写入语义。
+        services.AddSingleton<WmiRecoveryCenterService>();
         return services;
     }
 

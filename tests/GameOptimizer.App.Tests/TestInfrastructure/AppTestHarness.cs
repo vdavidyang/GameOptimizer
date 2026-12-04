@@ -86,6 +86,7 @@ internal sealed class AppTestHarness : IDisposable
     public FakeDataDirectoryAclRepairer AclRepairer { get; } = new();
     public FakeGameDataLocations Locations { get; } = new();
     public DiagnosticsService Diagnostics { get; }
+    public WmiRecoveryCenterService Recovery { get; }
 
     /// <summary>FEAT-29：系统体检归类用例（探针假件可注入事实）。</summary>
     public SystemHealthCheckService SystemHealth { get; }
@@ -119,6 +120,7 @@ internal sealed class AppTestHarness : IDisposable
 
     /// <summary>FEAT-32：事件记录假件（状态页的"最近一次自愈"与诊断报告分节共用；默认空）。</summary>
     public FakeOptimizationEventLog Events { get; } = new();
+    public FakeWmiRecoveryInspector RecoveryInspector { get; } = new();
 
     public FakeHealthReminderPreferences HealthReminderPreferences { get; } = new();
 
@@ -202,6 +204,10 @@ internal sealed class AppTestHarness : IDisposable
         Diagnostics = new DiagnosticsService(
             WmiManager, PowerPlanInspector, PriorityStore, SystemInformation, Hardware,
             SettingsStore, Locations, AclInspector, SystemHealth, Worker, Events);
+        Recovery = new WmiRecoveryCenterService(
+            Diagnostics, SettingsStore, RecoveryInspector, Events, TimeProvider.System,
+            AntiCheatSubscriptions, GameAffinitySubscriptions, GameExitSubscriptions, GameLaunchSubscriptions,
+            AntiCheatRefresher, AffinityRefresher, GameExitRefresher, GameLaunchRefresher, Worker);
         // FEAT-17：诊断报告文件导出（真实 Core 用例，写入路径由各用例自建临时目录）。
         ReportExport = new DiagnosticsReportExporter();
         // FEAT-05：健康修复用例（与组合根同一批用例服务；ACL 修复为内存假件；FEAT-27 四条订阅）。
@@ -237,7 +243,8 @@ internal sealed class AppTestHarness : IDisposable
             new DeploymentCheckService(Diagnostics),
             new CallbackDrillService(WmiManager, WorkerRunner),
             WizardPreferences,
-            Worker);
+            Worker,
+            Recovery);
 
     public LogViewModel CreateLogViewModel(IGameDataLocations locations) =>
         new(locations, Tracker, NullLogger<LogViewModel>.Instance);
