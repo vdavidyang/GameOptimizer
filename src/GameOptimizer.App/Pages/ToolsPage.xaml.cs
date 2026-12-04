@@ -121,6 +121,42 @@ public sealed partial class ToolsPage : AppPageBase
         }
     }
 
+    private async void PauseRecovery_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = "确认暂停全部自动化",
+            Content = "这会移除四条 GameOptimizer WMI 订阅（filter、consumer、binding）。暂停不会删除配置；确认后会逐项执行并重新检查现场。",
+            PrimaryButtonText = "暂停并复检",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot,
+        };
+
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            await ViewModel.ConfirmPauseAllAsync();
+        }
+    }
+
+    private async void RebuildRecovery_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = "确认按当前配置重建订阅",
+            Content = "这会按当前可用的 games.json 配置逐项收敛四条 WMI 订阅。配置损坏或不可读时会保持现状；Foreign 订阅的手工修复会旁路只报告策略。确认后会逐项执行并重新检查现场。",
+            PrimaryButtonText = "重建并复检",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot,
+        };
+
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            await ViewModel.ConfirmRebuildAsync();
+        }
+    }
+
     /// <summary>
     /// 打开预填标题 / 正文的 GitHub Issue 页（FEAT-17 / PRIV-01）：先经确认对话框说明
     /// "打开页面即发送查询串"（浏览器导航时标题与正文已随 URL 发送给 GitHub，无需等到

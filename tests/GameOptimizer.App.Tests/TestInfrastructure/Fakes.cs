@@ -833,6 +833,20 @@ internal sealed class FakeOptimizationEventLog : IOptimizationEventLog
     }
 }
 
+/// <summary>FEAT-38：恢复中心证据适配器替身，可注入 staging / 悬空 binding / 查询失败。</summary>
+internal sealed class FakeWmiRecoveryInspector : IWmiRecoveryInspector
+{
+    public WmiRecoveryEvidence Evidence { get; set; } = new(true, [], []);
+
+    public int Calls { get; private set; }
+
+    public WmiRecoveryEvidence Inspect()
+    {
+        Calls++;
+        return Evidence;
+    }
+}
+
 /// <summary>健康中心 ACL 修复端口的内存假件（FEAT-05）：返回预设结果并计数，不触碰真实 DACL。</summary>
 internal sealed class FakeDataDirectoryAclRepairer : IDataDirectoryAclRepairer
 {

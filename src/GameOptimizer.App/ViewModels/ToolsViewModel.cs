@@ -9,6 +9,7 @@ using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Repair;
 using GameOptimizer.Core.Snapshot;
+using GameOptimizer.Core.Support;
 using Microsoft.Extensions.Logging;
 
 namespace GameOptimizer.App.ViewModels;
@@ -34,6 +35,8 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
     private readonly DiagnosticsReportExporter _reportExport;
     private readonly HealthRepairService _healthRepair;
     private readonly SystemHealthCheckService _systemHealth;
+    private readonly WmiRecoveryCenterService _recovery;
+    private readonly SupportPackageService _supportPackage;
     private readonly ILogger<ToolsViewModel> _logger;
     private readonly ExclusiveOperationRunner _runner;
     private readonly string _maskDataDirectory;
@@ -42,6 +45,8 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
     private SystemChangePlan? _pendingPlan;
     private CrossCleanRequest? _pendingCrossRequest;
     private SystemHealthReport? _lastHealthReport;
+    private WmiRecoveryCenterReport? _lastRecoveryReport;
+    private SupportPackagePreview? _pendingSupportPreview;
 
     public ToolsViewModel(
         CrossCacheService crossCleaner,
@@ -57,13 +62,17 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
         DeploymentCheckService deploymentCheck,
         CallbackDrillService callbackDrill,
         IDeploymentWizardPreferences wizardPreferences,
-        WorkerInstallation workerInstallation)
+        WorkerInstallation workerInstallation,
+        WmiRecoveryCenterService recovery,
+        SupportPackageService supportPackage)
     {
         _crossCleaner = crossCleaner;
         _diagnostics = diagnostics;
         _reportExport = reportExport;
         _healthRepair = healthRepair;
         _systemHealth = systemHealth;
+        _recovery = recovery;
+        _supportPackage = supportPackage;
         _logger = logger;
         // FEAT-29：体检卡片的自由文本（读取失败原因）与诊断报告同一脱敏口径 —— 数据目录 / 用户名
         // 与诊断报告的生成字段同源（掩码口径见 DiagnosticsReportText.MaskFreeText）。
@@ -109,6 +118,26 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
 
     /// <summary>部署体检与受控演练；生命周期与工具页一致，共用页面独占门。</summary>
     public DeploymentPanelViewModel Deployment { get; }
+
+    /// <summary>WMI / Worker 恢复中心（FEAT-38）：只读现场、预览后确认暂停或按配置重建。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRecoveryReport))]
+    public partial string RecoveryText { get; set; } = string.Empty;
+
+    public bool HasRecoveryReport => RecoveryText.Length > 0;
+
+    [ObservableProperty]
+    public partial string RecoveryStatusText { get; set; } = string.Empty;
+
+    /// <summary>脱敏支持包预览（FEAT-39）：预览与确认写入共享同一份文本。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSupportPreview))]
+    public partial string SupportPreviewText { get; set; } = string.Empty;
+
+    public bool HasSupportPreview => SupportPreviewText.Length > 0;
+
+    [ObservableProperty]
+    public partial string SupportPackageStatusText { get; set; } = string.Empty;
 
     [ObservableProperty]
     public partial bool IsBusy { get; set; }
@@ -265,6 +294,104 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
             },
             NotifyCommands,
             failureMessage: message => $"生成诊断报告失败：{message}");
+
+    /// <summary>恢复中心只读检查：读取四条订阅、staging / 悬空 binding 和 Worker 回调尾部。</summary>
+    [RelayCommand(CanExecute = nameof(CanRun))]
+    private async Task InspectRecoveryAsync() =>
+        await _runner.RunAsync(
+            "检查 WMI / Worker 恢复中心",
+            async () =>
+            {
+                _lastRecoveryReport = await Task.Run(_recovery.Inspect);
+                RenderRecovery();
+                return null;
+            },
+            NotifyCommands,
+            failureMessage: message => $"检查恢复中心失败：{message}");
+
+    /// <summary>页面确认后暂停全部自动化；未先检查现场时拒绝写入。</summary>
+    public Task<string?> ConfirmPauseAllAsync() =>
+        _runner.RunAsync(
+            "暂停全部自动化",
+            async () =>
+            {
+                if (_lastRecoveryReport is null)
+                {
+                    RecoveryStatusText = "请先检查恢复中心，再确认暂停";
+                    return "未检查现场";
+                }
+
+                var result = await Task.Run(_recovery.PauseAll);
+                ApplyRecoveryResult(result);
+                return result.Succeeded ? null : "部分订阅暂停失败";
+            },
+            NotifyCommands,
+            failureMessage: message => $"暂停自动化失败：{message}");
+
+    /// <summary>页面确认后按当前配置重建订阅；手工修复显式旁路 Foreign 只报告策略。</summary>
+    public Task<string?> ConfirmRebuildAsync() =>
+        _runner.RunAsync(
+            "按当前配置重建订阅",
+            async () =>
+            {
+                if (_lastRecoveryReport is null)
+                {
+                    RecoveryStatusText = "请先检查恢复中心，再确认重建";
+                    return "未检查现场";
+                }
+
+                var result = await Task.Run(_recovery.Rebuild);
+                ApplyRecoveryResult(result);
+                return result.Succeeded ? null : "部分订阅重建失败";
+            },
+            NotifyCommands,
+            failureMessage: message => $"重建订阅失败：{message}");
+
+    /// <summary>支持包预览：失败时不保留可确认文本，配置 / 日志不可用时零写入。</summary>
+    [RelayCommand(CanExecute = nameof(CanRun))]
+    private async Task PreviewSupportPackageAsync() =>
+        await _runner.RunAsync(
+            "预览脱敏支持包",
+            async () =>
+            {
+                _pendingSupportPreview = await Task.Run(_supportPackage.Preview);
+                SupportPreviewText = _pendingSupportPreview.Succeeded ? _pendingSupportPreview.Content : string.Empty;
+                SupportPackageStatusText = _pendingSupportPreview.Succeeded
+                    ? $"预览完成：{_pendingSupportPreview.LogLineCount} 行日志、{_pendingSupportPreview.EventCount} 条事件、配置游戏 {_pendingSupportPreview.GameCount} 项、反作弊 {_pendingSupportPreview.AntiCheatCount} 项。确认后才写入文件。"
+                    : $"预览失败：{_pendingSupportPreview.Error}";
+                return null;
+            },
+            NotifyCommands,
+            failureMessage: message => $"预览支持包失败：{message}");
+
+    /// <summary>写入用户指定路径；只写之前一次预览的脱敏文本，取消与失败均零写入。</summary>
+    public async Task<string?> SaveSupportPackageAsync(string? targetPath)
+    {
+        if (string.IsNullOrWhiteSpace(targetPath))
+        {
+            SupportPackageStatusText = "未选择保存位置，未写入任何文件";
+            return "取消";
+        }
+
+        return await _runner.RunAsync(
+            "保存脱敏支持包",
+            async () =>
+            {
+                if (_pendingSupportPreview is not { Succeeded: true } preview)
+                {
+                    SupportPackageStatusText = "还没有可保存的支持包预览，请先点击“预览支持包”";
+                    return "无预览";
+                }
+
+                var result = await Task.Run(() => _supportPackage.Export(targetPath, preview));
+                SupportPackageStatusText = result.Succeeded
+                    ? $"脱敏支持包已保存：{targetPath}"
+                    : $"保存支持包失败：{result.Error}";
+                return result.Succeeded ? null : result.Error;
+            },
+            NotifyCommands,
+            failureMessage: message => $"保存支持包失败：{message}");
+    }
 
     /// <summary>
     /// 系统体检（FEAT-29）：只读探针 → 逐项归类 → 文本行；零系统写入，任何单项读取失败
@@ -425,6 +552,8 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
             CleanCrossIgnoreRunningCommand,
             ConfirmCleanCommand,
             GenerateDiagnosticsCommand,
+            InspectRecoveryCommand,
+            PreviewSupportPackageCommand,
             RunHealthCheckCommand,
             DiagnoseAndPlanCommand,
             ExecuteRepairCommand);
@@ -441,6 +570,71 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
 
     private void RenderReport() =>
         ReportText = _lastReport is null ? string.Empty : DiagnosticsReportText.Build(_lastReport, MaskSensitiveInfo);
+
+    private void RenderRecovery()
+    {
+        if (_lastRecoveryReport is not { } report)
+        {
+            RecoveryText = string.Empty;
+            return;
+        }
+
+        var lines = new List<string>
+        {
+            $"配置：{report.SettingsOutcome}{(report.SettingsError is null ? string.Empty : $"（{BuildMask()(report.SettingsError)}）")}",
+            "订阅：",
+        };
+        foreach (var subscription in report.Subscriptions)
+        {
+            var state = subscription.State;
+            lines.Add($"- {subscription.Subject}：{subscription.ClassifiedCompleteness}，{state.DescribeParts()}，期望启用={subscription.IsExpectedToBeEnabled}");
+            if (!state.QuerySucceeded)
+            {
+                lines.Add($"  查询失败：{BuildMask()(state.Error)}");
+            }
+        }
+
+        lines.Add($"staging 残留：{report.Evidence.StagingObjects.Count}");
+        foreach (var residue in report.Evidence.StagingObjects)
+        {
+            lines.Add($"- {residue.Kind}：{residue.Name}");
+        }
+
+        lines.Add($"悬空 binding：{report.Evidence.DanglingBindings.Count}");
+        foreach (var binding in report.Evidence.DanglingBindings)
+        {
+            lines.Add($"- Filter={binding.FilterReference}；Consumer={binding.ConsumerReference}");
+        }
+
+        lines.Add("Worker 回调：");
+        if (!report.WorkerCallbacksQuerySucceeded)
+        {
+            lines.Add($"- 无法读取：{BuildMask()(report.WorkerCallbacksError)}");
+        }
+        else
+        {
+            lines.AddRange(report.WorkerCallbacks.Select(callback =>
+                $"- {callback.Operation}：{callback.State}，事件 {callback.Events}，成功 {callback.Succeeded}"));
+        }
+        RecoveryText = string.Join(Environment.NewLine, lines);
+        RecoveryStatusText = report.Evidence.QuerySucceeded && report.WorkerCallbacksQuerySucceeded
+            ? "检查完成：只读，没有修改 WMI。确认后可暂停或重建。"
+            : $"检查完成，但证据读取失败：{BuildMask()(report.Evidence.Error ?? report.WorkerCallbacksError)}";
+    }
+
+    private void ApplyRecoveryResult(WmiRecoveryActionResult result)
+    {
+        _lastRecoveryReport = result.Verification;
+        RenderRecovery();
+        var failed = result.Items.Count(item => !item.Succeeded);
+        RecoveryStatusText = failed == 0
+            ? (result.Action == WmiRecoveryAction.PauseAll ? "已暂停全部自动化，并完成复检。" : "已按当前配置完成订阅重建，并完成复检。")
+            : $"操作完成：成功 {result.Items.Count - failed} 项，失败 {failed} 项。请查看逐项结果与结构化恢复结局。";
+        if (result.HasRestoreUncertainty)
+        {
+            RecoveryStatusText += " 部分失败项的旧订阅恢复未确认，自动化链路可能已断开。";
+        }
+    }
 
     /// <summary>计划落地为可勾选行（默认全部未勾选 —— 不自动修复）；旧执行结果随新计划过期。</summary>
     private void ApplyPlan(SystemChangePlan plan)
