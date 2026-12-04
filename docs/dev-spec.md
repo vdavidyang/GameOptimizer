@@ -4,7 +4,7 @@
 > 架构与运行时行为见 [architecture.md](architecture.md) / [system-integration.md](system-integration.md)，
 > 工程约束与冻结规则见 [AGENTS.md](../AGENTS.md)，任务定义与执行记录见 [任务档案](development/review-tasks/README.md)。
 > 历史快照不在这里改写——任务档案与归档计划中的计数和结论是当时快照，不随本文回写。
-> 最后核对：2026-12-04（2026-12-04 轮 6 项确认问题与 FEAT-38 / FEAT-39 完成；Release 零警告构建、解决方案测试与覆盖率棘轮完成）。
+> 最后核对：2026-12-05（2026-12-04 轮 6 项确认问题、FEAT-38 / FEAT-39 与 MAINT-20～MAINT-26 完成；Release 零警告构建、解决方案测试与覆盖率棘轮均通过）。
 
 ## 快速导航
 
@@ -21,16 +21,16 @@
 
 ## 当前测试基线
 
-维护规则：本表是唯一维护当前确定性门禁计数的地方。当前基线更新于 2026-12-04（M30-R01～R10 复核后，Release 零警告构建与解决方案测试通过；全库 **2278 通过 + 14 skipped**，较 FEAT-38 / FEAT-39 基线净增 +8）。本轮没有重新运行覆盖率采集，覆盖率基线仍以 FEAT-38 / FEAT-39 收口时的显式记录为准。逐次证据见[测试基线历史](development/test-baseline-history.md)；交互式 UI 冒烟与门控系统检查单列，跳过不等于通过。
+维护规则：本表是唯一维护当前确定性门禁计数的地方。当前基线更新于 2026-12-05（MAINT-20～MAINT-26 收口后，Release 零警告构建与解决方案测试通过；全库 **2299 通过 + 14 skipped**，总计 2313，较 M30-R01～R10 基线净增 +21）。本轮测试新增 6 个 Core 配置门控用例、9 个 Windows WMI 绑定事务用例、4 个 App 恢复面板用例和 2 个 Worker 组合根用例；覆盖率棘轮已通过。逐次证据见[测试基线历史](development/test-baseline-history.md)；交互式 UI 冒烟与门控系统检查单列，跳过不等于通过。
 
 | 测试项目 | 用例数 | 说明 |
 | --- | --- | --- |
-| `GameOptimizer.Core.Tests` | 1177 | 纯 .NET 确定性单元测试，任何机器可运行；逐任务的用例构成见各轮任务档案。 |
+| `GameOptimizer.Core.Tests` | 1183 | 纯 .NET 确定性单元测试，任何机器可运行；逐任务的用例构成见各轮任务档案。 |
 | `GameOptimizer.Architecture.Tests` | 9 | 冻结依赖方向的守卫（MAINT-14）：IL 元数据断言（NetArchTest）+ csproj 包 / 项目引用断言，违规注入三例转红；不进覆盖率分层。 |
-| `GameOptimizer.App.Tests` | 469 | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统；逐任务用例见各轮任务档案。 |
-| `GameOptimizer.Windows.Tests` | 487 | 适配器解析、受控文件系统与进程间原语测试（MAINT-19 起按 `Category=Process` / `Integration` 可过滤）；另有 `GAMEOPTIMIZER_ITEST=1` 门控的真实系统集成检查 13 例（IFEO-03 起含 1 例真实注册表写入判别；FEAT-36 起含 1 例自建子进程的运行态读回），未设置时报告为 skipped；另有 1 例真实 symlink 用例因非提升会话跳过，合计 14 skipped，均不计入通过数。 |
-| `GameOptimizer.Worker.Tests` | 136 | Worker 命令路由与退出码矩阵：假用例注入真实 `CommandRouter`，不触碰系统状态。 |
-| **合计** | **2278** | 1177 + 9 + 469 + 487 + 136；交互式 UI 冒烟不计入本表。 |
+| `GameOptimizer.App.Tests` | 473 | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统；逐任务用例见各轮任务档案。 |
+| `GameOptimizer.Windows.Tests` | 496 | 适配器解析、受控文件系统与进程间原语测试（MAINT-19 起按 `Category=Process` / `Integration` 可过滤）；另有 `GAMEOPTIMIZER_ITEST=1` 门控的真实系统集成检查 13 例（IFEO-03 起含 1 例真实注册表写入判别；FEAT-36 起含 1 例自建子进程的运行态读回），未设置时报告为 skipped；另有 1 例真实 symlink 用例因非提升会话跳过，合计 14 skipped，均不计入通过数。 |
+| `GameOptimizer.Worker.Tests` | 138 | Worker 命令路由与退出码矩阵：假用例注入真实 `CommandRouter`，不触碰系统状态。 |
+| **合计** | **2299** | 1183 + 9 + 473 + 496 + 138；另有 14 skipped（不计入通过数），交互式 UI 冒烟不计入本表。 |
 
 > 逐任务的用例构成、构建门禁与“行为不变”证据统一记录在[测试基线历史索引](development/test-baseline-history.md)及其[完整原文归档](archive/test-baseline-history-detail-2026-11-30.md)；本表只维护当前门禁计数，避免与任务档案重复维护。
 
@@ -70,6 +70,8 @@ TEST-07 起 App 层分母排除 XAML / WinRT 源生成器产物（`obj/` 下的�
 2026-12-02（FEAT-37 收口）：三项功能落地后的最终代码再次用 `-UpdateBaseline` 重录：Core 行 94.66% / 分支 85.17%、Windows 69.58% / 64.77%、App 77.00% / 69.40%，三层均上升；Worker 保持 84.41% / 84.03% 不变。新增覆盖来自心跳聚合与状态编排、注册表偏好适配器、事件时延校验与 App 心跳卡文本用例。
 
 2026-12-04（FEAT-38 / FEAT-39 收口）：最终代码用 `-UpdateBaseline` 显式重录。新增恢复中心与支持包聚合路径扩大了 Core、Windows、App 的有效分母；新增确定性用例覆盖了主要成功、门禁、读取失败和原子导出路径，但页面选择器 / 真实 WMI 适配器分支只能在交互式或隔离环境验证，因此下限按最终采集值更新：Core 行 94.19% / 分支 84.68%（6999 / 7431，2686 / 3172）、Windows 行 69.58% / 分支 64.32%（1889 / 2715，714 / 1110）、App 行 75.36% / 分支 68.36%（3723 / 4940，1441 / 2108）；Worker 保持 84.41% / 84.03%。这是对新增代码分母变化的显式基线调整，不是扩大容差或跳过 ratchet；下一轮继续只允许持平或上升。
+
+2026-12-05（MAINT-20 ～ MAINT-26 收口）：最终代码用 `pwsh scripts/coverage.ps1` 复测，四层 ratchet 全部通过：Core 行 94.44% / 分支 84.63%（7132 / 7552，2720 / 3214）、Windows 行 70.05% / 分支 64.97%（1976 / 2821，742 / 1142）、App 行 76.88% / 分支 69.09%（3840 / 4995，1473 / 2132）、Worker 行 88.92% / 分支 85.90%（634 / 713，323 / 376）。新增覆盖来自 Worker 全部组合工厂解析和 App 恢复面板的成功、预览门控、失败与结构化结果呈现；没有下调任何 ratchet 基线。
 
 #### 历史测量说明
 
