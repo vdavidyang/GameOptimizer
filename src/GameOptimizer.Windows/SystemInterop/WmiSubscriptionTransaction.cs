@@ -44,16 +44,15 @@ internal sealed class WmiSubscriptionTransaction
         if (Matches(snapshot, request))
         {
             // 内容与绑定都已一致：幂等返回，不为"重建"而打断一个正在工作的订阅。
-            CleanupStaging(request.FilterName, request.ConsumerName);
-            return WmiOperationResult.Ok;
+            return WithWarnings(WmiOperationResult.Ok, CleanupStaging(request.FilterName, request.ConsumerName));
         }
 
         // 步骤 1：临时命名下预创建，验证新内容可被 WMI 接受；失败时旧订阅一个对象都没动过。
-        if (!TryCreateStaging(request, out var stagingError))
+        if (!TryCreateStaging(request, out var stagingError, out var stagingWarnings))
         {
-            return WmiOperationResult.Fail(
+            return WithWarnings(WmiOperationResult.Fail(
                 $"预创建校验失败（旧订阅保持原样）：{stagingError}",
-                WmiSubscriptionFailureReason.StagingValidationFailed);
+                WmiSubscriptionFailureReason.StagingValidationFailed), stagingWarnings);
         }
 
         // 步骤 2：精确删除旧三要素，再按已验证的内容重建 canonical 三要素。
@@ -78,10 +77,11 @@ internal sealed class WmiSubscriptionTransaction
         catch (Exception ex)
         {
             var restore = RestoreSnapshot(snapshot, request.FilterName, request.ConsumerName);
-            return WmiOperationResult.Fail(
+            var cleanup = CleanupStaging(request.FilterName, request.ConsumerName);
+            return WithWarnings(WmiOperationResult.Fail(
                 $"{step}失败：{ex.Message}；{restore.Message}",
                 restore.Outcome,
-                WmiSubscriptionFailureReason.ReplacementFailed);
+                WmiSubscriptionFailureReason.ReplacementFailed), Combine(stagingWarnings, cleanup));
         }
 
         // 步骤 3：组合验证（必须重新读取，不以"创建调用没抛异常"代替验证）。
@@ -93,26 +93,29 @@ internal sealed class WmiSubscriptionTransaction
         catch (Exception ex)
         {
             var restore = RestoreSnapshot(snapshot, request.FilterName, request.ConsumerName);
-            return WmiOperationResult.Fail(
+            var cleanup = CleanupStaging(request.FilterName, request.ConsumerName);
+            return WithWarnings(WmiOperationResult.Fail(
                 $"订阅创建后无法复核：{ex.Message}；{restore.Message}",
                 restore.Outcome,
-                WmiSubscriptionFailureReason.VerificationReadFailed);
+                WmiSubscriptionFailureReason.VerificationReadFailed), Combine(stagingWarnings, cleanup));
         }
 
         if (!Matches(verified, request))
         {
             var restore = RestoreSnapshot(snapshot, request.FilterName, request.ConsumerName);
-            return WmiOperationResult.Fail(
+            var cleanup = CleanupStaging(request.FilterName, request.ConsumerName);
+            return WithWarnings(WmiOperationResult.Fail(
                 $"订阅创建验证失败：filter={verified.Filter is not null}，"
                 + $"consumer={verified.Consumer is not null}，binding={verified.BindingExists}；"
                 + restore.Message,
                 restore.Outcome,
-                WmiSubscriptionFailureReason.VerificationMismatch);
+                WmiSubscriptionFailureReason.VerificationMismatch), Combine(stagingWarnings, cleanup));
         }
 
         // 步骤 4：回收预创建对象（失败不改变结论：订阅已完整，残留可由下次创建精确回收）。
-        CleanupStaging(request.FilterName, request.ConsumerName);
-        return WmiOperationResult.Ok;
+        return WithWarnings(
+            WmiOperationResult.Ok,
+            Combine(stagingWarnings, CleanupStaging(request.FilterName, request.ConsumerName, verify: true)));
     }
 
     public WmiOperationResult Remove(string filterName, string consumerName)
@@ -120,12 +123,12 @@ internal sealed class WmiSubscriptionTransaction
         try
         {
             DeleteCanonical(filterName, consumerName);
-            CleanupStaging(filterName, consumerName);
+            var cleanup = CleanupStaging(filterName, consumerName);
 
             var left = _store.Read(filterName, consumerName);
             if (left.IsEmpty)
             {
-                return WmiOperationResult.Ok;
+                return WithWarnings(WmiOperationResult.Ok, cleanup);
             }
 
             if (left.BindingExists)
@@ -136,14 +139,14 @@ internal sealed class WmiSubscriptionTransaction
                 left = _store.Read(filterName, consumerName);
                 if (left.IsEmpty)
                 {
-                    return WmiOperationResult.Ok;
+                    return WithWarnings(WmiOperationResult.Ok, cleanup);
                 }
             }
 
-            return WmiOperationResult.Fail(
+            return WithWarnings(WmiOperationResult.Fail(
                 $"移除后仍残留对象：filter={left.Filter is not null}，"
                 + $"consumer={left.Consumer is not null}，binding={left.BindingExists}",
-                WmiSubscriptionFailureReason.ObjectsRemain);
+                WmiSubscriptionFailureReason.ObjectsRemain), cleanup);
         }
         catch (Exception ex)
         {
@@ -161,25 +164,43 @@ internal sealed class WmiSubscriptionTransaction
         _store.DeleteConsumer(consumerName);
     }
 
-    /// <summary>回收临时命名的预创建对象（异常只可能来自删除本身，不改变"订阅是否完整"的结论）。</summary>
-    private void CleanupStaging(string filterName, string consumerName)
+    /// <summary>回收临时命名的预创建对象；失败和残留作为 warning，不改变主订阅结论。</summary>
+    private IReadOnlyList<WmiStagingCleanupWarning> CleanupStaging(
+        string filterName,
+        string consumerName,
+        bool verify = false)
     {
         var stagedFilter = StagingName(filterName);
         var stagedConsumer = StagingName(consumerName);
-        TryIgnore(() => _store.DeleteBindingsReferencing(stagedFilter, stagedConsumer));
-        TryIgnore(() => _store.DeleteFilter(stagedFilter));
-        TryIgnore(() => _store.DeleteConsumer(stagedConsumer));
+        var warnings = new List<WmiStagingCleanupWarning>();
+        TryCleanup(
+            () => _store.DeleteBindingsReferencing(stagedFilter, stagedConsumer),
+            WmiStagingCleanupPart.Binding,
+            $"{stagedFilter} ↔ {stagedConsumer}",
+            warnings);
+        TryCleanup(() => _store.DeleteFilter(stagedFilter), WmiStagingCleanupPart.Filter, stagedFilter, warnings);
+        TryCleanup(() => _store.DeleteConsumer(stagedConsumer), WmiStagingCleanupPart.Consumer, stagedConsumer, warnings);
+        if (verify)
+        {
+            VerifyStagingCleanup(stagedFilter, stagedConsumer, warnings);
+        }
+        return warnings;
     }
 
     /// <summary>临时命名下预创建新 filter / consumer：只验证"内容能被 WMI 接受"，不建立绑定（不会触发回调）。</summary>
-    private bool TryCreateStaging(WmiSubscriptionRequest request, out string? error)
+    private bool TryCreateStaging(
+        WmiSubscriptionRequest request,
+        out string? error,
+        out IReadOnlyList<WmiStagingCleanupWarning> cleanupWarnings)
     {
         error = null;
+        var warnings = new List<WmiStagingCleanupWarning>();
+        cleanupWarnings = warnings;
         var step = "筛选器";
         try
         {
             // 上次中断（进程被杀 / WMI 瞬时失败）可能留下同名残留：先精确回收再预创建。
-            CleanupStaging(request.FilterName, request.ConsumerName);
+            warnings.AddRange(CleanupStaging(request.FilterName, request.ConsumerName));
             _store.CreateFilter(new WmiFilterDefinition(
                 StagingName(request.FilterName),
                 WmiSubscriptionDefaults.EventNamespace,
@@ -195,7 +216,7 @@ internal sealed class WmiSubscriptionTransaction
         catch (Exception ex)
         {
             error = $"{step}预创建失败：{ex.Message}";
-            CleanupStaging(request.FilterName, request.ConsumerName);
+            warnings.AddRange(CleanupStaging(request.FilterName, request.ConsumerName));
             return false;
         }
     }
@@ -302,16 +323,105 @@ internal sealed class WmiSubscriptionTransaction
         }
     }
 
-    private static void TryIgnore(Action action)
+    private void TryCleanup(
+        Action action,
+        WmiStagingCleanupPart part,
+        string name,
+        List<WmiStagingCleanupWarning> warnings)
     {
         try
         {
             action();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // 回收预创建对象失败不影响"订阅是否完整"的结论，残留由下一次创建 / 移除精确回收。
+            warnings.Add(new WmiStagingCleanupWarning(part, name, "delete", ex.Message, ReadStagingRemains(part, name)));
         }
+    }
+
+    private bool? ReadStagingRemains(WmiStagingCleanupPart part, string name)
+    {
+        try
+        {
+            var (filterName, consumerName) = part == WmiStagingCleanupPart.Binding
+                ? (name[..name.IndexOf(" ↔ ", StringComparison.Ordinal)], name[(name.IndexOf(" ↔ ", StringComparison.Ordinal) + 3)..])
+                : (name, name);
+            var state = _store.Read(filterName, consumerName);
+            return part switch
+            {
+                WmiStagingCleanupPart.Binding => state.BindingExists,
+                WmiStagingCleanupPart.Filter => state.Filter is not null,
+                WmiStagingCleanupPart.Consumer => state.Consumer is not null,
+                _ => null,
+            };
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void VerifyStagingCleanup(
+        string stagedFilter,
+        string stagedConsumer,
+        List<WmiStagingCleanupWarning> warnings)
+    {
+        try
+        {
+            var state = _store.Read(stagedFilter, stagedConsumer);
+            if (state.BindingExists)
+            {
+                warnings.Add(new WmiStagingCleanupWarning(
+                    WmiStagingCleanupPart.Binding,
+                    $"{stagedFilter} ↔ {stagedConsumer}",
+                    "verify",
+                    "绑定清理后仍残留",
+                    true));
+            }
+
+            if (state.Filter is not null)
+            {
+                warnings.Add(new WmiStagingCleanupWarning(
+                    WmiStagingCleanupPart.Filter, stagedFilter, "verify", "筛选器清理后仍残留", true));
+            }
+
+            if (state.Consumer is not null)
+            {
+                warnings.Add(new WmiStagingCleanupWarning(
+                    WmiStagingCleanupPart.Consumer, stagedConsumer, "verify", "消费者清理后仍残留", true));
+            }
+        }
+        catch (Exception ex)
+        {
+            warnings.Add(new WmiStagingCleanupWarning(
+                WmiStagingCleanupPart.Verification,
+                $"{stagedFilter} ↔ {stagedConsumer}",
+                "verify",
+                ex.Message,
+                null));
+        }
+    }
+
+    private WmiOperationResult WithWarnings(
+        WmiOperationResult result,
+        IReadOnlyList<WmiStagingCleanupWarning> warnings) =>
+        warnings.Count == 0 ? result : result with { Warnings = warnings };
+
+    private static IReadOnlyList<WmiStagingCleanupWarning> Combine(
+        IReadOnlyList<WmiStagingCleanupWarning> first,
+        IReadOnlyList<WmiStagingCleanupWarning> second)
+    {
+        if (first.Count == 0)
+        {
+            return second;
+        }
+
+        if (second.Count == 0)
+        {
+            return first;
+        }
+
+        return first.Concat(second).ToList();
     }
 
     /// <summary>请求所描述的三要素是否已完整落在现网（幂等判定，含工作目录）。</summary>

@@ -203,7 +203,8 @@ public sealed class WmiRecoveryCenterService
                 Message: result.Succeeded ? "已移除订阅三要素" : null,
                 Error: result.Error,
                 RestoreOutcome: result.RestoreOutcome,
-                ReasonCode: result.ReasonCode);
+                ReasonCode: result.ReasonCode,
+                Warnings: result.Warnings);
         }
         catch (Exception ex)
         {
@@ -229,7 +230,8 @@ public sealed class WmiRecoveryCenterService
                 Error: result.Error,
                 RestoreOutcome: result.RestoreOutcome,
                 RefreshOutcome: result.Outcome,
-                ReasonCode: result.ReasonCode);
+                ReasonCode: result.ReasonCode,
+                Warnings: result.Warnings);
         }
         catch (Exception ex)
         {

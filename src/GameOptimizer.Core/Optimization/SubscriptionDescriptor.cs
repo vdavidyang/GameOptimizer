@@ -125,6 +125,10 @@ internal sealed class DescriptorSubscriptionService<TTarget>
                 created.Error ?? "创建订阅失败",
                 created.RestoreOutcome,
                 created.ReasonCode ?? WmiSubscriptionFailureReason.Unknown);
+        if (created.Warnings.Count > 0)
+        {
+            result = result with { Warnings = created.Warnings };
+        }
         return baseline is null ? result : result with { Baseline = baseline };
     }
 

@@ -88,8 +88,11 @@ public sealed record WmiRecoveryItemResult(
     string? Error = null,
     WmiSubscriptionRestoreOutcome RestoreOutcome = WmiSubscriptionRestoreOutcome.NotAttempted,
     WmiSubscriptionRefreshOutcome? RefreshOutcome = null,
-    WmiSubscriptionFailureReason? ReasonCode = null)
+    WmiSubscriptionFailureReason? ReasonCode = null,
+    IReadOnlyList<WmiStagingCleanupWarning>? Warnings = null)
 {
+    public IReadOnlyList<WmiStagingCleanupWarning> CleanupWarnings { get; init; } = Warnings ?? [];
+
     /// <summary>Stable machine-readable recovery action result; the legacy booleans remain source compatible.</summary>
     public WmiRecoveryItemOutcomeCode OutcomeCode => !Succeeded
         ? WmiRecoveryItemOutcomeCode.Failed
