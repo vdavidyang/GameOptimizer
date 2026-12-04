@@ -1,6 +1,7 @@
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Settings;
+using GameOptimizer.Core.Status;
 using GameOptimizer.Windows.IO;
 using Xunit;
 
@@ -18,6 +19,26 @@ public sealed class WorkerUseCasesTests
     // 理论上的残留 games.json 会改变 Missing / Transient 断言；目录本身不被写入）。
     private static readonly string DataDirectory =
         Path.Combine(Path.GetTempPath(), "GameOptimizerWorkerUseCaseTests", Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public void WorkerComposition_UsesOneFactoryForUseCaseAssembly()
+    {
+        var policy = new FixedAffinityPolicy();
+        var hardware = new FixedHardwareInspector();
+        var scheduling = new FixedSchedulingPolicy(ProcessSchedulingPolicy.Default);
+        var composition = new WorkerComposition(
+            new ProgramDataLocations(DataDirectory),
+            policy,
+            hardware,
+            scheduling);
+
+        var useCases = composition.CreateUseCases();
+
+        Assert.IsType<WorkerUseCases>(useCases);
+        Assert.Same(policy, composition.CreateAffinityPolicy());
+        Assert.Same(hardware, composition.CreateHardwareInspector());
+        Assert.Same(scheduling, composition.CreateSchedulingPolicy());
+    }
 
     [Fact]
     public void OptimizeAntiCheat_EmptyTargets_WiredAssemblyCompletesWithoutTouches()
@@ -118,5 +139,19 @@ public sealed class WorkerUseCasesTests
         public ProcessSchedulingPolicy GetPolicy() => policy;
 
         public void SavePolicy(ProcessSchedulingPolicy value) => throw new NotSupportedException();
+    }
+
+    private sealed class FixedAffinityPolicy : IAffinityPolicyPreferences
+    {
+        public AffinityPolicy GetPolicy() => AffinityPolicy.Standard;
+
+        public void SavePolicy(AffinityPolicy value) => throw new NotSupportedException();
+    }
+
+    private sealed class FixedHardwareInspector : ISystemHardwareInspector
+    {
+        public PowerSupplyStatus GetPowerSupply() => new() { Error = "test" };
+
+        public ProcessorTopology GetProcessorTopology() => new() { Error = "test" };
     }
 }
