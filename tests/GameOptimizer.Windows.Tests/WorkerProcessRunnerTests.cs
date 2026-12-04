@@ -1,4 +1,5 @@
 using GameOptimizer.Windows.SystemInterop;
+using GameOptimizer.Core.Maintenance;
 using Xunit;
 
 namespace GameOptimizer.Windows.Tests;
@@ -44,5 +45,17 @@ public sealed class WorkerProcessRunnerTests
         Assert.Contains("未退出", result.Error!);
         Assert.Equal(GameOptimizer.Core.Maintenance.ProcessTerminationOutcome.TreeKilled, result.TerminationOutcome);
         Assert.True(result.ProcessId > 0);
+    }
+
+    [Theory]
+    [InlineData(ProcessTerminationOutcome.ExitedBeforeKill, "进程在终止前自行退出")]
+    [InlineData(ProcessTerminationOutcome.TreeKilled, "已终止进程树（已确认）")]
+    [InlineData(ProcessTerminationOutcome.KillFailed, "终止进程树失败")]
+    [InlineData(ProcessTerminationOutcome.ExitUnknown, "无法确认进程树是否退出")]
+    public void DescribeTermination_ReportsEveryStructuredOutcome(
+        ProcessTerminationOutcome outcome,
+        string expected)
+    {
+        Assert.Equal(expected, WorkerProcessRunner.DescribeTerminationForTest(outcome));
     }
 }

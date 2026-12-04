@@ -85,13 +85,28 @@ internal static partial class PowerCfgRunner
 
     /// <summary>测试接缝：注入可执行文件与参数列表，用真实子进程确定性构造 stderr 洪水 / 超时场景（不触真实 powercfg）。</summary>
     internal static PowerCfgRunResult Run(string fileName, IReadOnlyList<string> arguments, int timeoutMilliseconds)
+        => RunWithEncoding(fileName, arguments, timeoutMilliseconds, ConsoleEncoding, EncodingError);
+
+    internal static PowerCfgRunResult RunWithEncodingForTest(
+        string fileName,
+        IReadOnlyList<string> arguments,
+        int timeoutMilliseconds,
+        PowerCfgEncodingResolution encoding)
+        => RunWithEncoding(fileName, arguments, timeoutMilliseconds, encoding.Encoding, encoding.Error);
+
+    private static PowerCfgRunResult RunWithEncoding(
+        string fileName,
+        IReadOnlyList<string> arguments,
+        int timeoutMilliseconds,
+        Encoding? encoding,
+        string? encodingError)
     {
-        if (ConsoleEncoding is null)
+        if (encoding is null)
         {
-            return new PowerCfgRunResult(-1, string.Empty, string.Empty, EncodingError ?? "系统 OEM 编码不可用");
+            return new PowerCfgRunResult(-1, string.Empty, string.Empty, encodingError ?? "系统 OEM 编码不可用");
         }
 
-        var startInfo = CreateStartInfo(fileName);
+        var startInfo = CreateStartInfo(fileName, encoding);
         foreach (var argument in arguments)
         {
             startInfo.ArgumentList.Add(argument);
@@ -105,18 +120,33 @@ internal static partial class PowerCfgRunner
     /// 生产代码只走 <see cref="Run(IReadOnlyList{string})"/> 的 ArgumentList 路径。
     /// </summary>
     internal static PowerCfgRunResult Run(string fileName, string arguments, int timeoutMilliseconds)
+        => RunWithEncoding(fileName, arguments, timeoutMilliseconds, ConsoleEncoding, EncodingError);
+
+    internal static PowerCfgRunResult RunWithEncodingForTest(
+        string fileName,
+        string arguments,
+        int timeoutMilliseconds,
+        PowerCfgEncodingResolution encoding)
+        => RunWithEncoding(fileName, arguments, timeoutMilliseconds, encoding.Encoding, encoding.Error);
+
+    private static PowerCfgRunResult RunWithEncoding(
+        string fileName,
+        string arguments,
+        int timeoutMilliseconds,
+        Encoding? encoding,
+        string? encodingError)
     {
-        if (ConsoleEncoding is null)
+        if (encoding is null)
         {
-            return new PowerCfgRunResult(-1, string.Empty, string.Empty, EncodingError ?? "系统 OEM 编码不可用");
+            return new PowerCfgRunResult(-1, string.Empty, string.Empty, encodingError ?? "系统 OEM 编码不可用");
         }
 
-        var startInfo = CreateStartInfo(fileName);
+        var startInfo = CreateStartInfo(fileName, encoding);
         startInfo.Arguments = arguments;
         return Execute(startInfo, fileName, timeoutMilliseconds);
     }
 
-    private static ProcessStartInfo CreateStartInfo(string fileName) =>
+    private static ProcessStartInfo CreateStartInfo(string fileName, Encoding encoding) =>
         new()
         {
             FileName = fileName,
@@ -124,8 +154,8 @@ internal static partial class PowerCfgRunner
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             CreateNoWindow = true,
-            StandardOutputEncoding = ConsoleEncoding!,
-            StandardErrorEncoding = ConsoleEncoding!,
+            StandardOutputEncoding = encoding,
+            StandardErrorEncoding = encoding,
         };
 
     private static PowerCfgRunResult Execute(ProcessStartInfo startInfo, string fileName, int timeoutMilliseconds)
@@ -189,6 +219,9 @@ internal static partial class PowerCfgRunner
         ProcessTerminationOutcome.KillFailed => "终止进程树失败",
         _ => "无法确认进程树是否退出",
     };
+
+    internal static string DescribeTerminationForTest(ProcessTerminationOutcome outcome) =>
+        DescribeTermination(outcome);
 
     internal static PowerCfgEncodingResolution ResolveEncodingForTest(
         Func<uint> getOemCodePage,

@@ -93,6 +93,24 @@ public sealed class SettingsBackupServiceTests : IDisposable
         Assert.Equal(string.Empty, unrecognized.Reason);
     }
 
+    [Fact]
+    public void List_ParsesMillisecondGuidBackupName()
+    {
+        var path = Path.Combine(
+            _directory,
+            $"games.json.Save-20261201-183000-123-{Guid.NewGuid():N}.bak");
+        File.WriteAllText(path, "{}");
+
+        var result = _service.List();
+
+        var backup = Assert.Single(result.Backups);
+        Assert.True(backup.Recognized);
+        Assert.Equal("Save", backup.Reason);
+        Assert.Equal(
+            new DateTimeOffset(2026, 12, 1, 18, 30, 0, 123, TimeSpan.FromHours(8)),
+            backup.Timestamp);
+    }
+
     // ---- 预览 ----
 
     [Fact]

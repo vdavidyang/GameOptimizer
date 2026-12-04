@@ -78,6 +78,7 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 ; ----------------------------- 头文件 -----------------------------
 !include "MUI2.nsh"
 !include "LogicLib.nsh" ; ${If} 判断 icacls 退出码与卸载清理结局
+!include "StrFunc.nsh" ; ${StrStr} 用于在 tasklist 成功输出中查找映像名
 
 Var DataDir      ; %ProgramData% 路径（安装/卸载段共用）
 Var ForceMode    ; "1" = 显式 /FORCE（卸载清理失败也强制删除安装文件）
@@ -94,6 +95,10 @@ OutFile "${OUTFILE}"
 InstallDir "$PROGRAMFILES64\GameOptimizer"
 RequestExecutionLevel admin ; 写入 Program Files / HKLM / ProgramData ACL 需要管理员
 SetCompressor /SOLID lzma
+${Using:StrFunc} StrStr
+${Using:StrFunc} UnStrStr
+${Using:StrFunc} StrCase
+${Using:StrFunc} UnStrCase
 
 ; ----------------------------- UI 设置 -----------------------------
 !define MUI_ABORTWARNING
@@ -150,7 +155,7 @@ FunctionEnd
 ; 安装 / 升级 / 卸载前确认本工具没有程序在运行（INS-01）。覆盖运行中的 exe 会失败或留下半更新；
 ; 在订阅仍存在时删除 Worker 会让 WMI 回调永久断链。安装器与卸载器是两个可执行文件，
 ; 函数必须各编译一份，因此用宏写一遍、按前缀展开两次。
-!macro WriteInstanceGuardFunctions FUNCTION_PREFIX LABEL_PREFIX
+!macro WriteInstanceGuardFunctions FUNCTION_PREFIX LABEL_PREFIX STRFUNC_PREFIX
   ; 解析命令行里的 "/FORCE"（大小写不敏感，只认独立的 /FORCE 开关），输出 $ForceMode = "1" / "0"。
   ; 不用 FileFunc 的 ${GetOptions}：它靠"人造函数"实现，卸载器需要 un. 版本的同一段逻辑，
   ; 手写一遍更可控，也不额外依赖头文件。
@@ -189,24 +194,29 @@ FunctionEnd
   FunctionEnd
 
   ; 输入 $R0 = 映像名；输出 $R0 = "1" 正在运行 / "0" 未运行 / "2" 未知。
-  ; 判定语言无关：tasklist 按映像名过滤，findstr 精确匹配（本地化的"没有运行的任务"提示不含映像名）。
+  ; tasklist 自己返回状态并把结果交给 NSIS 解析，避免 `tasklist | findstr` 只暴露
+  ; findstr 的 1（未命中）而掩盖 tasklist 启动失败。成功输出包含映像名即为运行中；
+  ; 本地化的"没有运行的任务"提示不含映像名，因此判定与显示语言无关。
   Function ${FUNCTION_PREFIX}IsProcessRunning
     Push $R1
     Push $R2
     Push $R3
     StrCpy $R3 $R0 ; 待查映像名（$R0 之后要放返回值）
-    nsExec::ExecToStack 'cmd /c tasklist /FI "IMAGENAME eq $R3" /NH | findstr /I /C:"$R3"'
-    Pop $R1 ; nsExec 退出码 = findstr 退出码（0 命中 / 1 未命中 / 其它 = 无法判定）
-    Pop $R2 ; stdout（不使用）
+    nsExec::ExecToStack 'tasklist /FI "IMAGENAME eq $R3" /NH'
+    Pop $R1 ; tasklist 退出码（0 = 查询成功；其它 = 无法判定）
+    Pop $R2 ; stdout
     StrCpy $R0 2
-    StrCpy $InstanceProbeError "tasklist / findstr 退出码 $R1"
-    StrCmp $R1 "0" 0 ${LABEL_PREFIX}check_negative
-    StrCpy $R0 1
+    StrCpy $InstanceProbeError "tasklist 退出码 $R1"
+    StrCmp $R1 "0" 0 ${LABEL_PREFIX}probe_unknown
+    ${${STRFUNC_PREFIX}StrCase} $R2 $R2 "L"
+    ${${STRFUNC_PREFIX}StrCase} $R3 $R3 "L"
+    ${${STRFUNC_PREFIX}StrStr} $R2 $R2 $R3
+    StrCmp $R2 "" 0 ${LABEL_PREFIX}process_running
+    StrCpy $R0 0
     StrCpy $InstanceProbeError ""
     Goto ${LABEL_PREFIX}probe_done
-  ${LABEL_PREFIX}check_negative:
-    StrCmp $R1 "1" 0 ${LABEL_PREFIX}probe_unknown
-    StrCpy $R0 0
+  ${LABEL_PREFIX}process_running:
+    StrCpy $R0 1
     StrCpy $InstanceProbeError ""
     Goto ${LABEL_PREFIX}probe_done
   ${LABEL_PREFIX}probe_unknown:
@@ -317,8 +327,8 @@ FunctionEnd
   FunctionEnd
 !macroend
 
-!insertmacro WriteInstanceGuardFunctions "" ""
-!insertmacro WriteInstanceGuardFunctions "un." "un_"
+!insertmacro WriteInstanceGuardFunctions "" "" ""
+!insertmacro WriteInstanceGuardFunctions "un." "un_" "Un"
 
 ; ----------------------------- 安装目录安全校验（INS-05） -----------------------------
 ; 卸载段对 $INSTDIR 执行 RMDir /r，递归删除的前提是"这个目录属于本工具"。两道守卫：

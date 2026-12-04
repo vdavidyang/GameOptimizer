@@ -87,4 +87,7 @@ public sealed class WorkerProcessRunner : IWorkerProcessRunner
         ProcessTerminationOutcome.KillFailed => "终止进程树失败",
         _ => "无法确认进程树是否退出",
     };
+
+    internal static string DescribeTerminationForTest(ProcessTerminationOutcome outcome) =>
+        DescribeTermination(outcome);
 }
