@@ -46,7 +46,7 @@ internal static class RepairPlanText
                 $"Worker 可执行文件缺失（{mask(finding.Detail)}）：WMI 回调会断链，请重新安装应用（安装包会重建 Worker 文件）",
             SystemHealthFindingKind.ConfigUnusable =>
                 $"{finding.Subject}当前不可作为系统写入依据（{mask(finding.Detail)}）：订阅修复与自动优化已暂停；"
-                + "请在“游戏优先级”页重新保存或导入配置后重试",
+                + "请先在“其他工具”页通过“配置急救与备份管理”恢复有效备份，或修复文件内容 / 读取问题后重试",
             SystemHealthFindingKind.ConfigQueryFailed =>
                 $"无法确认 {finding.Subject} 的状态：{mask(finding.Detail)}",
             SystemHealthFindingKind.SubscriptionQueryFailed =>

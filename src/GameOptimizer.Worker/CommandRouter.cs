@@ -217,7 +217,7 @@ internal sealed class CommandRouter
         {
             _logger.LogError(
                 "{Operation}未执行：配置不可作为系统写入依据（{Outcome}：{Reason}）。本次回调未触碰任何系统状态；"
-                + "请检查 {Path} 后重新保存配置，下一次回调会重新收敛",
+                + "请修复或恢复 {Path} 为有效配置；若文件暂时无法读取，请先排除占用或权限问题。下一次回调会重新收敛",
                 kind.LogOperation, load.Outcome.Describe(), load.FallbackReason, _locations.GamesJsonPath);
             batch.Add(string.Empty, 0, OperationStatus.Failed,
                 OptimizationExplanation.Measured(OptimizationAction.LoadConfiguration, OptimizationReason.ConfigUnavailable, started));

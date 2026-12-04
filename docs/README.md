@@ -4,13 +4,14 @@
 
 本文是项目文档的**唯一索引**：`AGENTS.md`、`CONTRIBUTING.md` 只链接本文，不再各自维护文档地图。了解当前行为时，应优先查阅源码与下列现行说明；`archive/` 下的报告保留各阶段的历史决策和验证快照，不替代当前代码核对。
 
-> 最后核对：2026-12-04（2026-12-04 轮已建立：6 项确认问题、迁移验收事项、FEAT-38 / FEAT-39 与 M30-R01～R10 子探查；2026-11-30 轮实现任务 19 / 19 已收口，未完成验收已迁移；2026-11-28 轮已完成 13 / 15；2026-11-24 轮保持已归档）。
+> 最后核对：2026-12-05（2026-12-04 轮实现任务已完成 8 / 8；迁移验收与架构债务仍开放，详细状态见执行计划和任务档案）。
 
 ## 按目的查找
 
 - 安装和使用软件 → [README](../README.md)、[使用指南](使用指南.md)
 - 参与开发 → [AGENTS.md](../AGENTS.md)、[CONTRIBUTING.md](../CONTRIBUTING.md)、[开发规格](dev-spec.md)、[架构总览](architecture.md)
 - 修改注册表、WMI、进程或电源计划行为 → [Windows 系统集成](system-integration.md)、[数据与迁移](data-and-migrations.md)、[测试与 VM 验收](testing-and-vm-acceptance.md)
+- 执行隔离 VM 验收 → [测试与 VM 验收](testing-and-vm-acceptance.md)、[VM 验收工具说明](../scripts/vm-acceptance/README.md)
 - 排查安装或运行问题 → [故障排查](troubleshooting.md)
 - 修改 WinUI 界面 → [DESIGN.md](../DESIGN.md)
 
@@ -28,11 +29,12 @@
 | [Windows 系统集成](system-integration.md) | 权限、IFEO 所有权、WMI 订阅、亲和性、电源计划、安装与卸载 | 现行 |
 | [数据与迁移](data-and-migrations.md) | `games.json` / `profiles.json`、ProgramData 路径与 ACL、旧配置导入、状态快照、迁移顺序和备份 | 现行 |
 | [测试与 VM 验收](testing-and-vm-acceptance.md) | 确定性测试、环境门控集成检查、安装与系统行为验收清单 | 现行 |
+| [VM 验收工具说明](../scripts/vm-acceptance/README.md) | 隔离 VM 验收批次、驱动 CLI 与运行条件 | 现行工具说明 |
 | [发布检查单](release-checklist.md) | 发布前置逐项核对清单（确定性门禁 / UI 冒烟结论 / 风险台账 S1 门禁 / VM 验收 / 发布链产物）；TEST-07 建立并承载 UI 冒烟结论项，DOC-06 追加 S1 门禁项，REL-03 追加 SBOM 与签名结论项，REL-04 追加 Worker R2R 结论项 | 现行 |
 | [故障排查](troubleshooting.md) | 症状、日志位置、只读诊断和后续处理 | 现行 |
 | [开发规格（dev-spec）](dev-spec.md) | 当前测试基线、文档事实来源归属与现行规范入口（历史定案已迁至 [决策历史账本](development/decision-history.md)） | 现行 |
 | [开放风险登记表](development/open-risks.md) | 条件触发与已接受风险的统一检索面（条件条目带严重度 S1–S3 与取证窗口，S1 为发布门禁——DOC-06） | 现行 |
-| [工程评审执行计划 2026-12-04](engineering-review-execution-plan-2026-12-04.md) | 6 项已确认问题、架构 / 维护性改进建议、从 2026-11-30 轮迁移的未完成验收事项、M30-R01～R10 子探查，以及 FEAT-38 / FEAT-39 两项直接立项功能 | 执行中 |
+| [工程评审执行计划 2026-12-04](engineering-review-execution-plan-2026-12-04.md) | 本轮问题与改进建议、迁移验收、架构债务及 FEAT-38 / FEAT-39；实现任务已完成 8 / 8 | 执行中（验收与债务未闭合） |
 | [CHANGELOG](../CHANGELOG.md) | 版本变更（Keep a Changelog；新条目写入 `[Unreleased]`） | 现行 |
 | [CLAUDE.md](../CLAUDE.md) | 指向 `AGENTS.md` 的指针 | 现行 |
 | [工程评审执行计划 2026-11-30](archive/engineering-review-execution-plan-2026-11-30.md) | 16 项问题与工程任务（P1 2 + P2 8 + P3 6）的定义、验收矩阵与执行顺序；3 项直接立项功能（FEAT-35 / FEAT-36 / FEAT-37）经 2026-12-02 用户指示纳入执行范围；未完成验收已迁移到 2026-12-04 计划 | 已归档（实现 19 / 19，验收跟进已迁移） |

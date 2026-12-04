@@ -35,7 +35,7 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
     /// <summary>备份目标名发生并发碰撞时重新取名的上限。</summary>
     private const int BackupNameAttempts = 10;
 
-    /// <summary>旧数组迁移前备份的命名原因（<c>games.json.Legacy-&lt;时间戳&gt;.bak</c>）。</summary>
+    /// <summary>旧数组迁移前备份的命名原因（<c>games.json.Legacy-&lt;yyyyMMdd-HHmmss-fff&gt;-&lt;GUID&gt;.bak</c>）。</summary>
     private const string LegacyBackupReason = SettingsBackupReasons.Legacy;
 
     /// <summary>普通保存（未显式指定原因）的写前备份原因（CFG-04：替换既有文件时默认备份）。</summary>

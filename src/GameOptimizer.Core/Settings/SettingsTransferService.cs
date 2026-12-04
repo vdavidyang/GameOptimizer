@@ -90,7 +90,7 @@ public sealed record SettingsImportResult(
 /// 确认后才写盘（UTF-8 无 BOM）。预览步骤不产生任何文件。</item>
 /// <item><b>导入</b>先读取候选文件并按与 <c>Load</c> 同一份映射逐条校验（
 /// <see cref="JsonGameSettingsStore.MapGame"/> / <see cref="JsonGameSettingsStore.MapAntiCheat"/>），
-/// 产出差异预览；用户确认后才写盘，且写盘前**先备份**现文件（<c>games.json.Import-&lt;时间戳&gt;.bak</c>，
+/// 产出差异预览；用户确认后才写盘，且写盘前**先备份**现文件（<c>games.json.Import-&lt;yyyyMMdd-HHmmss-fff&gt;-&lt;GUID&gt;.bak</c>，
 /// 与既有备份命名同一形态）；备份失败即取消导入，不留下无法回退的覆盖。</item>
 /// <item><b>导入边界（SET-02）</b>：候选文件在读取前按大小上限（<see cref="MaxImportFileBytes"/>）拒绝，
 /// 解析后按 schemaVersion 必须为当前版本、单段条目数上限（<see cref="MaxImportEntriesPerSegment"/>）整份拒绝；
@@ -106,7 +106,7 @@ public sealed record SettingsImportResult(
 /// </summary>
 public sealed class SettingsTransferService
 {
-    /// <summary>导入前备份的命名原因（<c>games.json.Import-&lt;时间戳&gt;.bak</c>）。</summary>
+    /// <summary>导入前备份的命名原因（<c>games.json.Import-&lt;yyyyMMdd-HHmmss-fff&gt;-&lt;GUID&gt;.bak</c>）。</summary>
     public const string ImportBackupReason = SettingsBackupReasons.Import;
 
     /// <summary>导入候选文件的大小上限：预览要把整个文件读进内存，超过即在读取前拒绝（SET-02）。</summary>
