@@ -591,7 +591,30 @@ internal static class SmokeRunner
                         state ?? "(空)");
                 }
             }
+
+            if (target.NavId == "NavStatus")
+            {
+                VerifyHeartbeatCard(window, scenario);
+            }
         }
+    }
+
+    /// <summary>
+    /// FEAT-37：心跳是状态页的只读派生事实。smoke 只读取卡片、开关和详情文本，
+    /// 不切换机器级偏好，也不写事件记录；偏好关闭时仍应显示明确的关闭状态。
+    /// </summary>
+    private static void VerifyHeartbeatCard(Window window, ScenarioResult scenario)
+    {
+        var card = WaitForId(window, "StatusHeartbeatCard", TimeSpan.FromSeconds(5));
+        var toggle = WaitForId(window, "StatusHeartbeatToggle", TimeSpan.FromSeconds(5));
+        var state = WaitForId(window, "StatusHeartbeatState", TimeSpan.FromSeconds(5));
+        var detail = WaitForId(window, "StatusHeartbeatDetail", TimeSpan.FromSeconds(5));
+        var toggleState = toggle?.Patterns.Toggle.PatternOrDefault?.ToggleState.ToString();
+
+        scenario.Check("自动优化心跳卡存在", card is not null, card is null ? "未找到心跳卡" : "ok");
+        scenario.Check("自动优化心跳开关可读", toggleState is "On" or "Off", toggleState ?? "(空)");
+        scenario.Check("自动优化心跳状态可读", !string.IsNullOrWhiteSpace(state?.Name), state?.Name ?? "(空)");
+        scenario.Check("自动优化心跳详情可读", !string.IsNullOrWhiteSpace(detail?.Name), detail?.Name ?? "(空)");
     }
 
     private static void RunInteractionChecks(
