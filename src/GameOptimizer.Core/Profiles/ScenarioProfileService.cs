@@ -188,6 +188,12 @@ public sealed class ScenarioProfileService
             return ScenarioProfileSwitchResult.Fail($"读取当前状态失败，未切换：{capture.Error}");
         }
 
+        var settingsLoad = _settingsStore.Load();
+        if (!settingsLoad.CanApplyToSystem)
+        {
+            return ScenarioProfileSwitchResult.Fail($"当前配置不可作为配置档写入依据，未切换：{settingsLoad.DescribeUnavailable()}");
+        }
+
         var steps = new List<OperationItemResult>();
 
         // 第一步：保存"上一档"槽（目标就是"上一档"时不能把它自己覆盖成当前状态，否则切回的那一份就丢了）。
@@ -198,7 +204,9 @@ public sealed class ScenarioProfileService
         }
 
         // SET-03：写前备份由配置写入工作单元在锁内完成；备份失败即取消切换（系统未被按档案改动）。
-        var saveSettings = _settingsStore.Save(
+        var saveSettings = SettingsWriteGate.SaveAfterLoad(
+            _settingsStore,
+            settingsLoad,
             CopySettings(settingsToWrite),
             new SettingsWriteOptions { BackupReason = SwitchBackupReason });
         if (saveSettings.BackupFailed)

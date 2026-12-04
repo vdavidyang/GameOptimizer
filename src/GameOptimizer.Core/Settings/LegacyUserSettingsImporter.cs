@@ -149,7 +149,11 @@ public sealed class LegacyUserSettingsImporter
         }
 
         // 写盘：经配置写入工作单元（SET-03）；失败如实折算（旧文件保持原样）。
-        var save = _targetStore.Save(merged);
+        // Migration is a normal first-write path: the target was confirmed absent above, so the
+        // missing-file baseline is the only admitted input. Keep this call through the shared gate
+        // to make the admission visible to review tooling and future callers.
+        var targetLoad = _targetStore.Load();
+        var save = SettingsWriteGate.SaveAfterLoad(_targetStore, targetLoad, merged);
         if (!save.Succeeded)
         {
             return new LegacySettingsImportResult(

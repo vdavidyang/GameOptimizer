@@ -256,7 +256,8 @@ public sealed class SettingsTransferServiceTests : IDisposable
         Assert.True(preview.Succeeded);
         Assert.Equal(1, preview.AddedCount);
         Assert.Equal(before, File.ReadAllBytes(_settingsPath));
-        Assert.Empty(Directory.GetFiles(_directory, "*.bak"));
+        // 读取损坏文件本身仍可留下存储层的 .Invalid 诊断备份；统一门控不得再生成导入写入单元的备份。
+        Assert.Empty(Directory.GetFiles(_directory, "games.json.Import-*.bak"));
         Assert.Empty(_wmi.CreateCalls);
         Assert.Empty(_wmi.RemoveCalls);
     }
@@ -669,7 +670,7 @@ public sealed class SettingsTransferServiceTests : IDisposable
     }
 
     [Fact]
-    public void ApplyImport_BackupFailure_CancelsWithoutTouchingTheCurrentFile()
+    public void ApplyImport_WhenCurrentFileCannotBeRead_RefusesBeforeBackupWithoutTouchingTheCurrentFile()
     {
         Assert.True(_store.Save(CurrentSettings()).Succeeded);
         var before = File.ReadAllBytes(_settingsPath);
@@ -681,12 +682,34 @@ public sealed class SettingsTransferServiceTests : IDisposable
             var result = _service.ApplyImport(preview);
 
             Assert.False(result.Performed);
-            Assert.Contains("写入前备份当前配置失败，已取消导入", result.Reason);
+            Assert.Contains("当前配置不可作为导入基准", result.Reason);
             Assert.Null(result.BackupPath);
         }
 
         Assert.Equal(before, File.ReadAllBytes(_settingsPath));
         Assert.Empty(Directory.GetFiles(_directory, "*.bak"));
+    }
+
+    [Fact]
+    public void ApplyImport_WhenCurrentFileIsCorrupt_RefusesBeforeBackupWithoutTouchingTheCurrentFile()
+    {
+        const string corrupt = "{ this is not valid json";
+        File.WriteAllText(_settingsPath, corrupt);
+        WriteImportFile("""{"schemaVersion":1,"games":[{"Name":"新游戏","Process":"new.exe","Cpu":3,"Io":3}],"antiCheat":[]}""");
+        var preview = _service.PreviewImport(_importPath);
+
+        var result = _service.ApplyImport(preview);
+
+        Assert.False(result.Performed);
+        Assert.Contains("当前配置不可作为导入基准", result.Reason);
+        Assert.Contains("配置损坏", result.Reason);
+        Assert.Null(result.BackupPath);
+        Assert.Equal(corrupt, File.ReadAllText(_settingsPath));
+        // Load records the malformed source as an .Invalid diagnostic backup; no Import write-unit backup is allowed.
+        Assert.Empty(Directory.GetFiles(_directory, "games.json.Import-*.bak"));
+        Assert.Single(Directory.GetFiles(_directory, "games.json.Invalid-*.bak"));
+        Assert.Empty(_wmi.CreateCalls);
+        Assert.Empty(_wmi.RemoveCalls);
     }
 
     [Fact]

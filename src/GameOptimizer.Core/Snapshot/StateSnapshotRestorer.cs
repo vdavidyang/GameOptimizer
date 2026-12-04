@@ -105,7 +105,12 @@ internal sealed class StateSnapshotRestorer
             }
 
             // SET-03：写前备份由配置写入工作单元在锁内完成（与恢复的其余系统写入不嵌套持有）。
-            var save = _settingsStore.Save(filtered, new SettingsWriteOptions { BackupReason = SettingsRestoreBackupReason });
+            // Explicit recovery path: a snapshot is allowed to repair a Corrupt / Transient live
+            // configuration after its own content and process admission checks have passed.
+            var save = SettingsWriteGate.SaveRecovery(
+                _settingsStore,
+                filtered,
+                new SettingsWriteOptions { BackupReason = SettingsRestoreBackupReason });
             if (!save.Succeeded)
             {
                 items.Add(StateRestoreItemResult.Fail(

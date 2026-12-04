@@ -174,7 +174,12 @@ public sealed class SettingsBackupService
                 $"备份中的条目全部不得写入（{string.Join("、", rejected)}），未恢复（当前配置保持不变）");
         }
 
-        var save = _store.Save(filtered, new SettingsWriteOptions { BackupReason = SettingsBackupReasons.FirstAid });
+        // Explicit recovery path: the confirmed backup preview is the repair source even when the
+        // current file is Corrupt / Transient; the store still performs its lock, backup and atomic replace.
+        var save = SettingsWriteGate.SaveRecovery(
+            _store,
+            filtered,
+            new SettingsWriteOptions { BackupReason = SettingsBackupReasons.FirstAid });
         if (!save.Succeeded)
         {
             return new SettingsBackupRestoreResult(
