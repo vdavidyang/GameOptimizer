@@ -848,17 +848,22 @@ internal static class SmokeRunner
             previewed,
             previewed ? "预览完成，尚未写入配置" : "预览未在 30 秒内完成");
 
-        // 再次只读刷新会重建列表并作废待确认对象；不点击确认恢复。
+        // 登记另一项删除动作会作废恢复预览；第二步确认仍不点击，因此全程不写文件。
+        var deleteReason = string.Empty;
         if (previewed
-            && TryInvokeWhenEnabled(window, "ToolsBackupRefreshButton", TimeSpan.FromSeconds(10), out _))
+            && TryInvokeWhenEnabled(window, "ToolsBackupDeleteButton", TimeSpan.FromSeconds(10), out deleteReason))
         {
             var invalidated = WaitUntil(
                 () => FindId(window, "ToolsBackupConfirmRestoreButton") is null,
                 TimeSpan.FromSeconds(10));
             scenario.Check(
-                "配置备份卡：刷新后旧预览作废",
+                "配置备份卡：登记删除后旧预览作废",
                 invalidated,
                 invalidated ? "确认入口已隐藏" : "旧预览仍可确认");
+        }
+        else if (previewed)
+        {
+            scenario.Check("配置备份卡：可登记第二步删除", false, deleteReason);
         }
     }
 
