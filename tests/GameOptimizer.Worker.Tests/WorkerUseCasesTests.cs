@@ -41,6 +41,23 @@ public sealed class WorkerUseCasesTests
     }
 
     [Fact]
+    public void WorkerComposition_ProvidesAllCommandFactories()
+    {
+        var composition = new WorkerComposition(new ProgramDataLocations(DataDirectory));
+
+        Assert.NotNull(composition.CreateSettingsStore());
+        Assert.NotNull(composition.CreateRuntimeOptimizationService());
+        Assert.NotNull(composition.CreateGameAffinityService());
+        Assert.NotNull(composition.CreateProcessSchedulingHintService());
+        Assert.NotNull(composition.CreateGameExitPowerPlanService());
+        Assert.NotNull(composition.CreateGameLaunchPowerPlanService());
+        Assert.NotNull(composition.CreateWmiMigrator());
+        Assert.NotNull(composition.CreateUninstallCleanupService());
+        Assert.NotNull(composition.CreateDiagnosticsService());
+        Assert.NotNull(composition.CreateStateSnapshotService());
+    }
+
+    [Fact]
     public void OptimizeAntiCheat_EmptyTargets_WiredAssemblyCompletesWithoutTouches()
     {
         var useCases = new WorkerUseCases(
