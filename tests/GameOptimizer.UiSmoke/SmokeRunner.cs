@@ -24,9 +24,9 @@ internal static class SmokeRunner
     private static readonly PageDefinition[] Pages =
     {
         new("状态总览", "NavStatus", "StatusPageTitle", "StatusRefreshButton",
-            new[] { "StatusRefreshButton", "StatusItemsList", "StatusGamesList" },
-            new[] { "StatusRefreshButton" },
-            Array.Empty<string>(),
+            new[] { "StatusRefreshButton", "StatusItemsList", "StatusGamesList", "StatusHeartbeatCard", "StatusHeartbeatToggle" },
+            new[] { "StatusRefreshButton", "StatusHeartbeatToggle" },
+            new[] { "StatusHeartbeatToggle" },
             Array.Empty<string>()),
         new("自动优化", "NavAuto", "AutoPageTitle", "AutoRefreshButton",
             new[]
@@ -60,15 +60,16 @@ internal static class SmokeRunner
             {
                 "PriorityRefreshButton", "PriorityAddButton", "PriorityWriteAllButton",
                 "PriorityRestoreAllButton", "PriorityExportButton", "PriorityImportButton",
-                "PriorityGamesList",
+                "PriorityGamesList", "PriorityRuntimeExpander",
             },
             new[]
             {
                 "PriorityRefreshButton", "PriorityAddButton", "PriorityWriteAllButton",
                 "PriorityRestoreAllButton", "PriorityExportButton", "PriorityImportButton",
+                "PriorityRuntimeExpander",
             },
             Array.Empty<string>(),
-            Array.Empty<string>(),
+            new[] { "PriorityRuntimeRefreshButton", "PriorityRuntimeMaskToggle", "PriorityRuntimeStatus", "PriorityRuntimeReport" },
             null,
             new[] { "PrioritySettingsSummary" }),
         new("其他工具", "NavTools", "ToolsPageTitle", "ToolsCleanPreviewButton",
@@ -699,7 +700,72 @@ internal static class SmokeRunner
 
         RunSnapshotTwoPhaseChecks(window, scenario);
         RunBackupTwoPhaseChecks(window, scenario);
+        RunRuntimeVerificationChecks(window, scenario);
         RunDialogChecks(window, scenario, scenarioDirectory);
+    }
+
+    /// <summary>
+    /// FEAT-36：展开运行态核对卡并执行一次只读刷新。该路径只查询运行中进程，
+    /// 不确认任何系统写入；报告框为空时也不判失败（当前可能没有运行中的目标）。
+    /// </summary>
+    private static void RunRuntimeVerificationChecks(Window window, ScenarioResult scenario)
+    {
+        var priority = Pages.Single(page => page.Name == "游戏优先级");
+        if (!Navigate(window, priority))
+        {
+            scenario.Check("运行态核对卡：可进入游戏优先级页", false, "导航失败。");
+            return;
+        }
+
+        var expander = FindId(window, "PriorityRuntimeExpander");
+        var expand = expander?.Patterns.ExpandCollapse.PatternOrDefault;
+        if (expand is null)
+        {
+            scenario.Check("运行态核对卡：可展开", false, "Expander 没有 ExpandCollapsePattern。");
+            return;
+        }
+
+        try
+        {
+            expand.Expand();
+        }
+        catch (Exception exception)
+        {
+            scenario.Check("运行态核对卡：可展开", false, exception.Message);
+            return;
+        }
+
+        var refresh = WaitForId(window, "PriorityRuntimeRefreshButton", TimeSpan.FromSeconds(10));
+        scenario.Check("运行态核对卡：展开后控件出现", refresh is not null, refresh is null ? "未找到刷新按钮" : "ok");
+        if (refresh is null)
+        {
+            return;
+        }
+
+        if (!TryInvokeWhenEnabled(window, "PriorityRuntimeRefreshButton", TimeSpan.FromSeconds(10), out var refreshReason))
+        {
+            scenario.Check("运行态核对卡：只读刷新可触发", false, refreshReason);
+        }
+        else
+        {
+            var recovered = WaitUntil(
+                () => FindId(window, "PriorityRuntimeRefreshButton")?.IsEnabled == true,
+                TimeSpan.FromSeconds(30));
+            scenario.Check("运行态核对卡：只读刷新结束", recovered, recovered ? "ok" : "30 秒内未恢复可用");
+            scenario.Check(
+                "运行态核对卡：状态摘要可见",
+                FindId(window, "PriorityRuntimeStatus") is not null,
+                "刷新后状态摘要节点存在");
+        }
+
+        try
+        {
+            expand.Collapse();
+        }
+        catch (Exception)
+        {
+            // 关闭 Expander 失败只影响后续页面布局，不改变已经完成的只读核对结论。
+        }
     }
 
     /// <summary>
