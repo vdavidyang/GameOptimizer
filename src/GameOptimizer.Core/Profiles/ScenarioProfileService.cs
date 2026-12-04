@@ -14,13 +14,13 @@ namespace GameOptimizer.Core.Profiles;
 /// 电源计划的既有创建 / 删除路径（PWR-01）与自动优化页开关完全同源。切换后已开启订阅的内容
 /// 也因此在同一步里按新列表收敛（WMI-01 事务 + WMI-02 分派），不另设核对逻辑。</para>
 /// <para>可回退性先于写入：切换前先把当前机器状态（配置 + 各开关）保存为"上一档"，并对
-/// <c>games.json</c> 备份为 <c>games.json.Profile-&lt;时间戳&gt;.bak</c>；任何一步准备失败都**不开始切换**。
+/// <c>games.json</c> 备份为 <c>games.json.Profile-&lt;yyyyMMdd-HHmmss-fff&gt;-&lt;GUID&gt;.bak</c>；任何一步准备失败都**不开始切换**。
 /// 开始之后各步骤互不阻断，失败如实计入逐步骤结局——界面据此呈现"半切换"并提供重试
 /// （重试即再调一次 <see cref="SwitchTo"/>，各步骤幂等），不做静默回滚。</para>
 /// </summary>
 public sealed class ScenarioProfileService
 {
-    /// <summary>切换前备份 <c>games.json</c> 的命名原因（<c>games.json.Profile-&lt;时间戳&gt;.bak</c>）。</summary>
+    /// <summary>切换前备份 <c>games.json</c> 的命名原因（<c>games.json.Profile-&lt;yyyyMMdd-HHmmss-fff&gt;-&lt;GUID&gt;.bak</c>）。</summary>
     public const string SwitchBackupReason = SettingsBackupReasons.Profile;
 
     private const string StepPrevious = "上一档";
