@@ -289,7 +289,7 @@ public sealed class ToolsViewModelTests : IDisposable
             NullLogger<ToolsViewModel>.Instance,
             new DeploymentCheckService(harness.Diagnostics),
             new CallbackDrillService(harness.WmiManager, harness.WorkerRunner),
-            harness.WizardPreferences, harness.Worker, harness.Recovery);
+            harness.WizardPreferences, harness.Worker, harness.Recovery, harness.SupportPackage);
 
         await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
         Assert.Equal(1, diagnostics.Calls);
@@ -321,7 +321,7 @@ public sealed class ToolsViewModelTests : IDisposable
             NullLogger<ToolsViewModel>.Instance,
             new DeploymentCheckService(harness.Diagnostics),
             new CallbackDrillService(harness.WmiManager, harness.WorkerRunner),
-            harness.WizardPreferences, harness.Worker, harness.Recovery);
+            harness.WizardPreferences, harness.Worker, harness.Recovery, harness.SupportPackage);
         await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
         Assert.False(vm.MaskSensitiveInfo); // 页面当前为未脱敏渲染。
 
@@ -346,7 +346,7 @@ public sealed class ToolsViewModelTests : IDisposable
             NullLogger<ToolsViewModel>.Instance,
             new DeploymentCheckService(harness.Diagnostics),
             new CallbackDrillService(harness.WmiManager, harness.WorkerRunner),
-            harness.WizardPreferences, harness.Worker, harness.Recovery);
+            harness.WizardPreferences, harness.Worker, harness.Recovery, harness.SupportPackage);
         await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
 
         // 未脱敏渲染下的显式选择：按当前文本原样发送（Masked=false）。
@@ -425,7 +425,7 @@ public sealed class ToolsViewModelTests : IDisposable
             NullLogger<ToolsViewModel>.Instance,
             new DeploymentCheckService(harness.Diagnostics),
             new CallbackDrillService(harness.WmiManager, harness.WorkerRunner),
-            harness.WizardPreferences, harness.Worker, harness.Recovery);
+            harness.WizardPreferences, harness.Worker, harness.Recovery, harness.SupportPackage);
 
         await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
 

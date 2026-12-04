@@ -19,6 +19,7 @@ using GameOptimizer.Core.Repair;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
+using GameOptimizer.Core.Support;
 using GameOptimizer.Core.Updates;
 using GameOptimizer.Windows.CrossClean;
 using GameOptimizer.Windows.Discovery;
@@ -216,6 +217,8 @@ internal static class AppComposition
         // FEAT-30：游戏会话报告文件导出（Markdown UTF-8 无 BOM / CSV UTF-8 带 BOM，内容 = 页面所见；
         // 写用户自选路径，非系统写入）。
         services.AddSingleton<SessionReportExporter>();
+        // FEAT-39：支持包只读聚合与脱敏原子导出；预览文本与确认写入共用同一份 Core 内容。
+        services.AddSingleton<SupportPackageService>();
         services.AddSingleton<HealthRepairService>();
         // FEAT-01：优化事件面板的数据源。写入方是 Worker 回调（机器级事件记录），界面侧只读取最近若干条；
         // 与 JsonGameSettingsStore 同一形态 —— 格式与文件读写在 Core，路径来自机器级数据目录。

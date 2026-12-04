@@ -6,6 +6,7 @@
     xmlns:vm="using:GameOptimizer.App.ViewModels">
 
     <!-- 其他工具页（P5）：Cross 清理 + WMI / Worker 恢复中心（FEAT-38）
+         + 脱敏支持包（FEAT-39）
          + 一键自检诊断报告（FEAT-04）+ 健康中心一键修复（FEAT-05）
          + 状态快照与回滚（FEAT-12）+ 只读系统体检（FEAT-29）+ 部署体检向导（FEAT-33）。
          Cross 清理是两阶段的（CROSS-01）：先预览目标 / 条目数 / 大小（零删除），确认后才删除；
@@ -92,6 +93,36 @@
                              Visibility="{x:Bind ToVisibility(ViewModel.HasRecoveryReport), Mode=OneWay}"
                              AutomationProperties.AutomationId="ToolsRecoveryResultBox"
                              AutomationProperties.Name="WMI 与 Worker 恢复现场结果" />
+                </StackPanel>
+            </Border>
+
+            <!-- FEAT-39：预览与最终写入共用同一份 Core 文本；取消选择路径 = 零写入。 -->
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="脱敏支持包" Style="{StaticResource AppCardTitleStyle}"
+                               AutomationProperties.AutomationId="ToolsSupportPackageCardTitle" />
+                    <TextBlock Text="本地汇总诊断、配置摘要、日志尾部与优化事件，自动隐藏用户名、绝对路径、PID、Worker 路径、机器标识和令牌。先预览，确认保存位置后才写入；不会联网、上传或修改系统状态。"
+                               Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Command="{x:Bind ViewModel.PreviewSupportPackageCommand}" Content="预览支持包"
+                                Style="{ThemeResource AccentButtonStyle}"
+                                AutomationProperties.AutomationId="ToolsSupportPreviewButton"
+                                AutomationProperties.Name="预览脱敏支持包" />
+                        <Button Click="SaveSupportPackage_Click" Content="保存支持包…"
+                                IsEnabled="{x:Bind ViewModel.HasSupportPreview, Mode=OneWay}"
+                                AutomationProperties.AutomationId="ToolsSupportSaveButton"
+                                AutomationProperties.Name="选择位置保存脱敏支持包" />
+                    </StackPanel>
+                    <TextBlock Text="{x:Bind ViewModel.SupportPackageStatusText, Mode=OneWay}" TextWrapping="Wrap"
+                               AutomationProperties.AutomationId="ToolsSupportStatusText" />
+                    <TextBox IsReadOnly="True" FontFamily="Consolas" IsSpellCheckEnabled="False"
+                             AcceptsReturn="True" TextWrapping="NoWrap" Height="320"
+                             Text="{x:Bind ViewModel.SupportPreviewText, Mode=OneWay}"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                             Visibility="{x:Bind ToVisibility(ViewModel.HasSupportPreview), Mode=OneWay}"
+                             AutomationProperties.AutomationId="ToolsSupportPreviewBox"
+                             AutomationProperties.Name="脱敏支持包预览" />
                 </StackPanel>
             </Border>
 

@@ -121,6 +121,32 @@ public sealed partial class ToolsPage : AppPageBase
         }
     }
 
+    private async void SaveSupportPackage_Click(object sender, RoutedEventArgs e)
+    {
+        var targetPath = await PickSupportPackagePathAsync();
+        await ViewModel.SaveSupportPackageAsync(targetPath);
+    }
+
+    private async Task<string?> PickSupportPackagePathAsync()
+    {
+        try
+        {
+            var picker = new FileSavePicker(PickerWindowId)
+            {
+                SuggestedFileName = $"gameoptimizer-support-{DateTime.Now:yyyyMMdd-HHmmss}",
+                DefaultFileExtension = ".txt",
+            };
+            picker.FileTypeChoices.Add("文本支持包", [".txt"]);
+            var result = await picker.PickSaveFileAsync();
+            return result?.Path;
+        }
+        catch (Exception ex)
+        {
+            ViewModel.SupportPackageStatusText = $"打开支持包保存位置选择器失败：{ex.Message}";
+            return null;
+        }
+    }
+
     private async void PauseRecovery_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new ContentDialog

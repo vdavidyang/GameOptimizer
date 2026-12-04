@@ -79,7 +79,9 @@ internal static class SmokeRunner
             "ToolsPageScroll",
             new[]
             {
-                // UI-03：工具页手动路径占位文本曾在 200% 窄窗下裁切；工具卡片标题同为本轮探测点。\n                "ToolsCrossCardTitle", "ToolsRecoveryCardTitle",\n                "ToolsDiagnosticsCardTitle", "ToolsRepairCardTitle", "ToolsSnapshotCardTitle",
+                // UI-03：工具页手动路径占位文本曾在 200% 窄窗下裁切；工具卡片标题同为本轮探测点。
+                "ToolsCrossCardTitle", "ToolsRecoveryCardTitle", "ToolsSupportPackageCardTitle",
+                "ToolsDiagnosticsCardTitle", "ToolsRepairCardTitle", "ToolsSnapshotCardTitle",
             }),
         new("日志", "NavLogs", "LogPageTitle", "LogRefreshButton",
             new[] { "LogRefreshButton", "LogSourceSelector", "LogContentText" },
