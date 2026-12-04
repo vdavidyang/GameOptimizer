@@ -101,6 +101,22 @@ public sealed class WmiSubscriptionTransactionTests
     }
 
     [Fact]
+    public void Create_MatchingCanonicalSubscription_WithSharedReferences_IsStillIdempotent()
+    {
+        var store = new FakeStore();
+        store.Seed(FilterName, ConsumerName, NewQuery, NewCommandLine, NewWorkingDirectory);
+        store.Bindings.Add((FilterName, "SharedConsumer"));
+        store.Bindings.Add(("SharedFilter", ConsumerName));
+
+        var result = new WmiSubscriptionTransaction(store).Create(Request());
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(["read"], store.Journal);
+        Assert.Contains((FilterName, "SharedConsumer"), store.Bindings);
+        Assert.Contains(("SharedFilter", ConsumerName), store.Bindings);
+    }
+
+    [Fact]
     public void Create_PartialSubscription_IsRepaired()
     {
         // 只有 filter（查询与请求一致），没有 consumer / binding：不得被当成"已是最新"。
@@ -321,6 +337,25 @@ public sealed class WmiSubscriptionTransactionTests
     }
 
     [Fact]
+    public void Create_StagingCleanup_DoesNotDeleteNamesThatOnlyContainTheStagingName()
+    {
+        var store = new FakeStore();
+        var nearFilter = StagedFilterName + ".extra";
+        var nearConsumer = StagedConsumerName + ".extra";
+        store.Filters[nearFilter] = new WmiFilterDefinition(
+            nearFilter, WmiSubscriptionDefaults.EventNamespace, WmiSubscriptionDefaults.QueryLanguage, OldQuery);
+        store.Consumers[nearConsumer] = new WmiConsumerDefinition(nearConsumer, OldCommandLine, OldWorkingDirectory);
+        store.Bindings.Add((nearFilter, nearConsumer));
+
+        var result = new WmiSubscriptionTransaction(store).Create(Request());
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Contains(nearFilter, store.Filters.Keys);
+        Assert.Contains(nearConsumer, store.Consumers.Keys);
+        Assert.Contains((nearFilter, nearConsumer), store.Bindings);
+    }
+
+    [Fact]
     public void Create_StagingFilterCleanupFailure_IsStructuredWarningWithoutFailingMainSubscription()
     {
         var store = SeededStore();
@@ -382,6 +417,51 @@ public sealed class WmiSubscriptionTransactionTests
 
         Assert.True(result.Succeeded, result.Error);
         Assert.Equal(["read"], store.Journal);
+    }
+
+    [Fact]
+    public void Remove_CleansReferencesToEitherCanonicalObject_ButPreservesSharedObjectInstancesAndUnrelatedBindings()
+    {
+        var store = SeededStore();
+        store.Filters["SharedFilter"] = new WmiFilterDefinition(
+            "SharedFilter", WmiSubscriptionDefaults.EventNamespace, WmiSubscriptionDefaults.QueryLanguage, OldQuery);
+        store.Consumers["SharedConsumer"] = new WmiConsumerDefinition("SharedConsumer", OldCommandLine, OldWorkingDirectory);
+        store.Filters["UnrelatedFilter"] = new WmiFilterDefinition(
+            "UnrelatedFilter", WmiSubscriptionDefaults.EventNamespace, WmiSubscriptionDefaults.QueryLanguage, OldQuery);
+        store.Consumers["UnrelatedConsumer"] = new WmiConsumerDefinition("UnrelatedConsumer", OldCommandLine, OldWorkingDirectory);
+        store.Bindings.Add((FilterName, "SharedConsumer"));
+        store.Bindings.Add(("SharedFilter", ConsumerName));
+        store.Bindings.Add(("SharedFilter", "SharedConsumer"));
+        store.Bindings.Add(("UnrelatedFilter", "UnrelatedConsumer"));
+
+        var result = new WmiSubscriptionTransaction(store).Remove(FilterName, ConsumerName);
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.DoesNotContain(FilterName, store.Filters.Keys);
+        Assert.DoesNotContain(ConsumerName, store.Consumers.Keys);
+        // Delete-by-object removes every binding that references either canonical endpoint,
+        // while the shared endpoint instances themselves remain untouched.
+        Assert.DoesNotContain(store.Bindings, binding => binding.Filter == FilterName || binding.Consumer == ConsumerName);
+        Assert.Contains("SharedFilter", store.Filters.Keys);
+        Assert.Contains("SharedConsumer", store.Consumers.Keys);
+        Assert.Contains(("SharedFilter", "SharedConsumer"), store.Bindings);
+        Assert.Contains(("UnrelatedFilter", "UnrelatedConsumer"), store.Bindings);
+    }
+
+    [Fact]
+    public void Remove_FinalVerificationReadFailure_IsStructuredAsRemovalFailure()
+    {
+        var store = SeededStore();
+        store.FailOnly("read", 1);
+
+        var result = new WmiSubscriptionTransaction(store).Remove(FilterName, ConsumerName);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(WmiSubscriptionFailureReason.RemovalFailed, result.ReasonCode);
+        Assert.Contains("移除订阅失败", result.Error);
+        Assert.Empty(store.Filters);
+        Assert.Empty(store.Consumers);
+        Assert.Empty(store.Bindings);
     }
 
     [Fact]
