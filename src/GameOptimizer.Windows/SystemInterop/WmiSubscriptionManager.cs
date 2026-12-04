@@ -116,6 +116,10 @@ public sealed class WmiSubscriptionManager : IWmiSubscriptionManager
             using var lease = _stateLock.TryEnter(SystemStateLockDefaults.WaitTimeout);
             return lease.IsAcquired
                 ? operation()
-                : WmiOperationResult.Fail($"{action}未执行：{lease.Error}");
-        }, () => WmiOperationResult.Fail($"{action}未执行：等待订阅串行化门闩超时（{_gateWaitTimeout.TotalSeconds:0} 秒）"));
+                : WmiOperationResult.Fail(
+                    $"{action}未执行：{lease.Error}",
+                    WmiSubscriptionFailureReason.SystemLockUnavailable);
+        }, () => WmiOperationResult.Fail(
+            $"{action}未执行：等待订阅串行化门闩超时（{_gateWaitTimeout.TotalSeconds:0} 秒）",
+            WmiSubscriptionFailureReason.OperationGateTimeout));
 }

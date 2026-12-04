@@ -64,7 +64,9 @@ public sealed class LegacyWmiSubscriptionFinder : ILegacyWmiSubscriptionFinder, 
         using var lease = _stateLock.TryEnter(SystemStateLockDefaults.WaitTimeout);
         if (!lease.IsAcquired)
         {
-            return WmiOperationResult.Fail($"移除旧订阅未执行：{lease.Error}");
+            return WmiOperationResult.Fail(
+                $"移除旧订阅未执行：{lease.Error}",
+                WmiSubscriptionFailureReason.SystemLockUnavailable);
         }
 
         try
@@ -91,11 +93,15 @@ public sealed class LegacyWmiSubscriptionFinder : ILegacyWmiSubscriptionFinder, 
                 scope, WmiClasses.CommandLineEventConsumer, subscription.ConsumerName);
             return left is null
                 ? WmiOperationResult.Ok
-                : WmiOperationResult.Fail($"移除后仍残留消费者 {subscription.ConsumerName}");
+                : WmiOperationResult.Fail(
+                    $"移除后仍残留消费者 {subscription.ConsumerName}",
+                    WmiSubscriptionFailureReason.ObjectsRemain);
         }
         catch (Exception ex)
         {
-            return WmiOperationResult.Fail($"移除旧订阅消费者 {subscription.ConsumerName} 失败：{ex.Message}");
+            return WmiOperationResult.Fail(
+                $"移除旧订阅消费者 {subscription.ConsumerName} 失败：{ex.Message}",
+                WmiSubscriptionFailureReason.RemovalFailed);
         }
     }
 

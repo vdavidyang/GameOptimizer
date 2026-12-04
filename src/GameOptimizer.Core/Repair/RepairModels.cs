@@ -110,7 +110,8 @@ public sealed record SystemRepairItemResult(
     SystemChangeKind Kind,
     bool Succeeded,
     string? Message = null,
-    WmiSubscriptionRestoreOutcome? RestoreOutcome = null)
+    WmiSubscriptionRestoreOutcome? RestoreOutcome = null,
+    WmiSubscriptionFailureReason? ReasonCode = null)
 {
     public static SystemRepairItemResult Success(string id, SystemChangeKind kind, string? message = null) =>
         new(id, kind, true, message);
@@ -119,8 +120,9 @@ public sealed record SystemRepairItemResult(
         string id,
         SystemChangeKind kind,
         string message,
-        WmiSubscriptionRestoreOutcome? restoreOutcome = null) =>
-        new(id, kind, false, message, restoreOutcome);
+        WmiSubscriptionRestoreOutcome? restoreOutcome = null,
+        WmiSubscriptionFailureReason? reasonCode = null) =>
+        new(id, kind, false, message, restoreOutcome, reasonCode);
 }
 
 /// <summary>一次修复执行的结果：只包含被选中执行的条目，逐项结局（一项失败不阻断其余条目）。</summary>

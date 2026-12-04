@@ -16,6 +16,7 @@ public partial class RecoveryPanelViewModel : ObservableObject
     private readonly Func<bool> _isPageBusy;
     private readonly Action _notifyPageCommands;
     private readonly Func<Func<string?, string?>> _buildMask;
+    private readonly ILogger _logger;
     private WmiRecoveryCenterReport? _lastReport;
 
     internal RecoveryPanelViewModel(
@@ -23,13 +24,15 @@ public partial class RecoveryPanelViewModel : ObservableObject
         ExclusiveOperationRunner runner,
         Func<bool> isPageBusy,
         Action notifyPageCommands,
-        Func<Func<string?, string?>> buildMask)
+        Func<Func<string?, string?>> buildMask,
+        ILogger logger)
     {
         _recovery = recovery;
         _runner = runner;
         _isPageBusy = isPageBusy;
         _notifyPageCommands = notifyPageCommands;
         _buildMask = buildMask;
+        _logger = logger;
     }
 
     [ObservableProperty]
@@ -116,6 +119,24 @@ public partial class RecoveryPanelViewModel : ObservableObject
             }
         }
 
+        if (report.LastOperation is { } lastOperation)
+        {
+            lines.Add($"最近操作：{lastOperation.Action}，成功={lastOperation.Succeeded}");
+            foreach (var item in lastOperation.Items)
+            {
+                lines.Add($"- {item.Subject}：{item.OutcomeCode}");
+                if (item.ReasonCode is { } reasonCode)
+                {
+                    lines.Add($"  原因：{WmiSubscriptionFailureText.Describe(reasonCode)}（{reasonCode}）");
+                }
+
+                if (item.Error is not null)
+                {
+                    lines.Add($"  详情：{mask(item.Error)}");
+                }
+            }
+        }
+
         lines.Add($"staging 残留：{report.Evidence.StagingObjects.Count}");
         foreach (var residue in report.Evidence.StagingObjects)
         {
@@ -150,6 +171,17 @@ public partial class RecoveryPanelViewModel : ObservableObject
         _lastReport = result.Verification;
         Render();
         var failed = result.Items.Count(item => !item.Succeeded);
+        foreach (var item in result.Items.Where(item => !item.Succeeded))
+        {
+            _logger.LogWarning(
+                "WMI 恢复操作失败：{Action} / {SubscriptionKind}；OutcomeCode={OutcomeCode}；ReasonCode={ReasonCode}；RestoreOutcome={RestoreOutcome}",
+                result.Action,
+                item.Kind,
+                item.OutcomeCode,
+                item.ReasonCode ?? WmiSubscriptionFailureReason.Unknown,
+                item.RestoreOutcome);
+        }
+
         StatusText = failed == 0
             ? (result.Action == WmiRecoveryAction.PauseAll ? "已暂停全部自动化，并完成复检。" : "已按当前配置完成订阅重建，并完成复检。")
             : $"操作完成：成功 {result.Items.Count - failed} 项，失败 {failed} 项。请查看逐项结果与结构化恢复结局。";

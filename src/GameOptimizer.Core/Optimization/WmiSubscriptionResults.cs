@@ -3,6 +3,26 @@ using GameOptimizer.Core.Snapshot;
 namespace GameOptimizer.Core.Optimization;
 
 /// <summary>
+/// Stable, non-localized reason codes for WMI subscription failures (MAINT-22 first migration batch).
+/// Existing error text remains available for people; code values are for logs and machine decisions.
+/// </summary>
+public enum WmiSubscriptionFailureReason
+{
+    Unknown,
+    ConfigurationUnavailable,
+    SystemLockUnavailable,
+    OperationGateTimeout,
+    SnapshotReadFailed,
+    StagingValidationFailed,
+    ReplacementFailed,
+    VerificationReadFailed,
+    VerificationMismatch,
+    RemovalFailed,
+    ObjectsRemain,
+    SubscriptionStateQueryFailed,
+}
+
+/// <summary>
 /// 订阅替换事务失败时"旧订阅快照恢复"的结构化结局（WMI-04）。
 /// 中文失败文本继续按 WMI-01 的要求说明恢复结果；本枚举与文本并行携带，
 /// 让诊断 / 修复计划 / 日志分析不必解析本地化文本即可判定自动优化链路是否可能已断开。
@@ -46,6 +66,9 @@ public sealed record WmiSubscriptionEnableResult(WmiSubscriptionEnableOutcome Ou
     /// <summary>写入失败时旧订阅快照恢复的结构化结局（WMI-04）；非失败或未进入替换阶段为 NotAttempted。</summary>
     public WmiSubscriptionRestoreOutcome RestoreOutcome { get; init; } = WmiSubscriptionRestoreOutcome.NotAttempted;
 
+    /// <summary>失败的稳定机器可读原因（MAINT-22）；不替代中文 <see cref="Error"/> 或 WMI-04 恢复结局。</summary>
+    public WmiSubscriptionFailureReason? ReasonCode { get; init; }
+
     /// <summary>
     /// FEAT-14：本次启用前自动基线快照的结局（空目标列表等零写入路径为 null；未接线基线闸时同样为 null）。
     /// </summary>
@@ -63,12 +86,21 @@ public sealed record WmiSubscriptionEnableResult(WmiSubscriptionEnableOutcome Ou
     public static WmiSubscriptionEnableResult DisableRequired(string message) =>
         new(WmiSubscriptionEnableOutcome.DisableRequired, message);
 
-    public static WmiSubscriptionEnableResult Fail(string error) =>
-        new(WmiSubscriptionEnableOutcome.Failed, Error: error);
+    public static WmiSubscriptionEnableResult Fail(
+        string error,
+        WmiSubscriptionFailureReason reasonCode = WmiSubscriptionFailureReason.Unknown) =>
+        new(WmiSubscriptionEnableOutcome.Failed, Error: error) { ReasonCode = reasonCode };
 
     /// <summary>带结构化恢复结局的失败结果（WMI-04）：中文错误文本与枚举并存。</summary>
-    public static WmiSubscriptionEnableResult Fail(string error, WmiSubscriptionRestoreOutcome restoreOutcome) =>
-        new(WmiSubscriptionEnableOutcome.Failed, Error: error) { RestoreOutcome = restoreOutcome };
+    public static WmiSubscriptionEnableResult Fail(
+        string error,
+        WmiSubscriptionRestoreOutcome restoreOutcome,
+        WmiSubscriptionFailureReason reasonCode = WmiSubscriptionFailureReason.Unknown) =>
+        new(WmiSubscriptionEnableOutcome.Failed, Error: error)
+        {
+            RestoreOutcome = restoreOutcome,
+            ReasonCode = reasonCode,
+        };
 }
 
 /// <summary>订阅核对（与当前配置收敛）的结构化结局（WMI-02 定案）。</summary>
@@ -105,6 +137,9 @@ public sealed record WmiSubscriptionRefreshResult(WmiSubscriptionRefreshOutcome 
     /// <summary>写入失败时旧订阅快照恢复的结构化结局（WMI-04）；零写入或禁用路径为 NotAttempted。</summary>
     public WmiSubscriptionRestoreOutcome RestoreOutcome { get; init; } = WmiSubscriptionRestoreOutcome.NotAttempted;
 
+    /// <summary>失败的稳定机器可读原因（MAINT-22）；不替代中文 <see cref="Error"/> 或 WMI-04 恢复结局。</summary>
+    public WmiSubscriptionFailureReason? ReasonCode { get; init; }
+
     /// <summary>FEAT-14：核对补齐 / 重建前自动基线快照的结局（零写入路径为 null；未接线基线闸时同样为 null）。</summary>
     public BaselineSnapshotEnsureResult? Baseline { get; init; }
 
@@ -132,10 +167,19 @@ public sealed record WmiSubscriptionRefreshResult(WmiSubscriptionRefreshOutcome 
     public static WmiSubscriptionRefreshResult Disabled(string message) =>
         new(WmiSubscriptionRefreshOutcome.Disabled, message);
 
-    public static WmiSubscriptionRefreshResult Fail(string error) =>
-        new(WmiSubscriptionRefreshOutcome.Failed, Error: error);
+    public static WmiSubscriptionRefreshResult Fail(
+        string error,
+        WmiSubscriptionFailureReason reasonCode = WmiSubscriptionFailureReason.Unknown) =>
+        new(WmiSubscriptionRefreshOutcome.Failed, Error: error) { ReasonCode = reasonCode };
 
     /// <summary>带结构化恢复结局的失败结果（WMI-04）：中文错误文本与枚举并存。</summary>
-    public static WmiSubscriptionRefreshResult Fail(string error, WmiSubscriptionRestoreOutcome restoreOutcome) =>
-        new(WmiSubscriptionRefreshOutcome.Failed, Error: error) { RestoreOutcome = restoreOutcome };
+    public static WmiSubscriptionRefreshResult Fail(
+        string error,
+        WmiSubscriptionRestoreOutcome restoreOutcome,
+        WmiSubscriptionFailureReason reasonCode = WmiSubscriptionFailureReason.Unknown) =>
+        new(WmiSubscriptionRefreshOutcome.Failed, Error: error)
+        {
+            RestoreOutcome = restoreOutcome,
+            ReasonCode = reasonCode,
+        };
 }

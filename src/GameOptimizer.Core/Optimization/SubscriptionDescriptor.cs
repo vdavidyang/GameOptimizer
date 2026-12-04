@@ -121,7 +121,10 @@ internal sealed class DescriptorSubscriptionService<TTarget>
 
         var result = created.Succeeded
             ? WmiSubscriptionEnableResult.Success()
-            : WmiSubscriptionEnableResult.Fail(created.Error ?? "创建订阅失败", created.RestoreOutcome);
+            : WmiSubscriptionEnableResult.Fail(
+                created.Error ?? "创建订阅失败",
+                created.RestoreOutcome,
+                created.ReasonCode ?? WmiSubscriptionFailureReason.Unknown);
         return baseline is null ? result : result with { Baseline = baseline };
     }
 
@@ -166,7 +169,8 @@ internal sealed class DescriptorSubscriptionRefresher<TTarget>
         if (!load.CanApplyToSystem)
         {
             return WmiSubscriptionRefreshResult.Fail(
-                $"配置不可作为系统写入依据（{load.Outcome.Describe()}：{load.FallbackReason}），订阅保持原样");
+                $"配置不可作为系统写入依据（{load.Outcome.Describe()}：{load.FallbackReason}），订阅保持原样",
+                WmiSubscriptionFailureReason.ConfigurationUnavailable);
         }
 
         return RefreshIfEnabled(_descriptor.SelectList(load.Settings), callback, respectForeignPolicy);
@@ -183,7 +187,9 @@ internal sealed class DescriptorSubscriptionRefresher<TTarget>
         var state = _manager.Inspect(_descriptor.FilterName, _descriptor.ConsumerName);
         if (!state.QuerySucceeded)
         {
-            return WmiSubscriptionRefreshResult.Fail($"无法确认{_descriptor.Subject}订阅状态，未刷新：{state.Error}");
+            return WmiSubscriptionRefreshResult.Fail(
+                $"无法确认{_descriptor.Subject}订阅状态，未刷新：{state.Error}",
+                WmiSubscriptionFailureReason.SubscriptionStateQueryFailed);
         }
 
         var service = new DescriptorSubscriptionService<TTarget>(_manager, _baselineGuard, _descriptor);

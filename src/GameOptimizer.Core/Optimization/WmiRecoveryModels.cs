@@ -86,7 +86,35 @@ public sealed record WmiRecoveryItemResult(
     bool ChangedSystem,
     string? Message = null,
     string? Error = null,
-    WmiSubscriptionRestoreOutcome RestoreOutcome = WmiSubscriptionRestoreOutcome.NotAttempted);
+    WmiSubscriptionRestoreOutcome RestoreOutcome = WmiSubscriptionRestoreOutcome.NotAttempted,
+    WmiSubscriptionRefreshOutcome? RefreshOutcome = null,
+    WmiSubscriptionFailureReason? ReasonCode = null)
+{
+    /// <summary>Stable machine-readable recovery action result; the legacy booleans remain source compatible.</summary>
+    public WmiRecoveryItemOutcomeCode OutcomeCode => !Succeeded
+        ? WmiRecoveryItemOutcomeCode.Failed
+        : RefreshOutcome switch
+        {
+            WmiSubscriptionRefreshOutcome.Unchanged => WmiRecoveryItemOutcomeCode.Unchanged,
+            WmiSubscriptionRefreshOutcome.Repaired => WmiRecoveryItemOutcomeCode.Repaired,
+            WmiSubscriptionRefreshOutcome.Rebuilt => WmiRecoveryItemOutcomeCode.Rebuilt,
+            WmiSubscriptionRefreshOutcome.ForeignReported => WmiRecoveryItemOutcomeCode.ForeignReported,
+            WmiSubscriptionRefreshOutcome.Disabled => WmiRecoveryItemOutcomeCode.Disabled,
+            _ => WmiRecoveryItemOutcomeCode.Completed,
+        };
+}
+
+/// <summary>稳定、非本地化的 WMI 恢复中心逐项操作结局（MAINT-22）。</summary>
+public enum WmiRecoveryItemOutcomeCode
+{
+    Completed,
+    Unchanged,
+    Repaired,
+    Rebuilt,
+    ForeignReported,
+    Disabled,
+    Failed,
+}
 
 /// <summary>恢复中心动作结果；一条失败不阻断其余订阅的处理。</summary>
 public sealed record WmiRecoveryActionResult(

@@ -189,7 +189,11 @@ public sealed class HealthRepairService
         return result.Succeeded
             ? SystemRepairItemResult.Success(item.Id, item.Kind, result.Message)
             : SystemRepairItemResult.Fail(
-                item.Id, item.Kind, result.Error ?? "订阅修复失败", result.RestoreOutcome);
+                item.Id,
+                item.Kind,
+                result.Error ?? "订阅修复失败",
+                result.RestoreOutcome,
+                result.ReasonCode);
     }
 
     private SystemRepairItemResult RepairDataDirectoryAcl(SystemChangeItem item)

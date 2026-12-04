@@ -124,6 +124,8 @@ internal sealed class FakeWmiSubscriptionManager : IWmiSubscriptionManager, IWmi
     /// <summary>CreateError 非 null 时一并回灌的结构化恢复结局（WMI-04）。</summary>
     public WmiSubscriptionRestoreOutcome CreateRestoreOutcome { get; set; } = WmiSubscriptionRestoreOutcome.NotAttempted;
 
+    public WmiSubscriptionFailureReason? CreateReasonCode { get; set; }
+
     public string? RemoveError { get; set; }
 
     /// <summary>非 null 时 Create 在此门上等待（确定性保持忙碌 / 挂起一键步骤供取消）。</summary>
@@ -168,7 +170,10 @@ internal sealed class FakeWmiSubscriptionManager : IWmiSubscriptionManager, IWmi
         CreateGate?.Wait(TimeSpan.FromSeconds(10));
         if (CreateError is not null)
         {
-            return WmiOperationResult.Fail(CreateError, CreateRestoreOutcome);
+            return WmiOperationResult.Fail(
+                CreateError,
+                CreateRestoreOutcome,
+                CreateReasonCode ?? WmiSubscriptionFailureReason.Unknown);
         }
 
         lock (_lock)

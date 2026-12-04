@@ -39,6 +39,24 @@ public sealed class ResultEnvelopeConventionTests
         var wmi = WmiOperationResult.Fail("替换失败：绑定建不起来", WmiSubscriptionRestoreOutcome.RestoreFailed);
         wmi.ShouldBeFailure("替换失败");
         Assert.Equal(WmiSubscriptionRestoreOutcome.RestoreFailed, wmi.RestoreOutcome);
+        Assert.Equal(WmiSubscriptionFailureReason.Unknown, wmi.ReasonCode);
+        Assert.Equal(WmiOperationOutcomeCode.Failed, wmi.OutcomeCode);
+
+        var classified = WmiOperationResult.Fail(
+            "系统写入锁不可用",
+            WmiSubscriptionFailureReason.SystemLockUnavailable);
+        Assert.Equal(WmiSubscriptionFailureReason.SystemLockUnavailable, classified.ReasonCode);
+
+        var enable = WmiSubscriptionEnableResult.Fail(
+            "预创建失败",
+            WmiSubscriptionRestoreOutcome.NotAttempted,
+            WmiSubscriptionFailureReason.StagingValidationFailed);
+        Assert.Equal(WmiSubscriptionFailureReason.StagingValidationFailed, enable.ReasonCode);
+
+        var refresh = WmiSubscriptionRefreshResult.Fail(
+            "无法读取状态",
+            WmiSubscriptionFailureReason.SubscriptionStateQueryFailed);
+        Assert.Equal(WmiSubscriptionFailureReason.SubscriptionStateQueryFailed, refresh.ReasonCode);
     }
 
     /// <summary>并入式警告形态（PowerPlanOperationResult）：列表结构化携带，且展示文本已并入 —— 只读展示文本的调用方不会漏看。</summary>
