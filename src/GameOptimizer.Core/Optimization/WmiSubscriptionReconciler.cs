@@ -89,8 +89,18 @@ internal static class WmiSubscriptionReconciler
     /// FEAT-14：补齐 / 重建属于系统写入，启用路径里触发的基线快照结局随核对结果透传，
     /// 让启动核对 / 保存后核对 / 导入核对等调用方都能留痕，不必解析文本。
     /// </summary>
-    private static WmiSubscriptionRefreshResult WithBaseline(WmiSubscriptionEnableResult enable, WmiSubscriptionRefreshResult refresh) =>
-        enable.Baseline is null ? refresh : refresh with { Baseline = enable.Baseline };
+    private static WmiSubscriptionRefreshResult WithBaseline(WmiSubscriptionEnableResult enable, WmiSubscriptionRefreshResult refresh)
+    {
+        var result = refresh;
+        if (enable.Baseline is not null)
+        {
+            result = result with { Baseline = enable.Baseline };
+        }
+
+        return enable.Warnings.Count == 0
+            ? result
+            : result with { Warnings = enable.Warnings };
+    }
 
     /// <summary>目标列表为空：现网有残留对象就禁用（并报告禁用结果），本来就没有对象则零写入。</summary>
     private static WmiSubscriptionRefreshResult DisableForEmptyTargets(
@@ -104,11 +114,12 @@ internal static class WmiSubscriptionReconciler
         }
 
         var removed = disable();
-        return removed.Succeeded
+        var result = removed.Succeeded
             ? WmiSubscriptionRefreshResult.Disabled($"{subject}列表为空，已禁用订阅（不再监控任何进程）")
             : WmiSubscriptionRefreshResult.Fail(
                 $"{subject}列表为空，但禁用订阅失败（{state.DescribeParts()}）：{removed.Error}",
                 removed.RestoreOutcome,
                 removed.ReasonCode ?? WmiSubscriptionFailureReason.Unknown);
+        return removed.Warnings.Count == 0 ? result : result with { Warnings = removed.Warnings };
     }
 }

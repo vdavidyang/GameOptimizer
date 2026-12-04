@@ -130,6 +130,11 @@ public partial class RecoveryPanelViewModel : ObservableObject
                     lines.Add($"  原因：{WmiSubscriptionFailureText.Describe(reasonCode)}（{reasonCode}）");
                 }
 
+                foreach (var warning in item.CleanupWarnings)
+                {
+                    lines.Add($"  staging 清理警告：{warning.Part} {warning.Name}，{warning.Operation} 失败；残留={warning.Remains}");
+                }
+
                 if (item.Error is not null)
                 {
                     lines.Add($"  详情：{mask(item.Error)}");

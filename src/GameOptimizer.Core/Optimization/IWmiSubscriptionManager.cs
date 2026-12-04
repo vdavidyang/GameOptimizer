@@ -38,6 +38,9 @@ public sealed record WmiOperationResult(bool Succeeded, string? Error = null)
     /// </summary>
     public WmiSubscriptionRestoreOutcome RestoreOutcome { get; init; } = WmiSubscriptionRestoreOutcome.NotAttempted;
 
+    /// <summary>临时对象清理 warning；主操作结论仍由 <see cref="Succeeded"/> 决定。</summary>
+    public IReadOnlyList<WmiStagingCleanupWarning> Warnings { get; init; } = [];
+
     public static WmiOperationResult Fail(
         string error,
         WmiSubscriptionFailureReason reasonCode = WmiSubscriptionFailureReason.Unknown) =>

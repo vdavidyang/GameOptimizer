@@ -23,6 +23,25 @@ public enum WmiSubscriptionFailureReason
 }
 
 /// <summary>
+/// A warning produced while reclaiming this tool's temporary WMI objects.
+/// Warnings are structured so callers can report an exact name and residual state without parsing text.
+/// </summary>
+public enum WmiStagingCleanupPart
+{
+    Binding,
+    Filter,
+    Consumer,
+    Verification,
+}
+
+public sealed record WmiStagingCleanupWarning(
+    WmiStagingCleanupPart Part,
+    string Name,
+    string Operation,
+    string Error,
+    bool? Remains);
+
+/// <summary>
 /// 订阅替换事务失败时"旧订阅快照恢复"的结构化结局（WMI-04）。
 /// 中文失败文本继续按 WMI-01 的要求说明恢复结果；本枚举与文本并行携带，
 /// 让诊断 / 修复计划 / 日志分析不必解析本地化文本即可判定自动优化链路是否可能已断开。
@@ -68,6 +87,9 @@ public sealed record WmiSubscriptionEnableResult(WmiSubscriptionEnableOutcome Ou
 
     /// <summary>失败的稳定机器可读原因（MAINT-22）；不替代中文 <see cref="Error"/> 或 WMI-04 恢复结局。</summary>
     public WmiSubscriptionFailureReason? ReasonCode { get; init; }
+
+    /// <summary>staging 回收的结构化 warning；主订阅结论成功时 warning 不翻转 <see cref="Succeeded"/>。</summary>
+    public IReadOnlyList<WmiStagingCleanupWarning> Warnings { get; init; } = [];
 
     /// <summary>
     /// FEAT-14：本次启用前自动基线快照的结局（空目标列表等零写入路径为 null；未接线基线闸时同样为 null）。
@@ -139,6 +161,9 @@ public sealed record WmiSubscriptionRefreshResult(WmiSubscriptionRefreshOutcome 
 
     /// <summary>失败的稳定机器可读原因（MAINT-22）；不替代中文 <see cref="Error"/> 或 WMI-04 恢复结局。</summary>
     public WmiSubscriptionFailureReason? ReasonCode { get; init; }
+
+    /// <summary>staging 回收的结构化 warning；不改变核对主结局。</summary>
+    public IReadOnlyList<WmiStagingCleanupWarning> Warnings { get; init; } = [];
 
     /// <summary>FEAT-14：核对补齐 / 重建前自动基线快照的结局（零写入路径为 null；未接线基线闸时同样为 null）。</summary>
     public BaselineSnapshotEnsureResult? Baseline { get; init; }

@@ -321,6 +321,59 @@ public sealed class WmiSubscriptionTransactionTests
     }
 
     [Fact]
+    public void Create_StagingFilterCleanupFailure_IsStructuredWarningWithoutFailingMainSubscription()
+    {
+        var store = SeededStore();
+        store.Filters[StagedFilterName] = new WmiFilterDefinition(
+            StagedFilterName, WmiSubscriptionDefaults.EventNamespace, WmiSubscriptionDefaults.QueryLanguage, OldQuery);
+        store.FailOnly("delete-filter", 3); // stale cleanup + canonical delete + final cleanup
+
+        var result = new WmiSubscriptionTransaction(store).Create(Request());
+
+        Assert.True(result.Succeeded, result.Error);
+        var warning = result.Warnings.First(item => item.Part == WmiStagingCleanupPart.Filter && item.Operation == "delete");
+        Assert.Equal(StagedFilterName, warning.Name);
+        Assert.Equal("delete", warning.Operation);
+        Assert.True(warning.Remains);
+        Assert.True(store.Filters.ContainsKey(StagedFilterName));
+    }
+
+    [Fact]
+    public void Create_StagingConsumerCleanupFailure_IsStructuredWarningWithoutFailingMainSubscription()
+    {
+        var store = SeededStore();
+        store.Consumers[StagedConsumerName] = new WmiConsumerDefinition(StagedConsumerName, OldCommandLine, OldWorkingDirectory);
+        store.FailOnly("delete-consumer", 3); // stale cleanup + canonical delete + final cleanup
+
+        var result = new WmiSubscriptionTransaction(store).Create(Request());
+
+        Assert.True(result.Succeeded, result.Error);
+        var warning = result.Warnings.First(item => item.Part == WmiStagingCleanupPart.Consumer && item.Operation == "delete");
+        Assert.Equal(StagedConsumerName, warning.Name);
+        Assert.True(warning.Remains);
+        Assert.True(store.Consumers.ContainsKey(StagedConsumerName));
+    }
+
+    [Fact]
+    public void Create_StagingBindingCleanupFailure_IsStructuredWarningWithoutFailingMainSubscription()
+    {
+        var store = SeededStore();
+        store.Filters[StagedFilterName] = new WmiFilterDefinition(
+            StagedFilterName, WmiSubscriptionDefaults.EventNamespace, WmiSubscriptionDefaults.QueryLanguage, OldQuery);
+        store.Consumers[StagedConsumerName] = new WmiConsumerDefinition(StagedConsumerName, OldCommandLine, OldWorkingDirectory);
+        store.Bindings.Add((StagedFilterName, StagedConsumerName));
+        store.FailStagingBindingCleanup = true;
+
+        var result = new WmiSubscriptionTransaction(store).Create(Request());
+
+        Assert.True(result.Succeeded, result.Error);
+        var warning = result.Warnings.First(item => item.Part == WmiStagingCleanupPart.Binding && item.Operation == "delete");
+        Assert.Contains(StagedFilterName, warning.Name);
+        Assert.True(warning.Remains);
+        Assert.Contains((StagedFilterName, StagedConsumerName), store.Bindings);
+    }
+
+    [Fact]
     public void Remove_MissingSubscription_IsIdempotentWithoutWrites()
     {
         var store = new FakeStore();
@@ -414,6 +467,8 @@ public sealed class WmiSubscriptionTransactionTests
 
         /// <summary>模拟"绑定删除被吞掉"：调用不报错但没有任何效果（真实实现的 TryDelete 即如此）。</summary>
         public bool IgnoreBindingDeletion { get; set; }
+
+        public bool FailStagingBindingCleanup { get; set; }
 
         /// <summary>模拟"绑定创建被吞掉一次"：调用不报错但没有产生绑定（用于走组合验证分支）。</summary>
         public bool IgnoreBindingCreationOnce { get; set; }
@@ -528,6 +583,11 @@ public sealed class WmiSubscriptionTransactionTests
             if (matches.Count == 0)
             {
                 return;
+            }
+
+            if (FailStagingBindingCleanup && filterName.EndsWith(WmiSubscriptionTransaction.StagingSuffix, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("注入失败：staging binding cleanup");
             }
 
             Observe("delete-binding");
