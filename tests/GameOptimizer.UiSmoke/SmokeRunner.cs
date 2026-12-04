@@ -72,8 +72,12 @@ internal static class SmokeRunner
             null,
             new[] { "PrioritySettingsSummary" }),
         new("其他工具", "NavTools", "ToolsPageTitle", "ToolsCleanPreviewButton",
-            new[] { "ToolsCleanPreviewButton", "ToolsGenerateReportButton", "ToolsDiagnoseButton" },
-            new[] { "ToolsCleanPreviewButton", "ToolsGenerateReportButton", "ToolsDiagnoseButton" },
+            new[]
+            {
+                "ToolsCleanPreviewButton", "ToolsGenerateReportButton", "ToolsDiagnoseButton",
+                "ToolsBackupCardTitle", "ToolsBackupRefreshButton", "ToolsBackupList",
+            },
+            new[] { "ToolsCleanPreviewButton", "ToolsGenerateReportButton", "ToolsDiagnoseButton", "ToolsBackupRefreshButton" },
             Array.Empty<string>(),
             Array.Empty<string>(),
             "ToolsPageScroll",
@@ -82,6 +86,7 @@ internal static class SmokeRunner
                 // UI-03：工具页手动路径占位文本曾在 200% 窄窗下裁切；工具卡片标题同为本轮探测点。
                 "ToolsCrossCardTitle", "ToolsRecoveryCardTitle", "ToolsSupportPackageCardTitle",
                 "ToolsDiagnosticsCardTitle", "ToolsRepairCardTitle", "ToolsSnapshotCardTitle",
+                "ToolsBackupCardTitle",
             }),
         new("日志", "NavLogs", "LogPageTitle", "LogRefreshButton",
             new[] { "LogRefreshButton", "LogSourceSelector", "LogContentText" },
@@ -693,7 +698,79 @@ internal static class SmokeRunner
         scenario.Check("键盘 Tab 焦点移动", TabMovesFocus(window), "焦点从预览按钮移到下一个控件。");
 
         RunSnapshotTwoPhaseChecks(window, scenario);
+        RunBackupTwoPhaseChecks(window, scenario);
         RunDialogChecks(window, scenario, scenarioDirectory);
+    }
+
+    /// <summary>
+    /// FEAT-35：备份卡的只读 smoke。刷新只枚举备份；若机器上已有备份，选择一份并打开恢复预览，
+    /// 然后再次刷新使待确认预览失效。套件不会确认恢复、删除或清理，避免改动真实用户配置。
+    /// </summary>
+    private static void RunBackupTwoPhaseChecks(Window window, ScenarioResult scenario)
+    {
+        if (!TryInvokeWhenEnabled(window, "ToolsBackupRefreshButton", TimeSpan.FromSeconds(30), out var refreshReason))
+        {
+            scenario.Check("配置备份卡：刷新列表可触发", false, refreshReason);
+            return;
+        }
+
+        var refreshed = WaitUntil(
+            () => FindId(window, "ToolsBackupRefreshButton")?.IsEnabled == true,
+            TimeSpan.FromSeconds(30));
+        scenario.Check("配置备份卡：刷新列表结束", refreshed, refreshed ? "ok" : "30 秒内未恢复可用");
+        if (!refreshed)
+        {
+            return;
+        }
+
+        var list = FindId(window, "ToolsBackupList");
+        var items = list?.FindAllDescendants(condition => condition.ByControlType(FlaUI.Core.Definitions.ControlType.ListItem))
+            ?? Array.Empty<AutomationElement>();
+        if (items.Length == 0)
+        {
+            scenario.Check(
+                "配置备份卡：空列表状态如实呈现",
+                FindId(window, "ToolsBackupEmptyText") is not null,
+                "当前数据目录没有可用备份，未创建测试备份。");
+            return;
+        }
+
+        var selection = items[0].Patterns.SelectionItem.PatternOrDefault;
+        if (selection is null)
+        {
+            scenario.Check("配置备份卡：可选择备份", false, "列表项没有 SelectionItemPattern。");
+            return;
+        }
+
+        selection.Select();
+        Thread.Sleep(TimeSpan.FromMilliseconds(250));
+        if (!TryInvokeWhenEnabled(window, "ToolsBackupPreviewButton", TimeSpan.FromSeconds(10), out var previewReason))
+        {
+            scenario.Check("配置备份卡：恢复预览可触发", false, previewReason);
+            return;
+        }
+
+        var previewed = WaitUntil(
+            () => FindId(window, "ToolsBackupPreviewBox") is not null
+                && FindId(window, "ToolsBackupConfirmRestoreButton") is not null,
+            TimeSpan.FromSeconds(30));
+        scenario.Check(
+            "配置备份卡：预览显示且出现确认入口",
+            previewed,
+            previewed ? "预览完成，尚未写入配置" : "预览未在 30 秒内完成");
+
+        // 再次只读刷新会重建列表并作废待确认对象；不点击确认恢复。
+        if (previewed
+            && TryInvokeWhenEnabled(window, "ToolsBackupRefreshButton", TimeSpan.FromSeconds(10), out _))
+        {
+            var invalidated = WaitUntil(
+                () => FindId(window, "ToolsBackupConfirmRestoreButton") is null,
+                TimeSpan.FromSeconds(10));
+            scenario.Check(
+                "配置备份卡：刷新后旧预览作废",
+                invalidated,
+                invalidated ? "确认入口已隐藏" : "旧预览仍可确认");
+        }
     }
 
     /// <summary>
@@ -1098,7 +1175,7 @@ internal static class SmokeRunner
             {
                 var name = SafeName(element);
                 return name.Contains("打开", StringComparison.Ordinal)
-                    && name.Contains("(", StringComparison.Ordinal)
+                    && name.Contains('(')
                     && SafeAutomationId(element) != "DropDown";
             });
         if (openButton?.Patterns.Invoke.PatternOrDefault is not { } invoke)
