@@ -4,7 +4,7 @@
 
 本文说明 GameOptimizer 拥有的 Windows 系统状态、Worker 的调用方式，以及卸载时会恢复或删除哪些内容。修改这些行为前，也要执行[测试与 VM 验收](testing-and-vm-acceptance.md)中的隔离虚拟机清单。
 
-> 最后核对：2026-12-03（FEAT-37：注册表偏好键清单追加 `Heartbeat`；其余沿用 2026-11-30 文档审计结论——PWR-04 的拓扑呈现与 FEAT-15 的可选选核路径分列，FEAT-33 部署体检向导与机器级偏好键清单；2026-12-03 文档审计：INS-05 残余边界引用改号 60）。
+> 最后核对：2026-12-04（FEAT-38 WMI / Worker 恢复中心与 FEAT-39 脱敏支持包导出；FEAT-37 偏好键及 FEAT-33 / INS-05 文档审计内容同步）。
 
 ## 权限与进程模型
 
@@ -105,6 +105,13 @@ Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造�
   - 事件文件只是日志的镜像：追加失败写一条 Warning 后继续，退出码折算不变（`Worker.Tests` 锁定）。
   - 界面把已读尾部按约 2 分钟空闲窗口归成“一次游戏启动”的近似会话卡片（FEAT-09，规则 v1）——纯读侧、不写任何东西、不回填历史、不推断“游戏结束”，页头标注“约”与规则版本；卡片摘要与统计卡的最近会话行附覆盖时长（FEAT-28：会话首末事件时间差的派生事实，分钟数向下取整、单事件会话不显示——回调覆盖窗口而非精确游玩时长）。
 
+
+### 恢复中心（FEAT-38）
+
+工具页的 WMI / Worker 恢复中心是既有订阅管理面的只读聚合，不直接访问 `System.Management`。它读取四条生产订阅的 filter、consumer、binding 三要素和内容归属，另外通过 Windows 适配器检查精确命名的 staging 对象、悬空 binding，并从 `optimize-events.jsonl` 尾部汇总四条 Worker 回调。事件记录读取失败以结构化不可用状态呈现，不能折算为“没有回调”。
+
+“暂停全部自动化”逐条调用现有四个 `Disable` 入口；“按当前配置重建”逐条调用既有 Refresher，并显式旁路 FEAT-21 的 Foreign 只报告策略。两条路径都经过既有 WMI-01 事务、WMI-04 `WmiSubscriptionRestoreOutcome` 和 `Global\GameOptimizer.SystemState` 锁，动作完成后再次 Inspect。`Corrupt` / `Transient` 配置只产生 fail-closed 结果，不删除或重建任何对象；空目标仍按 WMI-02 的禁用规则收敛。恢复中心没有第二个 WMI 写入语义，也不启动常驻监视器。
+
 ## IFEO 优先级所有权
 
 Windows 适配器只写入以下值：
@@ -152,6 +159,13 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<
 - 原生调用统一硬化（SEC-04）：全库 P/Invoke 声明均为 `[LibraryImport]` 源生成封送并带 `[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]`，覆盖 powrprof、kernel32 与 user32 的电源、进程、硬件和启动报错入口；不依赖默认 DLL 搜索顺序（含工作目录等），`unsafe` 只存在于源生成桩内。签名、入口点与错误码语义不变；`MessageBoxW` 仍是启动期致命错误的可见报错路径。
 - 方案解析使用 GUID，不依赖本地化显示名称。
 - 状态查询（`PowerPlanInspector`）与用例同一口径：存在性按固定 GUID 判定，`Name` / `NameMatches` 说明当前显示名称，同名外部方案记为 `ForeignSameNameGuid`（不接管、不删除）。查询失败（退出码非 0 / 超时 / 进程无法启动）返回 `QuerySucceeded=false` 的结构化结果而不是抛异常（PWR-03），状态页与诊断报告因此与适配器共用同一错误通道；进入 Power API 前先校验 GUID，非法值折算为结构化失败且零写入。
+
+
+### 脱敏支持包（FEAT-39）
+
+支持包是本地只读聚合与用户确认后的文本导出：Core 读取诊断报告、可应用配置的摘要、GUI / Worker 日志尾部和优化事件尾部，不联网、不上传、不修改系统状态。配置为 `Corrupt` / `Transient`、日志或事件尾部不可读时不生成可确认内容。预览文本保存在内存中，确认后由 `AtomicTextFileWriter` 以 UTF-8 无 BOM 原子替换用户选择的目标；取消、空路径和写入失败不会留下半文件。
+
+同一脱敏器处理用户名、机器标识、绝对路径、`InstallRoot` / Worker 路径、PID 与 token / secret / password 字段；稳定的状态、reason / outcome code、时间和计数保留。预览内容与最终文件共用同一字符串，避免确认后内容漂移。支持包只写用户明确选择的文件，不进入系统状态锁，也不改变日志或配置。
 
 ## 数据目录与 ACL
 

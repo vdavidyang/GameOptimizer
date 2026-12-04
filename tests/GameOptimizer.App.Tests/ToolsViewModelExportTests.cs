@@ -52,7 +52,7 @@ public sealed class ToolsViewModelExportTests : IDisposable
             NullLogger<ToolsViewModel>.Instance,
             new DeploymentCheckService(harness.Diagnostics),
             new CallbackDrillService(harness.WmiManager, harness.WorkerRunner),
-            harness.WizardPreferences, harness.Worker, harness.Recovery);
+            harness.WizardPreferences, harness.Worker, harness.Recovery, harness.SupportPackage);
         await vm.GenerateDiagnosticsCommand.ExecuteAsync(null);
         vm.MaskSensitiveInfo = true;
         Assert.Equal(1, diagnostics.Calls);

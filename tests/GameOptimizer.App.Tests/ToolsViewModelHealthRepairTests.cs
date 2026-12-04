@@ -81,7 +81,7 @@ public sealed class ToolsViewModelHealthRepairTests
             NullLogger<ToolsViewModel>.Instance,
             new DeploymentCheckService(harness.Diagnostics),
             new CallbackDrillService(harness.WmiManager, harness.WorkerRunner),
-            harness.WizardPreferences, harness.Worker, harness.Recovery);
+            harness.WizardPreferences, harness.Worker, harness.Recovery, harness.SupportPackage);
 
         await vm.DiagnoseAndPlanCommand.ExecuteAsync(null);
 
@@ -186,7 +186,7 @@ public sealed class ToolsViewModelHealthRepairTests
             NullLogger<ToolsViewModel>.Instance,
             new DeploymentCheckService(harness.Diagnostics),
             new CallbackDrillService(harness.WmiManager, harness.WorkerRunner),
-            harness.WizardPreferences, harness.Worker, harness.Recovery);
+            harness.WizardPreferences, harness.Worker, harness.Recovery, harness.SupportPackage);
 
         await vm.DiagnoseAndPlanCommand.ExecuteAsync(null);
         Assert.Contains(AppTestHarness.WorkerExePath, vm.RepairFindingsText);

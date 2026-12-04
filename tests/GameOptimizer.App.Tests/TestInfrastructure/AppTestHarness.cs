@@ -17,6 +17,7 @@ using GameOptimizer.Core.Repair;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
+using GameOptimizer.Core.Support;
 using GameOptimizer.Core.Updates;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -87,6 +88,7 @@ internal sealed class AppTestHarness : IDisposable
     public FakeGameDataLocations Locations { get; } = new();
     public DiagnosticsService Diagnostics { get; }
     public WmiRecoveryCenterService Recovery { get; }
+    public SupportPackageService SupportPackage { get; }
 
     /// <summary>FEAT-29：系统体检归类用例（探针假件可注入事实）。</summary>
     public SystemHealthCheckService SystemHealth { get; }
@@ -208,6 +210,7 @@ internal sealed class AppTestHarness : IDisposable
             Diagnostics, SettingsStore, RecoveryInspector, Events, TimeProvider.System,
             AntiCheatSubscriptions, GameAffinitySubscriptions, GameExitSubscriptions, GameLaunchSubscriptions,
             AntiCheatRefresher, AffinityRefresher, GameExitRefresher, GameLaunchRefresher, Worker);
+        SupportPackage = new SupportPackageService(Diagnostics, SettingsStore, Locations, Events);
         // FEAT-17：诊断报告文件导出（真实 Core 用例，写入路径由各用例自建临时目录）。
         ReportExport = new DiagnosticsReportExporter();
         // FEAT-05：健康修复用例（与组合根同一批用例服务；ACL 修复为内存假件；FEAT-27 四条订阅）。
@@ -244,7 +247,8 @@ internal sealed class AppTestHarness : IDisposable
             new CallbackDrillService(WmiManager, WorkerRunner),
             WizardPreferences,
             Worker,
-            Recovery);
+            Recovery,
+            SupportPackage);
 
     public LogViewModel CreateLogViewModel(IGameDataLocations locations) =>
         new(locations, Tracker, NullLogger<LogViewModel>.Instance);

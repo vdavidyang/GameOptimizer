@@ -111,5 +111,5 @@ public sealed class ToolsViewModelSystemHealthTests
         NullLogger<ToolsViewModel>.Instance,
             new DeploymentCheckService(harness.Diagnostics),
             new CallbackDrillService(harness.WmiManager, harness.WorkerRunner),
-            harness.WizardPreferences, harness.Worker, harness.Recovery);
+            harness.WizardPreferences, harness.Worker, harness.Recovery, harness.SupportPackage);
 }
