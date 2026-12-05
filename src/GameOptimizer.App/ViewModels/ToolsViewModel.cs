@@ -15,7 +15,7 @@ using Microsoft.Extensions.Logging;
 namespace GameOptimizer.App.ViewModels;
 
 /// <summary>
-/// 其他工具页 ViewModel（P5）：Cross 清理（自动探测 / 手动路径 / 进程占用阻断后经用户明确
+/// 其他工具页宿主 ViewModel（P5 / MAINT-27）：Cross 清理（自动探测 / 手动路径 / 进程占用阻断后经用户明确
 /// 确认再忽略重试 / 删除前预览条目数与大小并要求确认）、一键自检诊断报告（FEAT-04，
 /// 只读聚合用例 → 可复制文本，FEAT-17 另可保存到文件 / 打开预填 Issue 页）与健康中心
 /// 一键修复（FEAT-05：诊断 → 修复计划 → 逐项勾选确认 → 执行 → 自动复检的闭环；
@@ -27,24 +27,16 @@ namespace GameOptimizer.App.ViewModels;
 /// 只有"确认清理"才带 <see cref="CrossCleanRequest.Confirmed"/> 调用 Core 用例真正删除；
 /// 手动路径一改，待确认的预览立即作废（预览显示的条目数不能再代表另一个目录）。
 /// 修复计划同样两阶段：生成计划只读，"执行所选修复"只执行用户勾选的条目，执行后自动复检。
+/// 诊断 / 体检 / 修复 / 支持包的状态和编排由 <see cref="DiagnosticsPanelCoordinator"/> 持有；
+/// 本类保留页面绑定兼容层和唯一页面级忙碌门。
 /// </remarks>
 public partial class ToolsViewModel : ObservableObject, IOperationHost
 {
     private readonly CrossCacheService _crossCleaner;
-    private readonly IDiagnosticsService _diagnostics;
-    private readonly DiagnosticsReportExporter _reportExport;
-    private readonly HealthRepairService _healthRepair;
-    private readonly SystemHealthCheckService _systemHealth;
-    private readonly SupportPackageService _supportPackage;
+    private readonly DiagnosticsPanelCoordinator _diagnosticsPanel;
     private readonly ILogger<ToolsViewModel> _logger;
     private readonly ExclusiveOperationRunner _runner;
-    private readonly string _maskDataDirectory;
-    private readonly string _maskUserName;
-    private DiagnosticsReport? _lastReport;
-    private SystemChangePlan? _pendingPlan;
     private CrossCleanRequest? _pendingCrossRequest;
-    private SystemHealthReport? _lastHealthReport;
-    private SupportPackagePreview? _pendingSupportPreview;
 
     public ToolsViewModel(
         CrossCacheService crossCleaner,
@@ -65,16 +57,9 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
         SupportPackageService supportPackage)
     {
         _crossCleaner = crossCleaner;
-        _diagnostics = diagnostics;
-        _reportExport = reportExport;
-        _healthRepair = healthRepair;
-        _systemHealth = systemHealth;
-        _supportPackage = supportPackage;
         _logger = logger;
-        // FEAT-29：体检卡片的自由文本（读取失败原因）与诊断报告同一脱敏口径 —— 数据目录 / 用户名
-        // 与诊断报告的生成字段同源（掩码口径见 DiagnosticsReportText.MaskFreeText）。
-        _maskDataDirectory = locations.DataDirectory;
-        _maskUserName = Environment.UserName;
+        _diagnosticsPanel = new DiagnosticsPanelCoordinator(
+            diagnostics, reportExport, healthRepair, systemHealth, supportPackage, locations, logger);
         _runner = new ExclusiveOperationRunner(tracker, logger, this);
         Recovery = new RecoveryPanelViewModel(
             recovery, _runner, () => IsBusy, NotifyCommands, BuildMask, logger);
@@ -176,7 +161,7 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
     /// </summary>
     public FeedbackOutboundPlan? PrepareFeedbackOutbound(FeedbackOutboundChoice choice)
     {
-        if (_lastReport is null || ReportText.Length == 0)
+        if (_diagnosticsPanel.LastReport is null || ReportText.Length == 0)
         {
             return null;
         }
@@ -184,7 +169,7 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
         return choice switch
         {
             FeedbackOutboundChoice.OpenMasked =>
-                new(DiagnosticsReportText.Build(_lastReport, mask: true), Masked: true),
+                new(_diagnosticsPanel.RenderReport(mask: true), Masked: true),
             FeedbackOutboundChoice.OpenUnmasked when !MaskSensitiveInfo =>
                 new(ReportText, Masked: false),
             _ => null,
@@ -280,7 +265,7 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
             "生成自检诊断报告",
             async () =>
             {
-                _lastReport = await Task.Run(_diagnostics.GetReport);
+                await Task.Run(_diagnosticsPanel.GetReport);
                 RenderReport();
                 return null;
             },
@@ -300,11 +285,11 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
             "预览脱敏支持包",
             async () =>
             {
-                _pendingSupportPreview = await Task.Run(_supportPackage.Preview);
-                SupportPreviewText = _pendingSupportPreview.Succeeded ? _pendingSupportPreview.Content : string.Empty;
-                SupportPackageStatusText = _pendingSupportPreview.Succeeded
-                    ? $"预览完成：{_pendingSupportPreview.LogLineCount} 行日志、{_pendingSupportPreview.EventCount} 条事件、配置游戏 {_pendingSupportPreview.GameCount} 项、反作弊 {_pendingSupportPreview.AntiCheatCount} 项。确认后才写入文件。"
-                    : $"预览失败：{_pendingSupportPreview.Error}";
+                var preview = await Task.Run(_diagnosticsPanel.PreviewSupportPackage);
+                SupportPreviewText = preview.Succeeded ? preview.Content : string.Empty;
+                SupportPackageStatusText = preview.Succeeded
+                    ? $"预览完成：{preview.LogLineCount} 行日志、{preview.EventCount} 条事件、配置游戏 {preview.GameCount} 项、反作弊 {preview.AntiCheatCount} 项。确认后才写入文件。"
+                    : $"预览失败：{preview.Error}";
                 return null;
             },
             NotifyCommands,
@@ -323,13 +308,13 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
             "保存脱敏支持包",
             async () =>
             {
-                if (_pendingSupportPreview is not { Succeeded: true } preview)
+                if (_diagnosticsPanel.PendingSupportPreview is not { Succeeded: true } preview)
                 {
                     SupportPackageStatusText = "还没有可保存的支持包预览，请先点击“预览支持包”";
                     return "无预览";
                 }
 
-                var result = await Task.Run(() => _supportPackage.Export(targetPath, preview));
+                var result = await Task.Run(() => _diagnosticsPanel.ExportSupportPackage(targetPath, preview));
                 SupportPackageStatusText = result.Succeeded
                     ? $"脱敏支持包已保存：{targetPath}"
                     : $"保存支持包失败：{result.Error}";
@@ -349,7 +334,7 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
             "系统体检",
             async () =>
             {
-                _lastHealthReport = await Task.Run(_systemHealth.Probe);
+                _diagnosticsPanel.SetHealthReport(await Task.Run(_diagnosticsPanel.ProbeHealth));
                 RenderHealthLines();
                 return null;
             },
@@ -359,18 +344,11 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
     /// <summary>体检文本按最后一次报告重画（脱敏开关切换只重画不重查）。</summary>
     private void RenderHealthLines()
     {
-        if (_lastHealthReport is null)
-        {
-            return;
-        }
-
-        HealthLines = SystemHealthText.BuildLines(_lastHealthReport, BuildHealthMask());
+        HealthLines = _diagnosticsPanel.RenderHealthLines(MaskSensitiveInfo);
     }
 
     /// <summary>体检卡片的自由文本脱敏委托（DIAG-01 同一实现，数据目录 / 用户名与诊断报告同源）。</summary>
-    private Func<string?, string?> BuildHealthMask() => MaskSensitiveInfo
-        ? raw => DiagnosticsReportText.MaskFreeText(raw, _maskDataDirectory, _maskUserName)
-        : static raw => raw;
+    private Func<string?, string?> BuildHealthMask() => _diagnosticsPanel.BuildHealthMask(MaskSensitiveInfo);
 
     /// <summary>
     /// 保存诊断报告到文件（FEAT-17）：写入用户选定路径，内容与页面所见逐字一致
@@ -398,7 +376,7 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
                     return "无报告";
                 }
 
-                await Task.Run(() => _reportExport.Save(targetPath, text));
+                await Task.Run(() => _diagnosticsPanel.ReportExport.Save(targetPath, text));
                 LastMessage = $"诊断报告已保存：{targetPath}";
                 return null;
             },
@@ -420,12 +398,7 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
             "诊断并生成修复计划",
             async () =>
             {
-                var (report, plan) = await Task.Run(() =>
-                {
-                    var freshReport = _diagnostics.GetReport();
-                    return (freshReport, _healthRepair.BuildPlan(freshReport));
-                });
-                _lastReport = report;
+                var (_, plan) = await Task.Run(_diagnosticsPanel.DiagnoseAndBuildPlan);
                 RenderReport();
                 ApplyPlan(plan);
                 return null;
@@ -443,27 +416,25 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
             "执行所选修复",
             async () =>
             {
-                if (_pendingPlan is null)
+                if (_diagnosticsPanel.PendingPlan is null)
                 {
                     LastMessage = "没有待执行的修复计划，请先点击“诊断并生成修复计划”";
                     return null;
                 }
 
                 var selectedIds = RepairItems.Where(r => r.IsSelected).Select(r => r.Source.Id).ToList();
-                var result = await Task.Run(() => _healthRepair.Execute(_pendingPlan, selectedIds));
+                var result = await Task.Run(() => _diagnosticsPanel.ExecuteRepair(selectedIds));
 
                 // 复检（闭环最后一步）：上方报告区立即反映修复后的真实状态，失败项不会被报告掩盖。
-                _lastReport = await Task.Run(_diagnostics.GetReport);
+                await Task.Run(_diagnosticsPanel.GetReport);
                 RenderReport();
 
-                RepairResultText = RepairPlanText.BuildResultSummary(result, BuildMask());
+                RepairResultText = _diagnosticsPanel.BuildRepairResultSummary(result, MaskSensitiveInfo);
                 ClearPendingPlan();
                 LastMessage = result.HasFailures
                     ? "部分修复失败：失败项的目标保持原样，可重新生成修复计划后重试"
                     : "所选修复已执行完成，已自动复检";
-                _logger.LogInformation(
-                    "健康中心修复执行完成：成功 {Succeeded} 项，失败 {Failed} 项",
-                    result.Items.Count(i => i.Succeeded), result.Items.Count(i => !i.Succeeded));
+                _diagnosticsPanel.LogRepair(result);
                 return null;
             },
             NotifyCommands,
@@ -514,33 +485,23 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
         Backups?.NotifyBusyChanged(value);
     }
 
-    private void RenderReport() =>
-        ReportText = _lastReport is null ? string.Empty : DiagnosticsReportText.Build(_lastReport, MaskSensitiveInfo);
+    private void RenderReport() => ReportText = _diagnosticsPanel.RenderReport(MaskSensitiveInfo);
 
     /// <summary>计划落地为可勾选行（默认全部未勾选 —— 不自动修复）；旧执行结果随新计划过期。</summary>
     private void ApplyPlan(SystemChangePlan plan)
     {
-        _pendingPlan = plan;
-        RepairItems = plan.Items
-            .Select(item => new RepairItemRow(
-                item,
-                RepairPlanText.DescribeItem(item, BuildMask()),
-                () => ExecuteRepairCommand.NotifyCanExecuteChanged()))
-            .ToList();
-        RepairFindingsText = plan.Findings.Count == 0
-            ? string.Empty
-            : string.Join(Environment.NewLine, plan.Findings.Select(f => "• " + RepairPlanText.DescribeFinding(f, BuildMask())));
+        RepairItems = _diagnosticsPanel.BuildRepairRows(
+            plan, MaskSensitiveInfo, () => ExecuteRepairCommand.NotifyCanExecuteChanged());
+        RepairFindingsText = _diagnosticsPanel.RenderRepairFindings(plan, MaskSensitiveInfo);
         RepairResultText = string.Empty;
-        LastMessage = RepairPlanText.BuildPlanSummary(plan);
-        _logger.LogInformation(
-            "健康中心生成修复计划：可自动修复 {Items} 项，需手工处置 {Findings} 项",
-            plan.Items.Count, plan.Findings.Count);
+        LastMessage = _diagnosticsPanel.BuildPlanSummary(plan);
+        _diagnosticsPanel.LogPlan(plan);
     }
 
     /// <summary>计划已消费（执行完成）：清空待确认状态，执行结果保留在结果区。</summary>
     private void ClearPendingPlan()
     {
-        _pendingPlan = null;
+        _diagnosticsPanel.ClearPendingPlan();
         RepairItems = [];
         RepairFindingsText = string.Empty;
     }
@@ -548,7 +509,7 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
     /// <summary>脱敏开关只影响呈现：按最后一次的计划重画各行与建议，不重新查询。</summary>
     private void RenderRepairPlanTexts()
     {
-        if (_pendingPlan is null)
+        if (_diagnosticsPanel.PendingPlan is null)
         {
             return;
         }
@@ -558,18 +519,11 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
             row.RenderText(RepairPlanText.DescribeItem(row.Source, BuildMask()));
         }
 
-        RepairFindingsText = _pendingPlan.Findings.Count == 0
-            ? string.Empty
-            : string.Join(Environment.NewLine, _pendingPlan.Findings.Select(f => "• " + RepairPlanText.DescribeFinding(f, BuildMask())));
+        RepairFindingsText = _diagnosticsPanel.RenderRepairFindings(_diagnosticsPanel.PendingPlan, MaskSensitiveInfo);
     }
 
     /// <summary>自由文本脱敏委托（DIAG-01 同一实现）：开 = 替换数据目录 / 路径 / 用户名，关 = 恒等。</summary>
-    private Func<string?, string?> BuildMask() => MaskSensitiveInfo
-        ? raw => DiagnosticsReportText.MaskFreeText(
-            raw,
-            _lastReport?.DataDirectory ?? string.Empty,
-            _lastReport?.UserName ?? string.Empty)
-        : static raw => raw;
+    private Func<string?, string?> BuildMask() => _diagnosticsPanel.BuildMask(MaskSensitiveInfo);
 
     private void ApplyCrossResult(CrossCleanResult result, CrossCleanRequest request)
     {
