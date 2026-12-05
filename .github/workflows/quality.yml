@@ -41,6 +41,18 @@ jobs:
         shell: pwsh
         run: ./scripts/check-doc-links.ps1
 
+      - name: 文档事实来源与评审状态检查
+        shell: pwsh
+        run: ./scripts/check-doc-facts.ps1
+
+      - name: 上传文档事实摘要
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: doc-facts-summary
+          path: artifacts/doc-facts/summary.md
+          if-no-files-found: warn
+
   # 2) 变更分类：判定本次 push / PR 是否触及代码。分类不可定（手动触发、基线不可达、
   #    空 diff）时按"触及代码"处理——宁可多构建一次，绝不静默跳过门禁（见脚本头部说明）。
   changes:
