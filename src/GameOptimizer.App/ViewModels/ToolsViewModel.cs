@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using GameOptimizer.Core.Backup;
+using GameOptimizer.Core.Compatibility;
 using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Health;
@@ -54,7 +55,8 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
         IDeploymentWizardPreferences wizardPreferences,
         WorkerInstallation workerInstallation,
         WmiRecoveryCenterService recovery,
-        SupportPackageService supportPackage)
+        SupportPackageService supportPackage,
+        ICompatibilityReportService? compatibility = null)
     {
         _crossCleaner = crossCleaner;
         _logger = logger;
@@ -92,6 +94,16 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
                 NotifyCommands),
             () => IsBusy,
             logger);
+        Compatibility = new CompatibilityPanelViewModel(
+            compatibility ?? new CompatibilityReportService(diagnostics),
+            reportExport,
+            _runner,
+            () => IsBusy,
+            NotifyCommands,
+            () => MaskSensitiveInfo,
+            locations.DataDirectory,
+            Environment.UserName,
+            logger);
     }
 
     /// <summary>配置急救与备份管理区块（FEAT-35）：列出 / 预览 / 确认恢复 / 删除 / 按原因清理。</summary>
@@ -105,6 +117,9 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
 
     /// <summary>WMI / Worker 恢复中心（FEAT-38）：只读现场、预览后确认暂停或按配置重建。</summary>
     public RecoveryPanelViewModel Recovery { get; }
+
+    /// <summary>只读兼容性与诊断知识库（FEAT-40）：预览后导出，零系统写入。</summary>
+    public CompatibilityPanelViewModel Compatibility { get; }
 
     /// <summary>脱敏支持包预览（FEAT-39）：预览与确认写入共享同一份文本。</summary>
     [ObservableProperty]
@@ -216,6 +231,7 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
         RenderRepairPlanTexts();
         RenderHealthLines();
         Deployment.Render();
+        Compatibility.InvalidatePreview();
     }
 
     /// <summary>手动路径改了，之前的预览（目标 / 条目数 / 大小）不再代表要删的东西。</summary>
@@ -475,6 +491,7 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
             DiagnoseAndPlanCommand,
             ExecuteRepairCommand);
         Deployment.NotifyCommands();
+        Compatibility.NotifyCommands();
         Snapshots?.NotifyCommands();
         Backups?.NotifyCommands();
     }

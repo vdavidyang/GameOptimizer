@@ -2,6 +2,7 @@ using GameOptimizer.App.EventNotifications;
 using GameOptimizer.App.ViewModels;
 
 using GameOptimizer.Core.Backup;
+using GameOptimizer.Core.Compatibility;
 using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Discovery;
@@ -210,6 +211,8 @@ internal static class AppComposition
         services.AddSingleton<OneClickOptimizationService>();
         services.AddSingleton<IOptimizerStatusService, OptimizerStatusService>();
         services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
+        // FEAT-40：只读兼容性知识库映射，消费同一份结构化诊断，不新增系统查询或写入路径。
+        services.AddSingleton<ICompatibilityReportService, CompatibilityReportService>();
         // FEAT-29：只读系统体检归类用例（事实 → 逐项结构化结论）；工具页卡片与诊断报告分节共用。
         services.AddSingleton<SystemHealthCheckService>();
         // FEAT-17：诊断报告文件导出（UTF-8 无 BOM，内容 = 页面所见；写用户自选路径，非系统写入）。

@@ -127,6 +127,32 @@ public sealed partial class ToolsPage : AppPageBase
         await ViewModel.SaveSupportPackageAsync(targetPath);
     }
 
+    private async void SaveCompatibility_Click(object sender, RoutedEventArgs e)
+    {
+        var targetPath = await PickCompatibilityPathAsync();
+        await ViewModel.Compatibility.SaveAsync(targetPath);
+    }
+
+    private async Task<string?> PickCompatibilityPathAsync()
+    {
+        try
+        {
+            var picker = new FileSavePicker(PickerWindowId)
+            {
+                SuggestedFileName = $"gameoptimizer-compatibility-{DateTime.Now:yyyyMMdd-HHmmss}",
+                DefaultFileExtension = ".txt",
+            };
+            picker.FileTypeChoices.Add("文本报告", [".txt"]);
+            var result = await picker.PickSaveFileAsync();
+            return result?.Path;
+        }
+        catch (Exception ex)
+        {
+            ViewModel.Compatibility.StatusText = $"打开保存位置选择器失败：{ex.Message}";
+            return null;
+        }
+    }
+
     private async Task<string?> PickSupportPackagePathAsync()
     {
         try

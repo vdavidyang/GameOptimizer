@@ -168,6 +168,10 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<
 
 同一脱敏器处理用户名、机器标识、绝对路径、`InstallRoot` / Worker 路径、PID 与 token / secret / password 字段；稳定的状态、reason / outcome code、时间和计数保留。预览内容与最终文件共用同一字符串，避免确认后内容漂移。支持包只写用户明确选择的文件，不进入系统状态锁，也不改变日志或配置。
 
+### 兼容性与诊断知识库（FEAT-40）
+
+工具页的兼容性卡片复用 `IDiagnosticsService` 的同一份只读聚合，不新增 WMI、注册表、进程、电源计划或配置查询。Core 的 `CompatibilityReportService` 将系统能力 / >64 边界、处理器组与混合拓扑、供电、四条订阅、电源计划、IFEO 归属、Worker、数据目录 ACL、配置加载结局和系统体检映射到随程序发布的版本化知识条目。查询失败或事实未知统一保留 `Unknown`，不以默认值猜测支持性，也不提供修复入口。App 预览与保存共用一份呈现文本和脱敏上下文；保存仍经 `DiagnosticsReportExporter` 的原子用户文件写入，取消、未预览、上下文失效或写入失败不会改变系统状态。
+
 ## 数据目录与 ACL
 
 App 与 Worker 共享 `%ProgramData%\GameOptimizer` 同一目录；路径清单（含派生的锁文件与快照目录）、ACL 加固基线与 `DataDirectoryProvisioner` 每次启动的校验 / 修复行为（ACL-01 / ACL-02）、日志与优化事件记录共用的 `ReliableFileAppender` 追加器口径（LOG-01 / LOG-02）单点维护在[数据与迁移 · 数据位置与所有权](data-and-migrations.md#数据位置与所有权)，安装器侧的 `icacls` 口径与其一致，此处不再各写一份。本侧只保留两条系统集成事实：ACL 未达标**不阻断回调**（只有数据目录不可用才失败退出），诊断报告与 `selfcheck` 如实标注；跨进程轮转竞争与"永久不可写"的外部通道仍未取证，见[开放风险登记表条目 40](development/open-risks.md)。

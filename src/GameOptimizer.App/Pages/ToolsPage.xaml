@@ -96,6 +96,36 @@
                 </StackPanel>
             </Border>
 
+            <!-- FEAT-40：兼容性报告只读预览；导出复用诊断报告的原子文本写入。 -->
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="兼容性与诊断知识库" Style="{StaticResource AppCardTitleStyle}"
+                               AutomationProperties.AutomationId="ToolsCompatibilityCardTitle" />
+                    <TextBlock Text="根据当前只读诊断事实说明处理器组、供电、WMI、Worker、ACL 与配置的支持边界；未知事实保持无法确认。预览和导出都不会联网、上传或修改系统状态。"
+                               Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Command="{x:Bind ViewModel.Compatibility.PreviewCommand}" Content="预览兼容性报告"
+                                Style="{ThemeResource AccentButtonStyle}"
+                                AutomationProperties.AutomationId="ToolsCompatibilityPreviewButton"
+                                AutomationProperties.Name="预览只读兼容性报告" />
+                        <Button Click="SaveCompatibility_Click" Content="保存报告…"
+                                IsEnabled="{x:Bind ViewModel.Compatibility.HasPreview, Mode=OneWay}"
+                                AutomationProperties.AutomationId="ToolsCompatibilitySaveButton"
+                                AutomationProperties.Name="保存兼容性报告" />
+                    </StackPanel>
+                    <TextBlock Text="{x:Bind ViewModel.Compatibility.StatusText, Mode=OneWay}" TextWrapping="Wrap"
+                               AutomationProperties.AutomationId="ToolsCompatibilityStatusText" />
+                    <TextBox IsReadOnly="True" FontFamily="Consolas" IsSpellCheckEnabled="False"
+                             AcceptsReturn="True" TextWrapping="NoWrap" Height="320"
+                             Text="{x:Bind ViewModel.Compatibility.PreviewText, Mode=OneWay}"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                             Visibility="{x:Bind ToVisibility(ViewModel.Compatibility.HasPreview), Mode=OneWay}"
+                             AutomationProperties.AutomationId="ToolsCompatibilityPreviewBox"
+                             AutomationProperties.Name="兼容性报告预览" />
+                </StackPanel>
+            </Border>
+
             <!-- FEAT-39：预览与最终写入共用同一份 Core 文本；取消选择路径 = 零写入。 -->
             <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <StackPanel Spacing="10">
