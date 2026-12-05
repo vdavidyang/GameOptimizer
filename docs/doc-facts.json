@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "currentReviewRound": "2026-12-06",
+  "sources": [
+    { "fact": "architecture", "path": "architecture.md", "owner": "architecture" },
+    { "fact": "system-integration", "path": "system-integration.md", "owner": "system-integration" },
+    { "fact": "data-and-migrations", "path": "data-and-migrations.md", "owner": "data-and-migrations" },
+    { "fact": "testing-and-vm-acceptance", "path": "testing-and-vm-acceptance.md", "owner": "testing" },
+    { "fact": "test-baseline", "path": "dev-spec.md", "owner": "test-baseline" },
+    { "fact": "review-tasks", "path": "development/review-tasks/README.md", "owner": "review-governance" },
+    { "fact": "open-risks", "path": "development/open-risks.md", "owner": "risk-register" },
+    { "fact": "user-guide", "path": "使用指南.md", "owner": "user-docs" },
+    { "fact": "design", "path": "../DESIGN.md", "owner": "ui" },
+    { "fact": "changelog", "path": "../CHANGELOG.md", "owner": "release-history" }
+  ],
+  "reviewRound": {
+    "plan": "engineering-review-execution-plan-2026-12-06.md",
+    "index": "development/review-tasks/2026-12-06/INDEX.md",
+    "expectedTasks": ["RISK-01", "RISK-02", "MAINT-27", "MAINT-28", "DOC-09", "FEAT-40"]
+  },
+  "generatedSummary": "artifacts/doc-facts/summary.md"
+}

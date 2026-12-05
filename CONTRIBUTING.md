@@ -32,6 +32,7 @@ dotnet test  GameOptimizer.slnx -c Release --nologo -p:Platform=x64   # 提交�
 pwsh scripts/coverage.ps1                        # 覆盖率采集 + ratchet（强制层 Core / Worker / App / Windows）
 pwsh scripts/check-repo-hygiene.ps1              # 仓库卫生门禁
 pwsh scripts/check-doc-links.ps1                 # 文档链接 / 锚点 / 代码围栏门禁
+pwsh scripts/check-doc-facts.ps1                 # 文档事实来源 / 当前轮计划与任务状态门禁
 pwsh scripts/ui-smoke.ps1                        # 交互式 UI 冒烟（自提升；不计入确定性测试；桌面需无人操作）
 pwsh scripts/build-winui.ps1                     # 发版流水线：build + test + publish + NSIS（需 NSIS）
 ```
