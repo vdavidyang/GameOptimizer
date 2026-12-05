@@ -350,6 +350,7 @@ public sealed class DiagnosticsService : IDiagnosticsService
             load.Settings.AntiCheat.Count)
         {
             Outcome = load.Outcome,
+            ReasonCode = load.EffectiveReasonCode,
         });
     }
 }

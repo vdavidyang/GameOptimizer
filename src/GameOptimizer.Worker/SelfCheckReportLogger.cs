@@ -158,12 +158,14 @@ internal sealed class SelfCheckReportLogger
                     _ => "内置默认",
                 },
                 settings.GameCount, settings.AntiCheatCount);
+            _logger.LogInformation("selfcheck[配置]：code={ReasonCode}", settings.ReasonCode);
 
             if (!settings.Outcome.CanApplyToSystem())
             {
                 _logger.LogWarning(
                     "selfcheck[配置]：{Outcome}，自动优化已暂停（未按配置执行任何系统写入）",
                     settings.Outcome.Describe());
+                _logger.LogWarning("selfcheck[配置]：code={ReasonCode}", settings.ReasonCode);
             }
 
             if (settings.FallbackReason is not null)

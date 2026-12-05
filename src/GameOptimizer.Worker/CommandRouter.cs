@@ -511,6 +511,7 @@ internal sealed class CommandRouter
         if (load.Outcome == SettingsLoadOutcome.Missing)
         {
             _logger.LogWarning("设置加载回退内置默认：{Reason}", load.FallbackReason);
+            _logger.LogInformation("设置加载结果 code={ReasonCode}", load.EffectiveReasonCode);
         }
 
         foreach (var warning in load.Warnings)
