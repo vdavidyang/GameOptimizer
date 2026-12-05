@@ -26,25 +26,25 @@ public sealed class GameSettingsService
     {
         if (!GameSettingsValidator.IsValid(game))
         {
-            return SettingsSaveResult.Fail(InvalidGameMessage);
+            return SettingsSaveResult.Fail(InvalidGameMessage, SettingsSaveReasonCode.InvalidInput);
         }
 
         if (ProcessTargetPolicy.DescribeRejection(game.Process) is { } rejection)
         {
-            return SettingsSaveResult.Fail(rejection);
+            return SettingsSaveResult.Fail(rejection, SettingsSaveReasonCode.InvalidInput);
         }
 
         // FEAT-18：安装目录约束写错等于该条目永远不被优化 —— 保存入口当场拒绝，不写半有效配置。
         if (ProcessIdentityPolicy.DescribeRejection(game.InstallRoot) is { } identityRejection)
         {
-            return SettingsSaveResult.Fail(identityRejection);
+            return SettingsSaveResult.Fail(identityRejection, SettingsSaveReasonCode.InvalidInput);
         }
 
         return UpdateCurrent(settings =>
         {
             if (HasProcess(settings.Games, game.Process))
             {
-                return SettingsSaveResult.Fail($"已存在相同进程名的游戏条目：{game.Process}");
+                return SettingsSaveResult.Fail($"已存在相同进程名的游戏条目：{game.Process}", SettingsSaveReasonCode.InvalidInput);
             }
 
             settings.Games.Add(game);
@@ -57,25 +57,25 @@ public sealed class GameSettingsService
     {
         if (!GameSettingsValidator.IsValid(antiCheat))
         {
-            return SettingsSaveResult.Fail(InvalidAntiCheatMessage);
+            return SettingsSaveResult.Fail(InvalidAntiCheatMessage, SettingsSaveReasonCode.InvalidInput);
         }
 
         if (ProcessTargetPolicy.DescribeRejection(antiCheat.Process) is { } rejection)
         {
-            return SettingsSaveResult.Fail(rejection);
+            return SettingsSaveResult.Fail(rejection, SettingsSaveReasonCode.InvalidInput);
         }
 
         // FEAT-18：安装目录约束校验与游戏条目同一口径。
         if (ProcessIdentityPolicy.DescribeRejection(antiCheat.InstallRoot) is { } identityRejection)
         {
-            return SettingsSaveResult.Fail(identityRejection);
+            return SettingsSaveResult.Fail(identityRejection, SettingsSaveReasonCode.InvalidInput);
         }
 
         return UpdateCurrent(settings =>
         {
             if (HasProcess(settings.AntiCheat, antiCheat.Process))
             {
-                return SettingsSaveResult.Fail($"已存在相同进程名的反作弊条目：{antiCheat.Process}");
+                return SettingsSaveResult.Fail($"已存在相同进程名的反作弊条目：{antiCheat.Process}", SettingsSaveReasonCode.InvalidInput);
             }
 
             settings.AntiCheat.Add(antiCheat);
@@ -199,18 +199,18 @@ public sealed class GameSettingsService
     {
         if (!GameSettingsValidator.IsValid(updated))
         {
-            return SettingsSaveResult.Fail(InvalidGameMessage);
+            return SettingsSaveResult.Fail(InvalidGameMessage, SettingsSaveReasonCode.InvalidInput);
         }
 
         if (ProcessTargetPolicy.DescribeRejection(updated.Process) is { } rejection)
         {
-            return SettingsSaveResult.Fail(rejection);
+            return SettingsSaveResult.Fail(rejection, SettingsSaveReasonCode.InvalidInput);
         }
 
         // FEAT-18：安装目录约束与新增同一套校验。
         if (ProcessIdentityPolicy.DescribeRejection(updated.InstallRoot) is { } identityRejection)
         {
-            return SettingsSaveResult.Fail(identityRejection);
+            return SettingsSaveResult.Fail(identityRejection, SettingsSaveReasonCode.InvalidInput);
         }
 
         return UpdateCurrent(settings =>
@@ -218,7 +218,7 @@ public sealed class GameSettingsService
             var index = settings.Games.FindIndex(g => GameSettingsSemantics.SameProcess(g.Process, process));
             if (index < 0)
             {
-                return SettingsSaveResult.Fail($"未找到进程名为 {process} 的游戏条目");
+                return SettingsSaveResult.Fail($"未找到进程名为 {process} 的游戏条目", SettingsSaveReasonCode.InvalidInput);
             }
 
             var duplicate = settings.Games.Any(g =>
@@ -226,7 +226,7 @@ public sealed class GameSettingsService
                 && GameSettingsSemantics.SameProcess(g.Process, updated.Process));
             if (duplicate)
             {
-                return SettingsSaveResult.Fail($"已存在相同进程名的其他游戏条目：{updated.Process}");
+                return SettingsSaveResult.Fail($"已存在相同进程名的其他游戏条目：{updated.Process}", SettingsSaveReasonCode.InvalidInput);
             }
 
             settings.Games[index] = updated;
@@ -239,7 +239,7 @@ public sealed class GameSettingsService
     {
         if (string.IsNullOrWhiteSpace(process))
         {
-            return SettingsSaveResult.Fail("进程名不得为空");
+            return SettingsSaveResult.Fail("进程名不得为空", SettingsSaveReasonCode.InvalidInput);
         }
 
         return UpdateCurrent(settings =>
@@ -247,7 +247,7 @@ public sealed class GameSettingsService
             var removed = settings.Games.RemoveAll(g => GameSettingsSemantics.SameProcess(g.Process, process));
             return removed > 0
                 ? SettingsSaveResult.Ok
-                : SettingsSaveResult.Fail($"未找到进程名为 {process} 的游戏条目");
+                : SettingsSaveResult.Fail($"未找到进程名为 {process} 的游戏条目", SettingsSaveReasonCode.InvalidInput);
         });
     }
 
@@ -272,7 +272,7 @@ public sealed class GameSettingsService
         var loaded = _store.Load();
         if (!loaded.CanApplyToSystem)
         {
-            return SettingsSaveResult.Fail(loaded.DescribeUnavailable());
+            return SettingsSaveResult.Fail(loaded.DescribeUnavailable(), SettingsSaveReasonCode.ConfigurationUnavailable);
         }
 
         var result = mutate(loaded.Settings);

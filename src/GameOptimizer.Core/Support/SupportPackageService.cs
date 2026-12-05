@@ -92,7 +92,7 @@ public sealed class SupportPackageService
         }
         catch (Exception ex)
         {
-            return SupportPackagePreview.Failed($"配置读取失败：{ex.Message}", generatedAt, version);
+            return SupportPackagePreview.Failed($"配置读取失败：{ex.Message}", generatedAt, version, SettingsLoadReasonCode.ReadFailed);
         }
 
         if (!settings.CanApplyToSystem)
@@ -100,7 +100,8 @@ public sealed class SupportPackageService
             return SupportPackagePreview.Failed(
                 $"配置不可作为支持包依据（{settings.Outcome.Describe()}：{settings.FallbackReason}）",
                 generatedAt,
-                version);
+                version,
+                settings.EffectiveReasonCode);
         }
 
         DiagnosticsReport report;
@@ -161,12 +162,12 @@ public sealed class SupportPackageService
     {
         if (string.IsNullOrWhiteSpace(targetPath))
         {
-            return SupportPackageExportResult.Fail("未选择支持包保存位置");
+            return SupportPackageExportResult.Fail("未选择支持包保存位置", SupportPackageExportReasonCode.InvalidTarget);
         }
 
         if (!preview.Succeeded || string.IsNullOrEmpty(preview.Content))
         {
-            return SupportPackageExportResult.Fail(preview.Error ?? "支持包预览不可用，未写入文件");
+            return SupportPackageExportResult.Fail(preview.Error ?? "支持包预览不可用，未写入文件", SupportPackageExportReasonCode.PreviewUnavailable);
         }
 
         try
@@ -204,6 +205,7 @@ public sealed class SupportPackageService
 
         Section(builder, "configuration-summary");
         builder.AppendLine($"outcome: {settings.Outcome}");
+        builder.AppendLine($"reasonCode: {settings.EffectiveReasonCode}");
         if (!string.IsNullOrWhiteSpace(settings.FallbackReason))
         {
             builder.AppendLine($"fallbackReason: {redactor.Mask(settings.FallbackReason)}");
@@ -224,7 +226,7 @@ public sealed class SupportPackageService
         builder.AppendLine($"powerPlan: {DescribePowerPlan(report.PowerPlan, redactor)}");
         builder.AppendLine($"worker: {DescribeWorker(report.Worker, redactor)}");
         builder.AppendLine($"dataDirectoryAcl: {report.DataDirectoryAcl.Hardened}");
-        builder.AppendLine($"settings: {DescribeSection(report.Settings, redactor)}");
+        builder.AppendLine($"settings: {DescribeSection(report.Settings, redactor)}; code={report.Settings.ReasonCode}");
 
         Section(builder, "subscriptions");
         AppendSubscription(builder, "antiCheat", report.AntiCheatWmi, redactor);

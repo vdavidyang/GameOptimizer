@@ -76,6 +76,14 @@ public sealed class SettingsLoadResult
     /// <summary>加载结局（CFG-01）；决定结果能否作为系统写入依据。</summary>
     public SettingsLoadOutcome Outcome { get; init; } = SettingsLoadOutcome.Ok;
 
+    /// <summary>Stable code for logs and automation; UI text remains in <see cref="FallbackReason"/>.</summary>
+    public SettingsLoadReasonCode ReasonCode { get; init; }
+
+    public SettingsLoadReasonCode EffectiveReasonCode =>
+        ReasonCode == SettingsLoadReasonCode.None
+            ? SettingsResultCodeDefaults.For(Outcome)
+            : ReasonCode;
+
     /// <summary>逐项校验被跳过的条目警告（条目级失败不阻断其余项，沿用旧版实现语义）。</summary>
     public IReadOnlyList<string> Warnings { get; init; } = [];
 

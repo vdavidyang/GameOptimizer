@@ -80,7 +80,7 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             // 只有实际打开确认文件缺失才授权默认配置；路径不可达、目录占位及权限错误均不可写。
             if (readError is FileNotFoundException)
             {
-                return Defaults("games.json 不存在（已回退内置默认列表）", SettingsLoadOutcome.Missing);
+                return Defaults("games.json 不存在（已回退内置默认列表）", SettingsLoadOutcome.Missing, code: SettingsLoadReasonCode.FileMissing);
             }
 
             return Unreadable($"读取 games.json 失败：{readError?.Message}");
@@ -102,7 +102,7 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
                 // 当前根对象格式。
                 JsonValueKind.Object => ParseRootObject(document.RootElement),
                 // 其它根节点不受支持：如实回退，不进入对象解析（对象读取 API 对非对象节点会抛异常）。
-                _ => Defaults("games.json 根节点不是对象（已回退内置默认列表）", SettingsLoadOutcome.Corrupt),
+                _ => Defaults("games.json 根节点不是对象（已回退内置默认列表）", SettingsLoadOutcome.Corrupt, code: SettingsLoadReasonCode.InvalidShape),
             };
         }
         catch (JsonException ex)
@@ -142,7 +142,8 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             return Defaults(
                 $"games.json 的 schemaVersion={schemaVersion} 高于当前支持版本 {OptimizerSettings.CurrentSchemaVersion}，"
                 + "为避免丢失未知字段已拒绝读取（请使用生成该文件的版本处理）",
-                SettingsLoadOutcome.Corrupt);
+                SettingsLoadOutcome.Corrupt,
+                code: SettingsLoadReasonCode.UnsupportedSchema);
         }
 
         if (schemaVersion != OptimizerSettings.CurrentSchemaVersion)
@@ -155,7 +156,8 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             return Defaults(
                 "games.json 缺少有效的 games / antiCheat 数组段（已回退内置默认列表）",
                 SettingsLoadOutcome.Corrupt,
-                warnings);
+                warnings,
+                SettingsLoadReasonCode.InvalidShape);
         }
 
         var games = GameSettingsJsonCodec.ReadGames(root, warnings);
@@ -167,7 +169,7 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             // 而不是"配置不可用"）。"条目存在但全部无效"（数组非空、映射后为空）与段缺失仍按内容不可用处理。
             if (!IsExplicitlyEmptyArray(root, "games") || !IsExplicitlyEmptyArray(root, "antiCheat"))
             {
-                return Defaults("games.json 解析后无有效条目（已回退内置默认列表）", SettingsLoadOutcome.Corrupt, warnings);
+                return Defaults("games.json 解析后无有效条目（已回退内置默认列表）", SettingsLoadOutcome.Corrupt, warnings, SettingsLoadReasonCode.NoValidEntries);
             }
         }
 
@@ -181,6 +183,7 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             },
             Source = SettingsSource.File,
             Outcome = SettingsLoadOutcome.Ok,
+            ReasonCode = SettingsLoadReasonCode.None,
             Warnings = warnings,
         };
     }
@@ -204,7 +207,7 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
 
         using var writeLock = TryAcquireWriteLock(out var lockError);
         return writeLock is null
-            ? SettingsSaveResult.Fail(lockError!)
+            ? SettingsSaveResult.Fail(lockError!, SettingsSaveReasonCode.LockUnavailable)
             : WriteUnderLock(settings, options);
     }
 
@@ -277,7 +280,7 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             }
             catch (Exception ex)
             {
-                return SettingsSaveResult.Fail($"备份 games.json 失败：{ex.Message}") with { BackupFailed = true };
+                return SettingsSaveResult.Fail($"备份 games.json 失败：{ex.Message}", SettingsSaveReasonCode.BackupFailed) with { BackupFailed = true };
             }
         }
 
@@ -304,7 +307,7 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         catch (Exception ex)
         {
             // 替换失败时备份可能已写成：如实返回备份路径，供调用方提示"原配置仍可回退"。
-            return SettingsSaveResult.Fail($"保存 games.json 失败：{ex.Message}") with { BackupPath = backupPath };
+            return SettingsSaveResult.Fail($"保存 games.json 失败：{ex.Message}", SettingsSaveReasonCode.WriteFailed) with { BackupPath = backupPath };
         }
         finally
         {
@@ -360,6 +363,7 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             Settings = migrated,
             Source = SettingsSource.File,
             Outcome = SettingsLoadOutcome.Ok,
+            ReasonCode = SettingsLoadReasonCode.None,
             Warnings = warnings,
         };
     }
@@ -379,7 +383,8 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         return Defaults(
             $"games.json 解析失败：{ex.Message}（已备份原文件并回退内置默认列表）",
             SettingsLoadOutcome.Corrupt,
-            warnings);
+            warnings,
+            SettingsLoadReasonCode.ParseFailed);
     }
 
     /// <summary>
@@ -442,13 +447,15 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
                 Settings = lastKnownGood,
                 Source = SettingsSource.LastKnownGood,
                 Outcome = SettingsLoadOutcome.Transient,
+                ReasonCode = SettingsLoadReasonCode.ReadFailed,
                 FallbackReason = $"{reason}（本次使用本进程内上次读取成功的配置；未按配置执行任何系统写入）",
             };
         }
 
         return Defaults(
             $"{reason}（未按配置执行任何系统写入）",
-            SettingsLoadOutcome.Transient);
+            SettingsLoadOutcome.Transient,
+            code: SettingsLoadReasonCode.ReadFailed);
     }
 
     /// <summary>
@@ -513,11 +520,13 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
     private static SettingsLoadResult Defaults(
         string reason,
         SettingsLoadOutcome outcome,
-        IReadOnlyList<string>? warnings = null) => new()
+        IReadOnlyList<string>? warnings = null,
+        SettingsLoadReasonCode? code = null) => new()
     {
         Settings = DefaultSettings.Create(),
         Source = SettingsSource.Defaults,
         Outcome = outcome,
+        ReasonCode = code ?? SettingsResultCodeDefaults.For(outcome),
         FallbackReason = reason,
         Warnings = warnings ?? [],
     };

@@ -5,9 +5,15 @@ namespace GameOptimizer.Core.Settings;
 /// <summary>保存结果（失败时 Error 非空，调用方如实报告，不谎报成功）。</summary>
 public sealed record SettingsSaveResult(bool Succeeded, string? Error = null)
 {
-    public static SettingsSaveResult Ok { get; } = new(true);
+    public static SettingsSaveResult Ok { get; } = new(true) { ReasonCode = SettingsSaveReasonCode.Success };
 
-    public static SettingsSaveResult Fail(string error) => new(false, error);
+    public static SettingsSaveResult Fail(
+        string error,
+        SettingsSaveReasonCode reasonCode = SettingsSaveReasonCode.WriteFailed) =>
+        new(false, error) { ReasonCode = reasonCode };
+
+    /// <summary>Stable code; <see cref="Error"/> remains display text for existing callers.</summary>
+    public SettingsSaveReasonCode ReasonCode { get; init; } = SettingsSaveReasonCode.WriteFailed;
 
     /// <summary>
     /// 失败发生在写前备份阶段（写回已取消，当前配置未修改）。调用方据此给出自己的备份失败文案
