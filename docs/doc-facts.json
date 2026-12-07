@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "currentReviewRound": "2026-12-06",
+  "currentReviewRound": "2026-12-08",
   "sources": [
     { "fact": "architecture", "path": "architecture.md", "owner": "architecture" },
     { "fact": "system-integration", "path": "system-integration.md", "owner": "system-integration" },
@@ -14,9 +14,9 @@
     { "fact": "changelog", "path": "../CHANGELOG.md", "owner": "release-history" }
   ],
   "reviewRound": {
-    "plan": "engineering-review-execution-plan-2026-12-06.md",
-    "index": "development/review-tasks/2026-12-06/INDEX.md",
-    "expectedTasks": ["RISK-01", "RISK-02", "MAINT-27", "MAINT-28", "DOC-09", "FEAT-40"]
+    "plan": "engineering-review-execution-plan-2026-12-08.md",
+    "index": "development/review-tasks/2026-12-08/INDEX.md",
+    "expectedTasks": ["RISK-03", "RISK-04", "SEC-08", "INS-07", "MAINT-29", "MAINT-30", "MAINT-31", "DOC-10", "TEST-09", "FEAT-41", "FEAT-42", "FEAT-43", "FEAT-44"]
   },
   "generatedSummary": "artifacts/doc-facts/summary.md"
 }
