@@ -7,6 +7,7 @@ using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Windows.IO;
+using GameOptimizer.Windows.SystemInterop;
 using Microsoft.Extensions.Logging;
 
 namespace GameOptimizer.Worker;
@@ -38,6 +39,7 @@ internal sealed class CommandRouter
         WorkerCommands.ExportState,
         WorkerCommands.RestoreState,
         WorkerCommands.VerifyState,
+        WorkerCommands.Broker,
     ];
 
     /// <summary>
@@ -100,6 +102,7 @@ internal sealed class CommandRouter
             [WorkerCommands.ExportState] = snapshots.RunExport,
             [WorkerCommands.RestoreState] = snapshots.RunRestore,
             [WorkerCommands.VerifyState] = snapshots.RunVerify,
+            [WorkerCommands.Broker] = args => RunFixedCommand(WorkerCommands.Broker, args, RunBroker),
         };
     }
 
@@ -159,6 +162,20 @@ internal sealed class CommandRouter
         Console.WriteLine(GetVersion());
         _logger.LogInformation("GameOptimizer.Worker 版本 {Version}", GetVersion());
         return WorkerExitCodes.Success;
+    }
+
+    private int RunBroker()
+    {
+        if (!IsElevated())
+        {
+            _logger.LogError("Broker 必须在提升权限下运行；请求未执行");
+            return WorkerExitCodes.Failure;
+        }
+
+        _logger.LogInformation("Broker 一次性请求服务开始");
+        var result = new NamedPipeBrokerServer(new IfeoPriorityStore()).Run();
+        _logger.LogInformation("Broker 一次性请求服务结束：退出码 {ExitCode}", result);
+        return result;
     }
 
     private int RunSelfCheck()

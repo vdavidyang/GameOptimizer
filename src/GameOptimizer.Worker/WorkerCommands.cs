@@ -13,6 +13,7 @@ internal static class WorkerCommands
     public const string ExportState = "export-state";
     public const string RestoreState = "restore-state";
     public const string VerifyState = "verify-state";
+    public const string Broker = "broker";
     public const string FlagDryRun = "--dry-run";
     public const string FlagIncludeForeign = "--include-foreign";
 }
