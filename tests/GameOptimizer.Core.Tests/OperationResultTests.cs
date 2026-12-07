@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Operations;
+using GameOptimizer.Core.Maintenance;
 using Xunit;
 
 namespace GameOptimizer.Core.Tests;
@@ -54,5 +55,17 @@ public sealed class OperationResultTests
 
         Assert.True(failed.HasFailures);
         Assert.False(skippedOnly.HasFailures);
+    }
+
+    [Fact]
+    public void UninstallStep_ExposesStableReasonCodeAlongsideDetail()
+    {
+        var result = new UninstallStepResult("删除电源计划", false, "powercfg 失败（退出码 1）")
+        {
+            ReasonCode = UninstallStepReasonCode.PowerPlanRemovalFailed,
+        };
+
+        Assert.Equal(UninstallStepReasonCode.PowerPlanRemovalFailed, result.ReasonCode);
+        Assert.Equal("powercfg 失败（退出码 1）", result.Detail);
     }
 }

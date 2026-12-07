@@ -6,7 +6,22 @@ using GameOptimizer.Core.Status;
 namespace GameOptimizer.Core.Maintenance;
 
 /// <summary>单个卸载清理步骤结果（失败时 Detail 含对象与原因）。</summary>
-public sealed record UninstallStepResult(string Step, bool Succeeded, string? Detail = null);
+public sealed record UninstallStepResult(string Step, bool Succeeded, string? Detail = null)
+{
+    /// <summary>稳定机器可读原因；呈现层可以自由翻译 <see cref="Detail"/>。</summary>
+    public UninstallStepReasonCode ReasonCode { get; init; } = UninstallStepReasonCode.Unknown;
+}
+
+/// <summary>卸载步骤的稳定原因码，保持与用户可见 Detail 文案解耦。</summary>
+public enum UninstallStepReasonCode
+{
+    Unknown,
+    Completed,
+    WmiRemovalFailed,
+    IfeoRestoreFailed,
+    PowerPlanRemovalFailed,
+    VerificationFailed,
+}
 
 /// <summary>卸载清理结果（Succeeded = 全部步骤成功）。</summary>
 public sealed record UninstallResult(bool Succeeded, IReadOnlyList<UninstallStepResult> Steps);
@@ -51,13 +66,19 @@ public sealed class UninstallCleanupService
         foreach (var (label, filterName, consumerName) in OwnedSubscriptions)
         {
             var removed = _subscriptions.Remove(filterName, consumerName);
-            steps.Add(new UninstallStepResult($"移除{label} WMI 订阅", removed.Succeeded, removed.Error));
+            steps.Add(new UninstallStepResult($"移除{label} WMI 订阅", removed.Succeeded, removed.Error)
+            {
+                ReasonCode = removed.Succeeded ? UninstallStepReasonCode.Completed : UninstallStepReasonCode.WmiRemovalFailed,
+            });
         }
 
         steps.Add(RestoreIfeoPriorities());
 
         var powerPlan = _powerPlan.Remove();
-        steps.Add(new UninstallStepResult("删除游戏电源计划并恢复原活动方案", powerPlan.Succeeded, powerPlan.Error ?? powerPlan.Message));
+        steps.Add(new UninstallStepResult("删除游戏电源计划并恢复原活动方案", powerPlan.Succeeded, powerPlan.Error ?? powerPlan.Message)
+        {
+            ReasonCode = powerPlan.Succeeded ? UninstallStepReasonCode.Completed : UninstallStepReasonCode.PowerPlanRemovalFailed,
+        });
 
         steps.Add(VerifySubscriptionsRemoved());
 
@@ -90,7 +111,13 @@ public sealed class UninstallCleanupService
 
         return problems.Count == 0
             ? new UninstallStepResult(Step, true, "四条订阅均不存在")
-            : new UninstallStepResult(Step, false, string.Join("；", problems));
+            {
+                ReasonCode = UninstallStepReasonCode.Completed,
+            }
+            : new UninstallStepResult(Step, false, string.Join("；", problems))
+            {
+                ReasonCode = UninstallStepReasonCode.VerificationFailed,
+            };
     }
 
     private UninstallStepResult RestoreIfeoPriorities()
@@ -125,6 +152,9 @@ public sealed class UninstallCleanupService
 
         var detail = $"恢复 {restored} 项，无记录跳过 {skipped} 项"
             + (errors.Count > 0 ? $"；失败：{string.Join("；", errors)}" : "");
-        return new UninstallStepResult("恢复 IFEO 优先级（含原始值还原）", errors.Count == 0, detail);
+        return new UninstallStepResult("恢复 IFEO 优先级（含原始值还原）", errors.Count == 0, detail)
+        {
+            ReasonCode = errors.Count == 0 ? UninstallStepReasonCode.Completed : UninstallStepReasonCode.IfeoRestoreFailed,
+        };
     }
 }
