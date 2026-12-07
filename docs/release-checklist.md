@@ -7,6 +7,10 @@
 > "风险台账 S1 门禁"节，REL-03（2026-11-28）在"发布链"节追加 SBOM 与签名结论项。
 > 每项结论随发布记录（Release 说明或发布评审记录），不回写本文。
 
+> TEST-09：发布工作流同时上传 `artifacts/release-evidence/release-evidence.json` 与
+> `release-evidence.md`。六类证据的状态只能是 `passed`、`skipped`、`not-run` 或 `blocked`；
+> 评审以 JSON 为机器依据，Markdown 用于人工核对。`skipped` / `not-run` 不计入通过数。
+
 ## 1. 确定性门禁（CI 机控，人工核对结论）
 
 - [ ] `dotnet build GameOptimizer.slnx -c Release -p:Platform=x64`（CI 为 `-warnaserror`）0 警告 0 错误。
