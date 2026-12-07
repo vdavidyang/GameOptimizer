@@ -75,6 +75,7 @@ public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInsp
                 ? 0
                 : cores.Count(core => core.EfficiencyClass == efficiencyClasses[0]);
             var (performanceCoreMask, efficiencyCoreMask) = SumCoreGroupMasks(efficiencyClasses, cores);
+            var processorGroups = BuildProcessorGroupMasks(efficiencyClasses, cores);
 
             return new ProcessorTopology
             {
@@ -93,6 +94,7 @@ public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInsp
                 CurrentAffinityKnown = affinityKnown,
                 PerformanceCoreGroupMask = performanceCoreMask,
                 EfficiencyCoreGroupMask = efficiencyCoreMask,
+                ProcessorGroups = processorGroups,
             };
         }
         catch (Exception ex)
@@ -211,6 +213,36 @@ public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInsp
         }
 
         return (performanceMask, efficiencyMask);
+    }
+
+    /// <summary>
+    /// 生成每组独立的 P / E 掩码。此方法故意返回一项一组，调用方不得把列表折叠为一个
+    /// 跨组 Int64；这正是 FEAT-42 相对于旧的组 0 呈现字段的安全边界。
+    /// </summary>
+    internal static IReadOnlyList<ProcessorGroupMask> BuildProcessorGroupMasks(
+        IReadOnlyList<int> efficiencyClasses,
+        IReadOnlyList<ProcessorCoreInfo> cores)
+    {
+        if (efficiencyClasses.Count == 0)
+        {
+            return [];
+        }
+
+        var performanceClass = efficiencyClasses[0];
+        return cores
+            .GroupBy(core => core.Group)
+            .Select(group => new ProcessorGroupMask
+            {
+                Group = group.Key,
+                PerformanceMask = group
+                    .Where(core => core.EfficiencyClass == performanceClass)
+                    .Aggregate(0L, static (mask, core) => mask | core.GroupMask),
+                EfficiencyMask = group
+                    .Where(core => core.EfficiencyClass != performanceClass)
+                    .Aggregate(0L, static (mask, core) => mask | core.GroupMask),
+            })
+            .OrderBy(group => group.Group)
+            .ToArray();
     }
 
     /// <summary>

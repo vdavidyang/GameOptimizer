@@ -90,9 +90,23 @@ public sealed record ProcessorTopology
     /// <summary>能效核（高于最低 EfficiencyClass）在第一个处理器组内的逻辑处理器掩码（FEAT-15），口径同上。</summary>
     public long EfficiencyCoreGroupMask { get; init; }
 
+    /// <summary>
+    /// 每个处理器组内的 P / E 掩码（FEAT-42）。每一项只属于一个组；消费方不得把这些
+    /// 掩码合并成跨组的单个 <see cref="long"/>。
+    /// </summary>
+    public IReadOnlyList<ProcessorGroupMask> ProcessorGroups { get; init; } = [];
+
     public static ProcessorTopology Failed(string error) => new()
     {
         QuerySucceeded = false,
         Error = error,
     };
+}
+
+/// <summary>一个处理器组内的核心掩码事实。掩码的位只在 <see cref="Group"/> 内有意义。</summary>
+public sealed record ProcessorGroupMask
+{
+    public required ushort Group { get; init; }
+    public long PerformanceMask { get; init; }
+    public long EfficiencyMask { get; init; }
 }

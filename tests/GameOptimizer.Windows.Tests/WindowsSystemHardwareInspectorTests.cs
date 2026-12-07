@@ -148,6 +148,28 @@ public sealed class WindowsSystemHardwareInspectorTests
         Assert.Equal(0, efficiencyMask);
     }
 
+    [Fact]
+    public void BuildProcessorGroupMasks_KeepsGroupsSeparate()
+    {
+        var cores = new[]
+        {
+            new WindowsSystemHardwareInspector.ProcessorCoreInfo(0, 0, 0b0011),
+            new WindowsSystemHardwareInspector.ProcessorCoreInfo(1, 0, 0b1100),
+            new WindowsSystemHardwareInspector.ProcessorCoreInfo(0, 1, 0b0101),
+            new WindowsSystemHardwareInspector.ProcessorCoreInfo(1, 1, 0b1010),
+        };
+
+        var groups = WindowsSystemHardwareInspector.BuildProcessorGroupMasks([0, 1], cores);
+
+        Assert.Equal(2, groups.Count);
+        Assert.Equal((ushort)0, groups[0].Group);
+        Assert.Equal(0b0011, groups[0].PerformanceMask);
+        Assert.Equal(0b1100, groups[0].EfficiencyMask);
+        Assert.Equal((ushort)1, groups[1].Group);
+        Assert.Equal(0b0101, groups[1].PerformanceMask);
+        Assert.Equal(0b1010, groups[1].EfficiencyMask);
+    }
+
     // ---- 尺寸探测守卫与失败折算（MAINT-13） ----
 
     /// <summary>尺寸探测守卫（纯函数）：假想的 TRUE（null 缓冲区本应失败）按结构化失败拒绝，绝不带陈旧长度继续。</summary>

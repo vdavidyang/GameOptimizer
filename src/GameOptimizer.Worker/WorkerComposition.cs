@@ -52,6 +52,9 @@ internal sealed class WorkerComposition
     internal ISystemHardwareInspector CreateHardwareInspector() =>
         _hardware ?? new WindowsSystemHardwareInspector();
 
+    internal IProcessorGroupAffinityController CreateProcessorGroupAffinityController() =>
+        new WindowsProcessorGroupAffinityController();
+
     internal IProcessSchedulingPolicyPreferences CreateSchedulingPolicy() =>
         _schedulingPolicy ?? new RegistryProcessSchedulingPolicyPreferences();
 
