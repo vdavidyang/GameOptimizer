@@ -4,12 +4,12 @@
 
 本文说明 GameOptimizer 拥有的 Windows 系统状态、Worker 的调用方式，以及卸载时会恢复或删除哪些内容。修改这些行为前，也要执行[测试与 VM 验收](testing-and-vm-acceptance.md)中的隔离虚拟机清单。
 
-> 最后核对：2026-12-05（统一配置备份命名示例；恢复与配置档切换契约未变）。
+> 最后核对：2026-12-08（SEC-08 权限边界与 FEAT-41 Broker 切片复核；系统写入契约未变）。
 
 ## 权限与进程模型
 
 - 安装器要求管理员权限，以便安装到 64 位程序目录（NSIS 的 `$PROGRAMFILES64`，即 `C:\Program Files\GameOptimizer`）、写入机器级注册表、设置 ProgramData ACL 并注册 WMI 订阅。
-- App 清单要求管理员权限（`requireAdministrator`）：**整个 App 进程**——WinUI 渲染、ViewModel、JSON 解析、文件选择器——都以高完整性运行，这是当前架构的诚实边界。特权操作的写入面收敛在 Core 用例之后：UI 不直接触碰系统，注册表 / WMI / 电源计划 / 进程 / ACL 访问全部经 Windows 适配器执行并受 `AGENTS.md` 冻结约束（所有权、快照恢复、精确匹配）。把 UI 降为中完整性、经 broker / Worker 窄接口提权执行系统写入的改造已单独立项，见[开放风险登记表条目 27](development/open-risks.md)。
+- App 清单要求管理员权限（`requireAdministrator`）：**整个 App 进程**——WinUI 渲染、ViewModel、JSON 解析、文件选择器——都以高完整性运行，这是当前架构的诚实边界。特权操作的写入面收敛在 Core 用例之后：UI 不直接触碰系统，注册表 / WMI / 电源计划 / 进程 / ACL 访问全部经 Windows 适配器执行并受 `AGENTS.md` 冻结约束（所有权、快照恢复、精确匹配）。SEC-08 已记录当前调用边界、兼容性假设与保留清单的理由；FEAT-41 的 `apply-ifeo-priority` Broker 切片验证了固定命令、结构化参数和失败不回退，但尚未覆盖全部写入路径，因此清单仍不变。把 UI 降为中完整性、经 broker / Worker 窄接口提权执行系统写入的改造仍需真实低权限账户验收，见[开放风险登记表条目 27](development/open-risks.md)。
 - 永久 WMI 命令行消费者在非交互式系统上下文（Session 0）启动 `GameOptimizer.Worker.exe`。WMI 回调不依赖 GUI 常驻。
 - Worker 是内部 WinExe；不要为它增加普通用户快捷方式、启动项、交互输入或控制台 UI。
 - Worker 日志位于 `%ProgramData%\GameOptimizer\logs\worker.log`，GUI 日志位于同目录的 `gui.log`；四条回调命令还把结局追加进同目录的 `optimize-events.jsonl`（字段契约与轮转 / 追加口径单点维护在[数据与迁移 · 优化事件记录](data-and-migrations.md#优化事件记录feat-01)：两条优化回调逐目标，游戏退出还原 / 游戏启动激活各记一条回调整体行）。
