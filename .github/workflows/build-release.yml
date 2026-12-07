@@ -324,6 +324,13 @@ jobs:
         shell: pwsh
         run: ./scripts/build-release-checksums.ps1 -Path "GameOptimizer-*-Setup.exe"
 
+      # TEST-09：六类发布证据使用同一结构化信封；skipped / not-run 不折算为通过。
+      - name: 生成发布证据清单（TEST-09）
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.release_version.outputs.version }}
+        run: ./scripts/write-release-evidence.ps1 -Version "$env:RELEASE_VERSION" -OutputDirectory artifacts/release-evidence
+
       - name: 上传安装包为工作流产物
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -332,6 +339,7 @@ jobs:
             GameOptimizer-*-Setup.exe
             SHA256SUMS.txt
             artifacts/sbom/*.json
+            artifacts/release-evidence/*
           if-no-files-found: error
 
       - name: 创建 Release 并上传附件
@@ -344,4 +352,5 @@ jobs:
             GameOptimizer-*-Setup.exe
             SHA256SUMS.txt
             artifacts/sbom/*.json
+            artifacts/release-evidence/*
           generate_release_notes: true
