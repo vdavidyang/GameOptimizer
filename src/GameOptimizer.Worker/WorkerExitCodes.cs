@@ -20,4 +20,7 @@ internal static class WorkerExitCodes
     /// <c>verify-state &lt;路径&gt;</c> 按各自定义接受参数，无法识别 / 重复的参数同样折算为本值。
     /// </summary>
     public const int Usage = 2;
+
+    /// <summary>锁、权限、文件或其他外部依赖不可用（FEAT-43 JSON CLI）。</summary>
+    public const int ExternalDependencyUnavailable = 3;
 }

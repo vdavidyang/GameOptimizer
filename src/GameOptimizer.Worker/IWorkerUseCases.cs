@@ -5,6 +5,7 @@ using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Snapshot;
+using GameOptimizer.Core.Status;
 
 namespace GameOptimizer.Worker;
 
@@ -41,6 +42,9 @@ internal interface IWorkerUseCases
 
     /// <summary>只读自检诊断报告（FEAT-04）：聚合 WMI 订阅 / IFEO 备份 / 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源。</summary>
     DiagnosticsReport SelfCheck();
+
+    /// <summary>只读状态汇总（FEAT-43 JSON CLI）；不执行任何系统写入。</summary>
+    OptimizerStatus GetStatus();
 
     /// <summary>捕获系统状态快照并写入文件（FEAT-06；path 为空时写入数据目录 snapshots 下的默认路径）。</summary>
     StateSnapshotExportResult ExportState(string? path);

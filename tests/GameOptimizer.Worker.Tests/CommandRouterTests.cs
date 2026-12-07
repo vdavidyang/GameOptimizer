@@ -209,6 +209,54 @@ public sealed class CommandRouterTests
     }
 
     [Fact]
+    public void Run_StatusJson_EmitsSingleStableJsonEnvelope()
+    {
+        var useCases = new FakeWorkerUseCases();
+        var original = Console.Out;
+        using var stdout = new StringWriter();
+        try
+        {
+            Console.SetOut(stdout);
+
+            var exit = Run(useCases, WorkerCommands.Status, WorkerCommands.JsonFlag);
+
+            Assert.Equal(WorkerExitCodes.Success, exit);
+            using var document = System.Text.Json.JsonDocument.Parse(stdout.ToString());
+            Assert.Equal(1, document.RootElement.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal("status", document.RootElement.GetProperty("command").GetString());
+            Assert.Equal("ok", document.RootElement.GetProperty("outcomeCode").GetString());
+            Assert.Contains(nameof(FakeWorkerUseCases.GetStatus), useCases.Calls);
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+    }
+
+    [Fact]
+    public void Run_ReconcileJsonRequiresDryRunAndDoesNotWrite()
+    {
+        var useCases = new FakeWorkerUseCases();
+        var original = Console.Out;
+        using var stdout = new StringWriter();
+        try
+        {
+            Console.SetOut(stdout);
+
+            var exit = Run(useCases, WorkerCommands.Reconcile, WorkerCommands.FlagDryRun, WorkerCommands.JsonFlag);
+
+            Assert.Equal(WorkerExitCodes.Success, exit);
+            using var document = System.Text.Json.JsonDocument.Parse(stdout.ToString());
+            Assert.False(document.RootElement.GetProperty("details").GetProperty("writePerformed").GetBoolean());
+            Assert.DoesNotContain("Optimize", useCases.Calls);
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+    }
+
+    [Fact]
     public void Run_SelfCheck_ProducesReportThroughTheUseCaseSeam()
     {
         // FEAT-04：selfcheck 经 IWorkerUseCases.SelfCheck 取报告并逐节留痕；

@@ -40,6 +40,7 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
     public WmiMigrationResult MigrateResult { get; init; } = MigrationSucceeded();
     public UninstallResult UninstallResult { get; init; } = UninstallSucceeded();
     public DiagnosticsReport SelfCheckResult { get; init; } = HealthySelfCheck();
+    public OptimizerStatus StatusResult { get; init; } = HealthyStatus();
 
     /// <summary>ERR-05：非 null 时 selfcheck 抛出该异常（命令处理函数兜底矩阵）。</summary>
     public Exception? SelfCheckFailure { get; init; }
@@ -148,6 +149,50 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
     /// <summary>结构性拒绝：环境不支持且不触碰任何进程（反作弊分支由超过 64 逻辑核心触发）。</summary>
     public static RuntimeOptimizationResult StructurallyRefused(string reason = "当前逻辑核心数为 128（超过 64 核心需要处理器组支持，暂未支持）。") =>
         new(EnvironmentSupported: false, UnsupportedReason: reason, []);
+
+    public static OptimizerStatus HealthyStatus() => new()
+    {
+        AntiCheatWmi = new WmiSubscriptionState
+        {
+            FilterName = KnownIdentifiers.AntiCheatWmiFilterName,
+            ConsumerName = KnownIdentifiers.AntiCheatWmiConsumerName,
+            FilterExists = true,
+            ConsumerExists = true,
+            BindingExists = true,
+        },
+        GameAffinityWmi = new WmiSubscriptionState
+        {
+            FilterName = KnownIdentifiers.GameAffinityWmiFilterName,
+            ConsumerName = KnownIdentifiers.GameAffinityWmiConsumerName,
+        },
+        GameExitWmi = new WmiSubscriptionState
+        {
+            FilterName = KnownIdentifiers.GameExitWmiFilterName,
+            ConsumerName = KnownIdentifiers.GameExitWmiConsumerName,
+        },
+        GameLaunchWmi = new WmiSubscriptionState
+        {
+            FilterName = KnownIdentifiers.GameLaunchWmiFilterName,
+            ConsumerName = KnownIdentifiers.GameLaunchWmiConsumerName,
+        },
+        PowerPlan = new PowerPlanStatus { Exists = true, IsActive = true },
+        PowerSupply = new PowerSupplyStatus { State = PowerSupplyState.Ac },
+        Topology = new ProcessorTopology
+        {
+            QuerySucceeded = true,
+            LogicalProcessorCount = 8,
+            PhysicalCoreCount = 4,
+            ProcessorGroupCount = 1,
+            EfficiencyClasses = [0],
+        },
+        Games = SampleSettings.Games,
+        GameListCount = SampleSettings.Games.Count,
+        SettingsOutcome = SettingsLoadOutcome.Ok,
+        SettingsSource = SettingsSource.File,
+        GamePriorities = [],
+        HealthAttention = HealthAttentionStatus.Unavailable,
+        Heartbeat = HeartbeatStatus.NotRequested,
+    };
 
     public static ProcessOptimizationResult Item(string target, OperationStatus status, string message = "test item") =>
         new(target, 1234, status, message);
@@ -290,6 +335,12 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
         }
 
         return SelfCheckResult;
+    }
+
+    public OptimizerStatus GetStatus()
+    {
+        _calls.Add(nameof(GetStatus));
+        return StatusResult;
     }
 
     public StateSnapshotExportResult ExportState(string? path)
