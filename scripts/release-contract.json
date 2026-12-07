@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "platform": "x64",
+  "runtimeIdentifier": "win-x64",
+  "selfContained": true,
+  "workerReadyToRun": true,
+  "publishDirectories": {
+    "app": "artifacts/publish/app",
+    "worker": "artifacts/publish/worker",
+    "uninstaller": "artifacts/publish/uninstaller"
+  },
+  "testResultsDirectory": "artifacts/test-results"
+}

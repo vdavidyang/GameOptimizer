@@ -30,6 +30,10 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $repoRoot
 try {
+    $contract = & (Join-Path $PSScriptRoot 'read-release-contract.ps1') | ConvertFrom-Json
+    $platform = $contract.platform
+    $runtimeIdentifier = $contract.runtimeIdentifier
+    $testResultsDirectory = $contract.testResultsDirectory
     # REL-01：版本单一入口 —— CI（build-release.yml）与本脚本共用同一解析 / 校验；
     # 非法输入（预发布后缀 / 两段 / 非数字）在构建前失败，不产出版本不一致的安装包。
     $resolver = Join-Path $PSScriptRoot "resolve-release-version.ps1"
@@ -37,7 +41,7 @@ try {
 
     Write-Host "==> [1/5] Build (Release, x64, version $Version)" -ForegroundColor Cyan
     # CI-11：统一构建口径 —— 每次 build / test 都显式 -p:Platform=x64，产物恒在 bin\x64\...
-    dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=x64 -p:Version=$Version
+    dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=$platform -p:Version=$Version
     if ($LASTEXITCODE -ne 0) { throw "build failed" }
 
     Write-Host "==> [2/5] Test" -ForegroundColor Cyan
@@ -46,16 +50,16 @@ try {
     $testProjects = @(& (Join-Path $PSScriptRoot 'test-projects.ps1'))
     foreach ($project in $testProjects) {
         $label = ($project.Suite -replace '^GameOptimizer\.', '' -replace '\.Tests$', '').ToLowerInvariant()
-        dotnet test $project.Path -c Release --nologo -p:Platform=x64 --logger "trx;LogFileName=$label-tests.trx" --results-directory artifacts/test-results
+        dotnet test $project.Path -c Release --nologo -p:Platform=$platform --logger "trx;LogFileName=$label-tests.trx" --results-directory $testResultsDirectory
         if ($LASTEXITCODE -ne 0) { throw "$($project.Suite) failed" }
     }
 
     Write-Host "==> [3/5] Publish (self-contained win-x64, version $Version)" -ForegroundColor Cyan
-    dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=$Version -o artifacts/publish/app --nologo
+    dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r $runtimeIdentifier --self-contained $contract.selfContained -p:Platform=$platform -p:Version=$Version -o $contract.appPublishDirectory --nologo
     if ($LASTEXITCODE -ne 0) { throw "app publish failed" }
     # PERF-02：回调每次冷启动一个 Worker 进程，R2R 预编译削减 JIT 成本（延迟对比见任务档案）。
     # App 不启用 —— WinUI 窗口子类化对发布形态敏感（单文件禁令前科），待发布取证后单独评估。
-    dotnet publish src/GameOptimizer.Worker/GameOptimizer.Worker.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=$Version -p:PublishReadyToRun=true -o artifacts/publish/worker --nologo
+    dotnet publish src/GameOptimizer.Worker/GameOptimizer.Worker.csproj -c Release -r $runtimeIdentifier --self-contained $contract.selfContained -p:Platform=$platform -p:Version=$Version -p:PublishReadyToRun=$contract.workerReadyToRun -o $contract.workerPublishDirectory --nologo
     if ($LASTEXITCODE -ne 0) { throw "worker publish failed" }
     & (Join-Path $PSScriptRoot 'verify-worker-readytorun.ps1')
     $appSize = [math]::Round((Get-ChildItem artifacts/publish/app -Recurse | Measure-Object Length -Sum).Sum / 1MB)

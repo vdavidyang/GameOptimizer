@@ -120,6 +120,12 @@ jobs:
         with:
           global-json-file: global.json
 
+      # MAINT-31：本地 build-winui.ps1 与 CI 读取同一发布契约；命令参数不再各自漂移。
+      - name: 读取发布契约（MAINT-31）
+        id: release_contract
+        shell: pwsh
+        run: ./scripts/read-release-contract.ps1 -GitHubOutput >> $env:GITHUB_OUTPUT
+
       # NuGet 包缓存：键含 SDK 钉版与应用包版本的哈希；还原失败或缓存损坏时
       # NuGet 会退化为全量还原，正确性不受影响（CI-02）。
       - name: 缓存 NuGet 包（~/.nuget/packages）
@@ -147,7 +153,7 @@ jobs:
         run: |
           # CI-11：统一构建口径 —— 显式 -p:Platform=x64（产物恒在 bin\x64\...）。
           # CI-12：已校验的版本经 env 传入（不再把表达式拼进命令行）。
-          dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=x64 -warnaserror -p:Version=$env:RELEASE_VERSION
+          dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=${{ steps.release_contract.outputs.platform }} -warnaserror -p:Version=$env:RELEASE_VERSION
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: 测试（全部确定性套件；集成组默认跳过）
@@ -160,7 +166,7 @@ jobs:
           $projects = @(./scripts/test-projects.ps1)
           foreach ($project in $projects) {
             $label = ($project.Suite -replace '^GameOptimizer\.', '' -replace '\.Tests$', '').ToLowerInvariant()
-            dotnet test $project.Path -c Release --nologo -p:Platform=x64 --logger "trx;LogFileName=$label-tests.trx" --results-directory artifacts/test-results
+            dotnet test $project.Path -c Release --nologo -p:Platform=${{ steps.release_contract.outputs.platform }} --logger "trx;LogFileName=$label-tests.trx" --results-directory ${{ steps.release_contract.outputs.testResultsDirectory }}
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
 
@@ -170,7 +176,7 @@ jobs:
             $label = ($project.Suite -replace '^GameOptimizer\.', '' -replace '\.Tests$', '').ToLowerInvariant()
             foreach ($category in $project.Categories) {
               $slug = $category.ToLowerInvariant()
-              dotnet test $project.Path -c Release --nologo -p:Platform=x64 --no-build --filter "Category=$category" --logger "trx;LogFileName=$label-$slug-tests.trx" --results-directory artifacts/test-results
+              dotnet test $project.Path -c Release --nologo -p:Platform=${{ steps.release_contract.outputs.platform }} --no-build --filter "Category=$category" --logger "trx;LogFileName=$label-$slug-tests.trx" --results-directory ${{ steps.release_contract.outputs.testResultsDirectory }}
               if ($LASTEXITCODE -ne 0) { exit 1 }
             }
           }
@@ -192,9 +198,9 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.release_version.outputs.version }}
         run: |
-          dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=$env:RELEASE_VERSION -o artifacts/publish/app --nologo
+          dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r ${{ steps.release_contract.outputs.runtimeIdentifier }} --self-contained ${{ steps.release_contract.outputs.selfContained }} -p:Platform=${{ steps.release_contract.outputs.platform }} -p:Version=$env:RELEASE_VERSION -o ${{ steps.release_contract.outputs.appPublishDirectory }} --nologo
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet publish src/GameOptimizer.Worker/GameOptimizer.Worker.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=$env:RELEASE_VERSION -p:PublishReadyToRun=true -o artifacts/publish/worker --nologo
+          dotnet publish src/GameOptimizer.Worker/GameOptimizer.Worker.csproj -c Release -r ${{ steps.release_contract.outputs.runtimeIdentifier }} --self-contained ${{ steps.release_contract.outputs.selfContained }} -p:Platform=${{ steps.release_contract.outputs.platform }} -p:Version=$env:RELEASE_VERSION -p:PublishReadyToRun=${{ steps.release_contract.outputs.workerReadyToRun }} -o ${{ steps.release_contract.outputs.workerPublishDirectory }} --nologo
           if ($LASTEXITCODE -ne 0) { exit 1 }
           ./scripts/verify-worker-readytorun.ps1
 
