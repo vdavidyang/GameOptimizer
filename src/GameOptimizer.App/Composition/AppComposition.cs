@@ -78,6 +78,9 @@ internal static class AppComposition
         services.AddSingleton<IProcessPriorityInspector>(sp => sp.GetRequiredService<IProcessPriorityStore>());
         // PWR-04：只读供电状态与处理器拓扑探针（状态页 / 诊断报告呈现，不参与核心选择）。
         services.AddSingleton<ISystemHardwareInspector, WindowsSystemHardwareInspector>();
+        // FEAT-42：显式处理器组切片。默认优化路径不解析 / 调用该适配器；只有未来的
+        // 组感知策略在确认拓扑与线程组一致后才可使用它。
+        services.AddSingleton<IProcessorGroupAffinityController, WindowsProcessorGroupAffinityController>();
         // FEAT-29：只读系统体检探针（注册表 / powercfg /list / 拓扑的原始事实；零写入，
         // 归类在 Core 的 SystemHealthCheckService —— 与状态查询同一批只读检查器）。
         services.AddSingleton<ISystemHealthProbe, WindowsSystemHealthProbe>();
