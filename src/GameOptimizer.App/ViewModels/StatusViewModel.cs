@@ -279,20 +279,20 @@ public partial class StatusViewModel : ObservableObject
     private void ApplyStatus(OptimizerStatus status, AffinityPolicy storedPolicy)
     {
         var antiCheat = Items[0];
-        antiCheat.StateLevel = MapLevel(status.AntiCheatWmi);
-        antiCheat.StateText = MapText(status.AntiCheatWmi);
-        antiCheat.DetailText = DescribeWmiDetail(status.AntiCheatWmi);
+        antiCheat.StateLevel = StatusCardPresentation.WmiLevel(status.AntiCheatWmi);
+        antiCheat.StateText = StatusCardPresentation.WmiText(status.AntiCheatWmi);
+        antiCheat.DetailText = StatusCardPresentation.WmiDetail(status.AntiCheatWmi);
 
         var affinity = Items[1];
-        affinity.StateLevel = MapLevel(status.GameAffinityWmi);
-        affinity.StateText = MapText(status.GameAffinityWmi);
-        affinity.DetailText = DescribeWmiDetail(status.GameAffinityWmi);
+        affinity.StateLevel = StatusCardPresentation.WmiLevel(status.GameAffinityWmi);
+        affinity.StateText = StatusCardPresentation.WmiText(status.GameAffinityWmi);
+        affinity.DetailText = StatusCardPresentation.WmiDetail(status.GameAffinityWmi);
 
         // FEAT-13：启动激活订阅（默认关、独立生命周期），呈现与另两条订阅同一套口径。
         var gameLaunch = Items[2];
-        gameLaunch.StateLevel = MapLevel(status.GameLaunchWmi);
-        gameLaunch.StateText = MapText(status.GameLaunchWmi);
-        gameLaunch.DetailText = DescribeWmiDetail(status.GameLaunchWmi);
+        gameLaunch.StateLevel = StatusCardPresentation.WmiLevel(status.GameLaunchWmi);
+        gameLaunch.StateText = StatusCardPresentation.WmiText(status.GameLaunchWmi);
+        gameLaunch.DetailText = StatusCardPresentation.WmiDetail(status.GameLaunchWmi);
 
         var powerPlan = Items[3];
         if (!status.PowerPlan.QuerySucceeded)
@@ -363,7 +363,7 @@ public partial class StatusViewModel : ObservableObject
         Games.Clear();
         foreach (var game in status.Games)
         {
-            Games.Add(BuildGameListItem(game, status.GamePriorities));
+            Games.Add(StatusCardPresentation.BuildGameListItem(game, status.GamePriorities));
         }
 
         SettingsSummary = ViewModelText.SettingsSummary(status, "来源");
@@ -702,43 +702,6 @@ public partial class StatusViewModel : ObservableObject
             BackfillGuard.Set(value, () => HeartbeatEnabled, enabled => HeartbeatEnabled = enabled,
                 OnPropertyChanged, nameof(HeartbeatEnabled)));
 
-    private static GameListItem BuildGameListItem(GameDefinition game, IReadOnlyList<GamePriorityStatus> priorities)
-    {
-        var item = new GameListItem
-        {
-            DisplayName = game.Name,
-            Process = game.Process,
-            CpuText = PriorityNames.Cpu(game.Cpu),
-            IoText = PriorityNames.Io(game.Io),
-        };
-
-        var priority = priorities.FirstOrDefault(p => string.Equals(p.Process, game.Process, StringComparison.OrdinalIgnoreCase));
-        if (priority is null)
-        {
-            item.PriorityText = "未查询";
-            item.PriorityLevel = "Pending";
-        }
-        else if (!priority.QuerySucceeded)
-        {
-            item.PriorityText = "查询失败";
-            item.PriorityLevel = "Error";
-        }
-        else
-        {
-            // IFEO-01：按所有权呈现——外部值不再显示为"已写入"，漂移明示与当前配置不一致。
-            item.PriorityText = priority.Ownership switch
-            {
-                IfeoPriorityOwnership.Owned => "已写入",
-                IfeoPriorityOwnership.Drift => "已写入（与配置不一致）",
-                IfeoPriorityOwnership.Foreign => "外部写入",
-                _ => "未写入",
-            };
-            item.PriorityLevel = priority.Ownership == IfeoPriorityOwnership.Owned ? "Normal" : "Caution";
-        }
-
-        return item;
-    }
-
     private void SetAllStates(string stateText, string detailText, string level)
     {
         foreach (var item in Items)
@@ -749,11 +712,4 @@ public partial class StatusViewModel : ObservableObject
         }
     }
 
-    private static string MapLevel(WmiSubscriptionState state) => !state.QuerySucceeded ? "Error" : state.IsComplete ? "Normal" : "Caution";
-
-    private static string MapText(WmiSubscriptionState state) => !state.QuerySucceeded ? "查询失败" : state.IsComplete ? "已开启" : "未开启";
-
-    /// <summary>订阅卡片只在查询失败时补充原因；正常 / 未开启由状态标签表达，不再重复技术细节。</summary>
-    private static string DescribeWmiDetail(WmiSubscriptionState state) =>
-        state.QuerySucceeded ? string.Empty : state.Error ?? "查询失败";
 }
