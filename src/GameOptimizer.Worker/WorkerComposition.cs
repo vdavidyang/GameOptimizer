@@ -58,6 +58,20 @@ internal sealed class WorkerComposition
     internal IProcessSchedulingPolicyPreferences CreateSchedulingPolicy() =>
         _schedulingPolicy ?? new RegistryProcessSchedulingPolicyPreferences();
 
+    internal IOptimizerStatusService CreateStatusService() =>
+        new OptimizerStatusService(
+            new WmiSubscriptionInspector(),
+            new PowerPlanInspector(),
+            new IfeoPriorityStore(),
+            new WindowsSystemHardwareInspector(),
+            CreateSettingsStore(),
+            new DataDirectoryAclInspector(),
+            _locations,
+            new WorkerInstallation(WorkerPath ?? string.Empty),
+            new JsonOptimizationEventLog(_locations.OptimizationEventsPath),
+            new RegistryHeartbeatPreferences(),
+            TimeProvider.System);
+
     internal RuntimeOptimizationService CreateRuntimeOptimizationService() =>
         new(
             new WindowsProcessController(),

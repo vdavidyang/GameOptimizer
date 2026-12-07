@@ -14,6 +14,10 @@ internal static class WorkerCommands
     public const string RestoreState = "restore-state";
     public const string VerifyState = "verify-state";
     public const string Broker = "broker";
+    public const string Status = "status";
+    public const string Diagnose = "diagnose";
+    public const string Reconcile = "reconcile";
+    public const string JsonFlag = "--json";
     public const string FlagDryRun = "--dry-run";
     public const string FlagIncludeForeign = "--include-foreign";
 }

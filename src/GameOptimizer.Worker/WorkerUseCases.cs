@@ -99,6 +99,13 @@ internal sealed class WorkerUseCases : IWorkerUseCases
 
     public DiagnosticsReport SelfCheck() => _composition.CreateDiagnosticsService().GetReport();
 
+    public OptimizerStatus GetStatus() =>
+        _composition.CreateStatusService().GetStatus(new StatusRequest
+        {
+            IncludeGamePriorities = true,
+            IncludeHeartbeat = true,
+        });
+
     public StateSnapshotExportResult ExportState(string? path) =>
         BuildStateSnapshotService().Export(path);
 

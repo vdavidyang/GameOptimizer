@@ -4,7 +4,7 @@
 
 本文说明 GameOptimizer 拥有的 Windows 系统状态、Worker 的调用方式，以及卸载时会恢复或删除哪些内容。修改这些行为前，也要执行[测试与 VM 验收](testing-and-vm-acceptance.md)中的隔离虚拟机清单。
 
-> 最后核对：2026-12-08（SEC-08 权限边界、FEAT-41 Broker 与 FEAT-42 处理器组安全切片；系统写入契约未变）。
+> 最后核对：2026-12-08（SEC-08、FEAT-41、FEAT-42 与 FEAT-43 首版只读 CLI；系统写入契约未变）。
 
 ## 权限与进程模型
 
