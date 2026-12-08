@@ -21,11 +21,12 @@ $installRoot = Join-Path $tempRoot 'install'
 $buildManifest = Join-Path $tempRoot 'build-manifest.json'
 $manifestPath = Join-Path $tempRoot 'install-manifest.json'
 $skipJunction = $false
+$shellPath = if ($PSVersionTable.PSEdition -eq 'Desktop') { Join-Path $PSHOME 'powershell.exe' } else { Join-Path $PSHOME 'pwsh.exe' }
 
 function Invoke-Manifest([string] $Action, [hashtable] $Arguments) {
     $all = @{ Action = $Action; Root = $installRoot; ManifestPath = $manifestPath }
     foreach ($key in $Arguments.Keys) { $all[$key] = $Arguments[$key] }
-    $output = & pwsh -NoProfile -File $scriptPath @all 2>&1 | Out-String
+    $output = & $shellPath -NoProfile -File $scriptPath @all 2>&1 | Out-String
     [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = $output.Trim() }
 }
 
@@ -77,6 +78,7 @@ try {
     Assert-True ($verifyJson.passed -eq $true -and @($verifyJson.foreign).Count -eq 0) 'initial Verify was not clean'
 
     Set-Content -LiteralPath (Join-Path $installRoot 'sentinel.txt') -Value 'user data' -NoNewline
+    New-Item -ItemType Directory -Force -Path (Join-Path $installRoot 'foreign-empty') | Out-Null
     $foreignVerify = Invoke-Manifest Verify @{}
     Assert-True ($foreignVerify.ExitCode -eq 0) "foreign Verify failed: $($foreignVerify.Output)"
     Assert-True ((Read-Json $foreignVerify.Output).foreign -contains 'sentinel.txt') 'foreign file was not reported'
@@ -92,7 +94,7 @@ try {
     @{
         schemaVersion = 1; version = 'bad'; generatedAt = ''; files = @(@{ relativePath = '../outside.txt'; sizeBytes = 1; sha256 = ('0' * 64); component = 'test' })
     } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $traversalPath -Encoding UTF8
-    $traversal = & pwsh -NoProfile -File $scriptPath -Action Verify -Root $installRoot -ManifestPath $traversalPath 2>&1 | Out-String
+    $traversal = & $shellPath -NoProfile -File $scriptPath -Action Verify -Root $installRoot -ManifestPath $traversalPath 2>&1 | Out-String
     Assert-True ($LASTEXITCODE -eq 1) 'path traversal manifest was accepted'
 
     $junction = Join-Path $installRoot 'junction'
@@ -116,9 +118,20 @@ try {
     }
     finally { $lock.Dispose() }
 
+    $missingPath = Join-Path $installRoot 'GameOptimizer.App.exe'
+    Remove-Item -LiteralPath $missingPath -Force
+    $missingRemove = Invoke-Manifest Remove @{ SkipRelativePath = 'Uninstall.exe' }
+    Assert-True ($missingRemove.ExitCode -eq 1) 'missing registered file did not fail Remove'
+    Assert-True (Test-Path -LiteralPath $lockPath -PathType Leaf) 'Remove partially deleted files before rejecting a missing entry'
+    $missingRepair = Invoke-Manifest Repair @{ SourceRoot = $repairSource }
+    Assert-True ($missingRepair.ExitCode -eq 0) "Repair did not restore a missing file: $($missingRepair.Output)"
+    Assert-True (Test-Path -LiteralPath $missingPath -PathType Leaf) 'Repair did not restore the missing registered file'
+
     $remove = Invoke-Manifest Remove @{ SkipRelativePath = 'Uninstall.exe' }
     Assert-True ($remove.ExitCode -eq 0) "Remove failed: $($remove.Output)"
     Assert-True (Test-Path -LiteralPath (Join-Path $installRoot 'sentinel.txt') -PathType Leaf) 'foreign sentinel was removed'
+    Assert-True (Test-Path -LiteralPath (Join-Path $installRoot 'foreign-empty') -PathType Container) 'foreign empty directory was removed'
+    Assert-True ((Read-Json $remove.Output).foreign -contains 'foreign-empty') 'foreign directory was not reported'
     Assert-True (Test-Path -LiteralPath (Join-Path $installRoot 'Uninstall.exe') -PathType Leaf) 'skip path was removed'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $installRoot 'GameOptimizer.App.exe'))) 'registered app file remains after Remove'
 

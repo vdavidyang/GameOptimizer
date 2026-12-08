@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- FEAT-44 / INS-07：发布阶段生成 `schemaVersion: 1` 安装清单并在安装 / 升级时合并到 `%ProgramData%\GameOptimizer\install-manifest.json`；卸载先清理系统状态，再按清单校验、预检占用并逐项删除登记文件，外来文件和目录保留并在 JSON `foreign` 中报告。清单损坏、缺失、篡改、路径穿越、重解析点、占用或安装期 ACL / 发布文件校验失败均以退出码 `6` fail-closed；`/FORCE` 不扩大清单边界。`install-manifest.ps1` 同时兼容 Windows PowerShell 5.1 与 pwsh，支持 `Verify` / `Repair`。
+
 - FEAT-40：工具页新增兼容性与诊断知识库——消费现有只读诊断事实，按版本化内置条目输出 Supported / Conditional / Unsupported / Unknown 和稳定 `reasonCode`；预览、脱敏和保存共用同一文本，未知查询不猜测，不联网、不上传、不写系统。
 - FEAT-39：工具页新增脱敏支持包导出——预览并聚合诊断、可应用配置摘要、GUI / Worker 日志尾部和优化事件尾部；用户名、机器标识、绝对路径、Worker 路径、PID 与 token / secret / password 统一脱敏，预览与最终 UTF-8 无 BOM 文件逐字一致，取消 / 不可读 / 写入失败零写入，不联网、不上传。
 - FEAT-38：工具页新增 WMI / Worker 恢复中心——只读显示四条订阅三要素完整性、Foreign / Partial / Absent / Unknown、staging 残留、悬空 binding 和 Worker 回调尾部；确认后暂停或按当前配置重建，复用既有 WMI 事务、恢复结局与全局锁，并在动作后复检。

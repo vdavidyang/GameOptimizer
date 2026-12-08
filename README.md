@@ -4,7 +4,7 @@
 
 ![GitHub last commit](https://img.shields.io/github/last-commit/vdavidyang/GameOptimizer) ![GitHub release](https://img.shields.io/github/v/release/vdavidyang/GameOptimizer) ![GitHub license](https://img.shields.io/github/license/vdavidyang/GameOptimizer)
 
-> 最后核对：2026-12-05（校正配置不可读时的恢复指引与备份文件名；完整操作步骤见[使用指南](docs/使用指南.md)）
+> 最后核对：2026-12-08（补充 INS-07 / FEAT-44 安装清单边界与卸载修复指引；完整操作步骤见[使用指南](docs/使用指南.md)）
 
 一个用于优化游戏性能的 Windows 桌面工具（WinUI 3 / .NET 10），通过调整**游戏 / 反作弊进程**的 CPU 优先级与 I/O 优先级、绑定 CPU 亲和性、创建游戏专用电源计划，减少系统与后台进程对游戏资源的争抢，以缓解游戏卡顿、改善 LOW 帧表现。实际效果取决于硬件配置与游戏环境，详见[注意事项](#-注意事项)。
 
@@ -122,6 +122,7 @@
 | 路径 | 内容 |
 | --- | --- |
 | `%ProgramData%\GameOptimizer\games.json` | 游戏 / 反作弊列表（带 `schemaVersion` 的根对象格式；管理员可在备份后手工编辑，格式错误或配置不可读时自动优化会暂停） |
+| `%ProgramData%\GameOptimizer\install-manifest.json` | INS-07 / FEAT-44 安装清单（相对路径、大小、SHA-256、组件）；由安装器保护，普通用户只读，卸载只按登记文件删除 |
 | `%ProgramData%\GameOptimizer\profiles.json` | 场景配置档（游戏 / 反作弊列表与五个开关的命名快照，支持保存、切换与删除） |
 | `%ProgramData%\GameOptimizer\logs\gui.log` | 界面操作日志（含每次状态查询与修改结果） |
 | `%ProgramData%\GameOptimizer\logs\worker.log` | 后台 Worker 日志（WMI 回调、旧订阅迁移、卸载清理） |
@@ -163,8 +164,8 @@ cd "C:\Program Files\GameOptimizer\Worker"
 从"设置 → 应用"或开始菜单卸载快捷方式执行（执行前请先关闭工具本身；安装 / 升级 / 卸载都会检测运行中的程序，交互模式提示关闭后重试，不会在运行中覆盖文件），卸载过程会：
 
 1. **清理系统状态**（删除文件前，由 Worker 完成）：移除本工具创建的四条 WMI 订阅、按备份精确还原 IFEO 优先级、删除游戏专用电源计划并恢复原活动方案，最后再核对一次四条订阅确实已不存在
-2. **清理失败则保留全部程序文件**（含后台 Worker）与卸载入口，并给出日志路径与重试说明——避免残留订阅指向一个已被删除的程序；修好原因后重跑卸载即可（清理步骤幂等）。确认要放弃修复能力才用 `"<安装目录>\Uninstall.exe" /FORCE`
-3. 清理成功后删除安装目录、快捷方式、卸载注册表项（32 / 64 位视图都清）与 `HKLM\SOFTWARE\GameOptimizer`（IFEO 备份、电源计划记录及全部机器级偏好——更新检查 / 亲和性策略 / 订阅策略 / 健康提醒 / 事件通知 / 调度提示 / IFEO 漂移自愈 / 部署提示 / 回调心跳），并清理旧版遗留的用户级环境变量 `GameOptimizerDataDir`
+2. **清理失败则保留全部程序文件**（含后台 Worker）与卸载入口，并给出日志路径与重试说明——避免残留订阅指向一个已被删除的程序；清单校验、文件占用或脚本失败以退出码 `6` 保留程序文件、卸载注册信息和快捷方式。修好原因后重跑卸载即可（清理步骤幂等）。确认要放弃系统状态修复能力才用 `"<安装目录>\Uninstall.exe" /FORCE`，它仍不绕过安装清单边界。
+3. 清理成功后按 `%ProgramData%\GameOptimizer\install-manifest.json` 逐项删除登记文件，外来文件和目录保留并报告；卸载启动器退出后只非递归删除自身。随后删除卸载注册表项（32 / 64 位视图都清）与 `HKLM\SOFTWARE\GameOptimizer`（IFEO 备份、电源计划记录及全部机器级偏好——更新检查 / 亲和性策略 / 订阅策略 / 健康提醒 / 事件通知 / 调度提示 / IFEO 漂移自愈 / 部署提示 / 回调心跳），并清理旧版遗留的用户级环境变量 `GameOptimizerDataDir`
 4. **询问是否删除用户数据**：`%ProgramData%\GameOptimizer`（游戏列表、场景配置档、日志与快照）默认保留，选"是"才删除
 
 ## 🔧 优化原理
@@ -225,7 +226,7 @@ pwsh scripts/build-winui.ps1
 | 文件 | 作用 |
 | --- | --- |
 | `scripts/build-winui.ps1` | 构建 / 测试 / 发布 / 打包 NSIS（版本经 `scripts/resolve-release-version.ps1` 校验，接受 `X.Y.Z` 或 `vX.Y.Z`（可选 `v`/`V` 前缀），非法输入构建前失败；无 tag 回退 `1.0.0`，仅本地开发构建；打包后断言安装器与 App / Worker 版本一致） |
-| `src/Installer/GameOptimizer.nsi` | NSIS 安装脚本：安装到 `$PROGRAMFILES64`（即 `C:\Program Files\GameOptimizer`，旧版覆盖升级沿用原目录）、加固 `%ProgramData%` ACL、运行中程序门禁、双视图注册表清理、升级迁移与卸载清理 |
+| `src/Installer/GameOptimizer.nsi` | NSIS 安装脚本：安装到 `$PROGRAMFILES64`（即 `C:\Program Files\GameOptimizer`，旧版覆盖升级沿用原目录）、加固 `%ProgramData%` ACL、运行中程序门禁、外置安装清单合并 / 登记、双视图注册表清理、升级迁移与逐项卸载清理 |
 | `scripts/check-repo-hygiene.ps1` | 仓库卫生门禁（禁止提交构建产物 / 临时日志） |
 | `tests/GameOptimizer.Core.Tests` | 纯 .NET 单元测试（任何机器可跑） |
 | `tests/GameOptimizer.Architecture.Tests` | IL 元数据与项目引用守卫，验证 Core 零 Windows 依赖及分层边界 |

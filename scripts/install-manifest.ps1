@@ -113,7 +113,16 @@ function Test-ReparseChain([string] $RootPath, [string] $TargetPath) {
 }
 
 function Get-RelativePath([string] $Base, [string] $Path) {
-    $relative = ([IO.Path]::GetRelativePath((Get-FullPath $Base), (Get-FullPath $Path))).Replace('\', '/')
+    # NSIS invokes this script through Windows PowerShell 5.1 on supported machines.
+    # [IO.Path]::GetRelativePath is unavailable there, so calculate the relative
+    # path with the portable Path API after checking containment explicitly.
+    $baseFull = Get-FullPath $Base
+    $baseWithSlash = $baseFull.TrimEnd('\') + '\'
+    $pathFull = Get-FullPath $Path
+    if (-not $pathFull.StartsWith($baseWithSlash, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "path is outside the base directory: $Path"
+    }
+    $relative = $pathFull.Substring($baseWithSlash.Length).Replace('\', '/')
     return Assert-SafeRelativePath $relative
 }
 
@@ -243,6 +252,17 @@ function New-Manifest {
 function Merge-Manifests {
     if (-not $SourceManifestPath) { throw 'merge requires SourceManifestPath' }
     $source = Read-Manifest $SourceManifestPath
+    $root = Assert-Root $Root
+    Assert-NoReparsePoints $root
+    foreach ($entry in @($source.files)) {
+        $target = Get-TargetPath $root $entry.relativePath
+        if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw "installed file is missing: $($entry.relativePath)" }
+        Test-ReparseChain $root $target
+        $item = Get-Item -LiteralPath $target -Force -ErrorAction Stop
+        if ([int64]$item.Length -ne [int64]$entry.sizeBytes -or (Get-Hash $target) -ne $entry.sha256) {
+            throw "installed file does not match the build manifest: $($entry.relativePath)"
+        }
+    }
     $existing = if (Test-Path -LiteralPath $ManifestPath -PathType Leaf) { Read-Manifest $ManifestPath } else { $null }
     $oldPaths = if ($null -eq $existing) { @() } else { @($existing.files | ForEach-Object relativePath) }
     $byPath = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -292,10 +312,22 @@ function Get-ManifestInspection {
     }
     $registered = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($entry in @($manifest.files)) { [void]$registered.Add($entry.relativePath) }
+    $ownedDirectories = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in @($manifest.files)) {
+        $directory = [IO.Path]::GetDirectoryName($entry.relativePath.Replace('/', '\'))
+        while (-not [string]::IsNullOrEmpty($directory) -and $directory -ne '.') {
+            [void]$ownedDirectories.Add($directory.Replace('\', '/'))
+            $directory = [IO.Path]::GetDirectoryName($directory)
+        }
+    }
     $foreign = [Collections.Generic.List[string]]::new()
-    foreach ($file in @(Get-ChildItem -LiteralPath $root -File -Recurse -Force -ErrorAction Stop)) {
-        $relative = Get-RelativePath $root $file.FullName
-        if (-not $registered.Contains($relative)) { $foreign.Add($relative) }
+    foreach ($item in @(Get-ChildItem -LiteralPath $root -Recurse -Force -ErrorAction Stop)) {
+        $relative = Get-RelativePath $root $item.FullName
+        if ($item.PSIsContainer) {
+            if (-not $ownedDirectories.Contains($relative)) { $foreign.Add($relative) }
+        } elseif (-not $registered.Contains($relative)) {
+            $foreign.Add($relative)
+        }
     }
     return [pscustomobject]@{ Manifest = $manifest; Missing = @($missing); Mismatch = @($mismatch); Foreign = @($foreign) }
 }
@@ -318,8 +350,10 @@ function Assert-FileNotLocked([string] $Path) {
 
 function Remove-ManifestFiles {
     $inspection = Get-ManifestInspection
+    if ($inspection.Missing.Count -gt 0) { throw 'registered files are missing; run verify/repair before uninstall' }
     if ($inspection.Mismatch.Count -gt 0) { throw 'modified registered files require verify/repair before uninstall' }
     $root = Assert-Root $Root
+    if (Test-Path -LiteralPath $ManifestPath -PathType Leaf) { Assert-FileNotLocked (Get-FullPath $ManifestPath) }
     $skip = if ($SkipRelativePath) { Assert-SafeRelativePath $SkipRelativePath } else { '' }
     $toRemove = [Collections.Generic.List[object]]::new()
     foreach ($entry in @($inspection.Manifest.files)) {
@@ -330,16 +364,31 @@ function Remove-ManifestFiles {
             $toRemove.Add([pscustomobject]@{ Entry = $entry; Target = $target })
         }
     }
+    # Only prune directories that contained a registered file removed above. A foreign
+    # empty directory is still user content and must remain visible after uninstall.
+    $prunableDirectories = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($item in $toRemove) {
+        $directory = [IO.Path]::GetDirectoryName($item.Target)
+        while (-not [string]::IsNullOrEmpty($directory) -and
+            -not [StringComparer]::OrdinalIgnoreCase.Equals($directory, $root)) {
+            [void]$prunableDirectories.Add($directory)
+            $parent = [IO.Path]::GetDirectoryName($directory)
+            if ([string]::IsNullOrEmpty($parent) -or [StringComparer]::OrdinalIgnoreCase.Equals($parent, $directory)) { break }
+            $directory = $parent
+        }
+    }
     $removed = [Collections.Generic.List[string]]::new()
     foreach ($item in $toRemove) {
         Remove-Item -LiteralPath $item.Target -Force -ErrorAction Stop
         $removed.Add($item.Entry.relativePath)
     }
     foreach ($directory in @(Get-ChildItem -LiteralPath $root -Directory -Recurse -Force -ErrorAction Stop | Sort-Object { $_.FullName.Length } -Descending)) {
+        if (-not $prunableDirectories.Contains($directory.FullName)) { continue }
         if ((@(Get-ChildItem -LiteralPath $directory.FullName -Force -ErrorAction Stop)).Count -eq 0) {
             Remove-Item -LiteralPath $directory.FullName -Force -ErrorAction Stop
         }
     }
+    if (Test-Path -LiteralPath $ManifestPath -PathType Leaf) { Remove-Item -LiteralPath (Get-FullPath $ManifestPath) -Force -ErrorAction Stop }
     return [pscustomobject]@{ action = 'remove'; passed = $true; removed = @($removed); missing = @($inspection.Missing); skipped = if ($skip) { @($skip) } else { @() }; foreign = @($inspection.Foreign) }
 }
 

@@ -262,6 +262,25 @@ jobs:
           SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
         run: ./scripts/sign-release.ps1 -Binaries "artifacts/publish/uninstaller/Uninstall.exe"
 
+      # INS-07 / FEAT-44：签名完成后再生成清单，确保清单哈希对应最终会嵌入 Setup.exe
+      # 的 App / Worker / Uninstall.exe 字节；安装时清单会合并到受保护的 ProgramData 副本。
+      - name: 生成并自检安装清单（INS-07 / FEAT-44）
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.release_version.outputs.version }}
+        run: |
+          ./scripts/install-manifest.ps1 -Action New `
+            -Root "artifacts/publish/app" `
+            -ManifestPath "artifacts/publish/install-manifest.json" `
+            -AppRoot "artifacts/publish/app" `
+            -WorkerRoot "artifacts/publish/worker" `
+            -LauncherPath "artifacts/publish/uninstaller/Uninstall.exe" `
+            -ScriptPath "scripts/install-manifest.ps1" `
+            -Version "$env:RELEASE_VERSION"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $manifest = Get-Content -LiteralPath "artifacts/publish/install-manifest.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+          if ([int]$manifest.schemaVersion -ne 1 -or @($manifest.files).Count -eq 0) { throw "install manifest self-check failed" }
+
       - name: 打包 NSIS 主安装器
         shell: pwsh
         env:

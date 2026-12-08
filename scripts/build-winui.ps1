@@ -8,9 +8,10 @@
   3. dotnet test (Core / Architecture / App / Windows / Worker; only real-system Windows cases require GAMEOPTIMIZER_ITEST=1).
   4. dotnet publish App + Worker (self-contained, win-x64) with -p:Version, so the
      assembly / file versions match the installer version.
-  5. Build the NSIS installer (scripts/..\src\Installer\GameOptimizer.nsi) with makensis;
-     the INS-04 uninstall launcher (GameOptimizer.UninstallLauncher.nsi → Uninstall.exe)
-     is compiled first because the main installer embeds it.
+  5. Generate and self-check the versioned install manifest, then build the NSIS installer
+     (scripts/..\src\Installer\GameOptimizer.nsi) with makensis; the INS-04 uninstall launcher
+     (GameOptimizer.UninstallLauncher.nsi → Uninstall.exe) is compiled first because the main
+     installer embeds it.
   6. Verify release-version consistency (scripts/verify-release-version.ps1):
      App / Worker / installer version resources and the Worker --version output
      must all report the resolved version, then write the SHA-256 checksum manifest.
@@ -80,6 +81,25 @@ try {
         & $makensis "/DVERSION=$Version" "/DROOT=$repoRoot" "src\Installer\GameOptimizer.UninstallLauncher.nsi"
         if ($LASTEXITCODE -ne 0) { throw "uninstall launcher makensis failed" }
         if (-not (Test-Path "$launcherDir\Uninstall.exe")) { throw "uninstall launcher not produced: $launcherDir\Uninstall.exe" }
+
+        # INS-07 / FEAT-44: create the release manifest from the exact publish trees and the
+        # launcher that will be embedded by NSIS. The installer merges this source manifest into
+        # the protected ProgramData copy and registers the generated UninstallCore.exe at install
+        # time; a build manifest is never treated as the installed manifest itself.
+        $manifestScript = Join-Path $repoRoot 'scripts\install-manifest.ps1'
+        $manifestPath = Join-Path $repoRoot 'artifacts\publish\install-manifest.json'
+        & pwsh -NoProfile -File $manifestScript -Action New `
+            -Root $contract.appPublishDirectory `
+            -ManifestPath $manifestPath `
+            -AppRoot $contract.appPublishDirectory `
+            -WorkerRoot $contract.workerPublishDirectory `
+            -LauncherPath "$launcherDir\Uninstall.exe" `
+            -ScriptPath $manifestScript `
+            -Version $Version
+        if ($LASTEXITCODE -ne 0) { throw "install manifest generation failed" }
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ([int]$manifest.schemaVersion -ne 1 -or @($manifest.files).Count -eq 0) { throw "install manifest self-check failed" }
+
         & $makensis "/DVERSION=$Version" "/DROOT=$repoRoot" "src\Installer\GameOptimizer.nsi"
         if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
         $setup = "GameOptimizer-$Version-Setup.exe"
