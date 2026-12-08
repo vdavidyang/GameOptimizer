@@ -32,9 +32,17 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $repoRoot
 try {
     $contract = & (Join-Path $PSScriptRoot 'read-release-contract.ps1') | ConvertFrom-Json
-    $platform = $contract.platform
-    $runtimeIdentifier = $contract.runtimeIdentifier
-    $testResultsDirectory = $contract.testResultsDirectory
+    # Materialize contract properties as scalar strings before passing them to native
+    # commands. Windows PowerShell 5.1 can otherwise serialize a dotted property
+    # expression in argument mode (for example `-r $contract.runtimeIdentifier`) as
+    # an invalid MSBuild property name.
+    [string]$platform = $contract.platform
+    [string]$runtimeIdentifier = $contract.runtimeIdentifier
+    [string]$selfContained = $contract.selfContained
+    [string]$workerReadyToRun = $contract.workerReadyToRun
+    [string]$appPublishDirectory = $contract.appPublishDirectory
+    [string]$workerPublishDirectory = $contract.workerPublishDirectory
+    [string]$testResultsDirectory = $contract.testResultsDirectory
     # REL-01：版本单一入口 —— CI（build-release.yml）与本脚本共用同一解析 / 校验；
     # 非法输入（预发布后缀 / 两段 / 非数字）在构建前失败，不产出版本不一致的安装包。
     $resolver = Join-Path $PSScriptRoot "resolve-release-version.ps1"
@@ -56,15 +64,15 @@ try {
     }
 
     Write-Host "==> [3/5] Publish (self-contained win-x64, version $Version)" -ForegroundColor Cyan
-    dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r $runtimeIdentifier --self-contained $contract.selfContained -p:Platform=$platform -p:Version=$Version -o $contract.appPublishDirectory --nologo
+    dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r $runtimeIdentifier --self-contained $selfContained -p:Platform=$platform -p:Version=$Version -o $appPublishDirectory --nologo
     if ($LASTEXITCODE -ne 0) { throw "app publish failed" }
     # PERF-02：回调每次冷启动一个 Worker 进程，R2R 预编译削减 JIT 成本（延迟对比见任务档案）。
     # App 不启用 —— WinUI 窗口子类化对发布形态敏感（单文件禁令前科），待发布取证后单独评估。
-    dotnet publish src/GameOptimizer.Worker/GameOptimizer.Worker.csproj -c Release -r $runtimeIdentifier --self-contained $contract.selfContained -p:Platform=$platform -p:Version=$Version -p:PublishReadyToRun=$contract.workerReadyToRun -o $contract.workerPublishDirectory --nologo
+    dotnet publish src/GameOptimizer.Worker/GameOptimizer.Worker.csproj -c Release -r $runtimeIdentifier --self-contained $selfContained -p:Platform=$platform -p:Version=$Version -p:PublishReadyToRun=$workerReadyToRun -o $workerPublishDirectory --nologo
     if ($LASTEXITCODE -ne 0) { throw "worker publish failed" }
     & (Join-Path $PSScriptRoot 'verify-worker-readytorun.ps1')
-    $appSize = [math]::Round((Get-ChildItem artifacts/publish/app -Recurse | Measure-Object Length -Sum).Sum / 1MB)
-    $workerSize = [math]::Round((Get-ChildItem artifacts/publish/worker -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+    $appSize = [math]::Round((Get-ChildItem -LiteralPath $appPublishDirectory -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+    $workerSize = [math]::Round((Get-ChildItem -LiteralPath $workerPublishDirectory -Recurse | Measure-Object Length -Sum).Sum / 1MB)
     Write-Host ("    publish sizes: app={0} MB, worker={1} MB" -f $appSize, $workerSize) -ForegroundColor Green
 
     $verify = Join-Path $PSScriptRoot "verify-release-version.ps1"
@@ -89,10 +97,10 @@ try {
         $manifestScript = Join-Path $repoRoot 'scripts\install-manifest.ps1'
         $manifestPath = Join-Path $repoRoot 'artifacts\publish\install-manifest.json'
         & pwsh -NoProfile -File $manifestScript -Action New `
-            -Root $contract.appPublishDirectory `
+            -Root $appPublishDirectory `
             -ManifestPath $manifestPath `
-            -AppRoot $contract.appPublishDirectory `
-            -WorkerRoot $contract.workerPublishDirectory `
+            -AppRoot $appPublishDirectory `
+            -WorkerRoot $workerPublishDirectory `
             -LauncherPath "$launcherDir\Uninstall.exe" `
             -ScriptPath $manifestScript `
             -Version $Version
