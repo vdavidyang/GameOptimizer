@@ -28,13 +28,12 @@
 ;      默认两进程模式的外层退出码恒为 0，调用方无法得知清理失败；启动器（安装器模式，退出码可传播）
 ;      把参数原样转发并以 _?=$EXEDIR 单进程原地运行核心，再用 ExecWait 取回并透传退出码，
 ;      成功后延迟删除仅剩启动器自身的安装目录。源码：GameOptimizer.UninstallLauncher.nsi。
-;   7) 安装目录门禁与 Shell 上下文（INS-05 定案）：目录页离开时与静默安装段内都校验目标目录 ——
+;   7) 安装目录门禁、清单边界与 Shell 上下文（INS-05 / INS-07 / FEAT-44）：目录页离开时与静默安装段内都校验目标目录 ——
 ;      拒绝盘符根 / UNC 服务器或共享根 / 主要系统根目录，非空目录必须是本工具现有安装（含 App
-;      或 Worker 标记），从源头杜绝装进共享目录（如 D:\Games）后卸载递归删除用户文件；快捷方式
+;      或 Worker 标记），从源头杜绝装进共享目录（如 D:\Games）后卸载误删用户文件；快捷方式
 ;      使用 all-users 上下文（公共桌面 / 所有用户开始菜单，安装与卸载对称），跨账户 UAC 提权
-;      时不再落进管理员个人 profile。卸载段的递归删除只作用于通过上述门禁的目录，且在删除前
-;      复核根目录守卫与自有标记（卸载器被复制到磁盘根目录运行时拒绝递归删除）；启动器收尾
-;      改为非递归清理（只删自身文件，目录非空则保留）。
+;      时不再落进管理员个人 profile。卸载段先按安装目录外的 ProgramData 清单校验并逐项删除登记文件，
+;      外来文件与目录保留并报告；启动器收尾为非递归清理（只删自身文件，目录非空则保留）。
 
 Unicode true ; 以 UTF-8 处理含中文的脚本（避免 Bad text encoding）
 
@@ -54,6 +53,7 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 !define EXIT_CLEANUP_FAILED 1   ; 卸载清理未完成，已保留安装文件（未删除任何程序文件）
 !define EXIT_COPY_FAILED 2      ; 安装段文件复制失败（INS-02：混合版本目录不可接受，中止并如实报错）
 !define EXIT_INSTANCE_RUNNING 3 ; 检测到本工具的程序仍在运行，安装 / 升级 / 卸载未开始
+!define EXIT_MANIFEST_FAILED 6  ; 安装清单损坏、校验或删除失败（INS-07 / FEAT-44）
 !define EXIT_INVALID_INSTALL_DIR 5 ; 静默安装的目录未通过安全校验（INS-05：未改动任何文件）
 
 ; 项目根目录：优先使用命令行传入的 /DROOT（build-winui.ps1 / CI 提供绝对路径），
@@ -67,6 +67,8 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 !define WORKER_PUBLISH "${REPO}\artifacts\publish\worker"
 ; INS-04：卸载启动器（独立编译，见 GameOptimizer.UninstallLauncher.nsi）
 !define LAUNCHER_EXE "${REPO}\artifacts\publish\uninstaller\Uninstall.exe"
+!define INSTALL_MANIFEST_SCRIPT "${REPO}\scripts\install-manifest.ps1"
+!define BUILD_MANIFEST "${REPO}\artifacts\publish\install-manifest.json"
 !define LICENSE_FILE "${REPO}\LICENSE"
 !define ICON_FILE "${REPO}\src\GameOptimizer.App\Assets\AppIcon.ico"
 !define OUTFILE "${REPO}\GameOptimizer-${VERSION}-Setup.exe"
@@ -331,13 +333,14 @@ FunctionEnd
 !insertmacro WriteInstanceGuardFunctions "un." "un_" "Un"
 
 ; ----------------------------- 安装目录安全校验（INS-05） -----------------------------
-; 卸载段对 $INSTDIR 执行 RMDir /r，递归删除的前提是"这个目录属于本工具"。两道守卫：
+; 卸载文件边界由安装目录外的清单负责，不再依赖 RMDir /r。两道守卫仍用于安装目录选择
+; 和旧版升级兼容：
 ;   1) 根目录守卫（安装 / 卸载共用一份判定）：空路径、盘符根、UNC 服务器 / 共享根与主要系统
 ;      根目录一律拒绝 —— 安装段防 InstallDir 被篡改指向系统目录；卸载段防"卸载器被复制到磁盘
 ;      根目录 / 系统目录后运行"（$INSTDIR 取自 $EXEDIR，/FORCE 路径删除前同样执行本守卫）；
 ;   2) 所有权守卫：安装段要求非空目录必须含本工具标记（App exe 或 Worker exe），即"空目录或
-;      本工具现有安装"——从源头拒绝把本工具装进共享目录（如 D:\Games）；卸载段在递归删除前
-;      复核同一标记，缺失时保守跳过并如实说明。
+;      本工具现有安装"——从源头拒绝把本工具装进共享目录（如 D:\Games）。卸载器只按
+;      ProgramData 中的清单删除登记文件，外来文件不受目录归属标记影响。
 ; 描述函数由安装器与卸载器各展开一次（两个可执行文件各自编译）。
 !macro WriteInstallDirGuardFunctions FUNCTION_PREFIX LABEL_PREFIX
   ; 输入 $R0 = 路径（调用方先去掉尾随反斜杠）；输出 $0 = ""（通过）或中文原因。
@@ -403,7 +406,6 @@ FunctionEnd
 !macroend
 
 !insertmacro WriteInstallDirGuardFunctions "" ""
-!insertmacro WriteInstallDirGuardFunctions "un." "un_"
 
 ; 去掉 $R0 的尾随反斜杠（保留 "X:" 形态供盘符根判定）；标签前缀由调用点区分。
 !macro TrimTrailingBackslashes LABEL_PREFIX
@@ -503,26 +505,13 @@ main_dir_ok:
   File "${LAUNCHER_EXE}"
   !insertmacro AbortOnCopyFailure "卸载启动器的"
 
-  ; 写入卸载信息
-  WriteRegStr HKLM "Software\GameOptimizer" "InstallDir" "$INSTDIR"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "DisplayName" "GameOptimizer"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "DisplayIcon" "$\"$INSTDIR\GameOptimizer.App.exe$\""
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "DisplayVersion" "${VERSION}"
-  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "NoModify" 1
-  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "NoRepair" 1
-  ; INS-04：卸载核心由启动器转发参数并以单进程模式执行，其退出码（1 = 清理未完成）可传播给调用方。
-  WriteUninstaller "$INSTDIR\UninstallCore.exe"
-
-  ; 旧版 32 位安装器把 InstallDir 与卸载项写在 WOW6432Node；本版本统一写 64 位视图（见 .onInit）。
-  ; 只清理旧位置的本工具精确键 / 值，且放在新键写入之后 —— 中途失败时旧注册信息仍然有效。
-  ; 键本身只在为空时删除：PerfOptionsBackup / PowerPlan 在 64 位视图，不受影响。
-  ; 不清理的话，"程序和功能"会出现两条同名记录，卸载后 32 位视图还会留一层空壳。
-  SetRegView 32
-  DeleteRegValue HKLM "Software\GameOptimizer" "InstallDir"
-  DeleteRegKey /ifempty HKLM "Software\GameOptimizer"
-  DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer"
-  SetRegView 64
+  ; INS-07 / FEAT-44：清单脚本随安装文件一起登记，但清单本身放在 ProgramData 外置目录。
+  ; build-winui.ps1 已从实际发布目录生成 artifacts\publish\install-manifest.json；这里复制到
+  ; 安装目录仅作为运行时入口，Merge 会在写入外置清单前校验每个新条目的大小与 SHA-256。
+  File "${INSTALL_MANIFEST_SCRIPT}"
+  !insertmacro AbortOnCopyFailure "安装清单脚本的"
+  File "${BUILD_MANIFEST}"
+  !insertmacro AbortOnCopyFailure "发布安装清单的"
 
   ; 机器级数据目录：SYSTEM / Administrators 完全控制，Users 只读，禁用继承。
   ; 使用 SID 写法（*S-1-5-18 等），跨语言环境一致。GUI（管理员）与 Worker（SYSTEM）可写，
@@ -537,10 +526,66 @@ main_dir_ok:
   nsExec::ExecToLog 'icacls "$DataDir\GameOptimizer" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX"'
   Pop $0
   ${If} $0 != 0
-    ; ACL-01：这条提示不再是空头承诺 —— App / Worker 每次启动都会校验并修复数据目录 ACL
-    ; （含已存在的目录与 games.json 的独立 ACL），修复动作写入 gui.log / worker.log。
-    DetailPrint "警告：数据目录 ACL 加固失败（icacls 退出码 $0），应用启动时会校验并修复；修复结果见 %ProgramData%\GameOptimizer\logs。"
+    ; 清单必须先落在受保护位置；不能把后续 App / Worker 启动时的 ACL 修复当作安装期
+    ; 卸载边界的替代品。失败时不写清单、不注册卸载项，返回 INS-07 专用退出码。
+    DetailPrint "安装失败：数据目录 ACL 加固失败（icacls 退出码 $0），未写入安装清单或卸载注册信息。"
+    SetErrorLevel ${EXIT_MANIFEST_FAILED}
+    Quit
   ${EndIf}
+
+  ; 清单操作在临时工作目录执行，避免 PowerShell 自身的当前目录句柄影响后续复制 / 卸载。
+  InitPluginsDir
+  ClearErrors
+  CopyFiles /SILENT "$INSTDIR\install-manifest.ps1" "$PLUGINSDIR\install-manifest.ps1"
+  IfErrors install_manifest_copy_failed
+  ClearErrors
+  CopyFiles /SILENT "$INSTDIR\install-manifest.json" "$PLUGINSDIR\install-manifest.json"
+  IfErrors install_manifest_copy_failed
+  Goto install_manifest_copy_ready
+install_manifest_copy_failed:
+  DetailPrint "安装失败：无法准备安装清单脚本或发布清单，未写入卸载注册信息。"
+  SetErrorLevel ${EXIT_MANIFEST_FAILED}
+  Quit
+install_manifest_copy_ready:
+  nsExec::ExecToStack 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\install-manifest.ps1" -Action Merge -Root "$INSTDIR" -ManifestPath "$DataDir\GameOptimizer\install-manifest.json" -SourceManifestPath "$PLUGINSDIR\install-manifest.json"'
+  Pop $R1
+  Pop $R2
+  ${If} $R1 != 0
+    DetailPrint "安装失败：发布安装清单合并失败（退出码 $R1）。未继续写入卸载注册信息。"
+    SetErrorLevel ${EXIT_MANIFEST_FAILED}
+    Quit
+  ${EndIf}
+
+  ; INS-04：卸载核心由启动器转发参数并以单进程模式执行，其退出码（1 = 清理未完成）可传播给调用方。
+  WriteUninstaller "$INSTDIR\UninstallCore.exe"
+
+  ; WriteUninstaller 之后才存在 UninstallCore.exe；补登记这个运行时生成的文件。
+  nsExec::ExecToStack 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\install-manifest.ps1" -Action Register -Root "$INSTDIR" -ManifestPath "$DataDir\GameOptimizer\install-manifest.json" -RegisterPath "$INSTDIR\UninstallCore.exe" -Component generated'
+  Pop $R1
+  Pop $R2
+  ${If} $R1 != 0
+    DetailPrint "安装失败：卸载核心清单登记失败（退出码 $R1）。请重试安装；控制面板注册未完成。"
+    SetErrorLevel ${EXIT_MANIFEST_FAILED}
+    Quit
+  ${EndIf}
+  Delete "$INSTDIR\install-manifest.json"
+
+  ; 写入卸载信息只在清单登记（包括运行时生成的 UninstallCore.exe）完成后进行；清单失败
+  ; 不会留下半安装的控制面板项。
+  WriteRegStr HKLM "Software\GameOptimizer" "InstallDir" "$INSTDIR"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "DisplayName" "GameOptimizer"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "DisplayIcon" "$\"$INSTDIR\GameOptimizer.App.exe$\""
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "DisplayVersion" "${VERSION}"
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "NoModify" 1
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer" "NoRepair" 1
+
+  ; 旧版 32 位安装器把 InstallDir 与卸载项写在 WOW6432Node；本版本统一写 64 位视图（见 .onInit）。
+  SetRegView 32
+  DeleteRegValue HKLM "Software\GameOptimizer" "InstallDir"
+  DeleteRegKey /ifempty HKLM "Software\GameOptimizer"
+  DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer"
+  SetRegView 64
 
   ; P4 / MIG-01：旧版（PowerShell）WMI 订阅迁移 —— 本步骤是"安全门"而非权威迁移：
   ; 把指向 SetAntiCheatOptimizer.ps1 的旧订阅替换为指向本 Worker 的回调，保证升级全程回调链路
@@ -557,7 +602,13 @@ main_dir_ok:
     DetailPrint "正在清理旧版 PowerShell / WPF 入口文件..."
     Delete "$INSTDIR\SetAntiCheatOptimizer.ps1"
     Delete "$INSTDIR\GameOptimizer.Core.psm1"
-    RMDir /r "$INSTDIR\core"
+    ; FEAT-44：旧栈目录只清理已知的四个产品脚本，未知文件留给安装清单 / 用户处理；
+    ; 不再用递归删除把升级目录中的外来文件一并移除。
+    Delete "$INSTDIR\core\Config.ps1"
+    Delete "$INSTDIR\core\Common.ps1"
+    Delete "$INSTDIR\core\Business.ps1"
+    Delete "$INSTDIR\core\Tui.ps1"
+    RMDir "$INSTDIR\core"
     Delete "$INSTDIR\启动优化工具.bat"
     Delete "$INSTDIR\GameOptimizer.GuiHost.exe"
     Delete "$INSTDIR\GameOptimizer.GuiHost.dll"
@@ -642,33 +693,34 @@ Section "Uninstall"
     ${EndIf}
   ${EndIf}
 
-  ; 删除安装目录（含 Worker）。INS-04：本卸载核心以单进程模式从临时目录运行，"$INSTDIR" 里
-  ; 只剩运行中的卸载启动器（Uninstall.exe）删不掉 —— 核心退出 0 后由启动器延迟清理该目录。
-  ; INS-05：递归删除前先过两道守卫 —— ① 根目录守卫（与安装段同一份判定）：盘符根 / UNC 服务器
-  ; 或共享根 / 主要系统根目录一律不递归删除（卸载器被复制到磁盘根目录 / 系统目录后运行 ——
-  ; $INSTDIR 取自 $EXEDIR —— 含 /FORCE 路径，绝不能整盘 / 整目录删除）；② 所有权守卫：目录必须
-  ; 带本工具标记（App exe 或 Worker exe），证明它确实是本工具的安装目录；缺失时只移除卸载器
-  ; 文件、保留目录内容（保守方向与 INS-01"清理失败保留文件"一致）。
-  StrCpy $R0 $INSTDIR
-  !insertmacro TrimTrailingBackslashes unsec
-  Call un.DescribeUnsafeInstallDirRoot
-  StrCmp $0 "" unsec_dir_root_ok
-  DetailPrint "警告：安装目录未通过安全校验（$0），未递归删除任何目录内容：$INSTDIR"
-  Goto unsec_dir_preserve
-unsec_dir_root_ok:
-  IfFileExists "$INSTDIR\GameOptimizer.App.exe" unsec_dir_owned
-  IfFileExists "$INSTDIR\Worker\GameOptimizer.Worker.exe" unsec_dir_owned
-  DetailPrint "警告：$INSTDIR 未找到本工具安装标记（GameOptimizer.App.exe / Worker\GameOptimizer.Worker.exe），出于安全考虑未递归删除目录内容。"
-  Goto unsec_dir_preserve
-unsec_dir_owned:
-  RMDir /r "$INSTDIR"
+  ; INS-07 / FEAT-44：清单是卸载文件边界。脚本从插件临时目录运行，因此可以删除安装
+  ; 目录中的 install-manifest.ps1；当前正在运行的 Uninstall.exe 只允许以精确相对路径跳过，
+  ; 由 GameOptimizer.UninstallLauncher.nsi 在核心退出后做非递归延迟清理。/FORCE 只忽略
+  ; Worker 的系统状态清理失败，绝不能放宽清单的哈希、路径、重解析点或占用检查。
+  InitPluginsDir
+  ClearErrors
+  CopyFiles /SILENT "$INSTDIR\install-manifest.ps1" "$PLUGINSDIR\install-manifest.ps1"
+  IfErrors unsec_manifest_copy_failed
+  nsExec::ExecToStack 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\install-manifest.ps1" -Action Remove -Root "$INSTDIR" -ManifestPath "$DataDir\GameOptimizer\install-manifest.json" -SkipRelativePath "Uninstall.exe"'
+  Pop $R1
+  Pop $R2
+  ${If} $R1 != 0
+    DetailPrint "卸载中止：安装清单删除失败（退出码 $R1），已保留安装文件、卸载注册信息与快捷方式。"
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONSTOP|MB_OK "安装清单校验或删除失败，卸载已中止；为避免误删外来文件，本次没有删除程序文件、卸载注册信息或快捷方式。请先处理清单报告中的路径、哈希、重解析点或文件占用问题，然后重新运行卸载。"
+    ${EndIf}
+    SetErrorLevel ${EXIT_MANIFEST_FAILED}
+    Quit
+  ${EndIf}
+  ; Remove 的 stdout 是结构化 JSON；在交互详情和静默日志中都保留原始结果，
+  ; 让外来文件 / 目录列表可见，同时仍由脚本负责机器可读的完整报告。
+  DetailPrint "安装清单删除结果（JSON）：$R2"
+  DetailPrint "已按安装清单删除登记文件；外来文件保留并已在上面的结果中报告。"
   Goto unsec_dir_done
-unsec_dir_preserve:
-  ; 只清理本工具自己的卸载器文件；目录里的其他内容（无法确认归属）一律保留。
-  ; $INSTDIR 为空时不做任何删除（防相对路径落到当前驱动器根）。
-  StrCmp $INSTDIR "" unsec_dir_done
-  Delete "$INSTDIR\Uninstall.exe"
-  Delete "$INSTDIR\UninstallCore.exe"
+unsec_manifest_copy_failed:
+  DetailPrint "卸载中止：无法准备安装清单脚本，已保留安装文件、卸载注册信息与快捷方式。"
+  SetErrorLevel ${EXIT_MANIFEST_FAILED}
+  Quit
 unsec_dir_done:
 
   ; 删除开始菜单与桌面快捷方式（INS-05：all-users 公共位置；含旧版遗留项：升级时迁移失败会保留它们）

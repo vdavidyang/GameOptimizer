@@ -4,7 +4,7 @@
 
 本文说明机器级配置、备份行为和从旧 PowerShell / WPF 版本升级的路径。主要实现位于 `GameOptimizer.Core`（`Settings` / `Profiles` / `Snapshot` / `Events` / `Logging` 命名空间）与 `GameOptimizer.Windows` 的 `GameOptimizer.Windows.IO` 命名空间（文件系统适配器）。
 
-> 最后核对：2026-12-05（校正配置不可读时的恢复路径，并将所有备份示例统一到当前唯一命名格式）。
+> 最后核对：2026-12-08（补充 INS-07 / FEAT-44 安装清单位置、权限与卸载边界）。
 
 ## 数据位置与所有权
 
@@ -12,6 +12,7 @@
 | --- | --- | --- |
 | 机器级配置 | `%ProgramData%\GameOptimizer\games.json` | GUI 与 Worker 共用；普通 Users 只读 |
 | 配置写入锁 | `%ProgramData%\GameOptimizer\games.json.lock` | `JsonGameSettingsStore` 写入 `games.json` 时的跨进程锁文件（SET-03）：无配置内容、长期保留、继承数据目录 ACL；持有句柄即持有锁，不要手工删除 |
+| 安装清单 | `%ProgramData%\GameOptimizer\install-manifest.json` | NSIS 在安装 / 升级时合并的 `schemaVersion: 1` 文件登记；由数据目录 ACL 保护，普通 Users 只读；安装目录内的 `install-manifest.ps1` 只负责执行校验 / 修复 / 卸载操作 |
 | 场景配置档 | `%ProgramData%\GameOptimizer\profiles.json` | 只由 GUI 读写（FEAT-11）；Worker 从不读；继承数据目录 ACL，普通 Users 只读 |
 | GUI 日志 | `%ProgramData%\GameOptimizer\logs\gui.log` | GUI 进程 |
 | Worker 日志 | `%ProgramData%\GameOptimizer\logs\worker.log` | WMI Worker 与维护命令 |
@@ -20,7 +21,7 @@
 | IFEO 快照 | `HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup`（64 位视图） | Windows 适配器用于恢复本工具写入的值；安装器的 `InstallDir` / 卸载项同在此视图（INS-01），旧版 32 位 `WOW6432Node` 键在安装 / 卸载时按精确名清理 |
 | 原活动电源方案 | 由 `PowerPlanStateStore` 保存 | 删除本工具方案时用于还原 |
 
-`ProgramDataLocations` 为 App 和 Worker 提供统一路径。安装器将 ACL 设置为 SYSTEM / Administrators 完全控制、Users 只读 / 执行，并关闭继承；`DataDirectoryProvisioner` 在 App 与 Worker 每次启动校验同一基线并修复漂移（ACL-01）：目录缺失时以安全描述符一步创建，已存在时按基线重写（基线外的 Allow 授权被移除、缺失的基线授权被补齐，`games.json` 的独立 / 受保护 DACL 恢复为继承），已达标时零写入，修复动作与修复前漂移写入日志。安装器的 `icacls` 与供应器的 `CreateHardenedSecurity` 都**声明**继承适用于容器与子对象（`(OI)(CI)` / `ObjectInherit`），按该声明，后来才首次写入 `logs\` 的文件（如优化事件记录）应取得同一加固口径、无需逐文件设置；这条继承关系本身尚未在真机取证，取证点见 [开放风险登记表条目 11](development/open-risks.md)。
+`ProgramDataLocations` 为 App 和 Worker 提供统一路径。安装器将 ACL 设置为 SYSTEM / Administrators 完全控制、Users 只读 / 执行，并关闭继承；清单写入前 ACL 加固失败会以安装清单错误退出，不注册卸载项。`DataDirectoryProvisioner` 在 App 与 Worker 每次启动校验同一基线并修复漂移（ACL-01）：目录缺失时以安全描述符一步创建，已存在时按基线重写（基线外的 Allow 授权被移除、缺失的基线授权被补齐，`games.json` 的独立 / 受保护 DACL 恢复为继承），已达标时零写入，修复动作与修复前漂移写入日志。安装器的 `icacls` 与供应器的 `CreateHardenedSecurity` 都**声明**继承适用于容器与子对象（`(OI)(CI)` / `ObjectInherit`），按该声明，后来才首次写入 `logs\` 的文件（如优化事件记录）应取得同一加固口径、无需逐文件设置；这条继承关系本身尚未在真机取证，取证点见 [开放风险登记表条目 11](development/open-risks.md)。
 
 `FileLoggerProvider` 使用 UTF-8 无 BOM，并在日志达到 5 MB 时滚动，保留 `.1` / `.2` 两份备份；追加由共享的 `ReliableFileAppender`（LOG-01 / LOG-02）承担，口径如下：
 
@@ -395,6 +396,6 @@ sequenceDiagram
 - IFEO 快照保存 `CpuPriorityClass`、`IoPriority` 的原始存在状态、值和注册表类型。还原只改这两个值；没有本工具备份时不视为本工具拥有。
 - 电源计划服务在激活本工具方案前保存当前活动方案；移除时优先恢复仍然存在的原方案，否则按实现规则回退“平衡”。若无法读取当前活动方案，则取消删除。
 - 删除二进制前的系统清理序列（四条订阅 + IFEO 快照 + 电源方案 + 独立复核；失败时安装器保留全部程序文件与 Worker、以退出码 `1` 中止，只有显式 `/FORCE` 才强行删除。INS-01 定案）由[系统集成 · 升级与卸载的系统影响](system-integration.md#升级与卸载的系统影响)单点维护，此处不复述。
-- 清理成功后安装器删除程序文件与 32 / 64 位两个注册表视图中的本工具键，随后询问是否删除 ProgramData 配置和日志（`games.json` / `profiles.json`、`logs\`、`snapshots\` 与 `.bak` 备份、`games.json.lock` 随目录整体保留或删除）。选择“否”会保留，以便重装沿用配置。
+- 清理成功后，安装器按 `%ProgramData%\GameOptimizer\install-manifest.json` 逐项删除登记的安装文件；卸载启动器自身在核心退出后只做非递归延迟清理。外来文件、外来目录和登记文件缺失项不会被目录递归删除，清单校验 / 占用 / 重解析点 / 部分复制失败会以退出码 `6` 保留安装文件、注册信息和快捷方式，供修复后重试。成功的程序卸载会同时删除外置安装清单，随后安装器删除 32 / 64 位两个注册表视图中的本工具键，并询问是否删除 ProgramData 配置和日志（`games.json` / `profiles.json`、`logs\`、`snapshots\` 与 `.bak` 备份、`games.json.lock` 随目录整体保留或删除）。选择“否”会保留用户数据，以便重装沿用配置。
 
 系统对象的所有权规则见[Windows 系统集成](system-integration.md)；恢复排查见[故障排查](troubleshooting.md)。

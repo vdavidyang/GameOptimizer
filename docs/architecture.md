@@ -80,7 +80,7 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 
 升级时 NSIS 还会在删除旧入口文件前调用 `Worker.exe migrate-wmi`。安装期迁移与 App 首次启动顺序都属于当前实现的一部分；其与冻结迁移契约的关系见[数据与迁移](data-and-migrations.md)与 [MIG-01 任务档案](development/review-tasks/2026-10-06/MIG-01.md)。迁移器清理散落旧订阅时保留迁移失败的稳定命名订阅（MIG-02，见[系统集成](system-integration.md#升级与卸载的系统影响)）。
 
-卸载入口 `$INSTDIR\Uninstall.exe` 是 `src/Installer/GameOptimizer.UninstallLauncher.nsi` 编译出的启动器（INS-04）：它原样转发参数并以 `_?=` 单进程模式运行 `UninstallCore.exe`（`WriteUninstaller` 产出的真正卸载逻辑），把卸载退出码传播给调用方。构建链必须先编译启动器再打包主安装器（`scripts/build-winui.ps1` 与 `build-release.yml` 各自维护该序列）。
+卸载入口 `$INSTDIR\Uninstall.exe` 是 `src/Installer/GameOptimizer.UninstallLauncher.nsi` 编译出的启动器（INS-04）：它原样转发参数并以 `_?=` 单进程模式运行 `UninstallCore.exe`（`WriteUninstaller` 产出的真正卸载逻辑），把卸载退出码传播给调用方。卸载核心先完成 Worker 系统状态清理，再通过安装目录外的 `%ProgramData%\GameOptimizer\install-manifest.json` 逐项校验并删除登记文件；外来文件保留，清单失败返回 `6` 并保留安装入口。启动器退出后只删除自身文件并尝试移除空目录。构建链先生成清单、编译启动器，再打包主安装器（`scripts/build-winui.ps1` 与 `build-release.yml` 共用这一发布契约）。
 
 ### 永久进程优化
 
@@ -135,7 +135,7 @@ sequenceDiagram
 - App 与 Worker 共享同一配置；Worker 不依赖交互用户配置文件。
 - 系统写入范围为 IFEO `PerfOptions`、WMI 永久订阅、进程调度 / 亲和性和电源计划；另有机器级应用偏好 `HKLM\SOFTWARE\GameOptimizer\UpdateCheck`（仅存更新检查开关，默认关，卸载随 `Software\GameOptimizer` 整键删除）。
 - 产品不读写游戏内存。Cross 缓存清理是用户主动发起、受目标路径校验保护的文件操作：目标必须是英雄联盟安装目录（含 `LeagueClient.exe` 或 `Game\League of Legends.exe`）下的真实 `Cross` 目录，删除前只预览目标 / 条目数 / 大小，确认后才删除，链接（reparse point）不跟随也不删除；不得扩大为游戏安装目录或配置目录清理。
-- 卸载用例清理本工具订阅（四条）、还原本工具拥有的 IFEO 值、删除本工具电源计划，并复核四条订阅确实已移除（残留或查不清即失败，安装器据此保留 Worker）；配置和日志由安装器按用户选择保留或删除。
+- 卸载用例清理本工具订阅（四条）、还原本工具拥有的 IFEO 值、删除本工具电源计划，并复核四条订阅确实已移除（残留或查不清即失败，安装器据此保留 Worker）；系统清理成功后安装清单只删除登记文件，外来内容保留；配置和日志由安装器按用户选择保留或删除。
 
 ## 入口与关键配置
 
@@ -203,8 +203,9 @@ sequenceDiagram
 | `src/GameOptimizer.Windows/Discovery/WindowsGameInstallationScanner.cs`（SCAN-02 起为协调器 + `.Epic` / `.Steam` / `.LauncherDirectories` / `.UninstallRegistry` / `.GameDirectories` 五个分域 partial） | 本机游戏安装只读扫描器（FEAT-16 / FEAT-23，实现 Core 接口）：协调器承载固定来源顺序表与 `AggregateSources`，七个来源的分域实现分布于五个 partial 文件（成员逐字搬迁）：Epic 清单（`LaunchExecutable`）→ Steam 库（`libraryfolders.vdf` + `appmanifest_*.acf` + 目录扫描）→ WeGame / Riot 目录约定（`rail_apps` 布局展开一级、`common_apps` 等基础设施目录跳过）→ 卸载注册表（只收进程名命中 `GamePresetCatalog` 的条目，宁缺勿滥）→ Battle.net / GOG 厂商标记卸载项（FEAT-23：Publisher 为 Blizzard Entertainment（排除 Battle.net Agent 本体）/ GOG.com 的条目即为游戏、不过预设库门；Agent 的 SQLite 产品数据库因"不新增运行时依赖"红线不走）；目录扫描深度 ≤ 4、单根按大小上限 8、噪音筛（安装器 / 运行库 / 反作弊辅助 / 版本号安装包）、重解析点不跟随；来源级失败经 `GameScanResult.SourceErrors` 结构化返回并继续其余来源、单份清单 / 单个候选的损坏或非法路径字段只跳过该条（SCAN-01），注册表键句柄即读即释。解析与筛选为 internal 可测函数；`Scan(CancellationToken = default, IProgress<GameScanProgress>? = null)`（SCAN-02）：来源之间与目录遍历响应取消（OCE 原样上抛——不进来源错误、不被逐条兜底吞掉），每完成一来源上报一次进度（失败来源也报 0，顺序 = 来源顺序），无取消 / 无进度时与拆分前行为逐字一致（Core 调用面零修改） |
 | `src/GameOptimizer.App/Pages/GameScanDialog.xaml(.cs)` | 扫描结果勾选对话框（FEAT-16）：候选按来源与安装目录列出，"全选 / 清除"与"至少勾选一项"客户端校验、服务端失败保持打开并回显原因；复用 `PresetItem` 展示模型，确认后经 `GamePriorityViewModel.AddDiscoveredGamesAsync` 走预设同一条批量路径 |
 | `src/GameOptimizer.Core/Domain/KnownIdentifiers.cs` | 稳定 WMI / 电源计划标识；升级兼容名称不得随意改动 |
-| `src/Installer/GameOptimizer.nsi` | 安装、升级、运行中程序门禁、ACL、快捷方式（INS-05 起为 all-users 上下文）、安装目录门禁（盘符根 / UNC 根 / 非空非专属目录拒绝）、注册表双视图和卸载流程 |
-| `scripts/build-winui.ps1` | Release 构建、测试、发布、可选 NSIS 打包与 SHA-256 校验清单；发布布局为自包含多文件目录（不用 `PublishSingleFile`——单文件布局破坏 WinUI 窗口子类化，报 `DllNotFoundException`），安装器按原样打包发布目录。版本经单一入口解析（REL-01）并以同一 `-p:Version` 贯穿构建 / 发布，打包后先跑版本一致性断言再产出校验清单 |
+| `src/Installer/GameOptimizer.nsi` | 安装、升级、运行中程序门禁、ACL、快捷方式（INS-05 起为 all-users 上下文）、安装目录门禁（盘符根 / UNC 根 / 非空非专属目录拒绝）、注册表双视图、外置安装清单合并 / 登记和逐项卸载流程 |
+| `scripts/install-manifest.ps1` | INS-07 / FEAT-44 的清单生成、升级合并、运行时登记、验证、修复和安全卸载辅助；Windows PowerShell 5.1 与 pwsh 均可执行，所有路径和哈希失败均 fail-closed |
+| `scripts/build-winui.ps1` | Release 构建、测试、发布、生成并自检安装清单、可选 NSIS 打包与 SHA-256 校验清单；发布布局为自包含多文件目录（不用 `PublishSingleFile`——单文件布局破坏 WinUI 窗口子类化，报 `DllNotFoundException`），安装器按原样打包发布目录。版本经单一入口解析（REL-01）并以同一 `-p:Version` 贯穿构建 / 发布，清单在签名后对应最终 App / Worker / Uninstall.exe 字节 |
 | `scripts/resolve-release-version.ps1` | 发布版本单一入口（REL-01）：接受 `X.Y.Z` 三段数字版本（可选 `v`/`V` 前缀），非法输入在构建前失败；CI（tag 名 / 手动输入）与 build-winui.ps1 共用同一校验口径，无 tag 的纯本地构建回退 `1.0.0` |
 | `scripts/verify-release-version.ps1` | 打包后版本一致性断言（REL-01）：App / Worker / 安装器的版本资源与 Worker `--version` 的标准输出必须全部等于解析出的发布版本，不一致不产出 SHA-256 清单 |
 | `scripts/build-release-checksums.ps1` | 发布产物 SHA-256 校验清单（`SHA256SUMS.txt`）生成，tag Release workflow 与 build-winui.ps1 共用 |
