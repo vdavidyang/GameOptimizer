@@ -23,31 +23,29 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $solutionPath = Join-Path $repoRoot 'GameOptimizer.slnx'
 
 [xml]$solution = Get-Content -LiteralPath $solutionPath -Raw
-$projects = foreach ($node in @($solution.SelectNodes('//Project'))) {
+$projects = @()
+$projectNodes = $solution.SelectNodes('//Project')
+foreach ($node in $projectNodes) {
     $relative = [string]$node.Path
     if ($relative -notlike 'tests/*.csproj') { continue }
-
     $directory = Split-Path -Parent (Join-Path $repoRoot $relative)
-    # 只扫源码（跳过 bin / obj）：与 xUnit 的实际发现范围一致。
-    $sources = @(
-        Get-ChildItem -LiteralPath $directory -Recurse -Filter '*.cs' -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -notmatch '[\\/](obj|bin)[\\/]' }
-    )
-    $categories = @(
-        foreach ($file in $sources) {
-            foreach ($match in @(Select-String -LiteralPath $file.FullName -Pattern 'Trait\("Category", "([^"]+)"\)' -AllMatches)) {
-                foreach ($hit in @($match.Matches)) { $hit.Groups[1].Value }
-            }
-        }
-    ) | Sort-Object -Unique
+    $sources = @(Get-ChildItem -LiteralPath $directory -Recurse -Filter '*.cs' -File -ErrorAction SilentlyContinue)
+    $categoryValues = @()
+    foreach ($file in $sources) {
+        if ($file.FullName -match '[\\/](obj|bin)[\\/]') { continue }
+        $sourceText = Get-Content -LiteralPath $file.FullName -Raw
+        $hits = [regex]::Matches($sourceText, 'Trait\("Category", "([^"]+)"\)')
+        foreach ($hit in $hits) { $categoryValues += $hit.Groups[1].Value }
+    }
+    $categories = @($categoryValues | Sort-Object -Unique)
     $concurrency = @($categories) -contains 'Concurrency'
-
-    [pscustomobject]@{
+    $project = [pscustomobject]@{
         Suite      = [IO.Path]::GetFileNameWithoutExtension($relative)
         Path       = $relative.Replace('\', '/')
         Categories = @($categories)
         Concurrency = $concurrency
     }
+    $projects += $project
 }
 
 if ($ConcurrencyOnly) {
