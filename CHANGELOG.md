@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - FEAT-44 / INS-07：发布阶段生成 `schemaVersion: 1` 安装清单并在安装 / 升级时合并到 `%ProgramData%\GameOptimizer\install-manifest.json`；卸载先清理系统状态，再按清单校验、预检占用并逐项删除登记文件，外来文件和目录保留并在 JSON `foreign` 中报告。清单损坏、缺失、篡改、路径穿越、重解析点、占用或安装期 ACL / 发布文件校验失败均以退出码 `6` fail-closed；`/FORCE` 不扩大清单边界。`install-manifest.ps1` 同时兼容 Windows PowerShell 5.1 与 pwsh，支持 `Verify` / `Repair`。
+- FEAT-43：Worker 新增只读 JSON 自动化接口——`status --json`、`diagnose --json`、`reconcile --dry-run --json` 与 `verify-state --json <快照路径>` 各自向标准输出写一个版本化信封（`schemaVersion` / `command` / `outcomeCode` / `reasonCode` / `warnings` / `details` / `generatedAt`，路径、用户名与 PID 脱敏），stdout 不混日志；`reconcile` 明确 `writePerformed=false`，坏配置与 WMI 查询失败零写入。退出码补充 `3`（锁 / 权限 / 文件 / 外部依赖不可用），不新增系统写入语义。
+- FEAT-42：处理器组安全切片——拓扑事实按处理器组保存 P / E 掩码（绝不把多组 OR 成单个 64 位掩码），新增单组 `GROUP_AFFINITY` 读写适配器且默认策略不调用；默认行为、>64 反作弊拒绝与 FEAT-15 回退保持不变，运行时启用仍待 SYS-01 复审与实机 / VM 验证。
+- FEAT-41：低权限 UI + 高权限 Broker 首个切片——Core 增加版本化请求 / 响应合同与校验器，Windows 增加一次性命名管道客户端，Worker 增加 `broker` 固定命令（单次 `apply-ifeo-priority`，校验协议版本、时效、请求 ID、进程名字符集与优先级枚举后走既有 IFEO 所有权 / 快照语义）；非提升启动直接失败，App 管理员清单暂不变，低权限实机验证待完成。
 
 - FEAT-40：工具页新增兼容性与诊断知识库——消费现有只读诊断事实，按版本化内置条目输出 Supported / Conditional / Unsupported / Unknown 和稳定 `reasonCode`；预览、脱敏和保存共用同一文本，未知查询不猜测，不联网、不上传、不写系统。
 - FEAT-39：工具页新增脱敏支持包导出——预览并聚合诊断、可应用配置摘要、GUI / Worker 日志尾部和优化事件尾部；用户名、机器标识、绝对路径、Worker 路径、PID 与 token / secret / password 统一脱敏，预览与最终 UTF-8 无 BOM 文件逐字一致，取消 / 不可读 / 写入失败零写入，不联网、不上传。
