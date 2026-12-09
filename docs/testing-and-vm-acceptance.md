@@ -4,7 +4,7 @@
 
 GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常规门禁应与真实注册表 / WMI / 电源计划写入隔离；安装及系统行为须在一次性 Windows VM 中验证。
 
-> 最后核对：2026-12-05（对齐配置导入验收中的备份文件名；测试项目、计数与门禁口径不变）。
+> 最后核对：2026-12-10（同步 Worker 测试面：JSON CLI 与 broker 参数形态；测试项目、计数与门禁口径不变）。
 
 ## 测试层级
 
@@ -14,7 +14,7 @@ GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常
 | 架构守卫测试 | `tests/GameOptimizer.Architecture.Tests` | 冻结依赖方向的自动化守卫（MAINT-14，AGENTS.md 冻结约束 1）：IL 元数据断言（NetArchTest，编译产物）——Core 不触碰 Windows API 类型、App 的 ViewModel 与页面 / 对话框代码后置不依赖 `GameOptimizer.Windows`、Worker 不依赖 App、Windows 不依赖 App / Worker；csproj 断言——Core 的包引用不含 Windows API 包、项目引用只允许既定方向。全绿为基线态；违规注入（Core 加 `System.Management` 包、ViewModel 引用 Windows 适配器）实测三例转红。不做源码正则扫描；不进覆盖率分层（对产品程序集的覆盖已由各自套件计入分母） |
 | App ViewModel 交互回归 | `tests/GameOptimizer.App.Tests` | 引用 WinUI App 工程但不实例化 XAML：内存假件驱动真实 Core 用例装配 ViewModel，确定性锁定状态回填、忙碌门控、订阅开关、一键全开/撤销、游戏编辑校验、优化事件面板的映射 / 排序 / 脱敏 / 只读边界、配置导出 / 导入的门控 / 结果文案 / 导入后订阅重建，以及自检诊断报告的渲染 / 脱敏只重画不重读 / 门控 / 零系统写（不触碰 WMI / 注册表 / powercfg）。csproj 设 `CopyLocalLockFileAssemblies=true`：`UseWinUI=true` 使测试工程保持 Library、包运行时资产默认不复制（testhost 启动即崩），显式开启后复制 |
 | Windows 适配器测试 | `tests/GameOptimizer.Windows.Tests` | 解析、受控文件系统 / 自建进程与进程间原语（命名互斥量：跨进程锁 / 单实例，每例独立名字、不触 WMI / 注册表 / powercfg）测试默认运行 |
-| Worker 命令路由测试 | `tests/GameOptimizer.Worker.Tests` | 确定性运行：假 `IWorkerUseCases` 与假 `IOptimizationEventLog` 注入真实 `CommandRouter`，锁定命令 × 关键分支的退出码矩阵（含三个快照命令的参数形态与旗标）与固定命令约定，并锁定回调结局 → 事件字段的折算（不触碰 WMI / 注册表 / powercfg / 真实进程）；另含 `SelfCheckReportLogger` 的直接渲染用例（注入结构化诊断报告断言日志行，MAINT-04） |
+| Worker 命令路由测试 | `tests/GameOptimizer.Worker.Tests` | 确定性运行：假 `IWorkerUseCases` 与假 `IOptimizationEventLog` 注入真实 `CommandRouter`，锁定命令 × 关键分支的退出码矩阵（含三个快照命令、四个只读 JSON CLI 入口与 `broker` 固定命令的参数形态与旗标）与固定命令约定，并锁定回调结局 → 事件字段的折算（不触碰 WMI / 注册表 / powercfg / 真实进程）；另含 `SelfCheckReportLogger` 的直接渲染用例（注入结构化诊断报告断言日志行，MAINT-04） |
 | Windows 集成检查 | `tests/GameOptimizer.Windows.Tests` | 检查当前 Windows 环境的测试要求 `GAMEOPTIMIZER_ITEST=1`；未设置时在测试报告中显示为 skipped（`IntegrationFactAttribute` 发现期置 `Skip`，不混入通过数——TEST-04），设置后 13 例真实执行：`SystemIntegrationTests` 9 例是只读冒烟检查（FEAT-16 起含本机游戏安装扫描的真机只读冒烟），`WmiMigrationIntegrationTests` 2 例含 WMI 写入（自建唯一命名对象并清理），`IfeoExpandSzRestoreIntegrationTests` 1 例含真实注册表写入（IFEO-03 判别：外部 REG_EXPAND_SZ 接管 → 还原 → 未展开原文逐字写回；专用测试进程名 + finally 确定性清理），`WindowsRunningProcessInspectorTests` 1 例自建子进程做运行态读回（FEAT-36：优先级 / 亲和性 / 电源节流状态；子进程自行退出，不残留系统状态）；均不等于完整安装 / 升级验收 |
 | 交互式 UI 自动化冒烟 | `tests/GameOptimizer.UiSmoke`（经 `pwsh scripts/ui-smoke.ps1`） | **需无人操作的可交互提升会话，不在解决方案与默认计数中**；CI / VM 触发通道为 `.github/workflows/ui-smoke.yml`（手动 + 每周，交互式 windows runner，不混入确定性门禁），另由 `build-release.yml` 按 CI-09 变更范围在发布前运行。FlaUI / UIA3 只读驱动真实 App：七页 × 1040×720 / 800×600、200% 文本缩放、深色主题、高对比度，断言导航 / 标题 / 可访问名称 / 键盘焦点 / 关键控件水平边界 / 刷新后开关状态可读 / 忙碌禁用 / 错误 InfoBar、只读对话框路径（编辑 / 预设 / 导出 / 导入取消、快照两阶段门控与 dry-run 预览）与“关键说明文本不得裁切 / 不得被挤成竖排”探测点，截图与结构化节点证据写入被忽略的 `artifacts/ui-smoke/`；不改系统显示缩放（非 100% 会话用 `--expect-dpi-percent` 断言），文本缩放 / 主题 / 高对比度含崩溃标记还原。覆盖范围与未覆盖项见 [UI-03 档案](development/review-tasks/2026-11-07/UI-03.md)；讲述人端到端朗读与人工视觉走查仍属人工 / 后续工作（开放风险条目 8） |
 | 安装与系统行为 | 隔离 Windows 10/11 x64 VM | 更改 WMI、IFEO、电源计划、迁移、ACL 或卸载行为时需要验证 |

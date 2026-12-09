@@ -2,7 +2,7 @@
 
 > 状态：现行规范；项目职责、依赖方向与入口以源码和本文为准。
 
-> 最后核对：2026-12-08（SEC-08、FEAT-41、FEAT-42 与 FEAT-43 首版只读 CLI；并同步 FEAT-40 工具页基线）。
+> 最后核对：2026-12-10（同步 Worker 命令面：只读 JSON CLI、一次性 broker 与固定命令集合；并保留 FEAT-40 工具页基线）。
 
 ## 项目定位
 
@@ -38,7 +38,7 @@ App 和 Worker 在组合根中将 Core 服务与 Windows 适配器接线；Core 
 | `GameOptimizer.Core` | `net10.0` | 领域模型、校验、JSON 配置、用例、状态 DTO、操作结果与接口 |
 | `GameOptimizer.Windows` | `net10.0-windows10.0.19041.0` | WMI、IFEO 注册表、进程、处理器信息、电源计划、ProgramData ACL 和路径探测适配器 |
 | `GameOptimizer.App` | `net10.0-windows10.0.19041.0`，`win-x64` | 非 MSIX（`WindowsPackageType=None`）、`WindowsAppSDKSelfContained` 自包含、清单 `requireAdministrator` 的 WinUI 3 应用；直接引用 WinUI 拆分包 `Microsoft.WindowsAppSDK.WinUI`（跳过元包连带 AI/ML 载荷，P2）；组合根、NavigationView 外壳、页面和 ViewModel |
-| `GameOptimizer.Worker` | `net10.0-windows10.0.19041.0`，`win-x64` | WMI 回调、旧版迁移、卸载清理、自检、状态快照导出 / 恢复 / 核对（FEAT-06）和版本输出的无界面 WinExe |
+| `GameOptimizer.Worker` | `net10.0-windows10.0.19041.0`，`win-x64` | WMI 回调、旧版迁移、卸载清理、自检、状态快照导出 / 恢复 / 核对（FEAT-06）、只读 JSON CLI（FEAT-43）、一次性提升权限 Broker 命令（FEAT-41 首个切片）和版本输出的无界面 WinExe |
 | `GameOptimizer.Core.Tests` | `net10.0` | 不依赖系统状态的 Core 单元测试 |
 | `GameOptimizer.Architecture.Tests` | `net10.0-windows10.0.19041.0` | IL 元数据与项目引用守卫，验证冻结依赖方向；常规质量门禁和发布前实际执行，不进产品覆盖率分层 |
 | `GameOptimizer.App.Tests` | `net10.0-windows10.0.19041.0` | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统 |
@@ -151,8 +151,8 @@ sequenceDiagram
 | `src/GameOptimizer.Windows/SystemInterop/WindowsSystemHardwareInspector.cs` | 只读硬件探针（PWR-04）：`GetSystemPowerStatus` / `GetLogicalProcessorInformationEx` / 处理器组与当前相关性；未定义值映射为未知，P/Invoke 按 SEC-04 硬化 |
 | `src/GameOptimizer.App/MainWindow.xaml` / `.xaml.cs` | 导航外壳和页面选择 |
 | `src/GameOptimizer.Worker/Program.cs` | Worker 入口：数据目录供应 + 日志建立，随后交给命令路由；ERR-05 顶层异常兜底（未处理异常折算为退出码 `1` 并尽力写入 `worker.log`） |
-| `src/GameOptimizer.Worker/CommandRouter.cs` | 命令表分发与退出码契约（`IWorkerUseCases` 接缝可替换，矩阵由 `Worker.Tests` 锁定）：八个固定命令经 `RunFixedCommand` 单点校验"只接受命令本身"；回调结局同时追加进优化事件记录（MAINT-04）；ERR-05 命令处理函数抛出的契约外异常折算为 `Failure` 并写 Critical 日志 |
-| `src/GameOptimizer.Worker/SelfCheckReportLogger.cs` / `StateSnapshotCommandRunner.cs` | MAINT-04 从 `CommandRouter` 外提：前者把纯结构化 `DiagnosticsReport` 逐分节渲染为日志行（含 PWR-04 的 `selfcheck[供电状态]` / `selfcheck[核心拓扑]`，可直接注入测试），后者承载 FEAT-06 三命令的参数形态、逐项留痕与退出码折算；`export-state` 另把 FEAT-12 保留策略删除的最旧快照与删除失败写入 `worker.log` |
+| `src/GameOptimizer.Worker/CommandRouter.cs` | 命令表分发与退出码契约（`IWorkerUseCases` 接缝可替换，矩阵由 `Worker.Tests` 锁定）：固定命令（`--version` / `selfcheck` / `migrate-wmi` / `uninstall` / `broker` 与四条回调）经 `RunFixedCommand` 单点校验"只接受命令本身"；四个只读 JSON CLI 入口在普通命令路由前截获、stdout 只输出单个信封；回调结局同时追加进优化事件记录（MAINT-04）；ERR-05 命令处理函数抛出的契约外异常折算为 `Failure` 并写 Critical 日志 |
+| `src/GameOptimizer.Worker/SelfCheckReportLogger.cs` / `StateSnapshotCommandRunner.cs` / `JsonCliOutput.cs` | MAINT-04 从 `CommandRouter` 外提：前者把纯结构化 `DiagnosticsReport` 逐分节渲染为日志行（含 PWR-04 的 `selfcheck[供电状态]` / `selfcheck[核心拓扑]`，可直接注入测试），`StateSnapshotCommandRunner` 承载 FEAT-06 三命令的参数形态、逐项留痕与退出码折算，`JsonCliOutput` 生成 FEAT-43 的稳定 JSON 信封（固定英文代码、脱敏详情、stdout 不混日志）；`export-state` 另把 FEAT-12 保留策略删除的最旧快照与删除失败写入 `worker.log` |
 | `src/GameOptimizer.Worker/WorkerUseCases.cs` | Worker 组合根：逐命令装配 Core 用例与 Windows 适配器 |
 | `src/GameOptimizer.Core/Events/OptimizationExplanation.cs` | FEAT-34 稳定原因 / 动作 / 策略事实与每调用有界事件批次；Core 决策携带事实，Worker / 自愈入口负责独立关联，单调耗时只解释动作，不改变系统写入或退出码 |
 | `src/GameOptimizer.Core/Events/JsonOptimizationEventLog.cs` | 优化事件记录的格式、追加与尾部读取（FEAT-01；`logs\optimize-events.jsonl`）；追加走共享的 `ReliableFileAppender`（LOG-01） |

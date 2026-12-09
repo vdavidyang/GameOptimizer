@@ -4,7 +4,7 @@
 
 ![GitHub last commit](https://img.shields.io/github/last-commit/vdavidyang/GameOptimizer) ![GitHub release](https://img.shields.io/github/v/release/vdavidyang/GameOptimizer) ![GitHub license](https://img.shields.io/github/license/vdavidyang/GameOptimizer)
 
-> 最后核对：2026-12-08（补充 INS-07 / FEAT-44 安装清单边界与卸载修复指引；完整操作步骤见[使用指南](docs/使用指南.md)）
+> 最后核对：2026-12-10（补充只读 JSON 自动化接口 FEAT-43；INS-07 / FEAT-44 安装清单边界不变；完整操作步骤见[使用指南](docs/使用指南.md)）
 
 一个用于优化游戏性能的 Windows 桌面工具（WinUI 3 / .NET 10），通过调整**游戏 / 反作弊进程**的 CPU 优先级与 I/O 优先级、绑定 CPU 亲和性、创建游戏专用电源计划，减少系统与后台进程对游戏资源的争抢，以缓解游戏卡顿、改善 LOW 帧表现。实际效果取决于硬件配置与游戏环境，详见[注意事项](#-注意事项)。
 
@@ -148,6 +148,19 @@ cd "C:\Program Files\GameOptimizer\Worker"
 ```
 
 恢复只走与界面开关相同的所有权 / 事务路径：IFEO 外部值不会被误删、订阅按事务替换（回调始终指向**当前安装**的 Worker，旧路径不会复活）、电源计划按固定 GUID 认领、配置写回前自动备份为 `games.json.Restore-<yyyyMMdd-HHmmss-fff>-<GUID>.bak`。快照是结构化的事实记录（配置、IFEO 值、订阅 WQL 与回调命令行、电源计划状态），不含游戏文件与 PID；配置中的安装目录约束（`InstallRoot`）与回调命令行的 Worker 安装路径会原样保留，可能含本机用户名，分享快照文件前请留意。字段明细见[数据与迁移 · 状态快照](docs/data-and-migrations.md#全量状态快照feat-06--feat-12)。
+
+### 只读 JSON 自动化接口（FEAT-43）
+
+同一 Worker 还提供四个只读 JSON 入口，供脚本 / 运维 / CI 使用，不写任何系统状态：
+
+```powershell
+.\GameOptimizer.Worker.exe status --json                  # 只读状态（配置 / 订阅 / 电源计划 / 硬件事实）
+.\GameOptimizer.Worker.exe diagnose --json                # 只读诊断（与一键自检同一聚合）
+.\GameOptimizer.Worker.exe reconcile --dry-run --json     # 只读核对预览（writePerformed=false）
+.\GameOptimizer.Worker.exe verify-state --json <快照路径>  # 快照核对结果
+```
+
+每条命令向标准输出写**一个** JSON 信封（`schemaVersion` / `command` / `outcomeCode` / `reasonCode` / `warnings` / `details` / `generatedAt`），路径、用户名与 PID 默认脱敏；中文日志仍写入 `worker.log`。退出码：`0` 成功、`1` 业务失败 / 存在差异或无法核对、`2` 参数错误、`3` 锁 / 权限 / 文件 / 外部依赖不可用（例如配置不可读或 WMI 查询失败时 `reconcile` 零写入并返回 `3`）。字段与结局码契约见[系统集成 · Worker 命令契约](docs/system-integration.md#worker-命令契约)。
 
 ## 🔄 升级与卸载
 
