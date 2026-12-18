@@ -6,15 +6,42 @@
 
     <!-- P5 导航壳：状态总览 / 自动优化 / 优化事件 / 游戏优先级 / 其他工具 / 日志 / 关于；
          页面实例由组合根（App.xaml.cs）注入，系统访问全部经由 Core 用例。
-         UI-01：PaneDisplayMode 保持默认 Auto —— 窗格随窗口宽度自适应（>1008 常驻展开、
-         其下折叠为紧凑 / 迷你图标窗格），窄窗时内容区不被常驻展开窗格挤压。 -->
+         UI-01：导航窗格与页面内容保持自适应，页面本身承担滚动与信息分组。 -->
     <NavigationView x:Name="Nav"
                     AutomationProperties.AutomationId="AppNavigation"
                     AutomationProperties.Name="主导航"
                     IsBackButtonVisible="Collapsed"
                     IsSettingsVisible="False"
+                    IsPaneToggleButtonVisible="True"
+                    PaneDisplayMode="Auto"
+                    CompactModeThresholdWidth="720"
+                    ExpandedModeThresholdWidth="1100"
                     IsTitleBarAutoPaddingEnabled="True"
+                    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
                     SelectionChanged="OnNavSelectionChanged">
+        <NavigationView.PaneHeader>
+            <StackPanel Orientation="Horizontal" Spacing="10" Margin="12,12,12,16">
+                <Border Style="{StaticResource AppBrandMarkStyle}">
+                    <FontIcon Glyph="&#xE7FC;"
+                              FontSize="18"
+                              Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center" />
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="GameOptimizer" Style="{StaticResource AppHeaderTitleStyle}" />
+                    <TextBlock Text="游戏系统优化工具" Style="{StaticResource AppHeaderSubtitleStyle}" />
+                </StackPanel>
+            </StackPanel>
+        </NavigationView.PaneHeader>
+        <NavigationView.Header>
+            <Grid Margin="0,12,32,12">
+                <StackPanel Grid.Column="0" Spacing="2">
+                    <TextBlock Text="GameOptimizer" Style="{StaticResource AppHeaderTitleStyle}" />
+                    <TextBlock Text="系统状态与游戏优化控制台" Style="{StaticResource AppHeaderSubtitleStyle}" />
+                </StackPanel>
+            </Grid>
+        </NavigationView.Header>
         <NavigationView.MenuItems>
             <!-- 导航图标必须写显式 SymbolIcon/FontIcon：字符串简写 Icon="Xxx" 不做编译期检查，
                  坏值会延迟到运行时才抛 XamlParseException（1.0.0 的 Icon="Info" 即因此启动即崩——
@@ -56,7 +83,7 @@
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
         </NavigationView.MenuItems>
-        <Grid>
+        <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />

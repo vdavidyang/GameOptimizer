@@ -24,10 +24,11 @@ internal static class SmokeRunner
     private static readonly PageDefinition[] Pages =
     {
         new("状态总览", "NavStatus", "StatusPageTitle", "StatusRefreshButton",
-            new[] { "StatusRefreshButton", "StatusItemsList", "StatusGamesList", "StatusHeartbeatCard", "StatusHeartbeatToggle" },
+            new[] { "StatusRefreshButton", "StatusItemsList", "StatusGamesList", "StatusHeartbeatCard", "StatusHeartbeatToggle", "StatusForeignPolicyToggle" },
             new[] { "StatusRefreshButton", "StatusHeartbeatToggle" },
-            new[] { "StatusHeartbeatToggle" },
-            Array.Empty<string>()),
+            new[] { "StatusHeartbeatToggle", "StatusForeignPolicyToggle" },
+            Array.Empty<string>(),
+            "StatusPageScroll"),
         new("自动优化", "NavAuto", "AutoPageTitle", "AutoRefreshButton",
             new[]
             {
@@ -85,7 +86,7 @@ internal static class SmokeRunner
             new[]
             {
                 // UI-03：工具页手动路径占位文本曾在 200% 窄窗下裁切；工具卡片标题同为本轮探测点。
-                "ToolsCrossCardTitle", "ToolsRecoveryCardTitle", "ToolsCompatibilityCardTitle", "ToolsCompatibilityPreviewButton", "ToolsCompatibilitySaveButton", "ToolsCompatibilityPreviewBox", "ToolsSupportPackageCardTitle",
+                "ToolsCrossCardTitle", "ToolsRecoveryCardTitle", "ToolsCompatibilityCardTitle", "ToolsCompatibilityPreviewButton", "ToolsCompatibilitySaveButton", "ToolsSupportPackageCardTitle",
                 "ToolsDiagnosticsCardTitle", "ToolsRepairCardTitle", "ToolsSnapshotCardTitle",
                 "ToolsBackupCardTitle",
             }),
@@ -431,6 +432,26 @@ internal static class SmokeRunner
 
         VerifyTextProbes(window, page, context, scenario, evidence, client);
 
+        if (page.NavId == "NavStatus" && mode == "default" && page.ScrollId is not null)
+        {
+            ScrollPageToElement(window, page.ScrollId, "StatusGamesList");
+            TrySetScrollPercent(window, page.ScrollId, 100);
+            Thread.Sleep(TimeSpan.FromMilliseconds(150));
+            TakeScreenshot(window, Path.Combine(scenarioDirectory, "status-game-priorities.png"), evidence);
+
+            foreach (var (elementId, fileName) in new[]
+                     {
+                         ("StatusHeartbeatCard", "status-heartbeat-settings.png"),
+                         ("StatusForeignPolicyCard", "status-foreign-settings.png"),
+                     })
+            {
+                ScrollPageToElement(window, page.ScrollId, elementId);
+                ScrollPageDown(window, page.ScrollId, 12);
+                Thread.Sleep(TimeSpan.FromMilliseconds(150));
+                TakeScreenshot(window, Path.Combine(scenarioDirectory, fileName), evidence);
+            }
+        }
+
         if (FocusElement(window, page.FocusId))
         {
             var focusedNode = evidence.Nodes.FirstOrDefault(node => node.AutomationId == page.FocusId);
@@ -629,6 +650,8 @@ internal static class SmokeRunner
             return;
         }
 
+        VerifyCompatibilityPreview(window, scenario);
+
         var sawBusy = false;
         for (var attempt = 0; attempt < 3 && !sawBusy; attempt++)
         {
@@ -725,6 +748,44 @@ internal static class SmokeRunner
         RunBackupTwoPhaseChecks(window, scenario);
         RunRuntimeVerificationChecks(window, scenario);
         RunDialogChecks(window, scenario, scenarioDirectory);
+    }
+
+    private static void VerifyCompatibilityPreview(Window window, ScenarioResult scenario)
+    {
+        ScrollPageToElement(window, "ToolsPageScroll", "ToolsCompatibilityPreviewButton");
+        if (!TryInvokeWhenEnabled(
+                window,
+                "ToolsCompatibilityPreviewButton",
+                TimeSpan.FromSeconds(30),
+                out var reason))
+        {
+            scenario.Check("兼容性报告预览可触发", false, reason);
+            return;
+        }
+
+        var previewGenerated = WaitUntil(
+            () => FindId(window, "ToolsCompatibilityPreviewBox") is not null,
+            TimeSpan.FromSeconds(30));
+        if (!previewGenerated)
+        {
+            scenario.Check("兼容性报告预览可见", false, "预览完成后未找到报告文本框。");
+            return;
+        }
+
+        var preview = ScrollPageToElement(window, "ToolsPageScroll", "ToolsCompatibilityPreviewBox")
+            ?? FindId(window, "ToolsCompatibilityPreviewBox");
+        if (preview is null)
+        {
+            scenario.Check("兼容性报告预览可见", false, "预览完成后未找到报告文本框。");
+            return;
+        }
+
+        var bounds = preview.BoundingRectangle;
+        var visible = !preview.IsOffscreen && bounds.Width > 0 && bounds.Height > 0;
+        scenario.Check(
+            "兼容性报告预览可见",
+            visible,
+            $"{bounds.Width}x{bounds.Height}, offscreen={preview.IsOffscreen}");
     }
 
     /// <summary>
@@ -1587,6 +1648,17 @@ internal static class SmokeRunner
         }
 
         TrySetScrollPercent(window, scrollId, 0);
+    }
+
+    private static void ScrollPageDown(Window window, string scrollId, double percent)
+    {
+        var scroll = FindId(window, scrollId)?.Patterns.Scroll.PatternOrDefault;
+        if (scroll is null || !scroll.VerticallyScrollable.ValueOrDefault)
+        {
+            return;
+        }
+
+        scroll.SetScrollPercent(-1, Math.Min(100, scroll.VerticalScrollPercent.ValueOrDefault + percent));
     }
 
     private static AutomationElement? ScrollPageToElement(Window window, string scrollId, string elementId)

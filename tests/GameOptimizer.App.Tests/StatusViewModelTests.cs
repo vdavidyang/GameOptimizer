@@ -42,6 +42,39 @@ public sealed class StatusViewModelTests
         await vm.RefreshCommand.ExecuteAsync(null);
     }
 
+    [Fact]
+    public void GameListItem_PrioritySwitchPresentationTracksPriorityLevel()
+    {
+        var item = new GameListItem
+        {
+            DisplayName = "游戏一",
+            Process = "game1.exe",
+            CpuText = "高 (High)",
+            IoText = "高 (High)",
+        };
+        var changedProperties = new List<string?>();
+        item.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+        item.PriorityLevel = "Normal";
+        Assert.Equal("已开启", item.PrioritySwitchText);
+        Assert.Equal("\uE73E", item.PrioritySwitchGlyph);
+
+        item.PriorityLevel = "Caution";
+        Assert.Equal("未开启", item.PrioritySwitchText);
+        Assert.Equal("\uE711", item.PrioritySwitchGlyph);
+
+        item.PriorityLevel = "Error";
+        Assert.Equal("查询失败", item.PrioritySwitchText);
+        Assert.Equal("\uE711", item.PrioritySwitchGlyph);
+
+        item.PriorityLevel = "Pending";
+        Assert.Equal("检测中…", item.PrioritySwitchText);
+        Assert.Equal("\uE711", item.PrioritySwitchGlyph);
+
+        Assert.Contains(nameof(GameListItem.PrioritySwitchText), changedProperties);
+        Assert.Contains(nameof(GameListItem.PrioritySwitchGlyph), changedProperties);
+    }
+
     /// <summary>
     /// PWR-01：状态卡与操作路径同一口径（按固定 GUID 认领）—— 方案被改名仍显示"已创建"，
     /// 并在详情说明当前显示名称；同名不同 GUID 的方案只会被说明为"不属于本工具"。

@@ -27,6 +27,9 @@ public sealed record OptimizationEventItem(string Time, string Operation, string
 /// </summary>
 public sealed record OptimizationEventSessionCard(string TimeRange, string Summary, IReadOnlyList<OptimizationEventItem> Items);
 
+/// <summary>统计卡中的时间窗口摘要，只暴露事件总数和结局计数。</summary>
+public sealed record OptimizationEventWindowSummary(string Period, int Events, int Succeeded, int Skipped, int Failed);
+
 /// <summary>
 /// 优化事件面板 ViewModel（FEAT-01、FEAT-09）：把无人值守 WMI 回调的最近结局呈现出来 ——
 /// 这些操作发生在用户看不见的 Session 0，此前只有 <c>worker.log</c> 的原始文本。
@@ -44,6 +47,11 @@ public partial class EventsViewModel : ObservableObject, IOperationHost
     /// <summary>回调整体条目（事件记录里目标为空）的呈现文本：结构性拒绝、CFG-01 门禁与退出还原（FEAT-08）同形。</summary>
     public const string CallbackWideTarget = "本次回调整体";
 
+    private const int AllTimeFilter = 0;
+    private const int TodayFilter = 1;
+    private const int Last7DaysFilter = 2;
+    private const int Last30DaysFilter = 3;
+
     private readonly IOptimizationEventLog _eventLog;
     private readonly IEventNotificationPreferences _eventNotificationPreferences;
     private readonly IEventNotificationWatcher _eventNotificationWatcher;
@@ -51,10 +59,12 @@ public partial class EventsViewModel : ObservableObject, IOperationHost
     private readonly ExclusiveOperationRunner _runner;
     private readonly ILogger<EventsViewModel> _logger;
     private readonly string _sourcePrefix;
+    private readonly string _sourceLabel;
     private readonly BackfillGuard _eventNotificationBackfillGuard = new();
     private IReadOnlyList<OptimizationEvent> _loaded = [];
     private IReadOnlyList<OptimizationEventSession> _sessions = [];
     private OptimizationEventStatisticsSummary? _stats;
+    private DateTimeOffset _timeFilterReference = DateTimeOffset.Now;
 
     public EventsViewModel(
         IOptimizationEventLog eventLog,
@@ -70,7 +80,8 @@ public partial class EventsViewModel : ObservableObject, IOperationHost
         _eventNotificationWatcher = eventNotificationWatcher;
         _sessionReportExport = sessionReportExport;
         _sourcePrefix = $"记录文件：{locations.OptimizationEventsPath}";
-        EventSourceText = _sourcePrefix;
+        _sourceLabel = $"来源：{Path.GetFileName(locations.OptimizationEventsPath)}";
+        EventSourceText = $"{_sourceLabel} · 等待读取";
         _logger = logger;
         _runner = new ExclusiveOperationRunner(tracker, logger, this);
     }
@@ -86,7 +97,10 @@ public partial class EventsViewModel : ObservableObject, IOperationHost
     public partial string EventSourceText { get; set; }
 
     [ObservableProperty]
-    public partial string LastMessage { get; set; } = "按「刷新」读取最近优化事件。";
+    [NotifyPropertyChangedFor(nameof(HasLastMessage))]
+    public partial string LastMessage { get; set; } = string.Empty;
+
+    public bool HasLastMessage => LastMessage.Length > 0;
 
     /// <summary>会话卡片（最新在前）；卡片摘要列出目标聚类，卡片内逐条事件也最新在前。</summary>
     public ObservableCollection<OptimizationEventSessionCard> Sessions { get; } = [];
@@ -95,9 +109,8 @@ public partial class EventsViewModel : ObservableObject, IOperationHost
     [ObservableProperty]
     public partial bool HasStats { get; set; }
 
-    /// <summary>统计卡逐行文本（FEAT-22）；内容随刷新整批重建。</summary>
-    [ObservableProperty]
-    public partial IReadOnlyList<string> StatsLines { get; set; } = [];
+    /// <summary>统计卡按时间窗展示事件总数与结局计数。</summary>
+    public ObservableCollection<OptimizationEventWindowSummary> StatsWindows { get; } = [];
 
     /// <summary>切换脱敏不重新读文件，只按已加载的事件重画。</summary>
     partial void OnMaskSensitiveInfoChanged(bool value) => Render();
@@ -106,6 +119,16 @@ public partial class EventsViewModel : ObservableObject, IOperationHost
     public partial string FilterText { get; set; } = string.Empty;
 
     partial void OnFilterTextChanged(string value) => Render();
+
+    /// <summary>事件列表快捷时间筛选：0 全部，1 今天，2 近 7 天，3 近 30 天。</summary>
+    [ObservableProperty]
+    public partial int SelectedTimeFilter { get; set; } = AllTimeFilter;
+
+    partial void OnSelectedTimeFilterChanged(int value)
+    {
+        _timeFilterReference = DateTimeOffset.Now;
+        Render();
+    }
 
     private IEnumerable<OptimizationEventSession> VisibleSessions() => _sessions
         .Select(session => session with
@@ -118,6 +141,20 @@ public partial class EventsViewModel : ObservableObject, IOperationHost
 
     private bool MatchesFilter(OptimizationEvent entry)
     {
+        var localTimestamp = entry.Timestamp.ToLocalTime();
+        var localReference = _timeFilterReference.ToLocalTime();
+        var matchesTime = SelectedTimeFilter switch
+        {
+            TodayFilter => localTimestamp.Date == localReference.Date,
+            Last7DaysFilter => entry.Timestamp >= _timeFilterReference.AddDays(-7),
+            Last30DaysFilter => entry.Timestamp >= _timeFilterReference.AddDays(-30),
+            _ => true,
+        };
+        if (!matchesTime)
+        {
+            return false;
+        }
+
         var query = FilterText.Trim();
         if (query.Length == 0)
         {
@@ -140,6 +177,7 @@ public partial class EventsViewModel : ObservableObject, IOperationHost
             _loaded = await Task.Run(() => _eventLog.ReadRecent(MaxEvents));
             _stats = OptimizationEventStatistics.Summarize(_loaded, DateTimeOffset.Now);
             _sessions = OptimizationEventSessions.Group(_loaded);
+            _timeFilterReference = DateTimeOffset.Now;
             // 通知开关随刷新回填真实偏好（FEAT-15 / FEAT-21 同型）：读取失败按关折算（默认关）。
             var notificationEnabled = await Task.Run(_eventNotificationPreferences.GetEnabled);
             ForceEventNotificationToggle(notificationEnabled);
@@ -349,92 +387,25 @@ public partial class EventsViewModel : ObservableObject, IOperationHost
             Sessions.Add(new OptimizationEventSessionCard(DescribeTimeRange(session), DescribeSummary(session), items));
         }
 
+        var visibleEventCount = Sessions.Sum(session => session.Items.Count);
         EventSourceText = _sessions.Count == 0
-            ? $"{_sourcePrefix} · 尚无事件记录"
-            : $"{_sourcePrefix} · 最近 {_loaded.Count} 条事件，归为 {_sessions.Count} 个会话 · 约 {DescribeIdleWindow()} 分钟窗口归组，规则 v{OptimizationEventSessions.GroupingRulesVersion} · 展开事件查看原因与调用关联；动作耗时不是游戏时长";
-
-        if (_loaded.Count > 0 && Sessions.Count == 0)
-        {
-            EventSourceText += " · 没有匹配筛选的事件";
-        }
+            ? $"{_sourceLabel} · 尚无事件记录"
+            : $"{_sourceLabel} · 显示 {visibleEventCount} / {_loaded.Count} 条事件 · {Sessions.Count} 个会话";
 
         // 统计卡（FEAT-22）：与上方会话卡片同源（同一批已读尾部），只在成功读取后出现；
         // 文件缺失按"尚无事件记录"折算（IOptimizationEventLog 契约），读取失败不动本卡
         //（失败折算在页头消息里，不把"读不到"伪装成"没有事件"，ERR-01 同口径）。
         if (_stats is { } stats)
         {
-            StatsLines = BuildStatsLines(stats);
+            StatsWindows.Clear();
+            StatsWindows.Add(ToSummary("近 7 天", stats.Last7Days));
+            StatsWindows.Add(ToSummary("近 30 天", stats.Last30Days));
             HasStats = true;
         }
     }
 
-    private IReadOnlyList<string> BuildStatsLines(OptimizationEventStatisticsSummary stats)
-    {
-        if (_loaded.Count == 0)
-        {
-            return ["尚无事件记录：近 7 天 / 30 天暂无统计数据"];
-        }
-
-        var lines = new List<string>
-        {
-            DescribeStatsWindow("近 7 天", stats.Last7Days),
-            DescribeStatsWindow("近 30 天", stats.Last30Days),
-        };
-        if (stats.LastSession is { } session)
-        {
-            var coverage = DescribeCoverage(session);
-            lines.Add($"最近一次会话：{DescribeTimeRange(session)} · {DescribeOutcomeCounts(session.Events.ToList())}"
-                + (coverage is null ? string.Empty : $" · {coverage}"));
-        }
-
-        // 隐私口径（FEAT-22）：统计卡只含计数与命令名，PID 与目标明细保留在下方的会话卡片层。
-        lines.Add($"统计口径：基于最近 {_loaded.Count} 条事件（读取上限 {MaxEvents} 条）；PID 与目标明细只在下方会话卡片中呈现。");
-        return lines;
-    }
-
-    private static string DescribeStatsWindow(string label, OptimizationEventWindowStats window)
-    {
-        if (window.Events == 0)
-        {
-            return $"{label}：无事件";
-        }
-
-        var line = $"{label}：事件 {window.Events} · 成功 {window.Succeeded}";
-        if (window.Skipped > 0)
-        {
-            line += $" · 跳过 {window.Skipped}";
-        }
-
-        if (window.Failed > 0)
-        {
-            line += $" · 失败 {window.Failed}";
-        }
-
-        var commands = string.Join(" · ", window.Commands.Select(DescribeCommandStats));
-        return $"{line}（{commands}）";
-    }
-
-    private static string DescribeCommandStats(OptimizationEventCommandStats command)
-    {
-        var details = new List<string>();
-        if (command.Succeeded > 0)
-        {
-            details.Add($"成功 {command.Succeeded}");
-        }
-
-        if (command.Skipped > 0)
-        {
-            details.Add($"跳过 {command.Skipped}");
-        }
-
-        if (command.Failed > 0)
-        {
-            details.Add($"失败 {command.Failed}");
-        }
-
-        var label = $"{DescribeOperation(command.Operation)} {command.Events}";
-        return details.Count == 0 ? label : $"{label}（{string.Join(" · ", details)}）";
-    }
+    private static OptimizationEventWindowSummary ToSummary(string period, OptimizationEventWindowStats window) =>
+        new(period, window.Events, window.Succeeded, window.Skipped, window.Failed);
 
     /// <summary>
     /// 结局计数（事件数 / 成功 / 跳过 / 失败，失败里单列进程枚举失败）的共用折算：

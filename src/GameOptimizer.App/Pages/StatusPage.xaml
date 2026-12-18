@@ -5,40 +5,73 @@
     xmlns:pages="using:GameOptimizer.App"
     xmlns:vm="using:GameOptimizer.App.ViewModels">
 
-    <!-- 状态总览页（P2 纵向链路的页面化，P5 迁入导航壳）：
-         页面 → Core 用例 → Windows 适配器 → 结构化状态结果。
-         UI-01 布局规则：游戏表文本列为加权星号列（窄窗 / 文本缩放时按比例收缩并省略号裁剪）；
-         卡片 / 标题 / 次要文本使用 Styles/AppStyles.xaml 共享样式。 -->
-    <ScrollViewer Padding="20,16,20,16">
-        <StackPanel Spacing="12">
-            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                <TextBlock Text="系统状态总览" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center"
-                           AutomationProperties.AutomationId="StatusPageTitle" />
-                <Button Command="{x:Bind ViewModel.RefreshCommand}" Content="刷新状态" VerticalAlignment="Center"
-                        AutomationProperties.AutomationId="StatusRefreshButton" />
-                <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center"
-                              AutomationProperties.AutomationId="StatusProgressRing"
-                              AutomationProperties.Name="状态刷新进度" />
-            </StackPanel>
+    <ScrollViewer Style="{StaticResource AppPageScrollViewerStyle}"
+                  AutomationProperties.AutomationId="StatusPageScroll"
+                  AutomationProperties.Name="系统状态页面滚动区">
+        <StackPanel Spacing="24" MaxWidth="1160" HorizontalAlignment="Stretch">
+            <Grid ColumnSpacing="18">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Spacing="5">
+                    <TextBlock Text="概览" Style="{StaticResource AppPageEyebrowStyle}" />
+                    <TextBlock Text="系统状态总览" Style="{StaticResource AppPageTitleStyle}"
+                               AutomationProperties.AutomationId="StatusPageTitle" />
+                    <TextBlock Text="查看自动化订阅、电源计划、硬件能力和最近的回调健康度。"
+                               Style="{StaticResource AppPageSubtitleStyle}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Button Command="{x:Bind ViewModel.RefreshCommand}" Content="刷新状态"
+                            AutomationProperties.AutomationId="StatusRefreshButton" />
+                    <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24"
+                                  AutomationProperties.AutomationId="StatusProgressRing"
+                                  AutomationProperties.Name="状态刷新进度" />
+                </StackPanel>
+            </Grid>
 
-            <TextBlock Text="{x:Bind ViewModel.SettingsSummary, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+            <Border Style="{StaticResource AppHeroSurfaceStyle}">
+                <Grid ColumnSpacing="24">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.5*" />
+                        <ColumnDefinition Width="1*" />
+                        <ColumnDefinition Width="1*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="8">
+                        <TextBlock Text="当前配置" Style="{StaticResource AppCardTitleStyle}" />
+                        <TextBlock Text="{x:Bind ViewModel.SettingsSummary, Mode=OneWay}"
+                                   Style="{StaticResource AppCardBodyStyle}" />
+                        <TextBlock Text="系统状态来自本机实时读取，未知和失败状态会单独标记。"
+                                   Style="{StaticResource AppSecondaryTextStyle}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="4">
+                        <TextBlock Text="自动化" Style="{StaticResource AppSecondaryTextStyle}" />
+                        <TextBlock Text="{x:Bind ViewModel.Items.Count, Mode=OneWay}" Style="{StaticResource AppMetricValueStyle}" />
+                        <TextBlock Text="项状态" Style="{StaticResource AppSecondaryTextStyle}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="4">
+                        <TextBlock Text="心跳" Style="{StaticResource AppSecondaryTextStyle}" />
+                        <TextBlock Text="{x:Bind ViewModel.HeartbeatStateText, Mode=OneWay}"
+                                   Style="{StaticResource AppHeartbeatMetricValueStyle}" />
+                        <TextBlock Text="最近回调状态" Style="{StaticResource AppSecondaryTextStyle}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
 
-            <!-- FEAT-24：健康提醒卡（判定随状态查询在 Core 产出，无第二诊断入口）。存在可修复项
-                 （订阅 Partial / 内容漂移、数据目录 ACL 漂移）时置顶提醒；只读、零自动修复，
-                 可跳转工具页健康中心逐项确认修复，可关闭（同一主题集不再提醒，新主题回归）。 -->
-            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="14,10" Margin="0,0,0,8"
+            <Border Style="{StaticResource AppCardSurfaceStyle}"
                     AutomationProperties.AutomationId="StatusHealthAttentionCard"
                     AutomationProperties.Name="健康提醒"
                     Visibility="{x:Bind ToVisibility(ViewModel.HasHealthAttention), Mode=OneWay}">
-                <StackPanel Spacing="4">
-                    <TextBlock Text="健康提醒" Style="{StaticResource AppCardTitleStyle}"
+                <StackPanel Spacing="8">
+                    <TextBlock Text="需要关注" Style="{StaticResource AppPageEyebrowStyle}" />
+                    <TextBlock Text="健康提醒" Style="{StaticResource AppSectionTitleStyle}"
                                AutomationProperties.AutomationId="StatusHealthAttentionTitle" />
                     <TextBlock Text="{x:Bind ViewModel.HealthAttentionText, Mode=OneWay}"
-                               Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
-                    <StackPanel Orientation="Horizontal" Spacing="12">
-                        <Button Content="转到健康中心" Click="OnHealthCenterNavigationClick"
+                               Style="{StaticResource AppCardBodyStyle}" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Content="打开健康中心" Click="OnHealthCenterNavigationClick"
                                 AutomationProperties.AutomationId="StatusHealthAttentionGoButton"
-                                AutomationProperties.Name="转到健康中心" />
+                                AutomationProperties.Name="打开健康中心" />
                         <Button Content="关闭提醒" Command="{x:Bind ViewModel.DismissHealthAttentionCommand}"
                                 AutomationProperties.AutomationId="StatusHealthAttentionDismissButton"
                                 AutomationProperties.Name="关闭健康提醒" />
@@ -46,185 +79,166 @@
                 </StackPanel>
             </Border>
 
+            <TextBlock Text="系统能力" Style="{StaticResource AppSectionTitleStyle}" />
             <ItemsControl ItemsSource="{x:Bind ViewModel.Items}"
                           AutomationProperties.AutomationId="StatusItemsList"
                           AutomationProperties.Name="系统状态卡片">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <ItemsWrapGrid Orientation="Horizontal" ItemWidth="420" MaximumRowsOrColumns="2" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:StatusItem">
-                        <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="14,10" Margin="0,0,0,8">
-                            <Grid ColumnSpacing="12">
+                        <Border Style="{StaticResource AppCardSurfaceStyle}" Margin="0,0,12,12"
+                                Width="408" Padding="18,16">
+                            <Grid ColumnSpacing="12" RowSpacing="8">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <Border Grid.Column="0" CornerRadius="4" Padding="10,3" MinWidth="86" VerticalAlignment="Top"
-                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="{x:Bind Title}"
+                                           Style="{StaticResource AppCardTitleStyle}" VerticalAlignment="Center" />
+                                <Border Grid.Row="0" Grid.Column="1" Style="{StaticResource AppStatusBadgeStyle}">
                                     <TextBlock Text="{x:Bind StateText, Mode=OneWay}" FontSize="13" FontWeight="SemiBold"
                                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                                 </Border>
-                                <StackPanel Grid.Column="1" Spacing="2">
-                                    <TextBlock Text="{x:Bind Title}" Style="{StaticResource AppCardTitleStyle}" />
-                                    <TextBlock Text="{x:Bind DetailText, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
-                                </StackPanel>
+                                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{x:Bind DetailText, Mode=OneWay}"
+                                           Style="{StaticResource AppCardBodyStyle}" />
                             </Grid>
                         </Border>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <!-- FEAT-15：亲和性策略（拓扑卡片旁的可选偏好）。默认现行冻结规则；
-                 仅混合架构（EfficiencyClass 多于一档）且拓扑可读时可选用，其余情况显示"不适用"。 -->
-            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="14,10" Margin="0,0,0,8"
-                    AutomationProperties.AutomationId="StatusAffinityPolicyCard"
-                    AutomationProperties.Name="亲和性策略">
-                <Grid ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Spacing="2">
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1*" />
+                    <ColumnDefinition Width="1*" />
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Style="{StaticResource AppCardSurfaceStyle}"
+                        AutomationProperties.AutomationId="StatusAffinityPolicyCard"
+                        AutomationProperties.Name="亲和性策略">
+                    <StackPanel Spacing="8">
                         <TextBlock Text="亲和性策略" Style="{StaticResource AppCardTitleStyle}" />
-                        <TextBlock Text="{x:Bind ViewModel.AffinityPolicyStateText, Mode=OneWay}" FontSize="13" FontWeight="SemiBold"
-                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextWrapping="Wrap" />
-                        <TextBlock Text="{x:Bind ViewModel.AffinityPolicyNoteText, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+                        <TextBlock Text="{x:Bind ViewModel.AffinityPolicyStateText, Mode=OneWay}"
+                                   Style="{StaticResource AppCardBodyStyle}" />
+                        <TextBlock Text="{x:Bind ViewModel.AffinityPolicyNoteText, Mode=OneWay}"
+                                   Style="{StaticResource AppSecondaryTextStyle}" />
+                        <ComboBox x:Name="AffinityPolicySelector" MinWidth="220"
+                                  ItemsSource="{x:Bind ViewModel.AffinityPolicyOptions}"
+                                  DisplayMemberPath="Label"
+                                  SelectedIndex="{x:Bind ViewModel.SelectedAffinityPolicyIndex, Mode=OneWay}"
+                                  IsEnabled="{x:Bind ViewModel.AffinityPolicyEnabled, Mode=OneWay}"
+                                  SelectionChanged="OnAffinityPolicySelectionChanged"
+                                  AutomationProperties.AutomationId="StatusAffinityPolicySelector"
+                                  AutomationProperties.Name="亲和性策略选择" />
                     </StackPanel>
-                    <ComboBox Grid.Column="1" x:Name="AffinityPolicySelector" MinWidth="170" VerticalAlignment="Top"
-                              ItemsSource="{x:Bind ViewModel.AffinityPolicyOptions}" DisplayMemberPath="Label"
-                              SelectedIndex="{x:Bind ViewModel.SelectedAffinityPolicyIndex, Mode=OneWay}"
-                              IsEnabled="{x:Bind ViewModel.AffinityPolicyEnabled, Mode=OneWay}"
-                              SelectionChanged="OnAffinityPolicySelectionChanged"
-                              AutomationProperties.AutomationId="StatusAffinityPolicySelector"
-                              AutomationProperties.Name="亲和性策略选择" />
-                </Grid>
-            </Border>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource AppCardSurfaceStyle}"
+                        AutomationProperties.AutomationId="StatusHeartbeatCard"
+                        AutomationProperties.Name="自动优化心跳">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="自动优化心跳" Style="{StaticResource AppCardTitleStyle}"
+                                   AutomationProperties.AutomationId="StatusHeartbeatCardTitle" />
+                        <TextBlock Text="{x:Bind ViewModel.HeartbeatStateText, Mode=OneWay}"
+                                   Style="{StaticResource AppCardBodyStyle}"
+                                   AutomationProperties.AutomationId="StatusHeartbeatState" />
+                        <TextBlock Text="{x:Bind ViewModel.HeartbeatDetailText, Mode=OneWay}"
+                                   Style="{StaticResource AppCardBodyStyle}" IsTextSelectionEnabled="True"
+                                   AutomationProperties.AutomationId="StatusHeartbeatDetail" />
+                        <TextBlock Text="{x:Bind ViewModel.HeartbeatNoteText, Mode=OneWay}"
+                                   Style="{StaticResource AppSecondaryTextStyle}"
+                                   Visibility="{x:Bind ToVisibility(ViewModel.HasHeartbeatNote), Mode=OneWay}"
+                                   AutomationProperties.AutomationId="StatusHeartbeatNote" />
+                        <ToggleSwitch x:Name="HeartbeatToggle" Header="心跳检查（默认开）"
+                                      IsOn="{x:Bind ViewModel.HeartbeatEnabled, Mode=OneWay}"
+                                      IsEnabled="{x:Bind ViewModel.HeartbeatToggleEnabled, Mode=OneWay}"
+                                      OnContent="开" OffContent="关" Toggled="OnHeartbeatToggleChanged"
+                                      AutomationProperties.AutomationId="StatusHeartbeatToggle"
+                                      AutomationProperties.Name="心跳检查开关" />
+                    </StackPanel>
+                </Border>
+            </Grid>
 
-            <!-- FEAT-21：Foreign 订阅处置策略（机器级 opt-in，默认关）。默认 = 核对时按当前配置重建（冻结口径）；
-                 开启后核对对 Foreign 只报告不重建（零写入），开启即明示"监控名单可能与配置暂时不一致"的代价。 -->
-            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="14,10" Margin="0,0,0,8"
-                    AutomationProperties.AutomationId="StatusForeignPolicyCard"
-                    AutomationProperties.Name="Foreign 订阅处置策略">
-                <Grid ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Spacing="2">
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1*" />
+                    <ColumnDefinition Width="1*" />
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Style="{StaticResource AppCardSurfaceStyle}"
+                        AutomationProperties.AutomationId="StatusForeignPolicyCard"
+                        AutomationProperties.Name="Foreign 订阅处置策略">
+                    <StackPanel Spacing="8">
                         <TextBlock Text="Foreign 订阅处置" Style="{StaticResource AppCardTitleStyle}" />
-                        <TextBlock Text="{x:Bind ViewModel.ForeignPolicyNoteText, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+                        <TextBlock Text="内容与当前配置不一致的订阅，默认会按当前配置重建。"
+                                   Style="{StaticResource AppCardBodyStyle}" />
+                        <ToggleSwitch x:Name="ForeignPolicyToggle" Header="Foreign 只报告（默认关）"
+                                      IsOn="{x:Bind ViewModel.ReportForeignOnly, Mode=OneWay}"
+                                      IsEnabled="{x:Bind ViewModel.ForeignPolicyEnabled, Mode=OneWay}"
+                                      OnContent="开" OffContent="关" Toggled="OnForeignPolicyToggleChanged"
+                                      AutomationProperties.AutomationId="StatusForeignPolicyToggle"
+                                      AutomationProperties.Name="Foreign 订阅只报告开关" />
                     </StackPanel>
-                    <CheckBox Grid.Column="1" x:Name="ForeignPolicyToggle" VerticalAlignment="Top" MinWidth="150"
-                              Content="Foreign 只报告（默认关）"
-                              IsChecked="{x:Bind ViewModel.ReportForeignOnly, Mode=OneWay}"
-                              IsEnabled="{x:Bind ViewModel.ForeignPolicyEnabled, Mode=OneWay}"
-                              Checked="OnForeignPolicyToggleChanged"
-                              Unchecked="OnForeignPolicyToggleChanged"
-                              AutomationProperties.AutomationId="StatusForeignPolicyToggle"
-                              AutomationProperties.Name="Foreign 订阅只报告开关" />
-                </Grid>
-            </Border>
-
-            <!-- 进程调度提示（FEAT-31）：当前策略的只读呈现（开关本体在自动优化页）。 -->
-            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="14,10" Margin="0,0,0,8"
-                    AutomationProperties.AutomationId="StatusSchedulingPolicyCard"
-                    AutomationProperties.Name="进程调度提示策略">
-                <StackPanel Spacing="2">
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="进程调度提示" Style="{StaticResource AppCardTitleStyle}"
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource AppCardSurfaceStyle}"
+                        AutomationProperties.AutomationId="StatusSchedulingPolicyCard"
+                        AutomationProperties.Name="进程调度提示策略">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="进程调度提示" Style="{StaticResource AppCardTitleStyle}"
                                    AutomationProperties.AutomationId="StatusSchedulingPolicyCardTitle" />
-                        <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.SchedulingPolicyStateText, Mode=OneWay}"
-                                   Style="{StaticResource AppSecondaryTextStyle}" FontWeight="SemiBold" TextWrapping="Wrap"
+                        <TextBlock Text="{x:Bind ViewModel.SchedulingPolicyStateText, Mode=OneWay}"
+                                   Style="{StaticResource AppCardBodyStyle}"
                                    AutomationProperties.AutomationId="StatusSchedulingPolicyState" />
-                    </Grid>
-                    <TextBlock Text="{x:Bind ViewModel.SchedulingPolicyNoteText, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
-                               TextWrapping="Wrap"
-                               AutomationProperties.AutomationId="StatusSchedulingPolicyNote" />
-                </StackPanel>
-            </Border>
+                        <TextBlock Text="{x:Bind ViewModel.SchedulingPolicyNoteText, Mode=OneWay}"
+                                   Style="{StaticResource AppSecondaryTextStyle}"
+                                   AutomationProperties.AutomationId="StatusSchedulingPolicyNote" />
+                    </StackPanel>
+                </Border>
+            </Grid>
 
-            <!-- IFEO 漂移自愈（FEAT-32）：最近一次修复的只读呈现（开关本体在自动优化页；
-                 修复前后值在 gui.log 逐项行里，这里只呈现何时 + 重写 / 失败计数）。 -->
-            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="14,10" Margin="0,0,0,8"
+            <Border Style="{StaticResource AppCardSurfaceStyle}"
                     AutomationProperties.AutomationId="StatusLastIfeoRepairCard"
                     AutomationProperties.Name="最近一次 IFEO 漂移自愈">
-                <StackPanel Spacing="2">
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="IFEO 漂移自愈" Style="{StaticResource AppCardTitleStyle}"
-                                   AutomationProperties.AutomationId="StatusLastIfeoRepairCardTitle" />
-                        <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.LastIfeoRepairText, Mode=OneWay}"
-                                   Style="{StaticResource AppSecondaryTextStyle}" FontWeight="SemiBold" TextWrapping="Wrap"
-                                   AutomationProperties.AutomationId="StatusLastIfeoRepairState" />
-                    </Grid>
+                <StackPanel Spacing="6">
+                    <TextBlock Text="IFEO 漂移自愈" Style="{StaticResource AppCardTitleStyle}"
+                               AutomationProperties.AutomationId="StatusLastIfeoRepairCardTitle" />
+                    <TextBlock Text="{x:Bind ViewModel.LastIfeoRepairText, Mode=OneWay}"
+                               Style="{StaticResource AppCardBodyStyle}"
+                               AutomationProperties.AutomationId="StatusLastIfeoRepairState" />
                 </StackPanel>
             </Border>
 
-            <!-- FEAT-37：自动优化心跳（只读派生事实）—— 从事件记录已读尾部聚合"最近一次各命令成功回调"；
-                 关闭 = 零事件记录读取；长期未触发 / 回调过但从未成功经健康提醒通道提示。 -->
-            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="14,10" Margin="0,0,0,8"
-                    AutomationProperties.AutomationId="StatusHeartbeatCard"
-                    AutomationProperties.Name="自动优化心跳">
-                <StackPanel Spacing="4">
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock Text="自动优化心跳" Style="{StaticResource AppCardTitleStyle}"
-                                       AutomationProperties.AutomationId="StatusHeartbeatCardTitle" />
-                            <TextBlock Text="{x:Bind ViewModel.HeartbeatStateText, Mode=OneWay}" FontSize="13"
-                                       FontWeight="SemiBold" TextWrapping="Wrap"
-                                       Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                                       AutomationProperties.AutomationId="StatusHeartbeatState" />
-                        </StackPanel>
-                        <CheckBox Grid.Column="1" x:Name="HeartbeatToggle" VerticalAlignment="Top" MinWidth="150"
-                                  Content="心跳检查（默认开）"
-                                  IsChecked="{x:Bind ViewModel.HeartbeatEnabled, Mode=OneWay}"
-                                  IsEnabled="{x:Bind ViewModel.HeartbeatToggleEnabled, Mode=OneWay}"
-                                  Checked="OnHeartbeatToggleChanged"
-                                  Unchecked="OnHeartbeatToggleChanged"
-                                  AutomationProperties.AutomationId="StatusHeartbeatToggle"
-                                  AutomationProperties.Name="心跳检查开关" />
-                    </Grid>
-                    <TextBlock Text="{x:Bind ViewModel.HeartbeatDetailText, Mode=OneWay}"
-                               Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap"
-                               IsTextSelectionEnabled="True"
-                               AutomationProperties.AutomationId="StatusHeartbeatDetail" />
-                    <TextBlock Text="{x:Bind ViewModel.HeartbeatNoteText, Mode=OneWay}"
-                               Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap"
-                               Visibility="{x:Bind ToVisibility(ViewModel.HasHeartbeatNote), Mode=OneWay}"
-                               AutomationProperties.AutomationId="StatusHeartbeatNote" />
-                </StackPanel>
-            </Border>
-
-            <TextBlock Text="游戏优先级" Style="{StaticResource AppCardTitleStyle}" Margin="0,8,0,0" />
+            <StackPanel Spacing="4" Margin="0,4,0,0">
+                <TextBlock Text="游戏优先级" Style="{StaticResource AppSectionTitleStyle}" />
+            </StackPanel>
             <ListView ItemsSource="{x:Bind ViewModel.Games}" SelectionMode="None"
                       AutomationProperties.AutomationId="StatusGamesList"
                       AutomationProperties.Name="游戏优先级列表">
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="vm:GameListItem">
-                        <Grid ColumnSpacing="12" Padding="4,6">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="1.4*" />
-                                <ColumnDefinition Width="2*" />
-                                <ColumnDefinition Width="1.2*" />
-                                <ColumnDefinition Width="1*" />
-                                <ColumnDefinition Width="0.9*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="{x:Bind DisplayName}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Grid.Column="1" Text="{x:Bind Process}" Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Grid.Column="2" Text="{x:Bind CpuText}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Grid.Column="3" Text="{x:Bind IoText}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Grid.Column="4" Text="{x:Bind PriorityText, Mode=OneWay}" FontSize="12" VerticalAlignment="Center"
-                                       HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" />
-                        </Grid>
+                        <Border Style="{StaticResource AppCardSurfaceStyle}" Margin="0,0,0,8">
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{x:Bind DisplayName}" Style="{StaticResource AppCardTitleStyle}" TextTrimming="CharacterEllipsis" />
+                                <Border Grid.Column="1" Style="{StaticResource AppStatusBadgeStyle}" MinWidth="112"
+                                        VerticalAlignment="Center" AutomationProperties.Name="{x:Bind DisplayName}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                                        <FontIcon Glyph="{x:Bind PrioritySwitchGlyph, Mode=OneWay}" FontSize="12"
+                                                  Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                        <TextBlock Text="{x:Bind PrioritySwitchText, Mode=OneWay}" FontSize="13" FontWeight="SemiBold"
+                                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </Border>
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>

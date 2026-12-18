@@ -12,7 +12,7 @@
          这里用 ItemsControl 而不是 ListView：ListViewItem 的默认内边距会让表头与行的列边界错位，
          而 ItemsControl 的条目直接由模板呈现，表头与行共用同一组星号列与同一个 12px 左边距，
          对齐由构造保证（本页在真机上的可见性未人工核验，见工程评审 UI-01 的未执行项）。 -->
-    <Grid Padding="20,16,20,16" RowSpacing="10">
+    <Grid Padding="28,24,28,28" RowSpacing="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -21,72 +21,126 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- 事件页工具栏按语义分行：每行只承担一组操作，避免 200% 文本缩放或窄窗口把末尾开关
-             挤出客户区。控件的 AutomationId、绑定和事件处理保持稳定；增加高度而不是横向裁切。 -->
-        <StackPanel Grid.Row="0" Spacing="6">
-            <StackPanel Orientation="Horizontal" Spacing="12">
-                <TextBlock Text="优化事件" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center"
+        <Grid Grid.Row="0" ColumnSpacing="18">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Spacing="4">
+                <TextBlock Text="优化事件" Style="{StaticResource AppPageTitleStyle}"
                            AutomationProperties.AutomationId="EventsPageTitle" />
-                <Button Command="{x:Bind ViewModel.RefreshCommand}" Content="刷新" VerticalAlignment="Center"
+                <TextBlock Text="{x:Bind ViewModel.EventSourceText, Mode=OneWay}"
+                           Style="{StaticResource AppPageSubtitleStyle}" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <Button Command="{x:Bind ViewModel.RefreshCommand}" Content="刷新"
                         AutomationProperties.AutomationId="EventsRefreshButton" />
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" Spacing="12">
-                <!-- FEAT-30：会话报告导出（Markdown / CSV）。文件位置选择器留在呈现层（提升权限下
-                     Windows.Storage.Pickers 不可用，与诊断报告 / 配置导出同一选择器）；尚无事件记录时
-                     不落盘，由 ViewModel 如实提示（按钮不置灰：导出能力不依赖一次成功读取的状态同步）。 -->
-                <Button Content="导出 Markdown" VerticalAlignment="Center" Click="OnExportMarkdownClicked"
-                        AutomationProperties.AutomationId="EventsExportMarkdownButton"
-                        AutomationProperties.Name="导出会话报告 Markdown" />
-                <Button Content="导出 CSV" VerticalAlignment="Center" Click="OnExportCsvClicked"
-                        AutomationProperties.AutomationId="EventsExportCsvButton"
-                        AutomationProperties.Name="导出会话报告 CSV" />
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" Spacing="12">
-                <!-- FEAT-25：新会话通知开关（opt-in 默认关）。回填经 VM 的强制通知，程序化回填不注册为用户编辑；
-                     IsOn 只绑定 OneWay，用户切换经 Toggled 事件转发（与状态页策略开关同型）。 -->
-                <ToggleSwitch IsOn="{x:Bind ViewModel.EventNotificationsEnabled, Mode=OneWay}"
-                              OnContent="新会话通知" OffContent="新会话通知" FontSize="12" VerticalAlignment="Center"
-                              AutomationProperties.AutomationId="EventsNotificationToggle"
-                              AutomationProperties.Name="新会话通知"
-                              Toggled="OnEventNotificationToggled"
-                              ToolTipService.ToolTip="开启后，本应用运行期间检测到新的优化会话时，在窗口顶部提醒一次（同一会话不重复提醒；应用未运行时不会有通知）。通知只含操作与结果，不含 PID 与路径。" />
-                <ToggleSwitch IsOn="{x:Bind ViewModel.MaskSensitiveInfo, Mode=TwoWay}"
-                              OnContent="隐藏 PID" OffContent="隐藏 PID" FontSize="12" VerticalAlignment="Center"
-                              AutomationProperties.AutomationId="EventsMaskToggle"
-                              AutomationProperties.Name="隐藏 PID" />
-                <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center"
+                <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24"
                               AutomationProperties.AutomationId="EventsProgressRing"
                               AutomationProperties.Name="优化事件读取进度" />
             </StackPanel>
-            <TextBlock Text="{x:Bind ViewModel.LastMessage, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
-                       TextWrapping="Wrap"
-                       AutomationProperties.AutomationId="EventsLastMessage"
-                       AutomationProperties.Name="优化事件读取结果" />
-        </StackPanel>
+        </Grid>
 
-        <StackPanel Grid.Row="1" Spacing="6">
-            <TextBlock Text="{x:Bind ViewModel.EventSourceText, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
-                       TextWrapping="Wrap" />
-            <TextBox Text="{x:Bind ViewModel.FilterText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                     PlaceholderText="筛选目标、动作、原因或调用关联（导出跟随筛选）"
-                     AutomationProperties.Name="筛选优化事件" AutomationProperties.AutomationId="EventsFilter" />
-        </StackPanel>
+        <Border Grid.Row="1" Style="{StaticResource AppToolbarSurfaceStyle}">
+            <StackPanel Spacing="10">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox Grid.Column="0" SelectedIndex="{x:Bind ViewModel.SelectedTimeFilter, Mode=TwoWay}"
+                              MinWidth="136" AutomationProperties.AutomationId="EventsDateFilter"
+                              AutomationProperties.Name="事件时间范围">
+                        <ComboBoxItem Content="全部时间" />
+                        <ComboBoxItem Content="今天" />
+                        <ComboBoxItem Content="近 7 天" />
+                        <ComboBoxItem Content="近 30 天" />
+                    </ComboBox>
+                    <TextBox Grid.Column="1" Text="{x:Bind ViewModel.FilterText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             PlaceholderText="搜索目标、操作、结果或原因"
+                             AutomationProperties.Name="筛选优化事件" AutomationProperties.AutomationId="EventsFilter" />
+                </Grid>
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12">
+                        <ToggleSwitch IsOn="{x:Bind ViewModel.EventNotificationsEnabled, Mode=OneWay}"
+                                      OnContent="新会话通知" OffContent="新会话通知" FontSize="12"
+                                      AutomationProperties.AutomationId="EventsNotificationToggle"
+                                      AutomationProperties.Name="新会话通知" Toggled="OnEventNotificationToggled" />
+                        <ToggleSwitch IsOn="{x:Bind ViewModel.MaskSensitiveInfo, Mode=TwoWay}"
+                                      OnContent="隐藏 PID" OffContent="隐藏 PID" FontSize="12"
+                                      AutomationProperties.AutomationId="EventsMaskToggle"
+                                      AutomationProperties.Name="隐藏 PID" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                        <Button Content="导出 Markdown" Click="OnExportMarkdownClicked"
+                                AutomationProperties.AutomationId="EventsExportMarkdownButton"
+                                AutomationProperties.Name="导出会话报告 Markdown" />
+                        <Button Content="导出 CSV" Click="OnExportCsvClicked"
+                                AutomationProperties.AutomationId="EventsExportCsvButton"
+                                AutomationProperties.Name="导出会话报告 CSV" />
+                    </StackPanel>
+                </Grid>
+                <TextBlock Text="{x:Bind ViewModel.LastMessage, Mode=OneWay}"
+                           Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap"
+                           Visibility="{x:Bind ToVisibility(ViewModel.HasLastMessage), Mode=OneWay}"
+                           AutomationProperties.AutomationId="EventsLastMessage"
+                           AutomationProperties.Name="优化事件读取结果" />
+            </StackPanel>
+        </Border>
 
         <!-- 优化效果摘要卡（FEAT-22）：与上方会话卡片同源（同一批已读尾部）的时间窗统计，
              只含计数与命令名，PID 与目标明细保留在下方会话卡片层（截图友好）。
              首次成功读取后出现；读取失败不出现（不假装有统计，失败折算在页头消息里）。 -->
-        <Border Grid.Row="2" Style="{StaticResource AppCardSurfaceStyle}" Padding="12,10"
+        <Border Grid.Row="2" Style="{StaticResource AppCardSurfaceStyle}" Padding="18,16"
                 AutomationProperties.AutomationId="EventsStatsCard"
                 Visibility="{x:Bind ToVisibility(ViewModel.HasStats), Mode=OneWay}">
-            <StackPanel Spacing="4">
+            <StackPanel Spacing="12">
                 <TextBlock Text="优化效果摘要" Style="{StaticResource AppCardTitleStyle}"
                            AutomationProperties.AutomationId="EventsStatsCardTitle" />
-                <ItemsControl ItemsSource="{x:Bind ViewModel.StatsLines, Mode=OneWay}"
+                <ItemsControl ItemsSource="{x:Bind ViewModel.StatsWindows, Mode=OneWay}"
                               AutomationProperties.AutomationId="EventsStatsLines"
                               AutomationProperties.Name="优化效果摘要统计">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <ItemsWrapGrid Orientation="Horizontal" ItemWidth="400" MaximumRowsOrColumns="2" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="x:String">
-                            <TextBlock Text="{x:Bind}" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+                        <DataTemplate x:DataType="vm:OptimizationEventWindowSummary">
+                            <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    CornerRadius="10" Padding="16" Margin="0,0,12,0" Width="388">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="{x:Bind Period}" Style="{StaticResource AppCardTitleStyle}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind Events}" Style="{StaticResource AppMetricValueStyle}" />
+                                        <TextBlock Text="条事件" Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Bottom" />
+                                    </StackPanel>
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
+                                            <TextBlock Text="成功" Style="{StaticResource AppSecondaryTextStyle}" />
+                                            <TextBlock Text="{x:Bind Succeeded}" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                            <TextBlock Text="跳过" Style="{StaticResource AppSecondaryTextStyle}" />
+                                            <TextBlock Text="{x:Bind Skipped}" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                                            <TextBlock Text="失败" Style="{StaticResource AppSecondaryTextStyle}" />
+                                            <TextBlock Text="{x:Bind Failed}" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>

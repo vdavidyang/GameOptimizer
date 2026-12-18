@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+- **UI refresh**：重构 WinUI 3 界面壳和主要页面布局，加入统一的品牌标识、页面标题层级、工具栏表面、状态徽章和响应式滚动区域；保留现有导航、绑定、命令和系统操作边界。
+- **UI redesign**：重新设计状态总览和自动优化页面，增加英雄区、能力网格、关键指标和分组操作，让页面在桌面宽度下更接近清晰的系统控制台。
+- **UI refinement**：移除顶栏工作台标签；状态页能力卡改为双列，游戏清单仅显示每款游戏的优先级状态；游戏优先级页统一表头与列表列宽并简化进程核对标题；事件页增加今天 / 近 7 天 / 近 30 天筛选，以简洁卡片展示 7 / 30 天结局统计。
+- **UI polish**：缩小并允许心跳状态指标换行；把心跳与 Foreign 订阅策略改为原生开关；事件摘要的 7 天与 30 天卡片在常见窗口宽度下并排显示。
+
 All notable changes to the GameOptimizer project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),

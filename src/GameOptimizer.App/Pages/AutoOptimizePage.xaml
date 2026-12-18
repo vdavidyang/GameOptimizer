@@ -9,33 +9,57 @@
          回填不触发修改；一键全开逐步展示进度并区分成功/跳过/失败，提供撤销恢复入口。
          UI-01 布局规则：头部说明文本位于星号列，随窗口收缩换行，
          按钮与开关保持 Auto 不被裁切；卡片 / 标题 / 次要文本使用 Styles/AppStyles.xaml 共享样式。 -->
-    <ScrollViewer Padding="20,16,20,16"
+    <ScrollViewer Style="{StaticResource AppPageScrollViewerStyle}"
+                  HorizontalContentAlignment="Stretch"
                   AutomationProperties.AutomationId="AutoPageScroll"
                   AutomationProperties.Name="自动优化页面滚动区">
-        <StackPanel Spacing="12" MaxWidth="900" HorizontalAlignment="Stretch">
+        <StackPanel Spacing="24" MaxWidth="1120" HorizontalAlignment="Stretch">
 
-            <Grid ColumnSpacing="12">
+            <Grid ColumnSpacing="16">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0" Text="自动优化" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center"
-                           AutomationProperties.AutomationId="AutoPageTitle" />
-                <Button Grid.Column="1" Command="{x:Bind ViewModel.RefreshStatesCommand}" Content="刷新状态" VerticalAlignment="Center"
-                        AutomationProperties.AutomationId="AutoRefreshButton" />
-                <ProgressRing Grid.Column="2" IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center"
-                              AutomationProperties.AutomationId="AutoProgressRing"
-                              AutomationProperties.Name="自动优化状态检测进度" />
-                <TextBlock Grid.Column="3" Text="{x:Bind ViewModel.LastMessage, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
-                           VerticalAlignment="Center" TextWrapping="Wrap"
-                           AutomationProperties.AutomationId="AutoLastMessage"
-                           AutomationProperties.Name="自动优化结果" />
+                <StackPanel Grid.Column="0" Spacing="5">
+                    <TextBlock Text="控制中心" Style="{StaticResource AppPageEyebrowStyle}" />
+                    <TextBlock Text="自动优化" Style="{StaticResource AppPageTitleStyle}"
+                               AutomationProperties.AutomationId="AutoPageTitle" />
+                    <TextBlock Text="把自动化订阅、电源计划和修复策略整理成可读的操作面板。" Style="{StaticResource AppPageSubtitleStyle}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Button Command="{x:Bind ViewModel.RefreshStatesCommand}" Content="刷新状态"
+                            AutomationProperties.AutomationId="AutoRefreshButton" />
+                    <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24"
+                                  AutomationProperties.AutomationId="AutoProgressRing"
+                                  AutomationProperties.Name="自动优化状态检测进度" />
+                </StackPanel>
             </Grid>
 
+            <TextBlock Text="{x:Bind ViewModel.LastMessage, Mode=OneWay}" Style="{StaticResource AppPageSubtitleStyle}"
+                       AutomationProperties.AutomationId="AutoLastMessage"
+                       AutomationProperties.Name="自动优化结果" />
+
+            <Border Style="{StaticResource AppHeroSurfaceStyle}">
+                <Grid ColumnSpacing="18">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="6">
+                        <TextBlock Text="快速部署" Style="{StaticResource AppPageEyebrowStyle}" />
+                        <TextBlock Text="按当前配置启动一套完整的游戏优化流程。" Style="{StaticResource AppCardTitleStyle}" />
+                        <TextBlock Text="你可以先查看每个订阅的状态，再决定是否运行一键全开。" Style="{StaticResource AppCardBodyStyle}" />
+                    </StackPanel>
+                    <Button Grid.Column="1" x:Name="HeroOneClickButton"
+                            Command="{x:Bind ViewModel.RunOneClickCommand}" Content="一键全开"
+                            Style="{ThemeResource AccentButtonStyle}" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+
+            <TextBlock Text="自动化订阅" Style="{StaticResource AppSectionTitleStyle}" />
+
             <!-- 反作弊自动优化订阅 -->
-            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+            <Border Style="{StaticResource AppCardSurfaceStyle}">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -46,6 +70,8 @@
                              并带稳定 ID 供冒烟断言“关键说明文本不得裁切”。 -->
                         <TextBlock Text="反作弊进程自动优化" Style="{StaticResource AppCardTitleStyle}" TextWrapping="Wrap"
                                    AutomationProperties.AutomationId="AntiCheatCardTitle" />
+                        <TextBlock Text="进程启动时自动调整优先级与处理器相关性，减少后台竞争。"
+                                   Style="{StaticResource AppCardBodyStyle}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.AntiCheatOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
@@ -57,7 +83,7 @@
             </Border>
 
             <!-- 游戏相关性订阅 -->
-            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+            <Border Style="{StaticResource AppCardSurfaceStyle}">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -66,6 +92,8 @@
                     <StackPanel Grid.Column="0" Spacing="2">
                         <TextBlock Text="游戏进程 CPU 相关性自动优化" Style="{StaticResource AppCardTitleStyle}" TextWrapping="Wrap"
                                    AutomationProperties.AutomationId="GameAffinityCardTitle" />
+                        <TextBlock Text="游戏启动时沿用系统分配，只移除首核限制。"
+                                   Style="{StaticResource AppCardBodyStyle}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.GameAffinityOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
@@ -77,7 +105,7 @@
             </Border>
 
             <!-- 电源计划 -->
-            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+            <Border Style="{StaticResource AppCardSurfaceStyle}">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -86,6 +114,8 @@
                     <StackPanel Grid.Column="0" Spacing="2">
                         <TextBlock Text="游戏专用电源计划" Style="{StaticResource AppCardTitleStyle}" TextWrapping="Wrap"
                                    AutomationProperties.AutomationId="PowerPlanCardTitle" />
+                        <TextBlock Text="按当前配置创建并激活独立的游戏电源方案。"
+                                   Style="{StaticResource AppCardBodyStyle}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.PowerPlanOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
@@ -97,7 +127,7 @@
             </Border>
 
             <!-- 游戏退出还原电源计划（FEAT-08）：独立于上面两条订阅，默认关；开启后才存在退出事件订阅 -->
-            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+            <Border Style="{StaticResource AppCardSurfaceStyle}">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -106,6 +136,8 @@
                     <StackPanel Grid.Column="0" Spacing="2">
                         <TextBlock Text="游戏退出自动还原电源计划" Style="{StaticResource AppCardTitleStyle}" TextWrapping="Wrap"
                                    AutomationProperties.AutomationId="GameExitCardTitle" />
+                        <TextBlock Text="所有参与游戏退出后，恢复进入游戏前的电源方案。"
+                                   Style="{StaticResource AppCardBodyStyle}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.GameExitOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
@@ -117,7 +149,7 @@
             </Border>
 
             <!-- 游戏启动自动激活电源计划（FEAT-13）：与退出还原开关成对展示，默认关；开启后才存在创建事件订阅 -->
-            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+            <Border Style="{StaticResource AppCardSurfaceStyle}">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -126,6 +158,8 @@
                     <StackPanel Grid.Column="0" Spacing="2">
                         <TextBlock Text="游戏启动自动激活电源计划" Style="{StaticResource AppCardTitleStyle}" TextWrapping="Wrap"
                                    AutomationProperties.AutomationId="GameLaunchCardTitle" />
+                        <TextBlock Text="游戏启动时自动切换到游戏电源方案。"
+                                   Style="{StaticResource AppCardBodyStyle}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.GameLaunchOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
@@ -140,7 +174,7 @@
                  优化的游戏进程关断电源节流（EcoQoS 规避）并把内存优先级提到系统默认 Normal；
                  反作弊进程是显式子开关（默认关，不随总开关连带生效）。这是进程局部的建议性提示
                  （进程退出即消失），不是订阅 / 电源计划式的持久系统状态。 -->
-            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+            <Border Style="{StaticResource AppCardSurfaceStyle}">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -149,6 +183,8 @@
                     <StackPanel Grid.Column="0" Spacing="2">
                         <TextBlock Text="进程调度提示（电源节流 / 内存优先级）" Style="{StaticResource AppCardTitleStyle}" TextWrapping="Wrap"
                                    AutomationProperties.AutomationId="SchedulingHintsCardTitle" />
+                        <TextBlock Text="只对本次成功优化的进程追加建议性调度提示。"
+                                   Style="{StaticResource AppSecondaryTextStyle}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.SchedulingHintsOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.SchedulingHintsEnabled, Mode=OneWay}"
@@ -161,7 +197,7 @@
 
             <!-- FEAT-31：反作弊进程的显式子开关（默认关）。总开关关闭时本开关无效但可预置 ——
                  偏好按两值一起保存，下次开启总开关即按子开关生效。 -->
-            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+            <Border Style="{StaticResource AppCardSurfaceStyle}">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -170,6 +206,8 @@
                     <StackPanel Grid.Column="0" Spacing="2">
                         <TextBlock Text="调度提示应用于反作弊进程" Style="{StaticResource AppCardTitleStyle}" TextWrapping="Wrap"
                                    AutomationProperties.AutomationId="AntiCheatSchedulingHintsCardTitle" />
+                        <TextBlock Text="单独控制反作弊进程是否使用上述建议。"
+                                   Style="{StaticResource AppSecondaryTextStyle}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.AntiCheatSchedulingHintsOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.SchedulingHintsEnabled, Mode=OneWay}"
@@ -183,7 +221,7 @@
             <!-- IFEO 漂移自愈（FEAT-32）：机器级 opt-in，默认关 = 启动维护零查询零写入。开启后启动
                  维护把"未写入 / 已漂移"的 IFEO 优先级按当前配置经既有快照 / 写入路径重写；外部写入
                  （无备份）的值只报告、绝不接管；配置不可读时零写入（CFG-01）。 -->
-            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
+            <Border Style="{StaticResource AppCardSurfaceStyle}">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
