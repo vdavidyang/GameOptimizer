@@ -39,10 +39,22 @@ public sealed partial class GameListItem : ObservableObject
 
     /// <summary>Normal=已写入 IFEO，Caution=未写入，Error=查询失败，Pending=未查询。</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PrioritySwitchText))]
+    [NotifyPropertyChangedFor(nameof(PrioritySwitchGlyph))]
     public partial string PriorityLevel { get; set; } = "Pending";
 
     [ObservableProperty]
     public partial string PriorityText { get; set; } = string.Empty;
+
+    public string PrioritySwitchText => PriorityLevel switch
+    {
+        "Normal" => "已开启",
+        "Caution" => "未开启",
+        "Error" => "查询失败",
+        _ => "检测中…",
+    };
+
+    public string PrioritySwitchGlyph => PriorityLevel == "Normal" ? "\uE73E" : "\uE711";
 }
 
 /// <summary>

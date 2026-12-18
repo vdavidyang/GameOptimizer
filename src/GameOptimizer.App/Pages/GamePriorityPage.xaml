@@ -10,7 +10,7 @@
          UI-01 布局规则：文本列为加权星号列（窄窗 / 文本缩放时按比例收缩并省略号裁剪），
          开关与行操作保持 Auto，任何窗口宽度与文本缩放下都不被裁切；
          卡片 / 标题 / 次要文本使用 Styles/AppStyles.xaml 共享样式。 -->
-    <Grid Padding="20,16,20,16" RowSpacing="10">
+    <Grid Padding="28,24,28,28" RowSpacing="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -20,59 +20,67 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0" ColumnSpacing="12">
+        <Grid Grid.Row="0" ColumnSpacing="16">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column="0" Text="游戏优先级" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center"
-                       AutomationProperties.AutomationId="PriorityPageTitle" />
-            <Button Grid.Column="1" Command="{x:Bind ViewModel.ReloadCommand}" Content="刷新" VerticalAlignment="Center"
-                    AutomationProperties.AutomationId="PriorityRefreshButton" />
-            <ProgressRing Grid.Column="2" IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center"
-                          AutomationProperties.AutomationId="PriorityProgressRing"
-                          AutomationProperties.Name="游戏优先级加载进度" />
-            <TextBlock Grid.Column="3" Text="{x:Bind ViewModel.LastMessage, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}"
-                       VerticalAlignment="Center" TextWrapping="Wrap"
-                       AutomationProperties.AutomationId="PriorityLastMessage"
-                       AutomationProperties.Name="游戏优先级操作结果" />
+            <StackPanel Grid.Column="0" Spacing="4">
+                <TextBlock Text="游戏优先级" Style="{StaticResource AppPageTitleStyle}"
+                           AutomationProperties.AutomationId="PriorityPageTitle" />
+                <TextBlock Text="维护游戏规则、进程优先级与运行态核对" Style="{StaticResource AppPageSubtitleStyle}" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <Button Command="{x:Bind ViewModel.ReloadCommand}" Content="刷新"
+                        AutomationProperties.AutomationId="PriorityRefreshButton" />
+                <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24"
+                              AutomationProperties.AutomationId="PriorityProgressRing"
+                              AutomationProperties.Name="游戏优先级加载进度" />
+            </StackPanel>
         </Grid>
 
-        <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.SettingsSummary, Mode=OneWay}" Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap"
+        <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.SettingsSummary, Mode=OneWay}" Style="{StaticResource AppPageSubtitleStyle}"
                    AutomationProperties.AutomationId="PrioritySettingsSummary" />
 
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10" Margin="0,2,0,2">
-            <Button Content="新增游戏" Style="{ThemeResource AccentButtonStyle}" Click="OnAddGameClick"
-                    AutomationProperties.AutomationId="PriorityAddButton" />
-            <Button Content="添加预设" Click="OnAddPresetClick"
-                    AutomationProperties.AutomationId="PriorityPresetButton" />
-            <Button Content="扫描本机游戏" Click="OnScanGamesClick"
-                    AutomationProperties.AutomationId="PriorityScanGamesButton" />
-            <Button Command="{x:Bind ViewModel.SetAllPrioritiesCommand}" Content="全部写入"
-                    AutomationProperties.AutomationId="PriorityWriteAllButton" />
-            <Button Command="{x:Bind ViewModel.RemoveAllPrioritiesCommand}" Content="全部恢复"
-                    AutomationProperties.AutomationId="PriorityRestoreAllButton" />
-        </StackPanel>
+        <Border Grid.Row="2" Style="{StaticResource AppToolbarSurfaceStyle}">
+            <StackPanel Spacing="8">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button Content="新增游戏" Style="{ThemeResource AccentButtonStyle}" Click="OnAddGameClick"
+                            AutomationProperties.AutomationId="PriorityAddButton" />
+                    <Button Content="添加预设" Click="OnAddPresetClick"
+                            AutomationProperties.AutomationId="PriorityPresetButton" />
+                    <Button Content="扫描本机游戏" Click="OnScanGamesClick"
+                            AutomationProperties.AutomationId="PriorityScanGamesButton" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button Command="{x:Bind ViewModel.SetAllPrioritiesCommand}" Content="全部写入"
+                            AutomationProperties.AutomationId="PriorityWriteAllButton" />
+                    <Button Command="{x:Bind ViewModel.RemoveAllPrioritiesCommand}" Content="全部恢复"
+                            AutomationProperties.AutomationId="PriorityRestoreAllButton" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
 
         <!-- 配置迁移（FEAT-03）与列表编辑动作分开放置。 -->
-        <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="10" Margin="0,2,0,2">
-            <Button Content="导出配置" Click="OnExportSettingsClick"
-                    AutomationProperties.AutomationId="PriorityExportButton" />
-            <Button Content="导入配置" Click="OnImportSettingsClick"
-                    AutomationProperties.AutomationId="PriorityImportButton" />
-        </StackPanel>
+        <Border Grid.Row="3" Style="{StaticResource AppToolbarSurfaceStyle}">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock Text="配置文件" Style="{StaticResource AppCardTitleStyle}" VerticalAlignment="Center" />
+                <Button Content="导出配置" Click="OnExportSettingsClick"
+                        AutomationProperties.AutomationId="PriorityExportButton" />
+                <Button Content="导入配置" Click="OnImportSettingsClick"
+                        AutomationProperties.AutomationId="PriorityImportButton" />
+            </StackPanel>
+        </Border>
 
-        <!-- FEAT-36：运行中进程核对（只读）——默认折叠，不占用列表空间；刷新才查询一次，不轮询、不常驻。 -->
+        <!-- FEAT-36：运行中进程核对默认折叠；刷新才查询一次，不轮询、不常驻。 -->
         <Expander Grid.Row="4" HorizontalAlignment="Stretch" IsExpanded="False"
                   AutomationProperties.AutomationId="PriorityRuntimeExpander"
-                  AutomationProperties.Name="运行中进程核对（只读）">
+                  AutomationProperties.Name="运行中进程核对">
             <Expander.Header>
-                <TextBlock Text="运行中进程核对（只读）" FontWeight="SemiBold" />
+                <TextBlock Text="运行中进程核对" FontWeight="SemiBold" />
             </Expander.Header>
             <StackPanel Spacing="8" Margin="0,4,0,0">
-                <TextBlock Text="读取配置中正在运行的游戏 / 反作弊进程的实时优先级、亲和性、内存优先级与电源节流状态，与配置期望并列呈现；只读，不修改任何设置，也不轮询。"
+                <TextBlock Text="核对运行中游戏 / 反作弊进程的调度状态，不修改系统设置。"
                            Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
                 <StackPanel Orientation="Horizontal" Spacing="12">
                     <Button Command="{x:Bind ViewModel.RuntimeVerification.RefreshCommand}"
@@ -101,9 +109,36 @@
         <ListView Grid.Row="5" ItemsSource="{x:Bind ViewModel.Games}" SelectionMode="None"
                   AutomationProperties.AutomationId="PriorityGamesList"
                   AutomationProperties.Name="游戏列表">
+            <ListView.ItemContainerStyle>
+                <Style TargetType="ListViewItem">
+                    <Setter Property="Padding" Value="0" />
+                    <Setter Property="Background" Value="Transparent" />
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                </Style>
+            </ListView.ItemContainerStyle>
+            <ListView.Header>
+                <Grid ColumnSpacing="12" Padding="20,0,20,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.4*" />
+                        <ColumnDefinition Width="2*" />
+                        <ColumnDefinition Width="1.1*" />
+                        <ColumnDefinition Width="0.9*" />
+                        <ColumnDefinition Width="1*" />
+                        <ColumnDefinition Width="52" />
+                        <ColumnDefinition Width="108" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="游戏" Style="{StaticResource AppSecondaryTextStyle}" />
+                    <TextBlock Grid.Column="1" Text="进程" Style="{StaticResource AppSecondaryTextStyle}" />
+                    <TextBlock Grid.Column="2" Text="CPU" Style="{StaticResource AppSecondaryTextStyle}" />
+                    <TextBlock Grid.Column="3" Text="I/O" Style="{StaticResource AppSecondaryTextStyle}" />
+                    <TextBlock Grid.Column="4" Text="状态" Style="{StaticResource AppSecondaryTextStyle}" />
+                    <TextBlock Grid.Column="5" Text="启用" Style="{StaticResource AppSecondaryTextStyle}" />
+                    <TextBlock Grid.Column="6" Text="操作" Style="{StaticResource AppSecondaryTextStyle}" />
+                </Grid>
+            </ListView.Header>
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="vm:GamePriorityItem">
-                    <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="12,8" Margin="0,0,0,6">
+                    <Border Style="{StaticResource AppCardSurfaceStyle}" Margin="0,0,0,8">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="1.4*" />
@@ -111,8 +146,8 @@
                                 <ColumnDefinition Width="1.1*" />
                                 <ColumnDefinition Width="0.9*" />
                                 <ColumnDefinition Width="1*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="52" />
+                                <ColumnDefinition Width="108" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="{x:Bind DisplayName}" FontSize="13" FontWeight="SemiBold"
                                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />

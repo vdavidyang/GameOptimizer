@@ -24,18 +24,27 @@
          必须经页面确认对话框显式确认后才执行，结束自动清理并核实零残留。
          UI-01 布局规则：手动路径输入占满星号列随窗口伸缩（无固定最小宽度），提示文本 Auto；
          卡片 / 标题 / 次要文本使用 Styles/AppStyles.xaml 共享样式。 -->
-    <ScrollViewer Padding="20,16,20,16"
+    <ScrollViewer Style="{StaticResource AppPageScrollViewerStyle}"
+                  HorizontalContentAlignment="Stretch"
                   AutomationProperties.AutomationId="ToolsPageScroll"
                   AutomationProperties.Name="其他工具页面滚动区">
-        <StackPanel Spacing="12" MaxWidth="900">
+        <StackPanel Spacing="16" MaxWidth="1100" HorizontalAlignment="Stretch">
 
-            <StackPanel Orientation="Horizontal" Spacing="12">
-                <TextBlock Text="其他工具" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center"
-                           AutomationProperties.AutomationId="ToolsPageTitle" />
-                <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center"
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Spacing="4">
+                    <TextBlock Text="其他工具" Style="{StaticResource AppPageTitleStyle}"
+                               AutomationProperties.AutomationId="ToolsPageTitle" />
+                    <TextBlock Text="诊断、恢复、备份与 League 文件清理" Style="{StaticResource AppPageSubtitleStyle}" />
+                </StackPanel>
+                <ProgressRing Grid.Column="1" IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24"
+                              VerticalAlignment="Center"
                               AutomationProperties.AutomationId="ToolsProgressRing"
                               AutomationProperties.Name="工具操作进度" />
-            </StackPanel>
+            </Grid>
 
             <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <StackPanel Spacing="10">

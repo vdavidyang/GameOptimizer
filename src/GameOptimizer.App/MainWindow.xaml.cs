@@ -50,10 +50,9 @@ public sealed partial class MainWindow : Window
         };
 
         Title = "GameOptimizer";
-        AppWindow.ResizeClient(new global::Windows.Graphics.SizeInt32(1040, 720));
+        AppWindow.ResizeClient(new global::Windows.Graphics.SizeInt32(1240, 820));
 
-        // 最小尺寸按含边框的物理像素设置：820 × 640 对应约 800 × 600 客户区
-        // （UI 冒烟验证过的窄窗布局），防止窗口被拖到无法阅读。
+        // 最小尺寸按含边框的物理像素设置，保留 UI 冒烟覆盖的窄窗布局。
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
             presenter.PreferredMinimumWidth = 820;

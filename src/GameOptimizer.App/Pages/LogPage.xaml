@@ -7,16 +7,33 @@
     <!-- 日志页（P5）：GUI / Worker 统一文件日志的尾部内容，与系统状态一致可查。
          FEAT-26：级别 / 关键字过滤为纯客户端重画（不重读文件）；"复制筛选结果"搬运
          ViewModel 已渲染的筛选后文本（工具页"复制报告"同型）。 -->
-    <Grid Padding="20,16,20,16" RowSpacing="10">
+    <Grid Padding="28,24,28,28" RowSpacing="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="12">
-            <TextBlock Text="日志" Style="{StaticResource AppPageTitleStyle}" VerticalAlignment="Center"
-                       AutomationProperties.AutomationId="LogPageTitle" />
+        <StackPanel Grid.Row="0" Spacing="10">
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Spacing="4">
+                <TextBlock Text="日志" Style="{StaticResource AppPageTitleStyle}"
+                           AutomationProperties.AutomationId="LogPageTitle" />
+                <TextBlock Text="查看界面与后台 Worker 的最近日志记录" Style="{StaticResource AppPageSubtitleStyle}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Button Command="{x:Bind ViewModel.LoadSelectedCommand}" Content="刷新"
+                            AutomationProperties.AutomationId="LogRefreshButton" />
+                    <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24"
+                                  AutomationProperties.AutomationId="LogProgressRing"
+                                  AutomationProperties.Name="日志读取进度" />
+                </StackPanel>
+            </Grid>
+            <StackPanel Orientation="Horizontal" Spacing="10">
             <ComboBox SelectedIndex="{x:Bind ViewModel.SelectedLogIndex, Mode=TwoWay}" MinWidth="160" VerticalAlignment="Center"
                       AutomationProperties.AutomationId="LogSourceSelector"
                       AutomationProperties.Name="日志来源">
@@ -32,22 +49,25 @@
                 <ComboBoxItem Content="[WARN] 及以上" />
                 <ComboBoxItem Content="[ERROR] 及以上" />
             </ComboBox>
+            </StackPanel>
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
             <!-- FEAT-26：关键字筛选（大小写不敏感的整行包含匹配）。 -->
-            <TextBox Text="{x:Bind ViewModel.KeywordFilter, Mode=OneWay}" PlaceholderText="关键字过滤" MinWidth="180" VerticalAlignment="Center"
+            <TextBox Grid.Column="0" Text="{x:Bind ViewModel.KeywordFilter, Mode=OneWay}" PlaceholderText="关键字过滤" MinWidth="0" VerticalAlignment="Center"
                      AutomationProperties.AutomationId="LogKeywordBox"
                      AutomationProperties.Name="日志关键字过滤"
                      TextChanged="OnKeywordTextChanged" />
-            <Button Command="{x:Bind ViewModel.LoadSelectedCommand}" Content="刷新" VerticalAlignment="Center"
-                    AutomationProperties.AutomationId="LogRefreshButton" />
-            <Button Content="复制筛选结果" VerticalAlignment="Center"
+            <Button Grid.Column="1" Content="复制筛选结果" VerticalAlignment="Center"
                     AutomationProperties.AutomationId="LogCopyFilteredButton"
                     AutomationProperties.Name="复制筛选结果"
                     Click="OnCopyFilteredClick" />
-            <Button Command="{x:Bind ViewModel.OpenLogDirectoryCommand}" Content="打开日志目录" VerticalAlignment="Center"
+            <Button Grid.Column="2" Command="{x:Bind ViewModel.OpenLogDirectoryCommand}" Content="打开日志目录" VerticalAlignment="Center"
                     AutomationProperties.AutomationId="LogOpenDirectoryButton" />
-            <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24" VerticalAlignment="Center"
-                          AutomationProperties.AutomationId="LogProgressRing"
-                          AutomationProperties.Name="日志读取进度" />
+            </Grid>
         </StackPanel>
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="12">

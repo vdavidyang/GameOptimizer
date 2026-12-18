@@ -45,7 +45,7 @@ public sealed class EventsViewModelTests
         Assert.DoesNotContain("旧游戏", vm.BuildCsvReport());
         vm.FilterText = "no-such-reason";
         Assert.Empty(vm.Sessions);
-        Assert.Contains("没有匹配", vm.EventSourceText);
+        Assert.Contains("显示 0 / 2 条事件", vm.EventSourceText);
         vm.FilterText = "";
         Assert.Equal(2, Assert.Single(vm.Sessions).Items.Count);
     }
@@ -307,7 +307,7 @@ public sealed class EventsViewModelTests
     }
 
     [Fact]
-    public async Task EventSourceText_StatesTheApproximateWindowAndRuleVersion()
+    public async Task EventSourceText_ShowsACompactRecordAndSessionCount()
     {
         var harness = new AppTestHarness();
         var events = new FakeOptimizationEventLog();
@@ -316,10 +316,44 @@ public sealed class EventsViewModelTests
 
         await vm.RefreshCommand.ExecuteAsync(null);
 
-        // 会话按时间窗近似 —— 页头必须如实标注"约"与规则版本，不能让用户以为精确定位了游戏会话。
-        Assert.Contains("归为 1 个会话", vm.EventSourceText);
-        Assert.Contains("约 2 分钟", vm.EventSourceText);
-        Assert.Contains("规则 v1", vm.EventSourceText);
+        Assert.Contains("1 个会话", vm.EventSourceText);
+        Assert.Contains("显示 1 / 1 条事件", vm.EventSourceText);
+        Assert.DoesNotContain("规则 v", vm.EventSourceText);
+    }
+
+    [Fact]
+    public async Task TimeFilter_UsesTodayAndRollingWindowsAndAppliesToExport()
+    {
+        var harness = new AppTestHarness();
+        var events = new FakeOptimizationEventLog();
+        var now = DateTimeOffset.Now;
+        var todayAtNoon = new DateTimeOffset(DateTime.Today.AddHours(12));
+        events.Events.AddRange(
+        [
+            new(todayAtNoon, "optimize-anticheat", "today", 1, OperationStatus.Succeeded),
+            new(now.AddDays(-6), "optimize-anticheat", "six-days", 2, OperationStatus.Succeeded),
+            new(now.AddDays(-8), "optimize-anticheat", "eight-days", 3, OperationStatus.Succeeded),
+            new(now.AddDays(-29), "optimize-anticheat", "twenty-nine-days", 4, OperationStatus.Succeeded),
+            new(now.AddDays(-31), "optimize-anticheat", "thirty-one-days", 5, OperationStatus.Succeeded),
+        ]);
+        var vm = harness.CreateEventsViewModel(events, new FakeGameDataLocations());
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        vm.SelectedTimeFilter = 1;
+        Assert.Equal(1, vm.Sessions.Sum(session => session.Items.Count));
+        Assert.Contains("today", vm.BuildMarkdownReport());
+
+        vm.SelectedTimeFilter = 2;
+        Assert.Equal(2, vm.Sessions.Sum(session => session.Items.Count));
+        vm.FilterText = "six-days";
+        Assert.Equal(1, vm.Sessions.Sum(session => session.Items.Count));
+        Assert.Contains("six-days", vm.BuildMarkdownReport());
+        Assert.DoesNotContain("eight-days", vm.BuildMarkdownReport());
+
+        vm.FilterText = string.Empty;
+        vm.SelectedTimeFilter = 3;
+        Assert.Equal(4, vm.Sessions.Sum(session => session.Items.Count));
     }
 
     [Fact]
@@ -477,17 +511,13 @@ public sealed class EventsViewModelTests
         await vm.RefreshCommand.ExecuteAsync(null);
 
         Assert.True(vm.HasStats);
-        Assert.Equal(4, vm.StatsLines.Count);
-        // 近 7 天：枚举失败计入失败（ERR-02），命令按首次出现顺序分列，命令名用本页既有映射。
-        Assert.Equal("近 7 天：事件 4 · 成功 2 · 跳过 1 · 失败 1（反作弊优化 3（成功 2 · 失败 1） · 游戏相关性 1（跳过 1））", vm.StatsLines[0]);
-        Assert.Equal("近 30 天：事件 5 · 成功 3 · 跳过 1 · 失败 1（游戏退出还原 1（成功 1） · 反作弊优化 3（成功 2 · 失败 1） · 游戏相关性 1（跳过 1））", vm.StatsLines[1]);
-        // 最近一次会话是近 7 天的四条（20 天前那条是更早的独立会话）；只有计数，不列目标。
-        // FEAT-28：统计卡的最近会话行同样带覆盖时长（30 秒窗口 → 不足 1 分钟）。
-        Assert.Matches("^最近一次会话：.+ · 事件 4 条 · 成功 2 · 跳过 1 · 失败 1（进程枚举失败 1） · 覆盖不足 1 分钟$", vm.StatsLines[2]);
-        Assert.Contains("统计口径：基于最近 5 条事件（读取上限 200 条）", vm.StatsLines[3]);
-        // 隐私口径：统计卡不含 PID 与目标名明细（保留在会话卡片层）。
-        Assert.DoesNotContain(vm.StatsLines, line => line.Contains("4242") || line.Contains("SGuard") || line.Contains("英雄联盟"));
-        // 会话卡片层照旧携带明细（"数字与既有会话卡片同源"的另一面）。
+        Assert.Equal(
+        [
+            new OptimizationEventWindowSummary("近 7 天", 4, 2, 1, 1),
+            new OptimizationEventWindowSummary("近 30 天", 5, 3, 1, 1),
+        ], vm.StatsWindows);
+        // 统计模型只包含时间窗和四项数字，游戏名与 PID 保留在会话卡片中。
+        Assert.All(vm.StatsWindows, window => Assert.Equal(0, window.Events - window.Succeeded - window.Skipped - window.Failed));
         Assert.Contains(vm.Sessions.Select(card => card.Summary), summary => summary.Contains("SGuard"));
     }
 
@@ -501,7 +531,11 @@ public sealed class EventsViewModelTests
         await vm.RefreshCommand.ExecuteAsync(null);
 
         Assert.True(vm.HasStats);
-        Assert.Equal(["尚无事件记录：近 7 天 / 30 天暂无统计数据"], vm.StatsLines);
+        Assert.Equal(
+        [
+            new OptimizationEventWindowSummary("近 7 天", 0, 0, 0, 0),
+            new OptimizationEventWindowSummary("近 30 天", 0, 0, 0, 0),
+        ], vm.StatsWindows);
     }
 
     [Fact]
@@ -515,7 +549,7 @@ public sealed class EventsViewModelTests
         await vm.RefreshCommand.ExecuteAsync(null);
 
         Assert.False(vm.HasStats);
-        Assert.Empty(vm.StatsLines);
+        Assert.Empty(vm.StatsWindows);
         Assert.Equal("读取优化事件失败：拒绝访问", vm.LastMessage);
     }
 
@@ -529,7 +563,7 @@ public sealed class EventsViewModelTests
         vm.MaskSensitiveInfo = true;
 
         Assert.False(vm.HasStats);
-        Assert.Empty(vm.StatsLines);
+        Assert.Empty(vm.StatsWindows);
     }
 
     // ---- FEAT-25 新会话通知：opt-in 默认关（零监视），开关即选即存经独占执行器 ----
