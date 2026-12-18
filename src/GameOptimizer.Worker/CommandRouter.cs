@@ -14,15 +14,18 @@ namespace GameOptimizer.Worker;
 
 /// <summary>
 /// Worker 命令分发与退出码折算（从 <c>Program.Main</c> 提取，WORKER-01；MAINT-04 收敛为
-/// 命令名 → 处理器表）：八个固定命令由表统一校验"只接受命令本身"，快照三命令（FEAT-06）交给
-/// <see cref="StateSnapshotCommandRunner"/> 按各自定义解析路径与开关参数，诊断报告渲染交给
+/// 命令名 → 处理器表）：固定命令（回调、维护和一次性 Broker 命令）由表统一校验“只接受命令本身”，
+/// 快照三命令（FEAT-06）交给 <see cref="StateSnapshotCommandRunner"/> 按各自定义解析路径与开关参数，
+/// 只读 JSON CLI（status / diagnose / reconcile / verify-state）在普通日志路由前截获。诊断报告渲染交给
 /// <see cref="SelfCheckReportLogger"/>。
 /// 多参 / 无参 / 未知命令 → <see cref="WorkerExitCodes.Usage"/>；命令语义经 Core 用例执行，
 /// 用例如实失败 → <see cref="WorkerExitCodes.Failure"/>；流程完成 → <see cref="WorkerExitCodes.Success"/>。
-/// 四个 WMI 回调命令共用同一配置门禁（CFG-01 配置不可读 → 1，且不触碰系统），其中两个优化回调
-/// 共用同一结果折算（结构性拒绝 → 1；单进程失败逐条记录但流程完成 → 0，即回调与进程启动的天然竞态常态），
-/// 退出还原 / 启动激活回调按各自结果的 <c>Succeeded</c> 折算（跳过 = 确认无事可做 → 0）。
-/// <c>verify-state</c> 是核对不是修复：发现差异退出 1（供脚本判定），用法错误仍是 2。
+    /// 四个 WMI 回调命令共用同一配置门禁（CFG-01 配置不可读 → 1，且不触碰系统），其中两个优化回调
+    /// 共用同一结果折算（结构性拒绝 → 1；单进程失败逐条记录但流程完成 → 0，即回调与进程启动的天然竞态常态），
+    /// 退出还原 / 启动激活回调按各自结果的 <c>Succeeded</c> 折算（跳过 = 确认无事可做 → 0）。
+    /// JSON CLI 只读命令在此路由前截获：status / diagnose / reconcile --dry-run / verify-state
+    /// 输出单个 JSON 信封；外部依赖不可用时返回 <see cref="WorkerExitCodes.ExternalDependencyUnavailable"/>。
+    /// <c>verify-state</c> 是核对不是修复：发现差异退出 1（供脚本判定），用法错误仍是 2。
 /// </summary>
 internal sealed class CommandRouter
 {
@@ -284,15 +287,26 @@ internal sealed class CommandRouter
     private int RunFixedCommand(string command, IReadOnlyList<string> args, Func<int> handler) =>
         args.Count == 1 ? handler() : UsageError($"{command} 不接受额外参数");
 
-    /// <summary>统一用法错误出口：原因 + 允许的命令清单（含快照三命令的参数形态）。</summary>
+    /// <summary>
+    /// 统一用法错误出口：普通命令、快照命令和 JSON CLI 分组列出，避免把只能带
+    /// <c>--json</c> 的命令误导为可直接执行的普通命令。
+    /// </summary>
     private int UsageError(string problem)
     {
         _logger.LogError(
-            "用法错误：{Problem}。允许的命令：{AllowedCommands}；快照命令的参数形态："
+            "用法错误：{Problem}。普通命令：{FixedCommands}；快照命令的参数形态："
             + $"{WorkerCommands.ExportState} [路径]、{WorkerCommands.RestoreState} <路径> "
             + $"[{WorkerCommands.FlagDryRun}] [{WorkerCommands.FlagIncludeForeign}]、"
-            + $"{WorkerCommands.VerifyState} <路径>",
-            problem, string.Join("、", AllowedCommands));
+            + $"{WorkerCommands.VerifyState} <路径>；JSON CLI：{WorkerCommands.Status} --json、"
+            + $"{WorkerCommands.Diagnose} --json、{WorkerCommands.Reconcile} {WorkerCommands.FlagDryRun} "
+            + $"{WorkerCommands.JsonFlag}、{WorkerCommands.VerifyState} {WorkerCommands.JsonFlag} <路径>",
+            problem,
+            string.Join("、", AllowedCommands.Where(command => command is not WorkerCommands.ExportState
+                and not WorkerCommands.RestoreState
+                and not WorkerCommands.VerifyState
+                and not WorkerCommands.Status
+                and not WorkerCommands.Diagnose
+                and not WorkerCommands.Reconcile)));
         return WorkerExitCodes.Usage;
     }
 
@@ -360,9 +374,9 @@ internal sealed class CommandRouter
     }
 
     /// <summary>
-    /// 三个回调命令的共同入口（CFG-01）：先确认配置可以作为系统写入依据 —— 文件不存在时内置默认
+    /// 四个回调命令的共同入口（CFG-01）：先确认配置可以作为系统写入依据 —— 文件不存在时内置默认
     /// 就是本机基线；文件存在但读不到 / 损坏时本次回调不触碰任何系统状态，如实失败并留痕。
-    /// 否则一次瞬时读取失败就会让用户已删除的游戏按内置默认重新被优化（或触发退出还原），界面上"删除"等于没生效。
+    /// 否则一次瞬时读取失败就会让用户已删除的游戏按内置默认重新被优化（或触发退出还原），界面上“删除”等于没生效。
     /// </summary>
     private int RunCallback(CallbackKind kind)
     {
