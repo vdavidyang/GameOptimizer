@@ -15,9 +15,10 @@ internal static class WorkerExitCodes
     public const int Failure = 1;
 
     /// <summary>
-    /// 用法错误：未知命令，或参数不符合该命令的约定 —— 八个固定命令只接受命令本身；
+    /// 用法错误：未知命令，或参数不符合该命令的约定 —— 固定命令只接受命令本身；
     /// <c>export-state [路径]</c>、<c>restore-state &lt;路径&gt; [--dry-run] [--include-foreign]</c>、
-    /// <c>verify-state &lt;路径&gt;</c> 按各自定义接受参数，无法识别 / 重复的参数同样折算为本值。
+    /// <c>verify-state &lt;路径&gt;</c> 按各自定义接受参数，JSON CLI 按其命令形态接受参数，
+    /// 无法识别 / 重复的参数同样折算为本值。
     /// </summary>
     public const int Usage = 2;
 

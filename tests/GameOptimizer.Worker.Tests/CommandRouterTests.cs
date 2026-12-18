@@ -18,8 +18,8 @@ namespace GameOptimizer.Worker.Tests;
 
 /// <summary>
 /// WORKER-01：Worker 命令路由与退出码矩阵（确定性，不触碰 WMI / 注册表 / powercfg / 真实进程）。
-/// 锁定：① 0 / 1 / 2 的取值与参数约定（八个固定命令只接受命令本身；快照三命令按各自定义接受
-/// 路径与开关）；② 八命令 × 关键分支的折算；③ 四个 WMI 回调命令的对称语义（两个优化回调对
+/// 锁定：① 0 / 1 / 2 / 3 的取值与参数约定（固定命令只接受命令本身；快照三命令按各自定义接受
+/// 路径与开关，JSON CLI 使用独立参数形态）；② 固定命令与 JSON CLI 的关键分支折算；③ 四个 WMI 回调命令的对称语义（两个优化回调对
 /// "结构性拒绝"同折算，两个电源计划回调按跳过 = 完成 / 失败 → 1）；
 /// ④ 快照三命令（FEAT-06）的参数解析与退出码（verify-state 发现差异 → 1）。失败留痕的日志契约
 /// 经 <see cref="CollectingLogger"/> 同批钉住。
@@ -67,6 +67,7 @@ public sealed class CommandRouterTests
         Assert.Equal(0, WorkerExitCodes.Success);
         Assert.Equal(1, WorkerExitCodes.Failure);
         Assert.Equal(2, WorkerExitCodes.Usage);
+        Assert.Equal(3, WorkerExitCodes.ExternalDependencyUnavailable);
     }
 
     [Fact]
@@ -121,6 +122,16 @@ public sealed class CommandRouterTests
 
         Assert.Equal(WorkerExitCodes.Usage, Run(useCases, "bogus-command"));
         Assert.Empty(useCases.Calls);
+    }
+
+    [Fact]
+    public void Run_JsonOnlyCommandWithoutJsonFlag_ReportsTheJsonInvocationShape()
+    {
+        var logger = new CollectingLogger();
+
+        Assert.Equal(WorkerExitCodes.Usage, Run(logger, new FakeWorkerUseCases(), WorkerCommands.Status));
+        Assert.True(logger.Has(LogLevel.Error, "JSON CLI：status --json"), string.Join(" | ", logger.Entries));
+        Assert.True(logger.Has(LogLevel.Error, "普通命令："), string.Join(" | ", logger.Entries));
     }
 
     /// <summary>
