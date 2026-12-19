@@ -11,6 +11,10 @@
     { "fact": "open-risks", "path": "development/open-risks.md", "owner": "risk-register" },
     { "fact": "user-guide", "path": "使用指南.md", "owner": "user-docs" },
     { "fact": "design", "path": "../DESIGN.md", "owner": "ui" },
+    { "fact": "documentation-navigation", "path": "README.md", "owner": "documentation-governance" },
+    { "fact": "engineering-review-plan", "path": "engineering-review-execution-plan-2026-12-19.md", "owner": "review-governance" },
+    { "fact": "review-round-index", "path": "development/review-tasks/2026-12-19/INDEX.md", "owner": "review-governance" },
+    { "fact": "test-baseline-history", "path": "development/test-baseline-history.md", "owner": "test-baseline-history" },
     { "fact": "changelog", "path": "../CHANGELOG.md", "owner": "release-history" }
   ],
   "reviewRound": {

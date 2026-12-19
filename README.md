@@ -4,7 +4,7 @@
 
 ![GitHub last commit](https://img.shields.io/github/last-commit/vdavidyang/GameOptimizer) ![GitHub release](https://img.shields.io/github/v/release/vdavidyang/GameOptimizer) ![GitHub license](https://img.shields.io/github/license/vdavidyang/GameOptimizer)
 
-> 最后核对：2026-12-10（补充只读 JSON 自动化接口 FEAT-43；INS-07 / FEAT-44 安装清单边界不变；完整操作步骤见[使用指南](docs/使用指南.md)）
+> 最后核对：2026-12-20（复核当前功能摘要、INS-07 / FEAT-44 安装清单边界与 Worker JSON 结局字段；发布输出验证见[发布检查单](docs/release-checklist.md)；完整操作步骤见[使用指南](docs/使用指南.md)）
 
 一个用于优化游戏性能的 Windows 桌面工具（WinUI 3 / .NET 10），通过调整**游戏 / 反作弊进程**的 CPU 优先级与 I/O 优先级、绑定 CPU 亲和性、创建游戏专用电源计划，减少系统与后台进程对游戏资源的争抢，以缓解游戏卡顿、改善 LOW 帧表现。实际效果取决于硬件配置与游戏环境，详见[注意事项](#-注意事项)。
 
@@ -160,7 +160,7 @@ cd "C:\Program Files\GameOptimizer\Worker"
 .\GameOptimizer.Worker.exe verify-state --json <快照路径>  # 快照核对结果
 ```
 
-每条命令向标准输出写**一个** JSON 信封（`schemaVersion` / `command` / `outcomeCode` / `reasonCode` / `warnings` / `details` / `generatedAt`），路径、用户名与 PID 默认脱敏；中文日志仍写入 `worker.log`。退出码：`0` 成功、`1` 业务失败 / 存在差异或无法核对、`2` 参数错误、`3` 锁 / 权限 / 文件 / 外部依赖不可用（例如配置不可读或 WMI 查询失败时 `reconcile` 零写入并返回 `3`）。字段与结局码契约见[系统集成 · Worker 命令契约](docs/system-integration.md#worker-命令契约)。
+每条命令向标准输出写**一个** JSON 信封（`schemaVersion` / `command` / `outcomeCode` / `outcomeStatus` / `reasonCode` / `warnings` / `details` / `generatedAt`），路径、用户名与 PID 默认脱敏；中文日志仍写入 `worker.log`。退出码：`0` 成功、`1` 业务失败 / 存在差异或无法核对、`2` 参数错误、`3` 锁 / 权限 / 文件 / 外部依赖不可用（例如配置不可读或 WMI 查询失败时 `reconcile` 零写入并返回 `3`）。字段与结局码契约见[系统集成 · Worker 命令契约](docs/system-integration.md#worker-命令契约)。
 
 ## 🔄 升级与卸载
 
@@ -238,7 +238,7 @@ pwsh scripts/build-winui.ps1
 
 | 文件 | 作用 |
 | --- | --- |
-| `scripts/build-winui.ps1` | 构建 / 测试 / 发布 / 打包 NSIS（版本经 `scripts/resolve-release-version.ps1` 校验，接受 `X.Y.Z` 或 `vX.Y.Z`（可选 `v`/`V` 前缀），非法输入构建前失败；无 tag 回退 `1.0.0`，仅本地开发构建；打包后断言安装器与 App / Worker 版本一致） |
+| `scripts/build-winui.ps1` | 构建 / 测试 / 发布 / 打包 NSIS（版本经 `scripts/resolve-release-version.ps1` 校验，接受 `X.Y.Z` 或 `vX.Y.Z`（可选 `v`/`V` 前缀），非法输入构建前失败；无 tag 回退 `1.0.0`，仅本地开发构建；打包后断言 App / Worker / 安装器版本资源与 Worker `--version` 一致，并验证 `status --json` 的单信封 stdout 契约） |
 | `src/Installer/GameOptimizer.nsi` | NSIS 安装脚本：安装到 `$PROGRAMFILES64`（即 `C:\Program Files\GameOptimizer`，旧版覆盖升级沿用原目录）、加固 `%ProgramData%` ACL、运行中程序门禁、外置安装清单合并 / 登记、双视图注册表清理、升级迁移与逐项卸载清理 |
 | `scripts/check-repo-hygiene.ps1` | 仓库卫生门禁（禁止提交构建产物 / 临时日志） |
 | `tests/GameOptimizer.Core.Tests` | 纯 .NET 单元测试（任何机器可跑） |

@@ -1,12 +1,5 @@
 # Changelog
 
-## [Unreleased]
-
-- **UI refresh**：重构 WinUI 3 界面壳和主要页面布局，加入统一的品牌标识、页面标题层级、工具栏表面、状态徽章和响应式滚动区域；保留现有导航、绑定、命令和系统操作边界。
-- **UI redesign**：重新设计状态总览和自动优化页面，增加英雄区、能力网格、关键指标和分组操作，让页面在桌面宽度下更接近清晰的系统控制台。
-- **UI refinement**：移除顶栏工作台标签；状态页能力卡改为双列，游戏清单仅显示每款游戏的优先级状态；游戏优先级页统一表头与列表列宽并简化进程核对标题；事件页增加今天 / 近 7 天 / 近 30 天筛选，以简洁卡片展示 7 / 30 天结局统计。
-- **UI polish**：缩小并允许心跳状态指标换行；把心跳与 Foreign 订阅策略改为原生开关；事件摘要的 7 天与 30 天卡片在常见窗口宽度下并排显示。
-
 All notable changes to the GameOptimizer project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
@@ -80,6 +73,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **UI refresh**：重构 WinUI 3 界面壳和主要页面布局，加入统一的品牌标识、页面标题层级、工具栏表面、状态徽章和响应式滚动区域；保留现有导航、绑定、命令和系统操作边界。
+- **UI redesign**：重新设计状态总览和自动优化页面，增加英雄区、能力网格、关键指标和分组操作，让页面在桌面宽度下更接近清晰的系统控制台。
+- **UI refinement**：移除顶栏工作台标签；状态页能力卡改为双列，游戏清单仅显示每款游戏的优先级状态；游戏优先级页统一表头与列表列宽并简化进程核对标题；事件页增加今天 / 近 7 天 / 近 30 天筛选，以简洁卡片展示 7 / 30 天结局统计。
+- **UI polish**：缩小并允许心跳状态指标换行；把心跳与 Foreign 订阅策略改为原生开关；事件摘要的 7 天与 30 天卡片在常见窗口宽度下并排显示。
 - REL-05：发布版本校验脚本分别捕获 Worker stdout / stderr，检查 `--version` 的单行版本号及 `status --json` 的单行 JSON 信封、结构化结局与退出码；本地和 CI 发布链复用该门禁。
 - 修正文档、Worker 日志与健康中心中配置不可读时“重新保存即可恢复”的错误指引，统一配置备份文件的唯一命名示例；缩短 README 的功能与页面说明，补入 VM 验收工具导航，并注明 2026-12-04 评审基线的快照时间。
 - MAINT-19：测试分类与工作流 / 清单结构整理 —— 新增 `Unit`（未标记）/ `Process` / `Integration` 类别语义（13 个类补 Trait，`Concurrency` 保持正交；Integration 仍由 `GAMEOPTIMIZER_ITEST=1` 门控），发布链在跑完全部套件后按项目声明的类别各过滤执行一次；测试项目清单收敛为 `scripts/test-projects.ps1`（从 `GameOptimizer.slnx` 派生项目与类别，`build-winui.ps1` / `build-release.yml` / `coverage.ps1` / `concurrency-repeat.yml` / `quality.yml` 共用，新增测试项目只改解决方案）；两条 UI 冒烟通道的步骤收敛为 `.github/actions/ui-smoke` composite action；`AppTestHarness` 增加临时目录清理（实例释放 / 进程退出兜底），Worker.Tests 改用按进程唯一的临时根。

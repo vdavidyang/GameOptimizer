@@ -4,11 +4,11 @@
 
 本文是项目文档的**唯一索引**：`AGENTS.md`、`CONTRIBUTING.md` 只链接本文，不再各自维护文档地图。了解当前行为时，应优先查阅源码与下列现行说明；`archive/` 下的报告保留各阶段的历史决策和验证快照，不替代当前代码核对。
 
-> 最后核对：2026-12-20（核对 Phase 1 本机证据及 Phase 3 的 MAINT-32～34 / REL-05 发布记录；任务状态以各轮 INDEX 为准）。
+> 最后核对：2026-12-20（核对当前轮计划、INDEX、事实来源登记、MAINT-32～34 / DOC-11 / REL-05 记录与文档门禁；任务状态以各轮 INDEX 为准）。
 
 ## 按目的查找
 
-文档事实来源由 [`doc-facts.json`](doc-facts.json) 声明；本地可运行 `pwsh ../scripts/check-doc-facts.ps1`，CI 会生成可下载的 `doc-facts/summary.md`。该检查只验证路径、当前轮计划 / INDEX / 任务档案登记和状态头；历史档案的时间戳提示不会把历史内容改写成当前事实。
+文档事实来源由 [`doc-facts.json`](doc-facts.json) 声明；本地可运行 `pwsh ../scripts/check-doc-facts.ps1`，CI 会生成可下载的 `doc-facts/summary.md`。该检查验证事实路径、计划 / INDEX / 任务档案状态、轮次任务数量、导航状态及当前基线日期与历史索引；历史档案的时间戳提示不会把历史内容改写成当前事实。
 
 - 安装和使用软件 → [README](../README.md)、[使用指南](使用指南.md)
 - 参与开发 → [AGENTS.md](../AGENTS.md)、[CONTRIBUTING.md](../CONTRIBUTING.md)、[开发规格](dev-spec.md)、[架构总览](architecture.md)
@@ -36,7 +36,7 @@
 | [故障排查](troubleshooting.md) | 症状、日志位置、只读诊断和后续处理 | 现行 |
 | [开发规格（dev-spec）](dev-spec.md) | 当前测试基线、文档事实来源归属与现行规范入口（历史定案已迁至 [决策历史账本](development/decision-history.md)） | 现行 |
 | [开放风险登记表](development/open-risks.md) | 条件触发与已接受风险的统一检索面（条件条目带严重度 S1–S3 与取证窗口，S1 为发布门禁——DOC-06） | 现行 |
-| [工程评审执行计划 2026-12-19](engineering-review-execution-plan-2026-12-19.md) | 当前轮次的具体问题、可落地优化、FEAT-45～FEAT-49 直接立项及 2026-12-08 未完成任务迁移 | 执行中 |
+| [工程评审执行计划 2026-12-19](engineering-review-execution-plan-2026-12-19.md) | 当前轮次的具体问题、Phase 3 维护任务和 FEAT-45～FEAT-49 立项；Phase 2 低权限账户与安装器隔离 VM 验收仍开放 | 执行中 |
 | [工程评审执行计划 2026-12-08](archive/engineering-review-execution-plan-2026-12-08.md) | 本轮全仓结构评审实现记录；未完成任务已迁移到 2026-12-19 计划 | 已归档（实现记录保留，验收跟进已迁移） |
 | [工程评审执行计划 2026-12-06](engineering-review-execution-plan-2026-12-06.md) | 本轮 5 项主要问题与风险及 FEAT-40「兼容性与诊断知识库」；实现记录保留，未完成验收已迁入 2026-12-08 计划 | 已迁移 |
 | [工程评审执行计划 2026-12-04](archive/engineering-review-execution-plan-2026-12-04.md) | 6 项确认问题、MAINT-20～MAINT-26 及 FEAT-38 / FEAT-39；实现已完成，未完成验收已迁移到 2026-12-06 轮 | 已归档（实现项完成，验收跟进已迁移） |
@@ -51,7 +51,7 @@
 | 轮次 | 内容 | 状态 |
 | --- | --- | --- |
 | [任务档案总索引](development/review-tasks/README.md) | 工程评审任务定义与执行记录的总入口（按轮次索引） | 现行（索引） |
-| [2026-12-19](development/review-tasks/2026-12-19/INDEX.md) | 当前源码评估问题、可落地优化和 FEAT-45～FEAT-49 直接立项；承接上一轮未完成验收 | 执行中 |
+| [2026-12-19](development/review-tasks/2026-12-19/INDEX.md) | 当前源码评估问题、Phase 2 / 3 任务状态、FEAT-45～FEAT-49 立项与上一轮未完成验收 | 执行中 |
 | [2026-12-08](development/review-tasks/2026-12-08/INDEX.md) | 本轮全仓结构评审的实现记录；未完成任务已迁移到 2026-12-19 计划 | 已迁移 |
 | [2026-12-06](development/review-tasks/2026-12-06/INDEX.md) | 本轮 5 项主要问题与风险 + FEAT-40；实现记录保留，待验收事项已迁入 2026-12-08 计划 | 已迁移 |
 | [2026-12-04](development/review-tasks/2026-12-04/INDEX.md) | 6 项确认问题 + FEAT-38 / FEAT-39 + MAINT-20～MAINT-26；实现项已完成，未完成验收已迁移 | 历史记录（已归档） |
@@ -99,3 +99,4 @@
 - 任务编号在轮次内唯一。历史跨轮重号（`MAINT-06`、`UI-03`）已在[任务档案总索引](development/review-tasks/README.md)登记，正文引用必须带轮次；新增重号会被 `scripts/check-doc-links.ps1` 直接判为失败。
 - 开放风险编号在[开放风险登记表](development/open-risks.md)全表（主表与已接受表合计）唯一；重复编号会被 `scripts/check-doc-links.ps1` 判为失败。风险条目的当前状态与任务档案链接以登记表为准。
 - 新增长期维护的文档时，在本文索引表中添加一行并标注状态；不要在 `AGENTS.md`、`CONTRIBUTING.md` 等处复制文档地图。
+- DOC-11 起，`check-doc-facts.ps1` 对账当前计划、轮次 INDEX、任务档案与两处导航的状态、任务数量和测试基线日期；`check-doc-links.ps1` 检查 CHANGELOG 只含一个 `[Unreleased]` 标题，并拦截该段内重复的小节标题、任务编号与显式变更标题。

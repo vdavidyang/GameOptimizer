@@ -4,7 +4,7 @@
 
 本文说明 GameOptimizer 拥有的 Windows 系统状态、Worker 的调用方式，以及卸载时会恢复或删除哪些内容。修改这些行为前，也要执行[测试与 VM 验收](testing-and-vm-acceptance.md)中的隔离虚拟机清单。
 
-> 最后核对：2026-12-10（同步 Worker 命令契约：四个只读 JSON CLI 入口、`broker` 固定命令与退出码 `3`；系统写入契约未变）。
+> 最后核对：2026-12-20（同步 MAINT-34 JSON `outcomeStatus` 与 REL-05 发布版 Worker stdout / stderr 校验；系统写入契约已复核）。
 
 ## 权限与进程模型
 

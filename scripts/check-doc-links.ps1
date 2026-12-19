@@ -23,15 +23,15 @@
 #      Its coverage table matches coverage-baseline.json's assemblies, line /
 #      branch rates, line counts and enforced flags. Only current sections are
 #      probed: dated snapshots and archived task records retain their meaning.
-#   8. review-round governance: every docs/development/review-tasks/<round>/INDEX.md
+#   8. review-round and CHANGELOG governance: every docs/development/review-tasks/<round>/INDEX.md
 #      has a row in docs/README.md, every closed plan has moved to docs/archive/,
 #      and task IDs are unique across rounds. The two historical cross-round
 #      collisions (MAINT-06, UI-03) are registered in review-tasks/README.md and
 #      explicitly allowed; any new collision fails. A docs/README.md round row
 #      that still claims an in-progress round while the round plan's own status
 #      header says closed fails too, and an archived plan's index row must say
-#      已归档 (2026-11-22 audit: the close-out commit re-based the archive link
-#      but left the stale status cells behind).
+#      已归档. CHANGELOG.md must have one [Unreleased] section with unique
+#      subsection headings, task IDs and explicit entry titles (DOC-11).
 #   9. AGENTS.md size is compared against a review hint threshold (over it, a
 #      NON-fatal hint is printed): DOC-04's re-trigger criterion ② "significant
 #      re-growth" stays a human review call — the hint only surfaces it. The
@@ -396,6 +396,50 @@ $governance = [System.Collections.Generic.List[string]]::new()
 $reviewRoot = Join-Path $repoRoot 'docs/development/review-tasks'
 $knownDuplicateTaskIds = @('MAINT-06.md', 'UI-03.md')
 
+$changelogPath = Join-Path $repoRoot 'CHANGELOG.md'
+if (Test-Path -LiteralPath $changelogPath -PathType Leaf) {
+    $changelogText = Get-Content -LiteralPath $changelogPath -Raw
+    $unreleasedSections = [regex]::Matches($changelogText, '(?m)^##\s+\[Unreleased\]\s*$')
+    if ($unreleasedSections.Count -ne 1) {
+        $governance.Add("CHANGELOG.md -> 必须且只能有一个 [Unreleased] 标题，当前为 $($unreleasedSections.Count) 个")
+    }
+    else {
+        $sectionStart = $unreleasedSections[0].Index + $unreleasedSections[0].Length
+        $afterUnreleased = $changelogText.Substring($sectionStart)
+        $nextSection = [regex]::Match($afterUnreleased, '(?m)^##\s+')
+        $unreleasedContent = if ($nextSection.Success) {
+            $afterUnreleased.Substring(0, $nextSection.Index)
+        }
+        else {
+            $afterUnreleased
+        }
+
+        $sectionHeadings = [regex]::Matches($unreleasedContent, '(?m)^###\s+(.+?)\s*$') |
+            ForEach-Object { $_.Groups[1].Value.Trim() }
+        foreach ($duplicate in ($sectionHeadings | Group-Object | Where-Object Count -gt 1)) {
+            $governance.Add("CHANGELOG.md -> [Unreleased] 小节标题重复：### $($duplicate.Name)")
+        }
+
+        $entryKeys = [System.Collections.Generic.List[string]]::new()
+        foreach ($line in ($unreleasedContent -split "\r?\n")) {
+            if ($line -match '^\s*-\s+\*\*(?<title>[^*]+)\*\*') {
+                $entryKeys.Add("title:$($Matches.title.Trim())")
+            }
+            elseif ($line -match '^\s*-\s+(?<ids>[A-Z]+-\d+(?:\s*/\s*[A-Z]+-\d+)*)\s*[:：]') {
+                foreach ($id in [regex]::Matches($Matches.ids, '[A-Z]+-\d+')) {
+                    $entryKeys.Add("id:$($id.Value)")
+                }
+            }
+            elseif ($line -match '^\s*-\s+(?<title>[^:：]{1,60})[:：]') {
+                $entryKeys.Add("title:$($Matches.title.Trim())")
+            }
+        }
+        foreach ($duplicate in ($entryKeys | Group-Object | Where-Object Count -gt 1)) {
+            $governance.Add("CHANGELOG.md -> [Unreleased] 变更标题或任务编号重复：$($duplicate.Name)")
+        }
+    }
+}
+
 if (Test-Path -LiteralPath $reviewRoot) {
     $taskFiles = @(Get-ChildItem -LiteralPath $reviewRoot -Recurse -Filter '*.md' -File |
         Where-Object { $_.Name -notin @('INDEX.md', 'README.md') })
@@ -601,7 +645,7 @@ if ($baselineMismatches.Count -gt 0) {
     $baselineMismatches | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
 }
 if ($governance.Count -gt 0) {
-    Write-Host 'Review-round governance problems:' -ForegroundColor Red
+    Write-Host 'Documentation governance problems:' -ForegroundColor Red
     $governance | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
 }
 if ($riskIdProblems.Count -gt 0) {
@@ -620,5 +664,5 @@ if ($failed) {
     exit 1
 }
 
-Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) + $tableCount table(s) + $scriptPathRefCount fenced scripts-path reference(s) across $($files.Count) Markdown file(s); dev-spec totals, solution suites and coverage baseline agree; review-round governance and open-risk IDs OK" -ForegroundColor Green
+Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) + $tableCount table(s) + $scriptPathRefCount fenced scripts-path reference(s) across $($files.Count) Markdown file(s); dev-spec totals, solution suites and coverage baseline agree; review-round / CHANGELOG governance and open-risk IDs OK" -ForegroundColor Green
 exit 0
