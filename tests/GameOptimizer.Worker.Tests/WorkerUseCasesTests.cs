@@ -1,3 +1,4 @@
+using GameOptimizer.Core.Broker;
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Settings;
@@ -55,6 +56,7 @@ public sealed class WorkerUseCasesTests
         Assert.NotNull(composition.CreateUninstallCleanupService());
         Assert.NotNull(composition.CreateDiagnosticsService());
         Assert.NotNull(composition.CreateStateSnapshotService());
+        Assert.NotNull(composition.CreateGamePriorityService());
     }
 
     [Fact]
@@ -148,6 +150,54 @@ public sealed class WorkerUseCasesTests
         var result = new WorkerUseCases(new ProgramDataLocations(directory)).LoadSettings();
         Assert.Equal(SettingsLoadOutcome.Transient, result.Outcome);
         Assert.False(result.CanApplyToSystem);
+    }
+
+    [Fact]
+    public void ApplyBrokerIfeoPriority_InvalidRequest_IsRejectedBeforeWriting()
+    {
+        var useCases = new WorkerUseCases(new ProgramDataLocations(DataDirectory));
+        var request = new BrokerRequest(
+            BrokerProtocol.CurrentVersion,
+            Guid.NewGuid(),
+            DateTimeOffset.UtcNow,
+            BrokerProtocol.ApplyIfeoPriorityCommand,
+            "../protected.exe",
+            GameOptimizer.Core.Domain.CpuPriority.High,
+            GameOptimizer.Core.Domain.IoPriority.High);
+
+        var result = useCases.ApplyBrokerIfeoPriority(request);
+
+        Assert.Equal(BrokerOutcomeCode.InvalidRequest, result.OutcomeCode);
+        Assert.Contains("forbidden", result.Detail);
+    }
+
+    [Fact]
+    public void ApplyBrokerIfeoPriority_ReplayedRequestIsRejectedWithoutRepeatingTheUseCase()
+    {
+        var directory = Path.Combine(DataDirectory, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var useCases = new WorkerUseCases(new ProgramDataLocations(directory));
+            var request = new BrokerRequest(
+                BrokerProtocol.CurrentVersion,
+                Guid.NewGuid(),
+                DateTimeOffset.UtcNow,
+                BrokerProtocol.ApplyIfeoPriorityCommand,
+                "csrss.exe",
+                GameOptimizer.Core.Domain.CpuPriority.High,
+                GameOptimizer.Core.Domain.IoPriority.High);
+
+            var first = useCases.ApplyBrokerIfeoPriority(request);
+            var replay = useCases.ApplyBrokerIfeoPriority(request);
+
+            Assert.Equal(BrokerOutcomeCode.Failed, first.OutcomeCode);
+            Assert.Equal(BrokerOutcomeCode.ReplayRejected, replay.OutcomeCode);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     /// <summary>固定偏好假件（Worker 装配 smoke 用：GetPolicy 返回注入值，Save 不被调用）。</summary>

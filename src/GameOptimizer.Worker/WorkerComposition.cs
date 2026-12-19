@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Diagnostics;
+using GameOptimizer.Core.Broker;
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Health;
 using GameOptimizer.Core.Maintenance;
@@ -9,6 +10,7 @@ using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
 using GameOptimizer.Windows.Health;
 using GameOptimizer.Windows.IO;
+using GameOptimizer.Windows.Broker;
 using GameOptimizer.Windows.SystemInterop;
 
 namespace GameOptimizer.Worker;
@@ -45,6 +47,22 @@ internal sealed class WorkerComposition
     public IWorkerUseCases CreateUseCases() => new WorkerUseCases(this);
 
     internal IGameSettingsStore CreateSettingsStore() => new JsonGameSettingsStore(_locations.GamesJsonPath);
+
+    internal GamePriorityService CreateGamePriorityService()
+    {
+        var priorities = new IfeoPriorityStore();
+        var capture = new StateSnapshotCapture(
+            CreateSettingsStore(),
+            priorities,
+            new WmiSubscriptionManager(),
+            new PowerPlanAdapter());
+        var files = new StateSnapshotFileStore(
+            Path.Combine(_locations.DataDirectory, StateSnapshotFileStore.DefaultDirectoryName));
+        return new GamePriorityService(priorities, new BaselineSnapshotGuard(capture, files));
+    }
+
+    internal IBrokerRequestReplayStore CreateBrokerRequestReplayStore() =>
+        new FileBrokerRequestReplayStore(Path.Combine(_locations.DataDirectory, "broker-replay"));
 
     internal IAffinityPolicyPreferences CreateAffinityPolicy() =>
         _affinityPolicy ?? new RegistryAffinityPolicyPreferences();

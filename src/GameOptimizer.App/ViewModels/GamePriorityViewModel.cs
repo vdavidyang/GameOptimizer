@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using GameOptimizer.Core.Discovery;
+using GameOptimizer.Core.Broker;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
@@ -62,6 +63,7 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
     private readonly IOptimizerStatusService _statusService;
     private readonly GameSettingsService _settingsService;
     private readonly GamePriorityService _priorities;
+    private readonly IPrivilegedBrokerClient _broker;
     private readonly SubscriptionReconciliationCoordinator _reconciler;
     private readonly SettingsTransferService _transfer;
     private readonly GameDiscoveryService _discovery;
@@ -72,6 +74,7 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
         IOptimizerStatusService statusService,
         GameSettingsService settingsService,
         GamePriorityService priorities,
+        IPrivilegedBrokerClient broker,
         SubscriptionReconciliationCoordinator reconciler,
         SettingsTransferService transfer,
         GameDiscoveryService discovery,
@@ -82,6 +85,7 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
         _statusService = statusService;
         _settingsService = settingsService;
         _priorities = priorities;
+        _broker = broker;
         _reconciler = reconciler;
         _transfer = transfer;
         _discovery = discovery;
@@ -208,12 +212,15 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
             {
                 // IFEO-01：覆盖外部写入的值属于"接管"——SetPriority 会先把外部原值记入快照备份，明确告诉用户可恢复。
                 var takeover = item.Ownership == IfeoPriorityOwnership.Foreign;
-                var result = await Task.Run(() => _priorities.SetSingle(item.Definition));
-                LastMessage = ViewModelText.WithBaselineNote(result.Status == OperationStatus.Succeeded
+                var result = await Task.Run(() => _broker.ApplyIfeoPriorityAsync(
+                    item.Process,
+                    item.Definition.Cpu,
+                    item.Definition.Io));
+                LastMessage = ViewModelText.WithBaselineNote(result.OutcomeCode == BrokerOutcomeCode.Applied
                     ? takeover
                         ? $"已接管 {item.DisplayName} 的 IFEO 优先级（外部原值已备份，可随时恢复）"
                         : $"已写入 {item.DisplayName} 的 CPU/I/O 优先级"
-                    : $"写入失败：{item.DisplayName} —— {result.Message}", result.Baseline);
+                    : $"写入失败：{item.DisplayName} —— {result.Detail ?? "Broker 未能完成请求"}", result.Baseline);
             }
             else
             {

@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Diagnostics;
+using GameOptimizer.Core.Broker;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
@@ -54,4 +55,7 @@ internal interface IWorkerUseCases
 
     /// <summary>把现网状态与快照文件只读比对（FEAT-06）。</summary>
     StateSnapshotVerifyOutcome VerifyState(string path);
+
+    /// <summary>Broker 代表 UI 应用一个 IFEO 优先级请求（FEAT-41）。</summary>
+    BrokerResponse ApplyBrokerIfeoPriority(BrokerRequest request);
 }

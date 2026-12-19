@@ -2,6 +2,7 @@ using GameOptimizer.App.EventNotifications;
 using GameOptimizer.App.ViewModels;
 
 using GameOptimizer.Core.Backup;
+using GameOptimizer.Core.Broker;
 using GameOptimizer.Core.Compatibility;
 using GameOptimizer.Core.CrossClean;
 using GameOptimizer.Core.Diagnostics;
@@ -25,6 +26,7 @@ using GameOptimizer.Core.Updates;
 using GameOptimizer.Windows.CrossClean;
 using GameOptimizer.Windows.Discovery;
 using GameOptimizer.Windows.Health;
+using GameOptimizer.Windows.Broker;
 using GameOptimizer.Windows.IO;
 using GameOptimizer.Windows.SystemInterop;
 using GameOptimizer.Windows.Updates;
@@ -52,6 +54,8 @@ internal static class AppComposition
     internal static IServiceCollection AddWindows(this IServiceCollection services, ProgramDataLocations locations, JsonGameSettingsStore settingsStore)
     {
         services.AddSingleton<IGameDataLocations>(locations);
+        services.AddSingleton<IPrivilegedBrokerClient>(sp =>
+            new NamedPipeBrokerClient(sp.GetRequiredService<WorkerInstallation>().ExePath));
         services.AddSingleton<IProcessPriorityStore, IfeoPriorityStore>();
         services.AddSingleton<IProcessController, WindowsProcessController>();
         // FEAT-36：运行中进程的只读事实探针（优先级类 / 亲和性掩码 / 内存优先级 / 电源节流；

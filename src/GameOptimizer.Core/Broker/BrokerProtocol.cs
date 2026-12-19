@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Snapshot;
 
 namespace GameOptimizer.Core.Broker;
 
@@ -9,10 +10,19 @@ namespace GameOptimizer.Core.Broker;
 public static class BrokerProtocol
 {
     public const int CurrentVersion = 1;
-    public const string PipeName = "GameOptimizer.Broker.v1";
+    public const string PipeNamePrefix = "GameOptimizer.Broker.v1";
     public const string ApplyIfeoPriorityCommand = "apply-ifeo-priority";
     public const int MaxFrameBytes = 64 * 1024;
     public static readonly TimeSpan RequestLifetime = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan ConnectionTimeout = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan ResponseTimeout = TimeSpan.FromSeconds(10);
+
+    public static string CreatePipeName() => $"{PipeNamePrefix}.{Guid.NewGuid():N}";
+
+    public static bool IsValidPipeName(string? pipeName) =>
+        pipeName is not null
+        && pipeName.StartsWith($"{PipeNamePrefix}.", StringComparison.Ordinal)
+        && Guid.TryParseExact(pipeName[(PipeNamePrefix.Length + 1)..], "N", out _);
 }
 
 public sealed record BrokerRequest(
@@ -30,6 +40,7 @@ public enum BrokerOutcomeCode
     InvalidRequest,
     ProtocolMismatch,
     ReplayRejected,
+    ClientIdentityMismatch,
     Unavailable,
     Failed,
 }
@@ -41,6 +52,22 @@ public sealed record BrokerResponse(
     string? Detail = null)
 {
     public bool Succeeded => OutcomeCode == BrokerOutcomeCode.Applied;
+
+    public BaselineSnapshotEnsureResult? Baseline { get; init; }
+}
+
+public enum BrokerRequestReplayStatus
+{
+    Accepted,
+    ReplayRejected,
+    Unavailable,
+}
+
+public sealed record BrokerRequestReplayResult(BrokerRequestReplayStatus Status, string? Error = null);
+
+public interface IBrokerRequestReplayStore
+{
+    BrokerRequestReplayResult TryConsume(Guid requestId, DateTimeOffset now);
 }
 
 public static class BrokerRequestValidator
@@ -62,5 +89,9 @@ public static class BrokerRequestValidator
 
 public interface IPrivilegedBrokerClient
 {
-    BrokerResponse ApplyIfeoPriority(string processName, CpuPriority cpuPriority, IoPriority ioPriority, CancellationToken cancellationToken = default);
+    Task<BrokerResponse> ApplyIfeoPriorityAsync(
+        string processName,
+        CpuPriority cpuPriority,
+        IoPriority ioPriority,
+        CancellationToken cancellationToken = default);
 }

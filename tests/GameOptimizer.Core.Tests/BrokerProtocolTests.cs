@@ -21,6 +21,18 @@ public sealed class BrokerProtocolTests
         Assert.Null(BrokerRequestValidator.Validate(Valid(), DateTimeOffset.UtcNow));
     }
 
+    [Fact]
+    public void PipeNames_AreFreshAndMustMatchTheBrokerPrefix()
+    {
+        var first = BrokerProtocol.CreatePipeName();
+        var second = BrokerProtocol.CreatePipeName();
+
+        Assert.NotEqual(first, second);
+        Assert.True(BrokerProtocol.IsValidPipeName(first));
+        Assert.False(BrokerProtocol.IsValidPipeName(BrokerProtocol.PipeNamePrefix));
+        Assert.False(BrokerProtocol.IsValidPipeName("GameOptimizer.Broker.v1.other"));
+    }
+
     [Theory]
     [InlineData("C:\\game.exe")]
     [InlineData("game/name.exe")]

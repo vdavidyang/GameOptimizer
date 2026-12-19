@@ -107,6 +107,17 @@ public sealed class CommandRouterTests
     }
 
     [Fact]
+    public void Run_BrokerWithoutPrivatePipeArguments_IsUsageError()
+    {
+        var useCases = new FakeWorkerUseCases();
+
+        var exit = Run(useCases, "broker");
+
+        Assert.Equal(WorkerExitCodes.Usage, exit);
+        Assert.Empty(useCases.Calls);
+    }
+
+    [Fact]
     public void Run_MoreThanOneArgument_IsUsageError()
     {
         var useCases = new FakeWorkerUseCases();

@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Diagnostics;
+using GameOptimizer.Core.Broker;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Health;
 using GameOptimizer.Core.Maintenance;
@@ -47,6 +48,10 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
     public StateSnapshotExportResult ExportStateResult { get; init; } = ExportSucceeded();
     public StateSnapshotRestoreOutcome RestoreStateOutcome { get; init; } = RestoreSucceeded();
     public StateSnapshotVerifyOutcome VerifyStateOutcome { get; init; } = VerifyConsistent();
+    public BrokerResponse BrokerResult { get; init; } = new(
+        BrokerProtocol.CurrentVersion,
+        Guid.Empty,
+        BrokerOutcomeCode.Applied);
 
     /// <summary>按调用顺序记录进入过的接缝方法。</summary>
     public IReadOnlyList<string> Calls => _calls;
@@ -363,5 +368,11 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
         _calls.Add(nameof(VerifyState));
         ReceivedVerifyPath = path;
         return VerifyStateOutcome;
+    }
+
+    public BrokerResponse ApplyBrokerIfeoPriority(BrokerRequest request)
+    {
+        _calls.Add(nameof(ApplyBrokerIfeoPriority));
+        return BrokerResult with { RequestId = request.RequestId };
     }
 }

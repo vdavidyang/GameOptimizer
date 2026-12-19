@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using GameOptimizer.Core.Broker;
@@ -17,14 +18,19 @@ public sealed class NamedPipeBrokerClient : IPrivilegedBrokerClient
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string _workerPath;
     private readonly TimeSpan _connectTimeout;
+    private readonly TimeSpan _responseTimeout;
 
-    public NamedPipeBrokerClient(string workerPath, TimeSpan? connectTimeout = null)
+    public NamedPipeBrokerClient(
+        string workerPath,
+        TimeSpan? connectTimeout = null,
+        TimeSpan? responseTimeout = null)
     {
         _workerPath = Path.GetFullPath(workerPath);
-        _connectTimeout = connectTimeout ?? TimeSpan.FromSeconds(10);
+        _connectTimeout = connectTimeout ?? BrokerProtocol.ConnectionTimeout;
+        _responseTimeout = responseTimeout ?? BrokerProtocol.ResponseTimeout;
     }
 
-    public BrokerResponse ApplyIfeoPriority(
+    public async Task<BrokerResponse> ApplyIfeoPriorityAsync(
         string processName,
         CpuPriority cpuPriority,
         IoPriority ioPriority,
@@ -44,28 +50,52 @@ public sealed class NamedPipeBrokerClient : IPrivilegedBrokerClient
             return new BrokerResponse(BrokerProtocol.CurrentVersion, request.RequestId, BrokerOutcomeCode.InvalidRequest, invalid);
         }
 
+        var clientSid = WindowsIdentity.GetCurrent().User?.Value;
+        var pipeName = BrokerProtocol.CreatePipeName();
+        if (string.IsNullOrWhiteSpace(clientSid))
+        {
+            return new BrokerResponse(request.ProtocolVersion, request.RequestId, BrokerOutcomeCode.Unavailable, "client identity is unavailable");
+        }
+
         try
         {
-            using var client = new NamedPipeClientStream(".", BrokerProtocol.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-            StartBrokerIfNeeded();
-            client.ConnectAsync((int)_connectTimeout.TotalMilliseconds, cancellationToken).GetAwaiter().GetResult();
+            using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            if (!StartBrokerIfNeeded(pipeName, clientSid))
+            {
+                return new BrokerResponse(request.ProtocolVersion, request.RequestId, BrokerOutcomeCode.Unavailable, "elevated broker could not be started");
+            }
+
+            await client.ConnectAsync((int)_connectTimeout.TotalMilliseconds, cancellationToken).ConfigureAwait(false);
+            using var responseTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            responseTimeout.CancelAfter(_responseTimeout);
             using var writer = new StreamWriter(client, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
             using var reader = new StreamReader(client, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
             var payload = JsonSerializer.Serialize(request, Json);
-            if (Encoding.UTF8.GetByteCount(payload) > BrokerProtocol.MaxFrameBytes) {
+            if (Encoding.UTF8.GetByteCount(payload) > BrokerProtocol.MaxFrameBytes)
+            {
                 return new BrokerResponse(request.ProtocolVersion, request.RequestId, BrokerOutcomeCode.InvalidRequest, "request is too large");
             }
-            writer.WriteLine(payload);
-            var responsePayload = reader.ReadLine();
+            await writer.WriteLineAsync(payload.AsMemory(), responseTimeout.Token).ConfigureAwait(false);
+            await writer.FlushAsync(responseTimeout.Token).ConfigureAwait(false);
+            var responsePayload = await reader.ReadLineAsync(responseTimeout.Token).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(responsePayload)) {
                 return new BrokerResponse(request.ProtocolVersion, request.RequestId, BrokerOutcomeCode.Unavailable, "broker returned no response");
             }
-            return JsonSerializer.Deserialize<BrokerResponse>(responsePayload, Json)
-                ?? new BrokerResponse(request.ProtocolVersion, request.RequestId, BrokerOutcomeCode.Unavailable, "broker response is invalid");
+            var response = JsonSerializer.Deserialize<BrokerResponse>(responsePayload, Json);
+            if (response is null
+                || response.ProtocolVersion != request.ProtocolVersion
+                || response.RequestId != request.RequestId
+                || !Enum.IsDefined(response.OutcomeCode))
+            {
+                return new BrokerResponse(request.ProtocolVersion, request.RequestId, BrokerOutcomeCode.Unavailable, "broker response does not match the request");
+            }
+
+            return response;
         }
         catch (OperationCanceledException)
         {
-            return new BrokerResponse(request.ProtocolVersion, request.RequestId, BrokerOutcomeCode.Unavailable, "broker request was cancelled");
+            var detail = cancellationToken.IsCancellationRequested ? "broker request was cancelled" : "broker request timed out";
+            return new BrokerResponse(request.ProtocolVersion, request.RequestId, BrokerOutcomeCode.Unavailable, detail);
         }
         catch (Exception ex)
         {
@@ -73,19 +103,27 @@ public sealed class NamedPipeBrokerClient : IPrivilegedBrokerClient
         }
     }
 
-    private void StartBrokerIfNeeded()
+    private bool StartBrokerIfNeeded(string pipeName, string clientSid)
     {
-        if (string.IsNullOrWhiteSpace(_workerPath) || !File.Exists(_workerPath)) return;
+        if (string.IsNullOrWhiteSpace(_workerPath) || !File.Exists(_workerPath)) return false;
         var start = new ProcessStartInfo
         {
             FileName = _workerPath,
-            Arguments = "broker",
+            Arguments = $"broker {pipeName} {clientSid}",
             UseShellExecute = true,
             Verb = "runas",
             WorkingDirectory = Path.GetDirectoryName(_workerPath) ?? AppContext.BaseDirectory,
             WindowStyle = ProcessWindowStyle.Hidden,
         };
-        try { Process.Start(start)?.Dispose(); }
-        catch (System.ComponentModel.Win32Exception) { /* UAC cancellation becomes structured pipe failure. */ }
+        try
+        {
+            using var process = Process.Start(start);
+            return process is not null;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // UAC cancellation becomes a structured unavailable result. The UI never writes directly.
+            return false;
+        }
     }
 }
