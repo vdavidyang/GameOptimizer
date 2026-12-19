@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using GameOptimizer.Core.Diagnostics;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
 using GameOptimizer.Core.Settings;
@@ -35,6 +36,7 @@ internal static class JsonCliOutput
             SchemaVersion = 1,
             Command = command,
             OutcomeCode = outcomeCode,
+            OutcomeStatus = OperationOutcomeExtensions.FromJsonOutcomeCode(outcomeCode).ToString(),
             ReasonCode = reasonCode,
             Warnings = warnings,
             Details = details,

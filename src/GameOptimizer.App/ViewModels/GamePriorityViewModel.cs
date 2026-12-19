@@ -208,6 +208,7 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
 
         _ = _runner.RunAsync($"{(enabled ? "写入" : "恢复")} {item.DisplayName} 的 IFEO 优先级", async () =>
         {
+            OperationOutcome? outcome = null;
             if (enabled)
             {
                 // IFEO-01：覆盖外部写入的值属于"接管"——SetPriority 会先把外部原值记入快照备份，明确告诉用户可恢复。
@@ -216,7 +217,8 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
                     item.Process,
                     item.Definition.Cpu,
                     item.Definition.Io));
-                LastMessage = ViewModelText.WithBaselineNote(result.OutcomeCode == BrokerOutcomeCode.Applied
+                outcome = result.ToOutcome();
+                LastMessage = ViewModelText.WithBaselineNote(result.Succeeded
                     ? takeover
                         ? $"已接管 {item.DisplayName} 的 IFEO 优先级（外部原值已备份，可随时恢复）"
                         : $"已写入 {item.DisplayName} 的 CPU/I/O 优先级"
@@ -225,6 +227,7 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
             else
             {
                 var removal = await Task.Run(() => _priorities.RemoveSingle(item.Process));
+                outcome = removal.ToOutcome();
                 LastMessage = removal.Status switch
                 {
                     PriorityRemovalStatus.Removed => $"已恢复 {item.DisplayName} 的原始优先级",
@@ -233,7 +236,7 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
                 };
             }
 
-            _logger.LogInformation("单游戏开关操作完成：{Message}", LastMessage);
+            _logger.LogInformation("单游戏开关操作完成[{OutcomeStatus}]：{Message}", outcome.Status, LastMessage);
             await ReloadCoreAsync();
             return null;
         }, NotifyBatchCommands);

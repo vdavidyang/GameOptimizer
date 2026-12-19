@@ -219,10 +219,10 @@ Worker 每次只接收一个命令：固定命令（含一次性 `broker` 服务
 | `verify-state <路径>` | 现网与快照逐分节核对（FEAT-06，只读）：一致退出 `0`；发现差异**或**任一分节无法核对（快照侧未知 / 现网查询失败）退出 `1`——这是给脚本用的"现网是否回到快照状态"判定，不是诊断报告（selfcheck 承担后者） |
 | `--version` | 向标准输出发出一行三段版本号并写入 `worker.log`，退出码 `0`（REL-01：该输出读取运行时程序集版本——与关于页 / 更新检查 / 诊断报告同源；发布链一致性断言 `scripts/verify-release-version.ps1` 以它比对发布版本） |
 | `broker` | FEAT-41 首个切片：一次性提升权限命名管道服务，只接受一个 `apply-ifeo-priority` 请求（校验协议版本、请求时效、请求 ID、进程名字符集与优先级枚举；管道仅授权已认证用户），经既有 `IfeoPriorityStore` 所有权 / 快照语义执行后退出。非提升启动直接失败；App 管理员清单暂不变，低权限 UI 切换待实机验证 |
-| `status --json` | FEAT-43 只读 JSON：向标准输出写一个信封（`schemaVersion` / `command` / `outcomeCode` / `reasonCode` / `warnings` / `details` / `generatedAt`，路径 / 用户名 / PID 脱敏）；拓扑 / 电源 / 配置查询失败时 `outcomeCode=partial` 并退出 `1`，否则 `ok` 退出 `0`；不写系统状态 |
-| `diagnose --json` | FEAT-43 只读 JSON：复用 `selfcheck` 的只读诊断聚合输出同一信封；任一分节缺失时 `partial` 并退出 `1`，否则 `ok` 退出 `0` |
-| `reconcile --dry-run --json` | FEAT-43 只读 JSON：输出核对预览（`details.writePerformed=false`），不调用任何写接口；配置 `Corrupt` / `Transient` 或参与核对的订阅查询失败时 `unavailable` 并退出 `3`，否则 `ok` 退出 `0` |
-| `verify-state --json <路径>` | FEAT-43 只读 JSON：快照核对结果信封（一致 `ok` 退出 `0`；存在差异或无法核对 `failed` 退出 `1`；快照装载失败 `unavailable` 退出 `3`）；与无 `--json` 形态共用同一核对用例 |
+| `status --json` | FEAT-43 只读 JSON：向标准输出写一个信封（`schemaVersion` / `command` / `outcomeCode` / MAINT-34 的 `outcomeStatus` / `reasonCode` / `warnings` / `details` / `generatedAt`，路径 / 用户名 / PID 脱敏）；拓扑 / 电源 / 配置查询失败时 `outcomeCode=partial`、`outcomeStatus=Degraded` 并退出 `1`，否则 `ok` / `Succeeded` 退出 `0`；不写系统状态 |
+| `diagnose --json` | FEAT-43 只读 JSON：复用 `selfcheck` 的只读诊断聚合输出同一信封；任一分节缺失时 `partial` / `Degraded` 并退出 `1`，否则 `ok` / `Succeeded` 退出 `0` |
+| `reconcile --dry-run --json` | FEAT-43 只读 JSON：输出核对预览（`details.writePerformed=false`），不调用任何写接口；配置 `Corrupt` / `Transient` 或参与核对的订阅查询失败时 `unavailable` / `Unavailable` 并退出 `3`，否则 `ok` / `Succeeded` 退出 `0` |
+| `verify-state --json <路径>` | FEAT-43 只读 JSON：快照核对结果信封（一致 `ok` / `Succeeded` 退出 `0`；存在差异或无法核对 `failed` / `Failed` 退出 `1`；快照装载失败 `unavailable` / `Unavailable` 退出 `3`）；与无 `--json` 形态共用同一核对用例 |
 
 GUI 的“其他工具”页快照卡片**不调用 Worker 进程**：App 组合根直接注册并使用 Core 的 `StateSnapshotLibraryService`，与上表三命令共用同一份捕获 / 核对 / 恢复语义和同一个托管快照目录（FEAT-12）。界面恢复同样是两阶段——“预览恢复”是 `DryRun`，只有“确认恢复”才进入 `StateSnapshotRestorer` 的既有写回路径；切换选中快照或修改“包含外部写入”会使待确认预览作废。界面的创建 / 删除同样受托管目录约束（只列 / 只删该目录的直接子文件），保留策略与 `export-state` 一致，删除最旧快照与删除失败写入 `gui.log`。
 

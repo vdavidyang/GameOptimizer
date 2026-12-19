@@ -87,6 +87,7 @@ internal sealed class CallbackCommandHandler
     {
         var started = Stopwatch.GetTimestamp();
         var result = _useCases.RestorePowerPlanOnGameExit(games);
+        var operationOutcome = result.ToOutcome();
         var duration = OptimizationExplanation.Measured(OptimizationAction.RestorePowerPlan, result.Reason, started);
 
         foreach (var warning in result.WarningList)
@@ -96,13 +97,13 @@ internal sealed class CallbackCommandHandler
 
         if (result.Succeeded)
         {
-            _logger.LogInformation("{Operation}完成[{Outcome}]：{Message}",
-                kind.LogOperation, result.Outcome, result.Message);
+            _logger.LogInformation("{Operation}完成[{OutcomeStatus}/{Outcome}]：{Message}",
+                kind.LogOperation, operationOutcome.Status, result.Outcome, result.Message);
         }
         else
         {
-            _logger.LogError("{Operation}失败[{Outcome}]：{Message}",
-                kind.LogOperation, result.Outcome, result.Message);
+            _logger.LogError("{Operation}失败[{OutcomeStatus}/{Outcome}]：{Message}",
+                kind.LogOperation, operationOutcome.Status, result.Outcome, result.Message);
         }
 
         batch.Add(
@@ -130,6 +131,7 @@ internal sealed class CallbackCommandHandler
     {
         var started = Stopwatch.GetTimestamp();
         var result = _useCases.ActivatePowerPlanOnGameLaunch();
+        var operationOutcome = result.ToOutcome();
         var duration = OptimizationExplanation.Measured(OptimizationAction.ActivatePowerPlan, result.Reason, started);
 
         foreach (var warning in result.WarningList)
@@ -139,13 +141,13 @@ internal sealed class CallbackCommandHandler
 
         if (result.Succeeded)
         {
-            _logger.LogInformation("{Operation}完成[{Outcome}]：{Message}",
-                kind.LogOperation, result.Outcome, result.Message);
+            _logger.LogInformation("{Operation}完成[{OutcomeStatus}/{Outcome}]：{Message}",
+                kind.LogOperation, operationOutcome.Status, result.Outcome, result.Message);
         }
         else
         {
-            _logger.LogError("{Operation}失败[{Outcome}]：{Message}",
-                kind.LogOperation, result.Outcome, result.Message);
+            _logger.LogError("{Operation}失败[{OutcomeStatus}/{Outcome}]：{Message}",
+                kind.LogOperation, operationOutcome.Status, result.Outcome, result.Message);
         }
 
         batch.Add(
@@ -171,6 +173,7 @@ internal sealed class CallbackCommandHandler
     private int RunOptimization(CallbackKind kind, RuntimeOptimizationResult result, OptimizationEventBatch batch, long started)
     {
         var operation = kind.LogOperation;
+        var operationOutcome = result.ToOutcome();
         LogOptimizationItems(_logger, operation, result.Items);
         // FEAT-15：请求的混合架构感知策略回退现行规则时如实留痕（生效策略本身在逐条目消息里）。
         if (result.PolicyNote is { } policyNote)
@@ -197,8 +200,9 @@ internal sealed class CallbackCommandHandler
         }
 
         _logger.LogInformation(
-            "{Operation}完成：环境支持={EnvironmentSupported}，成功 {Succeeded}，跳过 {Skipped}，失败 {Failed}",
+            "{Operation}完成[{OutcomeStatus}]：环境支持={EnvironmentSupported}，成功 {Succeeded}，跳过 {Skipped}，失败 {Failed}",
             operation,
+            operationOutcome.Status,
             result.EnvironmentSupported,
             result.AppliedCount,
             result.Items.Count(i => i.Status == OperationStatus.Skipped),

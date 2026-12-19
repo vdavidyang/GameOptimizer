@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- MAINT-34：Core 结果新增统一的 `Succeeded` / `Degraded` / `Failed` / `Unavailable` / `Skipped` 状态投影；Worker JSON 信封和系统日志、App IFEO 操作日志、安装清单脚本与 NSIS 安装门均消费结构化状态，原退出码和结果字段保持兼容。
+
 - FEAT-44 / INS-07：发布阶段生成 `schemaVersion: 1` 安装清单并在安装 / 升级时合并到 `%ProgramData%\GameOptimizer\install-manifest.json`；卸载先清理系统状态，再按清单校验、预检占用并逐项删除登记文件，外来文件和目录保留并在 JSON `foreign` 中报告。清单损坏、缺失、篡改、路径穿越、重解析点、占用或安装期 ACL / 发布文件校验失败均以退出码 `6` fail-closed；`/FORCE` 不扩大清单边界。`install-manifest.ps1` 同时兼容 Windows PowerShell 5.1 与 pwsh，支持 `Verify` / `Repair`。
 - FEAT-43：Worker 新增只读 JSON 自动化接口——`status --json`、`diagnose --json`、`reconcile --dry-run --json` 与 `verify-state --json <快照路径>` 各自向标准输出写一个版本化信封（`schemaVersion` / `command` / `outcomeCode` / `reasonCode` / `warnings` / `details` / `generatedAt`，路径、用户名与 PID 脱敏），stdout 不混日志；`reconcile` 明确 `writePerformed=false`，坏配置与 WMI 查询失败零写入。退出码补充 `3`（锁 / 权限 / 文件 / 外部依赖不可用），不新增系统写入语义。
 - FEAT-42：处理器组安全切片——拓扑事实按处理器组保存 P / E 掩码（绝不把多组 OR 成单个 64 位掩码），新增单组 `GROUP_AFFINITY` 读写适配器且默认策略不调用；默认行为、>64 反作弊拒绝与 FEAT-15 回退保持不变，运行时启用仍待 SYS-01 复审与实机 / VM 验证。

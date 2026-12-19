@@ -88,6 +88,7 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 Var DataDir      ; %ProgramData% 路径（安装/卸载段共用）
 Var ForceMode    ; "1" = 显式 /FORCE（卸载清理失败也强制删除安装文件）
 Var RunningImage ; 检测阶段发现的运行中映像名（空 = 本工具没有程序在运行）
+Var ManifestOutcome ; 安装清单脚本输出的结构化结局
 Var InstanceProbeStatus ; 运行中程序探测结论：0 = 未运行，1 = 运行，2 = 未知
 Var InstanceProbeError  ; 探测失败的可诊断原因（仅在 InstanceProbeStatus = 2 时使用）
 Var InstallDirProblem ; INS-05：安装目录校验结论（空 = 通过；否则为中文原因）
@@ -617,6 +618,13 @@ install_manifest_copy_ready:
     SetErrorLevel ${EXIT_MANIFEST_FAILED}
     Quit
   ${EndIf}
+  ${StrStr} $ManifestOutcome $R2 '"outcomeStatus":"Succeeded"'
+  ${If} $ManifestOutcome == ""
+    DetailPrint "安装失败：发布安装清单合并没有报告成功结局。"
+    SetErrorLevel ${EXIT_MANIFEST_FAILED}
+    Quit
+  ${EndIf}
+  DetailPrint "安装清单合并结果（JSON）：$R2"
 
   ; INS-04：卸载核心由启动器转发参数并以单进程模式执行，其退出码（1 = 清理未完成）可传播给调用方。
   WriteUninstaller "$INSTDIR\UninstallCore.exe"
@@ -630,6 +638,13 @@ install_manifest_copy_ready:
     SetErrorLevel ${EXIT_MANIFEST_FAILED}
     Quit
   ${EndIf}
+  ${StrStr} $ManifestOutcome $R2 '"outcomeStatus":"Succeeded"'
+  ${If} $ManifestOutcome == ""
+    DetailPrint "安装失败：卸载核心清单登记没有报告成功结局。"
+    SetErrorLevel ${EXIT_MANIFEST_FAILED}
+    Quit
+  ${EndIf}
+  DetailPrint "卸载核心清单登记结果（JSON）：$R2"
   Delete "$INSTDIR\install-manifest.json"
 
   ; 写入卸载信息只在清单登记（包括运行时生成的 UninstallCore.exe）完成后进行；清单失败
@@ -787,6 +802,21 @@ un_install_owned:
     DetailPrint "卸载中止：安装清单删除失败（退出码 $R1），已保留安装文件、卸载注册信息与快捷方式。"
     ${IfNot} ${Silent}
       MessageBox MB_ICONSTOP|MB_OK "安装清单校验或删除失败，卸载已中止；为避免误删外来文件，本次没有删除程序文件、卸载注册信息或快捷方式。请先处理清单报告中的路径、哈希、重解析点或文件占用问题，然后重新运行卸载。"
+    ${EndIf}
+    SetErrorLevel ${EXIT_MANIFEST_FAILED}
+    Quit
+  ${EndIf}
+  ${UnStrStr} $ManifestOutcome $R2 '"outcomeStatus":"Succeeded"'
+  ${If} $ManifestOutcome == ""
+    ${UnStrStr} $ManifestOutcome $R2 '"outcomeStatus":"Degraded"'
+  ${EndIf}
+  ${If} $ManifestOutcome == ""
+    ${UnStrStr} $ManifestOutcome $R2 '"outcomeStatus":"Skipped"'
+  ${EndIf}
+  ${If} $ManifestOutcome == ""
+    DetailPrint "卸载中止：安装清单删除没有给出可接受的结构化结局，已保留卸载入口。"
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONSTOP|MB_OK "安装清单删除结果缺少可接受的结构化结局，卸载已中止；程序文件、卸载注册信息与快捷方式仍已保留。"
     ${EndIf}
     SetErrorLevel ${EXIT_MANIFEST_FAILED}
     Quit
