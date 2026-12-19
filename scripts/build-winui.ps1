@@ -14,7 +14,8 @@
      installer embeds it.
   6. Verify release-version consistency (scripts/verify-release-version.ps1):
      App / Worker / installer version resources and the Worker --version output
-     must all report the resolved version, then write the SHA-256 checksum manifest.
+     must match the resolved version; Worker status --json must emit one valid
+     JSON envelope with a matching structured outcome status.
   Exit codes: 0 = success, 1 = any step failed.
 #>
 param(
@@ -119,8 +120,8 @@ try {
         $setupSize = [math]::Round((Get-Item $distSetup).Length / 1MB)
         Write-Host "    $distSetup ($setupSize MB)" -ForegroundColor Green
 
-        # REL-01：打包后一致性断言 —— 安装器版本资源、App / Worker 程序集版本资源与
-        # Worker --version 的运行时输出必须全部等于解析出的版本；先于校验清单执行，
+        # REL-01 / REL-05：打包后检查版本资源、Worker --version 与 status --json stdout 契约；
+        # 版本资源和 --version 必须匹配，JSON CLI 必须输出单个合法信封；先于校验清单执行，
         # 版本不一致时不产出 SHA256SUMS.txt。
         Write-Host "==> [5/5] Release-version consistency gate ($Version)" -ForegroundColor Cyan
         & $verify -ExpectedVersion $Version `
@@ -130,7 +131,7 @@ try {
         & (Join-Path $PSScriptRoot "build-release-checksums.ps1") -Path $distSetup
     }
     else {
-        # 跳过安装器时仍核对 App / Worker 与 Worker --version（-SetupExe 缺省为空）。
+        # 跳过安装器时仍核对 App / Worker、Worker --version 与 status --json（-SetupExe 缺省为空）。
         Write-Host "==> [5/5] Release-version consistency gate ($Version)" -ForegroundColor Cyan
         & $verify -ExpectedVersion $Version `
             -AppExe "artifacts/publish/app/GameOptimizer.App.exe" `

@@ -5,7 +5,7 @@ name: Build Release
 # REL-01：版本只在入口解析一次（scripts/resolve-release-version.ps1，仅接受 vX.Y.Z
 # 三段数字版本；非法输入在构建前失败），随后以同一 -p:Version 传给构建与发布，
 # 使程序集版本、文件版本与安装器版本同源；打包后经 verify-release-version.ps1
-# 断言 App / Worker / 安装器 / Worker --version 全部一致。
+# 断言版本资源与 Worker --version 一致，并验证 Worker status --json 的单信封 stdout 契约。
 #
 # CI-05（发布链单源化评估结论，2026-11-20）：本工作流的构建 / 测试 / 发布 / 打包 / 校验
 # 命令序列与本地 scripts/build-winui.ps1 同构，评估后刻意维持两处独立维护、不改为 CI
@@ -302,8 +302,8 @@ jobs:
           $setup = (Get-ChildItem -Path "." -Filter "GameOptimizer-*-Setup.exe" | Select-Object -First 1).FullName
           ./scripts/sign-release.ps1 -Binaries $setup
 
-      # REL-01：打包后一致性断言 —— App / Worker / 安装器的版本资源与
-      # Worker --version 的运行时输出必须全部等于解析出的版本；
+      # REL-01 / REL-05：版本资源和 Worker --version 必须一致，Worker status --json
+      # 必须向 stdout 输出单个合法 JSON 信封，且 outcomeStatus 与 outcomeCode 一致；
       # 不一致时在此失败，不产出 SHA-256 清单、不进入发布。
       - name: 版本一致性断言（REL-01）
         shell: pwsh

@@ -80,6 +80,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- REL-05：发布版本校验脚本分别捕获 Worker stdout / stderr，检查 `--version` 的单行版本号及 `status --json` 的单行 JSON 信封、结构化结局与退出码；本地和 CI 发布链复用该门禁。
 - 修正文档、Worker 日志与健康中心中配置不可读时“重新保存即可恢复”的错误指引，统一配置备份文件的唯一命名示例；缩短 README 的功能与页面说明，补入 VM 验收工具导航，并注明 2026-12-04 评审基线的快照时间。
 - MAINT-19：测试分类与工作流 / 清单结构整理 —— 新增 `Unit`（未标记）/ `Process` / `Integration` 类别语义（13 个类补 Trait，`Concurrency` 保持正交；Integration 仍由 `GAMEOPTIMIZER_ITEST=1` 门控），发布链在跑完全部套件后按项目声明的类别各过滤执行一次；测试项目清单收敛为 `scripts/test-projects.ps1`（从 `GameOptimizer.slnx` 派生项目与类别，`build-winui.ps1` / `build-release.yml` / `coverage.ps1` / `concurrency-repeat.yml` / `quality.yml` 共用，新增测试项目只改解决方案）；两条 UI 冒烟通道的步骤收敛为 `.github/actions/ui-smoke` composite action；`AppTestHarness` 增加临时目录清理（实例释放 / 进程退出兜底），Worker.Tests 改用按进程唯一的临时根。
 - MAINT-18：ViewModel 与机器级偏好的重复样板收敛（纯重构，行为零变化）——程序化回填的"抑制标志 + 同值强制 INPC"收敛为 `BackfillGuard`（6 处）；偏好保存的"后台写入 + 失败留痕"收敛为 `PreferenceSave.TrySaveAsync`（6 处，日志与用户文案逐字不变）；六份手工命令刷新清单收敛为 `CommandRefresh.Notify`（通知顺序不变）；四个页面的执行器构造行收敛为 `new ExclusiveOperationRunner(tracker, logger, this)`（`IOperationHost`，`LogContent` / 状态卡两类不同消息汇保留显式委托）；八个 `Registry*Preferences` 适配器的 DWORD 读写 try/catch 收敛为 `RegistryDwordPreference`（键名、默认值与三种"开启"语义原样保留）；`FormatSize` 仅两处，按"只合并 3 处以上调用"规则不合并。
