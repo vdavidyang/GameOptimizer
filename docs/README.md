@@ -4,7 +4,7 @@
 
 本文是项目文档的**唯一索引**：`AGENTS.md`、`CONTRIBUTING.md` 只链接本文，不再各自维护文档地图。了解当前行为时，应优先查阅源码与下列现行说明；`archive/` 下的报告保留各阶段的历史决策和验证快照，不替代当前代码核对。
 
-> 最后核对：2026-12-10（文档一致性审查：同步 Worker JSON CLI / Broker 契约与退出码，2026-11-28 轮标记为已迁移；任务状态以各轮 INDEX 为准）。
+> 最后核对：2026-12-19（登记 2026-12-19 工程评审执行计划；2026-12-08 轮未完成任务已迁移；任务状态以各轮 INDEX 为准）。
 
 ## 按目的查找
 
@@ -36,7 +36,8 @@
 | [故障排查](troubleshooting.md) | 症状、日志位置、只读诊断和后续处理 | 现行 |
 | [开发规格（dev-spec）](dev-spec.md) | 当前测试基线、文档事实来源归属与现行规范入口（历史定案已迁至 [决策历史账本](development/decision-history.md)） | 现行 |
 | [开放风险登记表](development/open-risks.md) | 条件触发与已接受风险的统一检索面（条件条目带严重度 S1–S3 与取证窗口，S1 为发布门禁——DOC-06） | 现行 |
-| [工程评审执行计划 2026-12-08](engineering-review-execution-plan-2026-12-08.md) | 本轮全仓结构评审、具体问题、可落地优化、FEAT-41～FEAT-44 直接立项及 2026-12-06 未完成验收迁移 | 执行中 |
+| [工程评审执行计划 2026-12-19](engineering-review-execution-plan-2026-12-19.md) | 当前轮次的具体问题、可落地优化、FEAT-45～FEAT-49 直接立项及 2026-12-08 未完成任务迁移 | 执行中 |
+| [工程评审执行计划 2026-12-08](archive/engineering-review-execution-plan-2026-12-08.md) | 本轮全仓结构评审实现记录；未完成任务已迁移到 2026-12-19 计划 | 已归档（实现记录保留，验收跟进已迁移） |
 | [工程评审执行计划 2026-12-06](engineering-review-execution-plan-2026-12-06.md) | 本轮 5 项主要问题与风险及 FEAT-40「兼容性与诊断知识库」；实现记录保留，未完成验收已迁入 2026-12-08 计划 | 已迁移 |
 | [工程评审执行计划 2026-12-04](archive/engineering-review-execution-plan-2026-12-04.md) | 6 项确认问题、MAINT-20～MAINT-26 及 FEAT-38 / FEAT-39；实现已完成，未完成验收已迁移到 2026-12-06 轮 | 已归档（实现项完成，验收跟进已迁移） |
 | [CHANGELOG](../CHANGELOG.md) | 版本变更（Keep a Changelog；新条目写入 `[Unreleased]`） | 现行 |
@@ -50,7 +51,8 @@
 | 轮次 | 内容 | 状态 |
 | --- | --- | --- |
 | [任务档案总索引](development/review-tasks/README.md) | 工程评审任务定义与执行记录的总入口（按轮次索引） | 现行（索引） |
-| [2026-12-08](development/review-tasks/2026-12-08/INDEX.md) | 本轮全仓结构评审的 9 项问题 / 工程任务、4 项直接立项功能及迁移验收 | 执行中 |
+| [2026-12-19](development/review-tasks/2026-12-19/INDEX.md) | 当前源码评估问题、可落地优化和 FEAT-45～FEAT-49 直接立项；承接上一轮未完成验收 | 执行中 |
+| [2026-12-08](development/review-tasks/2026-12-08/INDEX.md) | 本轮全仓结构评审的实现记录；未完成任务已迁移到 2026-12-19 计划 | 已迁移 |
 | [2026-12-06](development/review-tasks/2026-12-06/INDEX.md) | 本轮 5 项主要问题与风险 + FEAT-40；实现记录保留，待验收事项已迁入 2026-12-08 计划 | 已迁移 |
 | [2026-12-04](development/review-tasks/2026-12-04/INDEX.md) | 6 项确认问题 + FEAT-38 / FEAT-39 + MAINT-20～MAINT-26；实现项已完成，未完成验收已迁移 | 历史记录（已归档） |
 | [2026-11-30](development/review-tasks/2026-11-30/INDEX.md) | 本轮 16 项问题与工程任务 + 3 项功能（FEAT-35 / FEAT-36 / FEAT-37）全部收口（19 / 19，2026-12-02）；逐项证据与未验证面见档案 | 历史记录（已收口） |
