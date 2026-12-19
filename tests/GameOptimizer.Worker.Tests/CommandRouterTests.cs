@@ -247,7 +247,35 @@ public sealed class CommandRouterTests
             Assert.Equal(1, document.RootElement.GetProperty("schemaVersion").GetInt32());
             Assert.Equal("status", document.RootElement.GetProperty("command").GetString());
             Assert.Equal("ok", document.RootElement.GetProperty("outcomeCode").GetString());
+            Assert.Equal("Succeeded", document.RootElement.GetProperty("outcomeStatus").GetString());
+            Assert.Single(stdout.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
             Assert.Contains(nameof(FakeWorkerUseCases.GetStatus), useCases.Calls);
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+    }
+
+    [Fact]
+    public void Run_StatusJson_ReportsDegradedWhenSomeFactsAreUnavailable()
+    {
+        var status = FakeWorkerUseCases.HealthyStatus(
+            powerPlan: new PowerPlanStatus { QuerySucceeded = false, Error = "query failed" });
+        var useCases = new FakeWorkerUseCases { StatusResult = status };
+        var original = Console.Out;
+        using var stdout = new StringWriter();
+        try
+        {
+            Console.SetOut(stdout);
+
+            var exit = Run(useCases, WorkerCommands.Status, WorkerCommands.JsonFlag);
+
+            Assert.Equal(WorkerExitCodes.Failure, exit);
+            using var document = System.Text.Json.JsonDocument.Parse(stdout.ToString());
+            Assert.Equal("partial", document.RootElement.GetProperty("outcomeCode").GetString());
+            Assert.Equal("Degraded", document.RootElement.GetProperty("outcomeStatus").GetString());
+            Assert.Single(stdout.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
         }
         finally
         {
@@ -561,7 +589,7 @@ public sealed class CommandRouterTests
             string.Join(" | ", logger.Entries));
         // 汇总里它不进"跳过"：跳过只剩"确认未运行"的项。
         Assert.True(
-            logger.Has(LogLevel.Information, $"{label}完成：环境支持=True，成功 0，跳过 0，失败 1"),
+            logger.Has(LogLevel.Information, $"{label}完成[Unavailable]：环境支持=True，成功 0，跳过 0，失败 1"),
             string.Join(" | ", logger.Entries));
     }
 
@@ -625,7 +653,7 @@ public sealed class CommandRouterTests
         Assert.Equal(WorkerExitCodes.Failure, Run(logger, useCases, RestorePowerPlanCommand));
 
         Assert.True(logger.Has(LogLevel.Error,
-            "游戏退出还原失败[Failed]：无法确认游戏进程 game.exe 是否已退出：拒绝访问；保持当前电源方案，未做任何写入"),
+            "游戏退出还原失败[Failed/Failed]：无法确认游戏进程 game.exe 是否已退出：拒绝访问；保持当前电源方案，未做任何写入"),
             string.Join(" | ", logger.Entries));
     }
 
@@ -648,7 +676,7 @@ public sealed class CommandRouterTests
             "游戏退出还原警告：读取原活动方案记录失败：注入失败（将回退内置“平衡”方案）"),
             string.Join(" | ", logger.Entries));
         Assert.True(logger.Has(LogLevel.Information,
-            "游戏退出还原完成[RestoredBalanced]：原活动方案记录不可用，已回退内置“平衡”方案"),
+            "游戏退出还原完成[Degraded/RestoredBalanced]：原活动方案记录不可用，已回退内置“平衡”方案"),
             string.Join(" | ", logger.Entries));
     }
 
@@ -740,7 +768,7 @@ public sealed class CommandRouterTests
         Assert.Equal(WorkerExitCodes.Failure, Run(logger, useCases, ActivatePowerPlanCommand));
 
         Assert.True(logger.Has(LogLevel.Error,
-            "游戏启动激活失败[Failed]：激活游戏电源计划失败：注入的 setactive 失败；保持现状"),
+            "游戏启动激活失败[Failed/Failed]：激活游戏电源计划失败：注入的 setactive 失败；保持现状"),
             string.Join(" | ", logger.Entries));
     }
 
@@ -763,7 +791,7 @@ public sealed class CommandRouterTests
             "游戏启动激活警告：记录原活动方案失败：注入失败（游戏退出还原将回退内置“平衡”方案）"),
             string.Join(" | ", logger.Entries));
         Assert.True(logger.Has(LogLevel.Information,
-            "游戏启动激活完成[Activated]：已激活游戏专用电源计划（原方案 11111111-2222-3333-4444-555555555555 已记录）"),
+            "游戏启动激活完成[Degraded/Activated]：已激活游戏专用电源计划（原方案 11111111-2222-3333-4444-555555555555 已记录）"),
             string.Join(" | ", logger.Entries));
     }
 

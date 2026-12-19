@@ -449,6 +449,23 @@ function Repair-ManifestFiles {
     return [pscustomobject]@{ action = 'repair'; passed = $true; repaired = @($repaired); foreign = $after.Foreign }
 }
 
+function Get-OperationOutcomeStatus($Result) {
+    if ($Result.passed -ne $true) { return 'Failed' }
+
+    switch ($Result.action) {
+        'repair' {
+            if (@($Result.repaired).Count -eq 0) { return 'Skipped' }
+            if (@($Result.foreign).Count -gt 0) { return 'Degraded' }
+        }
+        'remove' {
+            if (@($Result.removed).Count -eq 0 -and @($Result.missing).Count -eq 0) { return 'Skipped' }
+            if (@($Result.foreign).Count -gt 0) { return 'Degraded' }
+        }
+    }
+
+    return 'Succeeded'
+}
+
 try {
     $result = switch ($Action) {
         'New' { New-Manifest }
@@ -458,11 +475,13 @@ try {
         'Remove' { Remove-ManifestFiles }
         'Repair' { Repair-ManifestFiles }
     }
+    $result | Add-Member -NotePropertyName outcomeStatus -NotePropertyValue (Get-OperationOutcomeStatus $result)
     $result | ConvertTo-Json -Depth 8 -Compress
     if ($Action -eq 'Verify' -and -not $result.passed) { exit 1 }
     exit 0
 }
 catch {
-    [pscustomobject]@{ action = $Action.ToLowerInvariant(); passed = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress
+    $outcomeStatus = if ($_.Exception -is [UnauthorizedAccessException] -or $_.Exception -is [IO.IOException]) { 'Unavailable' } else { 'Failed' }
+    [pscustomobject]@{ action = $Action.ToLowerInvariant(); passed = $false; outcomeStatus = $outcomeStatus; error = $_.Exception.Message } | ConvertTo-Json -Compress
     exit 1
 }

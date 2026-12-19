@@ -61,6 +61,7 @@ try {
     Assert-True ($new.ExitCode -eq 0) "New failed: $($new.Output)"
     $newJson = Read-Json $new.Output
     Assert-True ($newJson.fileCount -eq 4 -and $newJson.version -eq '9.8.7') 'New did not record all components and version'
+    Assert-True ($newJson.outcomeStatus -eq 'Succeeded') 'New did not report a structured success status'
     Copy-Item $buildManifest $manifestPath
 
     # Repair consumes a release-shaped source tree whose paths match the manifest.
@@ -76,18 +77,22 @@ try {
     Assert-True ($verify.ExitCode -eq 0) "initial Verify failed: $($verify.Output)"
     $verifyJson = Read-Json $verify.Output
     Assert-True ($verifyJson.passed -eq $true -and @($verifyJson.foreign).Count -eq 0) 'initial Verify was not clean'
+    Assert-True ($verifyJson.outcomeStatus -eq 'Succeeded') 'clean Verify did not report a structured success status'
 
     Set-Content -LiteralPath (Join-Path $installRoot 'sentinel.txt') -Value 'user data' -NoNewline
     New-Item -ItemType Directory -Force -Path (Join-Path $installRoot 'foreign-empty') | Out-Null
     $foreignVerify = Invoke-Manifest Verify @{}
     Assert-True ($foreignVerify.ExitCode -eq 0) "foreign Verify failed: $($foreignVerify.Output)"
-    Assert-True ((Read-Json $foreignVerify.Output).foreign -contains 'sentinel.txt') 'foreign file was not reported'
+    $foreignVerifyJson = Read-Json $foreignVerify.Output
+    Assert-True ($foreignVerifyJson.foreign -contains 'sentinel.txt') 'foreign file was not reported'
+    Assert-True ($foreignVerifyJson.outcomeStatus -eq 'Succeeded') 'foreign content changed the Verify outcome'
 
     Set-Content -LiteralPath (Join-Path $installRoot 'GameOptimizer.App.exe') -Value 'tampered' -NoNewline
     $tampered = Invoke-Manifest Verify @{}
     Assert-True ($tampered.ExitCode -eq 1) 'tampered file did not fail Verify'
     $repair = Invoke-Manifest Repair @{ SourceRoot = $repairSource }
     Assert-True ($repair.ExitCode -eq 0) "Repair failed: $($repair.Output)"
+    Assert-True ((Read-Json $repair.Output).outcomeStatus -eq 'Degraded') 'Repair did not report its preserved foreign content'
     Assert-True ((Get-Content -LiteralPath (Join-Path $installRoot 'GameOptimizer.App.exe') -Raw) -eq 'app-binary') 'Repair did not restore the registered file'
 
     $traversalPath = Join-Path $tempRoot 'traversal.json'
@@ -129,9 +134,11 @@ try {
 
     $remove = Invoke-Manifest Remove @{ SkipRelativePath = 'Uninstall.exe' }
     Assert-True ($remove.ExitCode -eq 0) "Remove failed: $($remove.Output)"
+    $removeJson = Read-Json $remove.Output
+    Assert-True ($removeJson.outcomeStatus -eq 'Degraded') 'Remove did not report preserved foreign content'
     Assert-True (Test-Path -LiteralPath (Join-Path $installRoot 'sentinel.txt') -PathType Leaf) 'foreign sentinel was removed'
     Assert-True (Test-Path -LiteralPath (Join-Path $installRoot 'foreign-empty') -PathType Container) 'foreign empty directory was removed'
-    Assert-True ((Read-Json $remove.Output).foreign -contains 'foreign-empty') 'foreign directory was not reported'
+    Assert-True ($removeJson.foreign -contains 'foreign-empty') 'foreign directory was not reported'
     Assert-True (Test-Path -LiteralPath (Join-Path $installRoot 'Uninstall.exe') -PathType Leaf) 'skip path was removed'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $installRoot 'GameOptimizer.App.exe'))) 'registered app file remains after Remove'
 
