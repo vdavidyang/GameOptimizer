@@ -19,6 +19,7 @@ internal sealed class NamedPipeBrokerServer
     private readonly TimeProvider _clock;
     private readonly TimeSpan _connectionTimeout;
     private readonly TimeSpan _requestTimeout;
+    private readonly Func<NamedPipeServerStream, string?> _clientSidResolver;
 
     public NamedPipeBrokerServer(
         string pipeName,
@@ -27,7 +28,8 @@ internal sealed class NamedPipeBrokerServer
         ILogger logger,
         TimeProvider? clock = null,
         TimeSpan? connectionTimeout = null,
-        TimeSpan? requestTimeout = null)
+        TimeSpan? requestTimeout = null,
+        Func<NamedPipeServerStream, string?>? clientSidResolver = null)
     {
         _pipeName = pipeName;
         _expectedClientSid = new SecurityIdentifier(expectedClientSid);
@@ -36,6 +38,7 @@ internal sealed class NamedPipeBrokerServer
         _clock = clock ?? TimeProvider.System;
         _connectionTimeout = connectionTimeout ?? BrokerProtocol.ConnectionTimeout;
         _requestTimeout = requestTimeout ?? BrokerProtocol.ResponseTimeout;
+        _clientSidResolver = clientSidResolver ?? GetClientSid;
     }
 
     public async Task<int> RunAsync()
@@ -55,7 +58,7 @@ internal sealed class NamedPipeBrokerServer
         string? clientSid = null;
         try
         {
-            clientSid = GetClientSid(server);
+            clientSid = _clientSidResolver(server);
         }
         catch (Exception ex)
         {
@@ -158,42 +161,21 @@ internal sealed class NamedPipeBrokerServer
 
     private static string? GetClientSid(NamedPipeServerStream server)
     {
-        string? clientSid = null;
-        server.RunAsClient(() => clientSid = WindowsIdentity.GetCurrent().User?.Value);
-        return clientSid;
+        var userName = server.GetImpersonationUserName();
+        if (string.IsNullOrWhiteSpace(userName))
+        {
+            return null;
+        }
+
+        return ((SecurityIdentifier)new NTAccount(userName).Translate(typeof(SecurityIdentifier))).Value;
     }
 
     private static async Task<string?> ReadBoundedLineAsync(StreamReader reader, int maxBytes, TimeSpan timeout)
     {
         using var cancellation = new CancellationTokenSource(timeout);
-        var builder = new StringBuilder();
-        var buffer = new char[1024];
-        var totalBytes = 0;
-
-        while (true)
-        {
-            var read = await reader.ReadAsync(buffer.AsMemory(), cancellation.Token).ConfigureAwait(false);
-            if (read == 0)
-            {
-                return builder.Length == 0 ? null : builder.ToString();
-            }
-
-            var newline = Array.IndexOf(buffer, '\n', 0, read);
-            var count = newline >= 0 ? newline : read;
-            totalBytes += Encoding.UTF8.GetByteCount(buffer, 0, count);
-            if (totalBytes > maxBytes)
-            {
-                return null;
-            }
-
-            builder.Append(buffer, 0, count);
-            if (newline >= 0)
-            {
-                return builder.ToString().TrimEnd('\r');
-            }
-        }
+        var line = await reader.ReadLineAsync(cancellation.Token).ConfigureAwait(false);
+        return line is not null && Encoding.UTF8.GetByteCount(line) <= maxBytes ? line : null;
     }
-
     private static async Task WriteResponseAsync(
         NamedPipeServerStream server,
         BrokerResponse response,
