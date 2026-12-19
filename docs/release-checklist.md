@@ -42,7 +42,7 @@
 
 ## 5. 发布链（CI 机控，人工核对产物）
 
-- [ ] 版本一致性：`verify-release-version.ps1` 通过（App / Worker / 安装器 / `Worker --version` 同源，REL-01）。
+- [ ] 版本与 stdout 契约：`verify-release-version.ps1` 通过（App / Worker / 安装器版本资源与 `Worker --version` 匹配；`status --json` 向 stdout 输出单个合法信封，结构化状态与结局代码一致，stderr 不混入输出；REL-01 / REL-05）。
 - [ ] 签名结论（REL-03）= **已签名**（`Get-AuthenticodeSignature` 对 App / Worker / Uninstall.exe /
       Setup.exe 逐项 Valid 且带时间戳）/ **未签名**（SIGNING_CERT secrets 未配置，流水线已如实标注
       "接入完成、签名待证书"），二者必居其一；未签名时 Release 说明注明。
