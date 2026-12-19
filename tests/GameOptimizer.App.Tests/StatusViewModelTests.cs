@@ -384,7 +384,7 @@ public sealed class StatusViewModelTests
         ]);
         var withRows = harness.CreateStatusViewModel();
         await withRows.RefreshCommand.ExecuteAsync(null);
-        Assert.Contains("2026-11-28 18:30:00", withRows.LastIfeoRepairText);
+        Assert.Contains($"{run2.ToLocalTime():yyyy-MM-dd HH:mm:ss}", withRows.LastIfeoRepairText);
         Assert.Contains("重写 1 项", withRows.LastIfeoRepairText);
         Assert.Contains("失败 1 项", withRows.LastIfeoRepairText);
 
