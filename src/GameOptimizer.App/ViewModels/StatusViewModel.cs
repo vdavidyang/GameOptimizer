@@ -13,51 +13,6 @@ namespace GameOptimizer.App.ViewModels;
 /// <summary>亲和性策略下拉选项（FEAT-15，UI 模型；Label 供 ComboBox 显示）。</summary>
 public sealed record AffinityPolicyOption(AffinityPolicy Value, string Label);
 
-/// <summary>状态卡片条目（UI 模型，不持有系统访问能力；可观察以便刷新后更新显示）。</summary>
-public sealed partial class StatusItem : ObservableObject
-{
-    public required string Title { get; init; }
-
-    /// <summary>Normal=已开启，Caution=未开启，Error=查询失败，Pending=检测中。</summary>
-    [ObservableProperty]
-    public partial string StateLevel { get; set; } = "Pending";
-
-    [ObservableProperty]
-    public partial string StateText { get; set; } = "检测中…";
-
-    [ObservableProperty]
-    public partial string DetailText { get; set; } = string.Empty;
-}
-
-/// <summary>游戏列表条目（UI 模型）。</summary>
-public sealed partial class GameListItem : ObservableObject
-{
-    public required string DisplayName { get; init; }
-    public required string Process { get; init; }
-    public required string CpuText { get; init; }
-    public required string IoText { get; init; }
-
-    /// <summary>Normal=已写入 IFEO，Caution=未写入，Error=查询失败，Pending=未查询。</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(PrioritySwitchText))]
-    [NotifyPropertyChangedFor(nameof(PrioritySwitchGlyph))]
-    public partial string PriorityLevel { get; set; } = "Pending";
-
-    [ObservableProperty]
-    public partial string PriorityText { get; set; } = string.Empty;
-
-    public string PrioritySwitchText => PriorityLevel switch
-    {
-        "Normal" => "已开启",
-        "Caution" => "未开启",
-        "Error" => "查询失败",
-        _ => "检测中…",
-    };
-
-    public string PrioritySwitchGlyph => PriorityLevel == "Normal" ? "\uE73E" : "\uE711";
-}
-
-/// <summary>
 /// 状态页 ViewModel：只通过 <see cref="IOptimizerStatusService"/>（Core 用例）读取系统状态，
 /// 不触碰注册表/WMI。刷新与亲和性策略保存（HKLM 写入）都经共享的 <see cref="ExclusiveOperationRunner"/>
 /// 执行（LIFECYCLE-02：忙碌拒绝 + 在途登记延迟关窗的同一单点机制；异常折算到卡片 Error 态
@@ -107,17 +62,11 @@ public partial class StatusViewModel : ObservableObject
             message => SetAllStates("查询失败", message, "Error"));
     }
 
-    public ObservableCollection<StatusItem> Items { get; } =
-    [
-        new() { Title = "反作弊进程自动优化" },
-        new() { Title = "游戏进程 CPU 相关性" },
-        new() { Title = "游戏启动自动激活电源计划" },
-        new() { Title = "游戏专用电源计划" },
-        new() { Title = "供电状态" },
-        new() { Title = "处理器拓扑能力" },
-    ];
+    private readonly StatusAutomationPanelViewModel _automationPanel = new();
 
-    public ObservableCollection<GameListItem> Games { get; } = [];
+    public ObservableCollection<StatusItem> Items => _automationPanel.Items;
+
+    public ObservableCollection<GameListItem> Games => _automationPanel.Games;
 
     [ObservableProperty]
     public partial string SettingsSummary { get; set; } = string.Empty;
@@ -290,97 +239,10 @@ public partial class StatusViewModel : ObservableObject
 
     private void ApplyStatus(OptimizerStatus status, AffinityPolicy storedPolicy)
     {
-        var antiCheat = Items[0];
-        antiCheat.StateLevel = StatusCardPresentation.WmiLevel(status.AntiCheatWmi);
-        antiCheat.StateText = StatusCardPresentation.WmiText(status.AntiCheatWmi);
-        antiCheat.DetailText = StatusCardPresentation.WmiDetail(status.AntiCheatWmi);
-
-        var affinity = Items[1];
-        affinity.StateLevel = StatusCardPresentation.WmiLevel(status.GameAffinityWmi);
-        affinity.StateText = StatusCardPresentation.WmiText(status.GameAffinityWmi);
-        affinity.DetailText = StatusCardPresentation.WmiDetail(status.GameAffinityWmi);
-
-        // FEAT-13：启动激活订阅（默认关、独立生命周期），呈现与另两条订阅同一套口径。
-        var gameLaunch = Items[2];
-        gameLaunch.StateLevel = StatusCardPresentation.WmiLevel(status.GameLaunchWmi);
-        gameLaunch.StateText = StatusCardPresentation.WmiText(status.GameLaunchWmi);
-        gameLaunch.DetailText = StatusCardPresentation.WmiDetail(status.GameLaunchWmi);
-
-        var powerPlan = Items[3];
-        if (!status.PowerPlan.QuerySucceeded)
-        {
-            powerPlan.StateLevel = "Error";
-            powerPlan.StateText = "查询失败";
-            powerPlan.DetailText = status.PowerPlan.Error ?? string.Empty;
-        }
-        else
-        {
-            powerPlan.StateLevel = status.PowerPlan.Exists && status.PowerPlan.IsActive == true ? "Normal" : "Caution";
-            powerPlan.StateText = status.PowerPlan.Exists
-                ? (status.PowerPlan.IsActive == true ? "已创建并激活" : "已创建，未激活")
-                : "未创建";
-            powerPlan.DetailText = ViewModelText.PowerPlanNotes(status.PowerPlan);
-        }
-
-        var powerSupply = Items[4];
-        if (!status.PowerSupply.QuerySucceeded)
-        {
-            powerSupply.StateLevel = "Error";
-            powerSupply.StateText = "查询失败";
-        }
-        else
-        {
-            powerSupply.StateLevel = status.PowerSupply.State switch
-            {
-                PowerSupplyState.Ac => "Normal",
-                PowerSupplyState.Battery => "Caution",
-                _ => "Caution",
-            };
-            powerSupply.StateText = status.PowerSupply.State switch
-            {
-                PowerSupplyState.Ac => "交流电供电",
-                PowerSupplyState.Battery => "电池供电",
-                _ => "未知",
-            };
-        }
-
-        powerSupply.DetailText = ViewModelText.PowerSupplyDetail(status.PowerSupply);
-
-        var topology = Items[5];
-        if (!status.Topology.QuerySucceeded)
-        {
-            topology.StateLevel = "Error";
-            topology.StateText = "查询失败";
-        }
-        else if (status.Topology.PhysicalCoreCount <= 0)
-        {
-            topology.StateLevel = "Caution";
-            topology.StateText = "未知";
-        }
-        else if (status.Topology.LogicalProcessorCount > 64)
-        {
-            topology.StateLevel = "Caution";
-            topology.StateText = "超过 64 逻辑处理器";
-        }
-        else
-        {
-            topology.StateLevel = status.Topology.IsHybrid ? "Caution" : "Normal";
-            topology.StateText = status.Topology.IsHybrid ? "混合架构" : "非混合架构";
-        }
-
-        topology.DetailText = ViewModelText.ProcessorTopologyDetail(status.Topology);
-
+        _automationPanel.Apply(status);
         ApplyAffinityPolicy(status.Topology, storedPolicy);
-
-        Games.Clear();
-        foreach (var game in status.Games)
-        {
-            Games.Add(StatusCardPresentation.BuildGameListItem(game, status.GamePriorities));
-        }
-
         SettingsSummary = ViewModelText.SettingsSummary(status, "来源");
     }
-
     /// <summary>
     /// 拓扑卡片旁的亲和性策略卡（FEAT-15）：按拓扑事实折算可选用性并回填已存偏好。
     /// 仅混合架构（EfficiencyClass 多于一档）且拓扑可读时可选用；非混合 / 未知 / 超 64 逻辑处理器如实显示"不适用"。
