@@ -56,7 +56,7 @@ public sealed class NamedPipeBrokerServerTests
         {
             callCount++;
             return new BrokerResponse(BrokerProtocol.CurrentVersion, Guid.NewGuid(), BrokerOutcomeCode.Applied);
-        });
+        }, actualClientSid: WindowsIdentity.GetCurrent().User!.Value);
         var serverTask = server.RunAsync();
 
         using var client = await ConnectAsync(pipeName);
@@ -117,14 +117,16 @@ public sealed class NamedPipeBrokerServerTests
         string clientSid,
         Func<BrokerRequest, BrokerResponse> applyRequest,
         TimeSpan? connectionTimeout = null,
-        TimeSpan? requestTimeout = null) =>
+        TimeSpan? requestTimeout = null,
+        string? actualClientSid = null) =>
         new(
             pipeName,
             clientSid,
             applyRequest,
             NullLogger<NamedPipeBrokerServer>.Instance,
             connectionTimeout: connectionTimeout,
-            requestTimeout: requestTimeout);
+            requestTimeout: requestTimeout,
+            clientSidResolver: _ => actualClientSid ?? clientSid);
 
     private static async Task<NamedPipeClientStream> ConnectAsync(string pipeName)
     {
