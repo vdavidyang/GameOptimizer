@@ -54,8 +54,8 @@
 | # | 标题 | 严重度 | 当前状态 / 触发条件 | 责任面 | 目标窗口 | 档案 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | >64 逻辑处理器环境未验证实际掩码行为 | S3 | 获得 >64 逻辑处理器的隔离 VM / 机器时 | Windows 适配器（进程亲和性）+ Core | 获得 >64 逻辑处理器机器时 | [SYS-01](review-tasks/2026-10-06/SYS-01.md)、[VM-01](review-tasks/2026-10-06/VM-01.md) |
-| 2 | 重启后 WMI 订阅持久性未执行 | S1 | 本机 Release / 受限集成证据已更新；仍需提升会话完成重启前后核对 | WMI 订阅 | 下一次重启验收机 / VM 时 | [RISK-03](review-tasks/2026-12-08/RISK-03.md)、[VM-01](review-tasks/2026-10-06/VM-01.md)、[VM-05](review-tasks/2026-11-28/VM-05.md) |
-| 3 | 一次性隔离 VM 复跑 | S1 | 本机安装器仅完成构建 / 版本校验；干净生命周期仍未执行 | 安装器 + 验收流程 | 正式发行前 | [RISK-03](review-tasks/2026-12-08/RISK-03.md)、[VM-01](review-tasks/2026-10-06/VM-01.md)、[VM-05](review-tasks/2026-11-28/VM-05.md) |
+| 2 | 重启后 WMI 订阅持久性未执行 | S1 | 本机安装、Session 0 回调和失败恢复批次已通过；仍需提升会话完成重启前后核对 | WMI 订阅 | 下一次重启验收机 / VM 时 | [RISK-03](review-tasks/2026-12-08/RISK-03.md)、[VM-01](review-tasks/2026-10-06/VM-01.md)、[VM-05](review-tasks/2026-11-28/VM-05.md) |
+| 3 | 一次性隔离 VM 复跑 | S1 | 本机 batch1 / batch4 / batch7 已通过；干净隔离 VM 生命周期仍未执行 | 安装器 + 验收流程 | 正式发行前 | [RISK-03](review-tasks/2026-12-08/RISK-03.md)、[VM-01](review-tasks/2026-10-06/VM-01.md)、[VM-05](review-tasks/2026-11-28/VM-05.md) |
 | 4 | 真实游戏 / 反作弊进程实测 | S3 | 用户愿意在验收机启动真实游戏 / 对局时 | 回调链路 | 用户授权真实对局实测时 | [VM-01](review-tasks/2026-10-06/VM-01.md)（未验收项 2） |
 | 11 | 优化事件记录 | S3 | 部分闭环（2026-11-22 VM-04）：SYSTEM 回调创建、ACL 与交互卸载删除路径已取证；现行格式为五个基础字段 + FEAT-34 v2 可选扩展，待验证基础字段、合法扩展及新旧行混读；5 MB 轮转真实竞争窗口仍未注入 | Worker 回调 + 机器级数据目录 + 安装器 | 下一次隔离 VM 验收批次 | [FEAT-01 档案](review-tasks/2026-10-07/FEAT-01.md)、[测试与 VM 验收](../testing-and-vm-acceptance.md) |
 | 12 | 配置导入与提升权限文件选择器 | S2 | 下一次隔离 VM 验收批次执行时；存在可交互 UI 会话时（当前无可交互会话） | Core 配置用例 + App 页面 / 选择器 + 机器级数据目录 | 下一次隔离 VM 批次与可交互会话 | [FEAT-03 档案](review-tasks/2026-10-07/FEAT-03.md)、[数据与迁移 · 配置导出 / 导入](../data-and-migrations.md)、[测试与 VM 验收](../testing-and-vm-acceptance.md) |

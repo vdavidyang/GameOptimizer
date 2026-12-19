@@ -146,7 +146,7 @@ if (Test-Path $data) {
     if (Test-Path "$data\games.json") { icacls "$data\games.json" /grant '*S-1-1-0:F' | Out-Null }
 }
 $drifted = (icacls $data 2>&1) -join "`n"
-Check '漂移已注入（Everyone 授权出现）' ($drifted -match 'S-1-1-0')
+Check '漂移已注入（Everyone 授权出现）' ($drifted -match 'S-1-1-0|Everyone')
 $workerLogBefore = (Get-Item "$data\logs\worker.log" -ErrorAction SilentlyContinue)?.Length ?? 0
 $p0 = Start-Process $worker -ArgumentList '--version' -Wait -PassThru
 Check 'Worker --version 退出码 0（修复触发于 Program.Main 的供应步骤）' ($p0.ExitCode -eq 0) "ExitCode=$($p0.ExitCode)"
