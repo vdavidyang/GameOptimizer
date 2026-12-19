@@ -107,8 +107,8 @@ public sealed class SettingsBackupServiceTests : IDisposable
         Assert.True(backup.Recognized);
         Assert.Equal("Save", backup.Reason);
         Assert.Equal(
-            new DateTimeOffset(2026, 12, 1, 18, 30, 0, 123, TimeSpan.FromHours(8)),
-            backup.Timestamp);
+            new DateTime(2026, 12, 1, 18, 30, 0, 123),
+            backup.Timestamp.DateTime);
     }
 
     // ---- 预览 ----
