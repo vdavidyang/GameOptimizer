@@ -69,8 +69,8 @@ Write-Output "安装包：$($setup.FullName)"
 Section '1. 前置：关闭 App、启用两条订阅（作为卸载清理对象）'
 Stop-Process -Name 'GameOptimizer.App' -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 1
-& $harness enable-anticheat | ForEach-Object { Write-Output "  enable-anticheat: $_" }
-& $harness enable-affinity  | ForEach-Object { Write-Output "  enable-affinity: $_" }
+& $harness enable-anticheat $worker | ForEach-Object { Write-Output "  enable-anticheat: $_" }
+& $harness enable-affinity $worker  | ForEach-Object { Write-Output "  enable-affinity: $_" }
 $insp = (& $harness inspect 2>&1) -join "`n"
 Write-Output $insp
 Check '两条订阅三件套完整（卸载清理对象已就绪）' ((Get-CompleteCount $insp) -eq 2)
@@ -174,8 +174,8 @@ $p2 = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
 Check '重装退出码 0' ($p2.ExitCode -eq 0) "ExitCode=$($p2.ExitCode)"
 $inst = Get-InstalledDir
 Check '重装后安装目录可定位' ($null -ne $inst) "实际：$inst"
-& $harness enable-anticheat | Out-Null
-& $harness enable-affinity  | Out-Null
+& $harness enable-anticheat $worker | Out-Null
+& $harness enable-affinity $worker  | Out-Null
 $logMark = (Get-Item "$data\logs\worker.log").Length
 try {
     Set-Service WinMgmt -StartupType Disabled

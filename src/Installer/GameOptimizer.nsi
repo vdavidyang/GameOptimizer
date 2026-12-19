@@ -209,11 +209,27 @@ FunctionEnd
     Pop $R2 ; stdout
     StrCpy $R0 2
     StrCpy $InstanceProbeError "tasklist 退出码 $R1"
-    StrCmp $R1 "0" 0 ${LABEL_PREFIX}probe_unknown
+    StrCmp $R1 "0" 0 ${LABEL_PREFIX}probe_fallback
     ${${STRFUNC_PREFIX}StrCase} $R2 $R2 "L"
     ${${STRFUNC_PREFIX}StrCase} $R3 $R3 "L"
     ${${STRFUNC_PREFIX}StrStr} $R2 $R2 $R3
     StrCmp $R2 "" 0 ${LABEL_PREFIX}process_running
+    StrCpy $R0 0
+    StrCpy $InstanceProbeError ""
+    Goto ${LABEL_PREFIX}probe_done
+  ${LABEL_PREFIX}probe_fallback:
+    ; tasklist 依赖 WinMgmt。卸载失败注入会主动停用该服务，因此回退到
+    ; Get-Process（Process.GetProcesses，不走 WMI）来保持实例探测可用。
+    StrCpy $R1 $R3 -4
+    nsExec::ExecToStack 'powershell.exe -NoLogo -NoProfile -Command "if (Get-Process -Name $R1 -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"'
+    Pop $R1
+    Pop $R2
+    StrCmp $R1 "0" ${LABEL_PREFIX}process_running
+    StrCmp $R1 "1" ${LABEL_PREFIX}process_not_running
+    StrCpy $R0 2
+    StrCpy $InstanceProbeError "进程回退探测退出码 $R1"
+    Goto ${LABEL_PREFIX}probe_unknown
+  ${LABEL_PREFIX}process_not_running:
     StrCpy $R0 0
     StrCpy $InstanceProbeError ""
     Goto ${LABEL_PREFIX}probe_done

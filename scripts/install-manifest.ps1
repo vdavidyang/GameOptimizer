@@ -127,7 +127,17 @@ function Get-RelativePath([string] $Base, [string] $Path) {
 }
 
 function Get-Hash([string] $Path) {
-    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+    $stream = $null
+    $algorithm = $null
+    try {
+        $stream = [IO.File]::OpenRead($Path)
+        $algorithm = [Security.Cryptography.SHA256]::Create()
+        return ([BitConverter]::ToString($algorithm.ComputeHash($stream))).Replace('-', '').ToLowerInvariant()
+    }
+    finally {
+        if ($null -ne $algorithm) { $algorithm.Dispose() }
+        if ($null -ne $stream) { $stream.Dispose() }
+    }
 }
 
 function New-Entry([string] $BaseRoot, [string] $Path, [string] $EntryComponent, [string] $RelativeOverride = '') {
