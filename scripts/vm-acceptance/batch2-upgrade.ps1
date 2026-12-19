@@ -17,8 +17,12 @@ function Get-Reg32([string]$path) {
     return [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry32').OpenSubKey($path)
 }
 function Get-InstalledDir {
-    $d = (Get-Reg64 'SOFTWARE\GameOptimizer')?.GetValue('InstallDir')
-    if (-not $d) { $d = (Get-Reg32 'SOFTWARE\GameOptimizer')?.GetValue('InstallDir') }
+    $key64 = Get-Reg64 'SOFTWARE\GameOptimizer'
+    $d = if ($key64) { $key64.GetValue('InstallDir') } else { $null }
+    if (-not $d) {
+        $key32 = Get-Reg32 'SOFTWARE\GameOptimizer'
+        $d = if ($key32) { $key32.GetValue('InstallDir') } else { $null }
+    }
     if ($d -and (Test-Path $d)) { return $d }
     foreach ($c in @("$env:ProgramFiles\GameOptimizer", "${env:ProgramFiles(x86)}\GameOptimizer", 'D:\GameOptimizer')) {
         if (Test-Path "$c\GameOptimizer.App.exe") { return $c }
@@ -46,8 +50,12 @@ function Dump-Wmi([string]$tag) {
 
 # 安装目标目录预测：NSIS 优先沿用 64 位视图 InstallDir（本版本），其次 32 位视图（旧版遗留），
 # 都没有时默认 $PROGRAMFILES64（= Program Files）
-$inst = (Get-Reg64 'SOFTWARE\GameOptimizer')?.GetValue('InstallDir')
-if (-not $inst) { $inst = (Get-Reg32 'SOFTWARE\GameOptimizer')?.GetValue('InstallDir') }
+$key64 = Get-Reg64 'SOFTWARE\GameOptimizer'
+$inst = if ($key64) { $key64.GetValue('InstallDir') } else { $null }
+if (-not $inst) {
+    $key32 = Get-Reg32 'SOFTWARE\GameOptimizer'
+    $inst = if ($key32) { $key32.GetValue('InstallDir') } else { $null }
+}
 if (-not $inst) { $inst = "$env:ProgramFiles\GameOptimizer" }
 Write-Output "预测安装目录（预置旧版状态于此）：$inst"
 $data = "$env:ProgramData\GameOptimizer"

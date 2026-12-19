@@ -79,6 +79,9 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 
 ; ----------------------------- 头文件 -----------------------------
 !include "MUI2.nsh"
+!include "FileFunc.nsh" ; 解析静默 /D= 原始目标，避免 NSIS 对无效 UNC 路径静默回退到默认目录
+!insertmacro GetParameters
+!insertmacro GetOptions
 !include "LogicLib.nsh" ; ${If} 判断 icacls 退出码与卸载清理结局
 !include "StrFunc.nsh" ; ${StrStr} 用于在 tasklist 成功输出中查找映像名
 
@@ -88,6 +91,7 @@ Var RunningImage ; 检测阶段发现的运行中映像名（空 = 本工具没�
 Var InstanceProbeStatus ; 运行中程序探测结论：0 = 未运行，1 = 运行，2 = 未知
 Var InstanceProbeError  ; 探测失败的可诊断原因（仅在 InstanceProbeStatus = 2 时使用）
 Var InstallDirProblem ; INS-05：安装目录校验结论（空 = 通过；否则为中文原因）
+Var RequestedInstallDir ; 原始 /D= 目标，避免 NSIS 对不可解析路径静默回退到默认目录
 
 ; ----------------------------- 基本信息 -----------------------------
 Name "GameOptimizer ${VERSION}"
@@ -95,6 +99,9 @@ OutFile "${OUTFILE}"
 ; 全新安装进入 64 位程序目录；覆盖升级沿用注册表里的原安装目录（由 .onInit 双视图解析），
 ; 因此旧版本安装目录保持不变，不会被强制搬迁。
 InstallDir "$PROGRAMFILES64\GameOptimizer"
+; NSIS 默认会把盘符根 / UNC 根的 /D= 目录回退到默认安装目录，静默安装可能因此
+; 成功安装到别处。允许原始目标进入下方 ValidateInstallDir，由产品门禁统一拒绝并返回 5。
+AllowRootDirInstall true
 RequestExecutionLevel admin ; 写入 Program Files / HKLM / ProgramData ACL 需要管理员
 SetCompressor /SOLID lzma
 ${Using:StrFunc} StrStr
@@ -148,6 +155,11 @@ Function .onInit
 onInit_use_64:
   StrCpy $INSTDIR $0
 onInit_done:
+
+  ; NSIS 在 /D= 指向不存在或不可解析的 UNC 路径时可能把 $INSTDIR 回退到默认目录。
+  ; 重新从原始参数读取目标并交给同一目录门禁，确保用户请求的危险路径返回 5，
+  ; 不会悄悄把安装落到默认目录。
+  Call ApplyRequestedInstallDir
 
   ; 显式 /FORCE：卸载清理失败时也删除安装文件（放弃残留订阅的修复能力，只由用户主动要求）。
   Call ParseForceSwitch
@@ -349,6 +361,7 @@ FunctionEnd
 !insertmacro WriteInstanceGuardFunctions "un." "un_" "Un"
 
 ; ----------------------------- 安装目录安全校验（INS-05） -----------------------------
+; ----------------------------- 安装目录安全校验（INS-05） -----------------------------
 ; 卸载文件边界由安装目录外的清单负责，不再依赖 RMDir /r。两道守卫仍用于安装目录选择
 ; 和旧版升级兼容：
 ;   1) 根目录守卫（安装 / 卸载共用一份判定）：空路径、盘符根、UNC 服务器 / 共享根与主要系统
@@ -393,6 +406,9 @@ FunctionEnd
     IntOp $R2 $R2 + 1
     Goto ${LABEL_PREFIX}guard_unc_loop
   ${LABEL_PREFIX}guard_unc_judge:
+    ; 2 个反斜杠 = UNC 服务器根，3 个 = UNC 共享根；两者都拒绝。
+    IntCmp $R1 2 ${LABEL_PREFIX}guard_unc_root ${LABEL_PREFIX}guard_unc_check_share ${LABEL_PREFIX}guard_known_roots
+  ${LABEL_PREFIX}guard_unc_check_share:
     IntCmp $R1 3 ${LABEL_PREFIX}guard_unc_root ${LABEL_PREFIX}guard_unc_root ${LABEL_PREFIX}guard_known_roots
   ${LABEL_PREFIX}guard_unc_root:
     StrCpy $0 "不能把 UNC 服务器 / 共享根目录作为安装目录"
@@ -422,6 +438,7 @@ FunctionEnd
 !macroend
 
 !insertmacro WriteInstallDirGuardFunctions "" ""
+!insertmacro WriteInstallDirGuardFunctions "un." "un_"
 
 ; 去掉 $R0 的尾随反斜杠（保留 "X:" 形态供盘符根判定）；标签前缀由调用点区分。
 !macro TrimTrailingBackslashes LABEL_PREFIX
@@ -432,6 +449,35 @@ FunctionEnd
     Goto ${LABEL_PREFIX}trim_loop
   ${LABEL_PREFIX}trim_done:
 !macroend
+
+; 从原始命令行恢复静默 /D= 目标。NSIS 要求 /D= 为最后一个参数，GetOptions 能保留其中的空格。
+; 该函数只在发现 /D= 时覆盖 $INSTDIR；没有 /D= 时保留 .onInit 的注册表 / 默认目录解析。
+Function ApplyRequestedInstallDir
+  Push $R0
+  Push $R1
+  StrCpy $RequestedInstallDir ""
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/D=" $RequestedInstallDir
+  IfErrors apply_dir_done
+  StrCpy $R1 $RequestedInstallDir 1 0
+  StrCmp $R1 '"' 0 apply_dir_validate
+  StrCpy $RequestedInstallDir $RequestedInstallDir -1 1
+apply_dir_validate:
+  StrCpy $R0 $RequestedInstallDir
+  !insertmacro TrimTrailingBackslashes apply_dir_
+  Call DescribeUnsafeInstallDirRoot
+  StrCmp $0 "" 0 apply_dir_reject
+  StrCpy $INSTDIR $RequestedInstallDir
+  Goto apply_dir_done
+apply_dir_reject:
+  DetailPrint "安装中止：安装目录未通过安全校验 —— $0（原始 /D=：$RequestedInstallDir）"
+  SetErrorLevel ${EXIT_INVALID_INSTALL_DIR}
+  Quit
+apply_dir_done:
+  Pop $R1
+  Pop $R0
+FunctionEnd
 
 ; 安装段专用：根目录守卫 + "空目录或本工具现有安装"；输出 $InstallDirProblem。
 Function ValidateInstallDir
@@ -671,6 +717,23 @@ SectionEnd
 ; ----------------------------- 卸载段 -----------------------------
 Section "Uninstall"
   SetRegView 64
+  ; INS-05：卸载入口是独立进程，按其所在目录再次执行根目录与安装所有权校验。
+  ; 必须先于 Worker 清理、清单删除、注册表 / 快捷方式写入，避免复制到根目录运行时改动系统状态。
+  StrCpy $R0 $INSTDIR
+  !insertmacro TrimTrailingBackslashes un_root_
+  Call un.DescribeUnsafeInstallDirRoot
+  StrCmp $0 "" un_root_valid
+  DetailPrint "卸载中止：安装目录未通过安全校验 —— $0（当前：$INSTDIR）"
+  SetErrorLevel ${EXIT_INVALID_INSTALL_DIR}
+  Quit
+un_root_valid:
+  IfFileExists "$INSTDIR\GameOptimizer.App.exe" un_install_owned
+  IfFileExists "$INSTDIR\Worker\GameOptimizer.Worker.exe" un_install_owned
+  DetailPrint "卸载中止：目录中未检测到 GameOptimizer.App.exe 或 Worker\GameOptimizer.Worker.exe，未改动任何文件或系统状态。"
+  SetErrorLevel ${EXIT_INVALID_INSTALL_DIR}
+  Quit
+un_install_owned:
+
   ; INS-05：与安装段对称 —— 快捷方式 / 开始菜单项在 all-users 公共位置；卸载段是独立可执行
   ; 文件，必须自己设置一次上下文。
   SetShellVarContext all

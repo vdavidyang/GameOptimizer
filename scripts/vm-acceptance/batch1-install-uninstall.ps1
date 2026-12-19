@@ -24,8 +24,12 @@ function Get-Reg32([string]$path) {
     return [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry32').OpenSubKey($path)
 }
 function Get-InstalledDir {
-    $d = (Get-Reg64 'SOFTWARE\GameOptimizer')?.GetValue('InstallDir')
-    if (-not $d) { $d = (Get-Reg32 'SOFTWARE\GameOptimizer')?.GetValue('InstallDir') }
+    $key64 = Get-Reg64 'SOFTWARE\GameOptimizer'
+    $d = if ($key64) { $key64.GetValue('InstallDir') } else { $null }
+    if (-not $d) {
+        $key32 = Get-Reg32 'SOFTWARE\GameOptimizer'
+        $d = if ($key32) { $key32.GetValue('InstallDir') } else { $null }
+    }
     if ($d -and (Test-Path $d)) { return $d }
     foreach ($c in @("$env:ProgramFiles\GameOptimizer", "${env:ProgramFiles(x86)}\GameOptimizer", 'D:\GameOptimizer')) {
         if (Test-Path "$c\GameOptimizer.App.exe") { return $c }
@@ -100,9 +104,12 @@ Check 'Uninstall.exe 存在' (Test-Path "$inst\Uninstall.exe")
 Write-Output "--- 安装目录顶层内容 ---"
 (Get-ChildItem $inst | Select-Object -ExpandProperty Name | Out-String).Trim()
 $k3 = Get-Reg64 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimizer'
-Check '卸载注册表键存在（64 位视图）' ($null -ne $k3) "UninstallString=$($k3?.GetValue('UninstallString')) Version=$($k3?.GetValue('DisplayVersion'))"
+$uninstallString = if ($k3) { $k3.GetValue('UninstallString') } else { $null }
+$displayVersion = if ($k3) { $k3.GetValue('DisplayVersion') } else { $null }
+Check '卸载注册表键存在（64 位视图）' ($null -ne $k3) "UninstallString=$uninstallString Version=$displayVersion"
 $k4 = Get-Reg64 'SOFTWARE\GameOptimizer'
-Check 'HKLM(64)\Software\GameOptimizer\InstallDir 记录安装目录' ($k4?.GetValue('InstallDir') -eq $inst) "InstallDir=$($k4?.GetValue('InstallDir'))"
+$installDir64 = if ($k4) { $k4.GetValue('InstallDir') } else { $null }
+Check 'HKLM(64)\Software\GameOptimizer\InstallDir 记录安装目录' ($null -ne $k4 -and $installDir64 -eq $inst) "InstallDir=$installDir64"
 # INS-01：安装器在写入 64 位视图后按精确名清理旧版 32 位视图，避免两个视图同名分裂 /
 # "程序和功能"出现两条记录。
 Check '32 位视图无本工具键（旧版残留已清理）' ($null -eq (Get-Reg32 'SOFTWARE\GameOptimizer')) 'HKLM\SOFTWARE\WOW6432Node\GameOptimizer'

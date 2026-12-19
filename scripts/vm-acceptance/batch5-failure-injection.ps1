@@ -16,8 +16,12 @@ function Get-Reg32([string]$path) {
     return [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry32').OpenSubKey($path)
 }
 function Get-InstalledDir {
-    $d = (Get-Reg64 'SOFTWARE\GameOptimizer')?.GetValue('InstallDir')
-    if (-not $d) { $d = (Get-Reg32 'SOFTWARE\GameOptimizer')?.GetValue('InstallDir') }
+    $key64 = Get-Reg64 'SOFTWARE\GameOptimizer'
+    $d = if ($key64) { $key64.GetValue('InstallDir') } else { $null }
+    if (-not $d) {
+        $key32 = Get-Reg32 'SOFTWARE\GameOptimizer'
+        $d = if ($key32) { $key32.GetValue('InstallDir') } else { $null }
+    }
     if ($d -and (Test-Path $d)) { return $d }
     foreach ($c in @("$env:ProgramFiles\GameOptimizer", "${env:ProgramFiles(x86)}\GameOptimizer", 'D:\GameOptimizer')) {
         if (Test-Path "$c\GameOptimizer.App.exe") { return $c }
