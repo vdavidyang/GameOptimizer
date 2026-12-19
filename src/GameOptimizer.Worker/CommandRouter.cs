@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Security.Principal;
+using GameOptimizer.Core.Broker;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Logging;
@@ -108,7 +110,7 @@ internal sealed class CommandRouter
             [WorkerCommands.ExportState] = snapshots.RunExport,
             [WorkerCommands.RestoreState] = snapshots.RunRestore,
             [WorkerCommands.VerifyState] = snapshots.RunVerify,
-            [WorkerCommands.Broker] = args => RunFixedCommand(WorkerCommands.Broker, args, RunBroker),
+            [WorkerCommands.Broker] = RunBroker,
         };
     }
 
@@ -319,8 +321,15 @@ internal sealed class CommandRouter
         return WorkerExitCodes.Success;
     }
 
-    private int RunBroker()
+    private int RunBroker(IReadOnlyList<string> args)
     {
+        if (args.Count != 3
+            || !BrokerProtocol.IsValidPipeName(args[1])
+            || !IsValidSid(args[2]))
+        {
+            return UsageError("broker 需要一次性管道名和客户端 SID");
+        }
+
         if (!IsElevated())
         {
             _logger.LogError("Broker 必须在提升权限下运行；请求未执行");
@@ -328,9 +337,26 @@ internal sealed class CommandRouter
         }
 
         _logger.LogInformation("Broker 一次性请求服务开始");
-        var result = new NamedPipeBrokerServer(new IfeoPriorityStore()).Run();
+        var result = new NamedPipeBrokerServer(
+            args[1],
+            args[2],
+            _useCases.ApplyBrokerIfeoPriority,
+            _logger).RunAsync().GetAwaiter().GetResult();
         _logger.LogInformation("Broker 一次性请求服务结束：退出码 {ExitCode}", result);
         return result;
+    }
+
+    private static bool IsValidSid(string value)
+    {
+        try
+        {
+            _ = new SecurityIdentifier(value);
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
     }
 
     private int RunSelfCheck()

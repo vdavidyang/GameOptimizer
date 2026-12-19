@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Diagnostics;
+using GameOptimizer.Core.Broker;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Health;
@@ -114,6 +115,41 @@ internal sealed class WorkerUseCases : IWorkerUseCases
 
     public StateSnapshotVerifyOutcome VerifyState(string path) =>
         BuildStateSnapshotService().Verify(path);
+
+    public BrokerResponse ApplyBrokerIfeoPriority(BrokerRequest request)
+    {
+        var invalid = BrokerRequestValidator.Validate(request, TimeProvider.System.GetUtcNow());
+        if (invalid is not null)
+        {
+            var code = request.ProtocolVersion == BrokerProtocol.CurrentVersion
+                ? BrokerOutcomeCode.InvalidRequest
+                : BrokerOutcomeCode.ProtocolMismatch;
+            return new BrokerResponse(request.ProtocolVersion, request.RequestId, code, invalid);
+        }
+
+        var replay = _composition.CreateBrokerRequestReplayStore().TryConsume(request.RequestId, DateTimeOffset.UtcNow);
+        if (replay.Status != BrokerRequestReplayStatus.Accepted)
+        {
+            var code = replay.Status == BrokerRequestReplayStatus.ReplayRejected
+                ? BrokerOutcomeCode.ReplayRejected
+                : BrokerOutcomeCode.Unavailable;
+            return new BrokerResponse(request.ProtocolVersion, request.RequestId, code, replay.Error);
+        }
+
+        var result = _composition.CreateGamePriorityService().SetCustom(
+            request.ProcessName,
+            request.CpuPriority,
+            request.IoPriority,
+            request.ProcessName);
+        return new BrokerResponse(
+            request.ProtocolVersion,
+            request.RequestId,
+            result.Status == OperationStatus.Succeeded ? BrokerOutcomeCode.Applied : BrokerOutcomeCode.Failed,
+            result.Message)
+        {
+            Baseline = result.Baseline,
+        };
+    }
 
     /// <summary>快照用例的真实装配：捕获 / 核对 / 恢复复用与 selfcheck、卸载清理相同的系统适配器。</summary>
     private StateSnapshotService BuildStateSnapshotService() => _composition.CreateStateSnapshotService();

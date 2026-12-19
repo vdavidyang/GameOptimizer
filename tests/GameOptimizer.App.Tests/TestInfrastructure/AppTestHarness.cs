@@ -50,6 +50,7 @@ internal sealed class AppTestHarness : IDisposable
     public FakeScenarioProfileStore ProfileStore { get; } = new();
     public FakeWmiSubscriptionManager WmiManager { get; } = new();
     public FakeProcessPriorityStore PriorityStore { get; } = new();
+    public FakePrivilegedBrokerClient Broker { get; private set; } = null!;
     public FakePowerPlanAdapter PowerPlanAdapter { get; } = new();
     public FakePowerPlanStateStore PowerPlanStateStore { get; } = new();
     public FakePowerPlanInspector PowerPlanInspector { get; }
@@ -161,6 +162,7 @@ internal sealed class AppTestHarness : IDisposable
             new StateSnapshotCapture(SettingsStore, PriorityStore, WmiManager, PowerPlanAdapter),
             SnapshotFiles);
         Priorities = new GamePriorityService(PriorityStore, Baseline);
+        Broker = new FakePrivilegedBrokerClient(Priorities);
         AntiCheatSubscriptions = new AntiCheatSubscriptionService(WmiManager, Baseline);
         GameAffinitySubscriptions = new GameAffinitySubscriptionService(WmiManager, Baseline);
         GameExitSubscriptions = new GameExitSubscriptionService(WmiManager, Baseline);
@@ -236,7 +238,7 @@ internal sealed class AppTestHarness : IDisposable
             Worker, SnapshotLibrary, SchedulingPolicyPreferences, IfeoDriftRepairPreferences, Tracker, NullLogger<AutoOptimizeViewModel>.Instance);
 
     public GamePriorityViewModel CreateGamePriorityViewModel() =>
-        new(StatusService, SettingsService, Priorities, Reconciler, Transfer, Discovery, RuntimeVerification,
+        new(StatusService, SettingsService, Priorities, Broker, Reconciler, Transfer, Discovery, RuntimeVerification,
             Tracker, NullLogger<GamePriorityViewModel>.Instance);
 
     public ToolsViewModel CreateToolsViewModel() =>

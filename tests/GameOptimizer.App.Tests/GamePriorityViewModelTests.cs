@@ -154,6 +154,27 @@ public sealed class GamePriorityViewModelTests
     }
 
     [Fact]
+    public async Task ApplyItemToggle_BrokerUnavailable_DoesNotFallBackToAppPriorityStore()
+    {
+        var harness = new AppTestHarness();
+        harness.Broker.ResponseOverride = new GameOptimizer.Core.Broker.BrokerResponse(
+            GameOptimizer.Core.Broker.BrokerProtocol.CurrentVersion,
+            Guid.NewGuid(),
+            GameOptimizer.Core.Broker.BrokerOutcomeCode.Unavailable,
+            "broker unavailable");
+        var vm = harness.CreateGamePriorityViewModel();
+        await vm.ReloadCommand.ExecuteAsync(null);
+
+        vm.ApplyItemToggle(vm.Games[0], true);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "Broker 不可用结局收敛");
+
+        Assert.Single(harness.Broker.Requests);
+        Assert.Empty(harness.PriorityStore.SetCalls);
+        Assert.Contains("broker unavailable", vm.LastMessage);
+        Assert.False(vm.Games[0].PriorityOn);
+    }
+
+    [Fact]
     public async Task ApplyItemToggle_Disable_ReportsRemovedNotOwnedAndError()
     {
         // Removed：本工具写入过，恢复原状。
