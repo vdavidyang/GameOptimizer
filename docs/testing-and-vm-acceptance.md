@@ -4,7 +4,7 @@
 
 GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常规门禁应与真实注册表 / WMI / 电源计划写入隔离；安装及系统行为须在一次性 Windows VM 中验证。
 
-> 最后核对：2026-12-10（同步 Worker 测试面：JSON CLI 与 broker 参数形态；测试项目、计数与门禁口径不变）。
+> 最后核对：2026-12-20（同步 MAINT-34 结构化 JSON 结局字段、REL-05 发布 stdout 检查和 DOC-11 文档门禁；测试项目与环境验收边界已复核）。
 
 ## 测试层级
 
@@ -100,9 +100,9 @@ dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj
 dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo -p:Platform=x64 --filter "Category!=Process&Category!=Integration"
 ```
 
-DOC-08 起文档门禁还核对 dev-spec 的当前测试项目清单与 `GameOptimizer.slnx`、段落和表格总数与各套件合计，以及覆盖率表的程序集、行 / 分支百分比、行计数和强制标记与 `coverage-baseline.json`；缺失、重复或漂移均失败，历史快照不回写。
+DOC-08 起文档门禁还核对 dev-spec 的当前测试项目清单与 `GameOptimizer.slnx`、段落和表格总数与各套件合计，以及覆盖率表的程序集、行 / 分支百分比、行计数和强制标记与 `coverage-baseline.json`；缺失、重复或漂移均失败，历史快照不回写。DOC-11 起门禁同时核对当前计划、轮次 `INDEX.md`、任务档案与两处文档导航的执行状态和任务数量；当前测试基线日期必须与测试基线历史最新条目一致。`check-doc-links.ps1` 还要求 `[Unreleased]` 唯一，且该段内的变更小节和带任务编号 / 标题的条目不能重复。
 
-`scripts/build-winui.ps1` 会构建、运行由 `GameOptimizer.slnx` 派生的全部测试项目（Core / Architecture / App / Windows / Worker）、自包含发布 App 和 Worker 的 `win-x64` 目录，并在未跳过时调用 NSIS。CI 也会执行构建、测试、发布和安装包打包。门禁规则见 [AGENTS.md](../AGENTS.md)，开发流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
+`scripts/build-winui.ps1` 会构建、运行由 `GameOptimizer.slnx` 派生的全部测试项目（Core / Architecture / App / Windows / Worker）、自包含发布 App 和 Worker 的 `win-x64` 目录，并在未跳过时调用 NSIS。REL-05 发布门禁使用分离的 stdout / stderr 捕获，验证 Worker `--version` 为单行版本号、`status --json` 为单行有效信封且结构化状态与结局码一致。CI 也会执行构建、测试、发布和安装包打包。门禁规则见 [AGENTS.md](../AGENTS.md)，开发流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 
 "零警告"自工程评审 CI-01 起由流水线机控而非评审记忆：CI 构建步骤单独带 `-warnaserror`，并以
 `if ($LASTEXITCODE -ne 0) { exit 1 }` 守卫退出（`dotnet build` 的警告本身不产生非零退出码，且 Actions

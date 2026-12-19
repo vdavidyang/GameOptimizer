@@ -4,7 +4,7 @@
 > 架构与运行时行为见 [architecture.md](architecture.md) / [system-integration.md](system-integration.md)，
 > 工程约束与冻结规则见 [AGENTS.md](../AGENTS.md)，任务定义与执行记录见 [任务档案](development/review-tasks/README.md)。
 > 历史快照不在这里改写——任务档案与归档计划中的计数和结论是当时快照，不随本文回写。
-> 最后核对：2026-12-20（MAINT-34 收口；Release x64 构建、解决方案测试与 coverage ratchet 已复核；隔离 VM / 正式 Release 等环境证据仍按任务边界待验证）。
+> 最后核对：2026-12-20（DOC-11 复核当前基线与历史索引一致；Release x64 构建、解决方案测试与 coverage ratchet 证据见 MAINT-34）。
 
 ## 快速导航
 
