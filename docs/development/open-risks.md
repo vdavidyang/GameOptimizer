@@ -1,6 +1,6 @@
 # 开放风险登记表
 
-> 最后核对：2026-12-19（Phase 0 本机与远端发布证据已更新；重启、隔离 VM、Session 0 安装轮次和正式 Release 仍待验证）。
+> 最后核对：2026-12-20（本机重启、Session 0 和安装生命周期已验证；干净隔离 VM 与正式 Release 仍待验证）。
 >
 > 建立日期：2026-10-07（2026-10-06 工程 Review 轮收口后建立）。
 > 初稿来源：[2026-10-06 轮计划 §9 剩余风险](../archive/engineering-review-execution-plan-2026-10-06.md)
@@ -54,12 +54,11 @@
 | # | 标题 | 严重度 | 当前状态 / 触发条件 | 责任面 | 目标窗口 | 档案 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | >64 逻辑处理器环境未验证实际掩码行为 | S3 | 获得 >64 逻辑处理器的隔离 VM / 机器时 | Windows 适配器（进程亲和性）+ Core | 获得 >64 逻辑处理器机器时 | [SYS-01](review-tasks/2026-10-06/SYS-01.md)、[VM-01](review-tasks/2026-10-06/VM-01.md) |
-| 2 | 重启后 WMI 订阅持久性未执行 | S1 | 本机安装、Session 0 回调和失败恢复批次已通过；仍需提升会话完成重启前后核对 | WMI 订阅 | 下一次重启验收机 / VM 时 | [RISK-03](review-tasks/2026-12-08/RISK-03.md)、[VM-01](review-tasks/2026-10-06/VM-01.md)、[VM-05](review-tasks/2026-11-28/VM-05.md) |
-| 3 | 一次性隔离 VM 复跑 | S1 | 本机 batch1 / batch4 / batch7 已通过；干净隔离 VM 生命周期仍未执行 | 安装器 + 验收流程 | 正式发行前 | [RISK-03](review-tasks/2026-12-08/RISK-03.md)、[VM-01](review-tasks/2026-10-06/VM-01.md)、[VM-05](review-tasks/2026-11-28/VM-05.md) |
+| 3 | 一次性隔离 VM 复跑 | S1 | 2026-12-20 本机重启、batch1 / batch4 / batch5 / batch7 均通过；干净隔离 VM 生命周期仍未执行 | 安装器 + 验收流程 | 正式发行前 | [RISK-03](review-tasks/2026-12-08/RISK-03.md)、[VM-01](review-tasks/2026-10-06/VM-01.md)、[VM-05](review-tasks/2026-11-28/VM-05.md) |
 | 4 | 真实游戏 / 反作弊进程实测 | S3 | 用户愿意在验收机启动真实游戏 / 对局时 | 回调链路 | 用户授权真实对局实测时 | [VM-01](review-tasks/2026-10-06/VM-01.md)（未验收项 2） |
 | 11 | 优化事件记录 | S3 | 部分闭环（2026-11-22 VM-04）：SYSTEM 回调创建、ACL 与交互卸载删除路径已取证；现行格式为五个基础字段 + FEAT-34 v2 可选扩展，待验证基础字段、合法扩展及新旧行混读；5 MB 轮转真实竞争窗口仍未注入 | Worker 回调 + 机器级数据目录 + 安装器 | 下一次隔离 VM 验收批次 | [FEAT-01 档案](review-tasks/2026-10-07/FEAT-01.md)、[测试与 VM 验收](../testing-and-vm-acceptance.md) |
 | 12 | 配置导入与提升权限文件选择器 | S2 | 下一次隔离 VM 验收批次执行时；存在可交互 UI 会话时（当前无可交互会话） | Core 配置用例 + App 页面 / 选择器 + 机器级数据目录 | 下一次隔离 VM 批次与可交互会话 | [FEAT-03 档案](review-tasks/2026-10-07/FEAT-03.md)、[数据与迁移 · 配置导出 / 导入](../data-and-migrations.md)、[测试与 VM 验收](../testing-and-vm-acceptance.md) |
-| 13 | 一键自检诊断报告内容核对 | S3 | 与本轮顺延的 WMI / IFEO 真机复跑（条目 1 / 2 / 11）合并执行时 | Core 诊断聚合 + Windows ACL 检查 + Worker selfcheck 留痕 + App 工具页 | 与条目 1 / 2 / 11 的真机复跑同批 | [FEAT-04 档案](review-tasks/2026-10-07/FEAT-04.md)、[FEAT-07 档案](review-tasks/2026-10-24/FEAT-07.md)、[系统集成 · Worker 命令契约](../system-integration.md)、[dev-spec 评审定案索引](../dev-spec.md#评审定案索引) |
+| 13 | 一键自检诊断报告内容核对 | S3 | 与本轮顺延的 WMI / IFEO 真机复跑（条目 1 / 11）合并执行时 | Core 诊断聚合 + Windows ACL 检查 + Worker selfcheck 留痕 + App 工具页 | 与条目 1 / 11 的真机复跑同批 | [FEAT-04 档案](review-tasks/2026-10-07/FEAT-04.md)、[FEAT-07 档案](review-tasks/2026-10-24/FEAT-07.md)、[系统集成 · Worker 命令契约](../system-integration.md)、[dev-spec 评审定案索引](../dev-spec.md#评审定案索引) |
 | 15 | WMI 订阅替换事务 | S2 | 部分闭环（2026-11-22 VM-04）：事务链已真机取证；替换失败并恢复的注入形态仍未做 | Windows 适配器（WMI 订阅事务） | 下一次隔离 VM 验收批次 | [WMI-01 档案](review-tasks/2026-10-24/WMI-01.md) |
 | 16 | WMI 订阅完整度收敛 | S2 | 部分闭环（2026-11-22 VM-04）：漂移重建已取证；手工 partial 补齐与空列表禁用未做 | Windows 适配器（WMI 订阅事务）+ Core 核对用例 + App 提示 | 下一次隔离 VM 验收批次 | [WMI-02 档案](review-tasks/2026-10-24/WMI-02.md) |
 | 18 | 电源计划固定 GUID 真机语义 | S2 | 部分闭环（2026-11-22 VM-04）：全生命周期已取证；同名不同 GUID、改名认领与单设置失败补偿未注入 | Windows 适配器（powercfg / 检查器）+ Core 电源计划用例 + App 呈现 | 下一次隔离 VM 验收批次 | [PWR-01 档案](review-tasks/2026-10-24/PWR-01.md) |
@@ -140,3 +139,4 @@
 | 55 | migrate-wmi 的散落清理在 CFG-01 拒绝 / 创建失败时移除稳定命名旧订阅（VM-04 执行轮发现） | — | **已闭环（2026-11-24 MIG-02，见 [MIG-02 档案](review-tasks/2026-11-24/MIG-02.md)）**：`CleanResidual` 按迁移结局跳过 `Failed` 的稳定命名消费者，只清非稳定散落副本，终验如实失败 | — | [MIG-02](review-tasks/2026-11-24/MIG-02.md)、[VM-04 档案](review-tasks/2026-11-22/VM-04.md) |
 | 56 | NSIS 两进程卸载器不向 Uninstall.exe 传播退出码（VM-04 执行轮发现） | — | **已闭环（2026-11-25 INS-04，见 [INS-04 档案](review-tasks/2026-11-24/INS-04.md)）**：`Uninstall.exe` 改为可传播退出码的启动器（核心 `UninstallCore.exe` 承载原卸载段），本机实机验收失败返回 1、`/FORCE` 返回 0；隔离 VM 的 batch7 停 WinMgmt 批次未重跑 | — | [INS-04](review-tasks/2026-11-24/INS-04.md)、[VM-04 档案](review-tasks/2026-11-22/VM-04.md) |
 | 60 | 卸载的递归删除边界：安装完成之后被放入安装目录的外来文件仍会随 `RMDir /r "$INSTDIR"` 删除；覆盖升级不清理"上一版本发布中已移除"的文件（两者都在经门禁证明为空或本工具专属的目录内） | — | **已闭环（INS-07 / FEAT-44，2026-12-08）**：发布阶段生成 `schemaVersion: 1` 安装清单并写入安装目录外的 `%ProgramData%\GameOptimizer\install-manifest.json`；安装 / 升级校验并合并新条目，卸载先清理 Worker 系统状态，再预检哈希、占用和重解析点并只删除登记文件。外来文件、目录和外来哨兵保留并报告；清单损坏、缺失、部分复制或安装期 ACL 失败均 fail-closed，退出码 `6` 保留可重试入口。确定性脚本测试与 NSIS 编译通过，真实安装轮次仍待 VM 验证 | — | [INS-07](review-tasks/2026-12-08/INS-07.md)、[FEAT-44](review-tasks/2026-12-08/FEAT-44.md) |
+| 2 | 重启后 WMI 订阅持久性 | — | **已闭环（2026-12-20，本机真实重启）**：重启前四条生产订阅启用成功；重启后四类 WMI 回调实际触发，Worker 运行于 Session 0，所有者观测包含 NT AUTHORITY\SYSTEM（S-1-5-18）；batch4 三要素与行为检查通过，最终清理后只剩 Windows 自带 SCM 订阅。此结论限于当前主机，不代替条目 3 的干净隔离 VM 矩阵 | — | [RISK-03](review-tasks/2026-12-08/RISK-03.md)、[VM-05](review-tasks/2026-11-28/VM-05.md) |
