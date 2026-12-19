@@ -85,7 +85,7 @@
 | 51 | 进程身份约束 | S3 | 部分闭环（2026-11-22 VM-04）：① 映像名匹配语义已取证；发布者 / 签名主体立项仍待 | Core 门 + Windows 适配器 + Worker 回调 | 下一次隔离 VM 验收批次（②） | [FEAT-18 档案](review-tasks/2026-11-17/FEAT-18.md) |
 | 54 | VM-03 两项取证待办 | S3 | ①已闭环（2026-11-22 VM-04）；② runner 接线仍待，停服下的回报能力以本机证据为准 | 安装器（GameOptimizer.nsi 卸载段）+ CI runner | 远端 runner / 隔离 VM 可用时（②） | [VM-03 档案](review-tasks/2026-11-20/VM-03.md) |
 | 57 | 四个原子写断电行为 | S3 | 获得可模拟断电的隔离 VM / 存储环境，或下一次隔离 VM 验收批次愿意加入断电注入项时 | Core.IO（`DurableFile` + 四个写入者） | 获得可模拟断电的环境时 | [SET-05 档案](review-tasks/2026-11-24/SET-05.md) |
-| 58 | Worker R2R | S3 | REL-04 实现完成、正式产物待验证（2026-11-28） | CI 工作流 + Worker 发布 | 下一次正式发布 | [REL-04](review-tasks/2026-11-28/REL-04.md)、[REL-03](review-tasks/2026-11-24/REL-03.md) |
+| 58 | Worker R2R | S3 | 本机与远端工作流的 1.0.0 产物已验证，正式 tag / GitHub Release 产物仍待验证（2026-12-19） | CI 工作流 + Worker 发布 | 下一次正式发布 | [REL-04](review-tasks/2026-11-28/REL-04.md)、[REL-03](review-tasks/2026-11-24/REL-03.md) |
 | 59 | FEAT-29 只读系统体检 | S3 | 下一次隔离 VM / 真机验收批次愿意加入只读体检核对项时；或收到真实机器的体检输出反馈时 | Core.Health（归类映射）+ Windows.Health（键值路径） | 下一次隔离 VM / 真机验收批次时 | [FEAT-29 档案](review-tasks/2026-11-24/FEAT-29.md) |
 
 ### 可交互 UI 会话与人工点验
