@@ -155,3 +155,7 @@ Get-ItemProperty -LiteralPath $path -ErrorAction SilentlyContinue |
 ## 优化事件详情缺失或未知
 
 FEAT-34 之前的五字段日志没有原因、策略或动作耗时，页面显示“历史记录未采集”是兼容行为，不会补造。未知事件版本或未知扩展码只保留基础结局；原始错误仍可在 worker.log / gui.log 查看。超过单次 256 条时有省略计数；超长事件整批拒写，诊断失败只留痕，不改变优化退出码。筛选为空时先清空筛选再刷新；PID 隐藏同时影响页面和导出。
+
+### 签名规则包无法导入（FEAT-49）
+
+规则包导入失败时先看游戏优先级页提示中的稳定结局码。signature-failed 表示内容指纹、算法或签名值不通过，unknown-key 表示本机没有匹配的机器级 KeyId / PublicKey，unsafe-path、protected-process、duplicate-entry 和 current-configuration-changed 分别表示路径约束、受保护进程、重复进程或预览已过期。预览、签名失败和备份失败都不会写入 games.json。修复规则包或机器级信任锚后重新选择文件并生成预览。

@@ -36,7 +36,7 @@
 | [故障排查](troubleshooting.md) | 症状、日志位置、只读诊断和后续处理 | 现行 |
 | [开发规格（dev-spec）](dev-spec.md) | 当前测试基线、文档事实来源归属与现行规范入口（历史定案已迁至 [决策历史账本](development/decision-history.md)） | 现行 |
 | [开放风险登记表](development/open-risks.md) | 条件触发与已接受风险的统一检索面（条件条目带严重度 S1–S3 与取证窗口，S1 为发布门禁——DOC-06） | 现行 |
-| [工程评审执行计划 2026-12-19](engineering-review-execution-plan-2026-12-19.md) | 当前轮次的具体问题、Phase 3 维护任务和 FEAT-45～FEAT-49 立项；Phase 2 低权限账户与安装器隔离 VM 验收仍开放 | 执行中 |
+| [工程评审执行计划 2026-12-19](engineering-review-execution-plan-2026-12-19.md) | 当前轮次的具体问题、Phase 3 维护任务、FEAT-45～FEAT-49 实现状态与迁移验收；Phase 2 低权限账户与安装器隔离 VM 验收仍开放 | 执行中 |
 | [工程评审执行计划 2026-12-08](archive/engineering-review-execution-plan-2026-12-08.md) | 本轮全仓结构评审实现记录；未完成任务已迁移到 2026-12-19 计划 | 已归档（实现记录保留，验收跟进已迁移） |
 | [工程评审执行计划 2026-12-06](engineering-review-execution-plan-2026-12-06.md) | 本轮 5 项主要问题与风险及 FEAT-40「兼容性与诊断知识库」；实现记录保留，未完成验收已迁入 2026-12-08 计划 | 已迁移 |
 | [工程评审执行计划 2026-12-04](archive/engineering-review-execution-plan-2026-12-04.md) | 6 项确认问题、MAINT-20～MAINT-26 及 FEAT-38 / FEAT-39；实现已完成，未完成验收已迁移到 2026-12-06 轮 | 已归档（实现项完成，验收跟进已迁移） |
@@ -51,7 +51,7 @@
 | 轮次 | 内容 | 状态 |
 | --- | --- | --- |
 | [任务档案总索引](development/review-tasks/README.md) | 工程评审任务定义与执行记录的总入口（按轮次索引） | 现行（索引） |
-| [2026-12-19](development/review-tasks/2026-12-19/INDEX.md) | 当前源码评估问题、Phase 2 / 3 任务状态、FEAT-45～FEAT-49 立项与上一轮未完成验收 | 执行中 |
+| [2026-12-19](development/review-tasks/2026-12-19/INDEX.md) | 当前源码评估问题、Phase 2 / 3 / 4 任务状态与上一轮未完成验收 | 执行中 |
 | [2026-12-08](development/review-tasks/2026-12-08/INDEX.md) | 本轮全仓结构评审的实现记录；未完成任务已迁移到 2026-12-19 计划 | 已迁移 |
 | [2026-12-06](development/review-tasks/2026-12-06/INDEX.md) | 本轮 5 项主要问题与风险 + FEAT-40；实现记录保留，待验收事项已迁入 2026-12-08 计划 | 已迁移 |
 | [2026-12-04](development/review-tasks/2026-12-04/INDEX.md) | 6 项确认问题 + FEAT-38 / FEAT-39 + MAINT-20～MAINT-26；实现项已完成，未完成验收已迁移 | 历史记录（已归档） |

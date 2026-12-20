@@ -2,6 +2,7 @@ using GameOptimizer.App.ViewModels;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Settings;
 using Microsoft.Extensions.Logging;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Windows.Storage.Pickers;
@@ -26,6 +27,9 @@ public sealed partial class GamePriorityPage : AppPageBase
     {
         InitializeComponent();
         ViewModel = viewModel;
+        var importLabel = LocalizedText.Get("RulePackage.ImportButton");
+        ImportRulePackageButton.Content = importLabel;
+        AutomationProperties.SetName(ImportRulePackageButton, importLabel);
         _logger = logger;
         // 刻意不用状态页 / 工具页的"仅首次加载刷新"守卫（UI-04 定案）：本页每次导航都全量重查 ——
         // IFEO 优先级 / 订阅 / 电源计划都可被外部（游戏自身、其他工具、用户手动）改变，
@@ -114,6 +118,30 @@ public sealed partial class GamePriorityPage : AppPageBase
         await dialog.ShowAsync();
     }
 
+    private async void OnImportRulePackageClick(object sender, RoutedEventArgs e)
+    {
+        var sourcePath = await PickRulePackagePathAsync();
+        if (sourcePath is null)
+        {
+            _logger.LogInformation("签名规则包导入已取消（未选择文件）");
+            return;
+        }
+
+        var preview = await ViewModel.PreviewRulePackageAsync(sourcePath);
+        if (preview is null)
+        {
+            return;
+        }
+
+        var dialog = new RulePackageImportDialog(preview) { XamlRoot = XamlRoot };
+        if (preview.CanImport)
+        {
+            dialog.SubmitValidator = () => ViewModel.ApplyRulePackageAsync(preview);
+        }
+
+        await dialog.ShowAsync();
+    }
+
     /// <summary>
     /// 本页所在窗口的 WindowId（选择器以此定位父窗口）。页面没有 Window 引用，
     /// 故经 <c>XamlRoot.ContentIslandEnvironment.AppWindowId</c> 取（面板加载后非空）。
@@ -154,6 +182,22 @@ public sealed partial class GamePriorityPage : AppPageBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "打开文件选择器失败");
+            return null;
+        }
+    }
+
+    private async Task<string?> PickRulePackagePathAsync()
+    {
+        try
+        {
+            var picker = new FileOpenPicker(PickerWindowId);
+            picker.FileTypeFilter.Add(".json");
+            var result = await picker.PickSingleFileAsync();
+            return result?.Path;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "打开规则包选择器失败");
             return null;
         }
     }

@@ -69,6 +69,9 @@
                         AutomationProperties.AutomationId="PriorityExportButton" />
                 <Button Content="导入配置" Click="OnImportSettingsClick"
                         AutomationProperties.AutomationId="PriorityImportButton" />
+                <Button x:Name="ImportRulePackageButton" Content="导入签名规则包" Click="OnImportRulePackageClick"
+                        AutomationProperties.Name="导入签名规则包"
+                        AutomationProperties.AutomationId="PriorityRulePackageImportButton" />
             </StackPanel>
         </Border>
 
