@@ -22,7 +22,7 @@
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.11" />
     <PackageVersion Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.1.9" />
     <PackageVersion Include="Microsoft.WindowsAppSDK.WinUI" Version="2.3.9" />
-    <PackageVersion Include="System.Management" Version="10.0.11" />
+    <PackageVersion Include="System.Management" Version="11.0.1" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
     <!-- 架构守卫测试（MAINT-14）：冻结依赖方向的 IL 元数据断言；只进
          tests/GameOptimizer.Architecture.Tests，不进入产品运行时。 -->
