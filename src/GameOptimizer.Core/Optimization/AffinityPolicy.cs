@@ -34,6 +34,12 @@ public sealed record AffinityPolicyResolution(
     long EfficiencyCoreMask)
 {
     public AffinityFallbackCode? FallbackCode { get; init; }
+
+    /// <summary>FEAT-46：目标掩码按进程主组读取并写入，不能压成跨组单掩码。</summary>
+    public bool ProcessorGroupAware { get; init; }
+
+    /// <summary>本次解析使用的只读拓扑事实，供组内掩码选择复用。</summary>
+    public ProcessorTopology? Topology { get; init; }
     /// <summary>按现行冻结规则执行（请求即标准，或混合策略回退后的共用结局）。</summary>
     public static AffinityPolicyResolution Standard { get; } = new(AffinityPolicy.Standard, null, 0, 0);
 }

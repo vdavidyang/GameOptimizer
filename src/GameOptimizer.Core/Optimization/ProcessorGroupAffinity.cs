@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Status;
+using GameOptimizer.Core.Events;
 
 namespace GameOptimizer.Core.Optimization;
 
@@ -39,6 +40,44 @@ public interface IProcessorGroupAffinityController
 /// <summary>把拓扑事实折算成一个组内的目标掩码，纯函数且拒绝跨组 / 空掩码。</summary>
 public static class ProcessorGroupAffinityResolver
 {
+    public static AffinityPolicyResolution ResolvePolicy(ProcessorTopology? topology)
+    {
+        if (topology is null || !topology.QuerySucceeded)
+        {
+            return new AffinityPolicyResolution(
+                AffinityPolicy.Standard,
+                topology is null
+                    ? "处理器组拓扑不可用"
+                    : $"处理器拓扑查询失败（{topology.Error ?? "未知原因"}）",
+                0,
+                0)
+            {
+                FallbackCode = topology is null
+                    ? AffinityFallbackCode.TopologyUnavailable
+                    : AffinityFallbackCode.TopologyReadFailed,
+            };
+        }
+
+        if (!topology.IsHybrid || topology.ProcessorGroups.Count == 0)
+        {
+            return AffinityPolicyResolver.Resolve(AffinityPolicy.HybridAware, topology);
+        }
+
+        if (topology.ProcessorGroups.Any(group => group.PerformanceMask == 0 || group.EfficiencyMask == 0))
+        {
+            return new AffinityPolicyResolution(AffinityPolicy.Standard, "至少一个处理器组缺少性能核或能效核掩码", 0, 0)
+            {
+                FallbackCode = AffinityFallbackCode.EmptyMasks,
+            };
+        }
+
+        return new AffinityPolicyResolution(AffinityPolicy.HybridAware, null, 0, 0)
+        {
+            ProcessorGroupAware = true,
+            Topology = topology,
+        };
+    }
+
     public static ProcessorGroupAffinityResult Select(
         ProcessorTopology? topology,
         ushort processGroup,

@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- FEAT-46：显式 HybridAware 策略支持多处理器组运行时优化。按进程主组读写 GROUP_AFFINITY，游戏使用当前掩码与 P 核掩码交集，反作弊使用同组 E 核掩码；Standard 默认路径零拓扑查询，未知拓扑和空掩码保持结构化回退。
+
 - FEAT-45：游戏条目可绑定场景配置档。Worker 启动 / 退出回调复用既有场景切换、电源计划和订阅路径，持久化参与进程快照以支持多游戏并发与目标档案覆盖配置后的安全恢复；配置、状态或进程事实不可确认时保持系统不变。
 
 - MAINT-34：Core 结果新增统一的 `Succeeded` / `Degraded` / `Failed` / `Unavailable` / `Skipped` 状态投影；Worker JSON 信封和系统日志、App IFEO 操作日志、安装清单脚本与 NSIS 安装门均消费结构化状态，原退出码和结果字段保持兼容。

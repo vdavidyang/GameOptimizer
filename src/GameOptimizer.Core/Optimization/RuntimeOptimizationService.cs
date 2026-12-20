@@ -78,19 +78,22 @@ public sealed class RuntimeOptimizationService
     private readonly IAffinityPolicyPreferences? _affinityPolicy;
     private readonly ISystemHardwareInspector? _hardware;
     private readonly IProcessIdentityVerifier? _identityVerifier;
+    private readonly IProcessorGroupAffinityController? _processorGroups;
 
     public RuntimeOptimizationService(
         IProcessController processes,
         ISystemInformation systemInformation,
         IAffinityPolicyPreferences? affinityPolicy = null,
         ISystemHardwareInspector? hardware = null,
-        IProcessIdentityVerifier? identityVerifier = null)
+        IProcessIdentityVerifier? identityVerifier = null,
+        IProcessorGroupAffinityController? processorGroups = null)
     {
         _processes = processes;
         _systemInformation = systemInformation;
         _affinityPolicy = affinityPolicy;
         _hardware = hardware;
         _identityVerifier = identityVerifier;
+        _processorGroups = processorGroups;
     }
 
     public RuntimeOptimizationResult OptimizeAntiCheat(IReadOnlyList<AntiCheatDefinition> targets)
@@ -100,7 +103,7 @@ public sealed class RuntimeOptimizationService
         var policyNote = DescribeFallback(resolution);
 
         var cpuCount = _systemInformation.GetLogicalProcessorCount();
-        if (cpuCount <= 0 || cpuCount > MaxSupportedLogicalProcessors)
+        if (cpuCount <= 0 || (cpuCount > MaxSupportedLogicalProcessors && !resolution.ProcessorGroupAware))
         {
             return new RuntimeOptimizationResult(
                 EnvironmentSupported: false,
@@ -110,7 +113,7 @@ public sealed class RuntimeOptimizationService
                 policyNote);
         }
 
-        var lastCoreMask = 1L << (cpuCount - 1);
+        var lastCoreMask = resolution.ProcessorGroupAware ? 0 : 1L << (cpuCount - 1);
         var hybridMasks = resolution.Applied == AffinityPolicy.HybridAware;
         var items = new List<ProcessOptimizationResult>();
 
@@ -170,7 +173,35 @@ public sealed class RuntimeOptimizationService
                         }));
                     action = OptimizationAction.Affinity;
                     started = Stopwatch.GetTimestamp();
-                    _processes.SetAffinityMask(process.Id, hybridMasks ? resolution.EfficiencyCoreMask : lastCoreMask);
+                    if (hybridMasks && resolution.ProcessorGroupAware)
+                    {
+                        if (_processorGroups is null || resolution.Topology is null)
+                        {
+                            throw new InvalidOperationException("处理器组亲和性控制器不可用");
+                        }
+
+                        var current = _processorGroups.Read(process.Id);
+                        if (!current.Succeeded)
+                        {
+                            throw new InvalidOperationException(current.Error ?? "读取进程处理器组亲和性失败");
+                        }
+
+                        var groupTarget = ProcessorGroupAffinityResolver.Select(resolution.Topology, current.Group, efficiencyCores: true);
+                        if (!groupTarget.Succeeded)
+                        {
+                            throw new InvalidOperationException(groupTarget.Error ?? "选择处理器组能效核失败");
+                        }
+
+                        var written = _processorGroups.Write(process.Id, current.Group, groupTarget.Mask);
+                        if (!written.Succeeded)
+                        {
+                            throw new InvalidOperationException(written.Error ?? "写入进程处理器组亲和性失败");
+                        }
+                    }
+                    else
+                    {
+                        _processes.SetAffinityMask(process.Id, hybridMasks ? resolution.EfficiencyCoreMask : lastCoreMask);
+                    }
                     var affinity = new ProcessOptimizationResult(target.Name, process.Id, Operations.OperationStatus.Succeeded)
                         .Explain(action, resolution.FallbackCode is null ? OptimizationReason.Applied : OptimizationReason.AffinityFallback,
                             started, resolution, OptimizationPolicySource.Global,
@@ -179,7 +210,9 @@ public sealed class RuntimeOptimizationService
                     items.Add(new ProcessOptimizationResult(
                         target.Name, process.Id, Operations.OperationStatus.Succeeded,
                         hybridMasks
-                            ? $"优先级={PriorityNames.AntiCheat(target.Priority)}，CPU 相关性：能效核（混合架构感知策略）"
+                            ? resolution.ProcessorGroupAware
+                                ? $"优先级={PriorityNames.AntiCheat(target.Priority)}，CPU 相关性：当前处理器组能效核（混合架构感知策略）"
+                                : $"优先级={PriorityNames.AntiCheat(target.Priority)}，CPU 相关性：能效核（混合架构感知策略）"
                             : $"优先级={PriorityNames.AntiCheat(target.Priority)}，CPU 相关性：最后一个核心") { Actions = actions });
                 }
                 catch (Exception ex)
@@ -200,7 +233,7 @@ public sealed class RuntimeOptimizationService
     /// <summary>读取偏好并解析实际策略：未接偏好端口 / 偏好为默认时零拓扑查询，行为与 FEAT-15 之前逐字节一致。</summary>
     private AffinityPolicyResolution ResolvePolicy() =>
         _affinityPolicy?.GetPolicy() == AffinityPolicy.HybridAware
-            ? AffinityPolicyResolver.Resolve(AffinityPolicy.HybridAware, _hardware?.GetProcessorTopology())
+            ? ProcessorGroupAffinityResolver.ResolvePolicy(_hardware?.GetProcessorTopology())
             : AffinityPolicyResolution.Standard;
 
     /// <summary>混合策略回退的说明（请求了混合策略但拓扑不满足时非空，呈现与留痕共用）。</summary>
