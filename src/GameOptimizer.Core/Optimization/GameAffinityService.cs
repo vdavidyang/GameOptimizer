@@ -33,17 +33,20 @@ public sealed class GameAffinityService
     private readonly IAffinityPolicyPreferences? _affinityPolicy;
     private readonly ISystemHardwareInspector? _hardware;
     private readonly IProcessIdentityVerifier? _identityVerifier;
+    private readonly IProcessorGroupAffinityController? _processorGroups;
 
     public GameAffinityService(
         IProcessController processes,
         IAffinityPolicyPreferences? affinityPolicy = null,
         ISystemHardwareInspector? hardware = null,
-        IProcessIdentityVerifier? identityVerifier = null)
+        IProcessIdentityVerifier? identityVerifier = null,
+        IProcessorGroupAffinityController? processorGroups = null)
     {
         _processes = processes;
         _affinityPolicy = affinityPolicy;
         _hardware = hardware;
         _identityVerifier = identityVerifier;
+        _processorGroups = processorGroups;
     }
 
     public RuntimeOptimizationResult OptimizeRunningGames(IReadOnlyList<GameDefinition> games)
@@ -123,8 +126,7 @@ public sealed class GameAffinityService
         AffinityPolicyResolution resolution;
         if (requested == AffinityPolicy.HybridAware)
         {
-            hybridResolution ??= AffinityPolicyResolver.Resolve(
-                AffinityPolicy.HybridAware, _hardware?.GetProcessorTopology());
+            hybridResolution ??= ProcessorGroupAffinityResolver.ResolvePolicy(_hardware?.GetProcessorTopology());
             hybridFallbackNote ??= RuntimeOptimizationService.DescribeFallback(hybridResolution);
             resolution = hybridResolution;
         }
@@ -186,6 +188,59 @@ public sealed class GameAffinityService
             long newMask;
             string successMessage;
             string emptyMessage;
+            if (hybridMasks && resolution.ProcessorGroupAware)
+            {
+                if (_processorGroups is null || resolution.Topology is null)
+                {
+                    items.Add(new ProcessOptimizationResult(
+                        game.Name, process.Id, Operations.OperationStatus.Failed, "处理器组亲和性控制器不可用")
+                        .Explain(OptimizationAction.Affinity, OptimizationReason.Unsupported, started, resolution, source));
+                    return;
+                }
+
+                var current = _processorGroups.Read(process.Id);
+                if (!current.Succeeded)
+                {
+                    items.Add(new ProcessOptimizationResult(game.Name, process.Id, Operations.OperationStatus.Failed,
+                        current.Error ?? "读取进程处理器组亲和性失败")
+                        .Explain(OptimizationAction.Affinity, OptimizationReason.AccessFailed, started, resolution, source));
+                    return;
+                }
+
+                var target = ProcessorGroupAffinityResolver.Select(resolution.Topology, current.Group, efficiencyCores: false);
+                if (!target.Succeeded)
+                {
+                    items.Add(new ProcessOptimizationResult(game.Name, process.Id, Operations.OperationStatus.Failed,
+                        target.Error ?? "选择处理器组性能核失败")
+                        .Explain(OptimizationAction.Affinity, OptimizationReason.Unsupported, started, resolution, source));
+                    return;
+                }
+
+                newMask = current.Mask & target.Mask;
+                emptyMessage = "当前主处理器组掩码与性能核无交集，保持不变";
+                successMessage = "已限制到当前主处理器组的性能核（处理器组感知策略）";
+                if (newMask == 0)
+                {
+                    items.Add(new ProcessOptimizationResult(game.Name, process.Id, Operations.OperationStatus.Skipped, emptyMessage)
+                        .Explain(OptimizationAction.Affinity, OptimizationReason.EmptyAffinity, started, resolution, source));
+                    return;
+                }
+
+                var written = _processorGroups.Write(process.Id, current.Group, newMask);
+                if (!written.Succeeded)
+                {
+                    items.Add(new ProcessOptimizationResult(game.Name, process.Id, Operations.OperationStatus.Failed,
+                        written.Error ?? "写入进程处理器组亲和性失败")
+                        .Explain(OptimizationAction.Affinity, OptimizationReason.AccessFailed, started, resolution, source));
+                    return;
+                }
+
+                items.Add(new ProcessOptimizationResult(game.Name, process.Id, Operations.OperationStatus.Succeeded, successMessage)
+                    .Explain(OptimizationAction.Affinity, OptimizationReason.Applied, started, resolution, source,
+                        OptimizationExplanation.StartupToAction(process.StartTime, DateTimeOffset.Now)));
+                return;
+            }
+
             if (hybridMasks)
             {
                 // 混合架构感知（FEAT-15）：只保留系统已授予掩码与性能核的交集（严格子集，绝不授予新核心）。
