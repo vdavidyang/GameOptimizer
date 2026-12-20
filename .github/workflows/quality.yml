@@ -90,7 +90,7 @@ jobs:
             ${{ runner.os }}-nuget-
 
       # -warnaserror 是"零警告"政策的机控点：dotnet build 的警告不产生非零退出码，
-      # 只靠评审拦不住。本地与 scripts/build-winui.ps1 仍不加该开关，保持迭代期宽松。
+      # 只靠人工检查拦不住。本地与 scripts/build-winui.ps1 仍不加该开关，保持迭代期宽松。
       - name: 构建（Release，零警告零错误）
         shell: pwsh
         run: |

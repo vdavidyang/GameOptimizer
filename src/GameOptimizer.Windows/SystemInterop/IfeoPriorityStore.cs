@@ -44,7 +44,7 @@ internal sealed record PerfOptionsSnapshot
 ///   以保留 Debugger、GlobalFlag 等其他工具写入的值；无备份记录时返回 NotOwned 不做任何修改。
 /// </summary>
 /// <remarks>
-/// 注册表访问面收敛为 <see cref="IIfeoRegistryRoot"/> 可替换接缝（评审 TEST-03），
+/// 注册表访问面收敛为 <see cref="IIfeoRegistryRoot"/> 可替换接缝（TEST-03），
 /// 决策逻辑提取为 internal static 纯函数，由 IfeoPriorityStoreTests 以内存注册表替身
 /// 在不触碰真实注册表的前提下锁定"写入 → 快照 → 还原 → 备份清理"全链路；
 /// 真实实现 <see cref="IfeoRegistryAccess"/> 逐方法委托 Microsoft.Win32，语义不变。

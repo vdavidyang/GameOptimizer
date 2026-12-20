@@ -3,7 +3,7 @@
   <!--
     Central NuGet package versions (MAINT-01)：所有 PackageReference 的版本集中在此，
     各 csproj 只声明包名、不再单独写 Version。升级依赖只改本文件一处；
-    版本变更必须显式评审——集中化不得意外升级依赖（评审计划 §4.2 MAINT-01 验收）。
+    版本变更必须显式批准——集中化不得意外升级依赖（MAINT-01 §4.2 验收）。
   -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>

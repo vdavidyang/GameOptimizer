@@ -4,7 +4,7 @@ using GameOptimizer.Core.Events;
 namespace GameOptimizer.Core.Optimization;
 
 /// <summary>
-/// 即时优化的亲和性策略（FEAT-15，SYS-01 约束再评审定案）：
+/// 即时优化的亲和性策略（FEAT-15，SYS-01 约束定案）：
 /// <list type="bullet">
 /// <item><see cref="Standard"/>（默认）：现行冻结规则 —— 游戏只清进程当前掩码的 bit 0，
 /// 反作弊按逻辑处理器总数构造末核掩码（&gt;64 保守拒绝）。与 FEAT-15 之前的行为逐字节一致。</item>

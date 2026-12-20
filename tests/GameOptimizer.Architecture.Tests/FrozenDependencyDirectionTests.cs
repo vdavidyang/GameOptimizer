@@ -6,7 +6,7 @@ using Xunit;
 namespace GameOptimizer.Architecture.Tests;
 
 /// <summary>
-/// 冻结依赖方向的自动化守卫（MAINT-14，AGENTS.md 冻结约束 1）：分层此前只靠项目引用与代码评审，
+/// 冻结依赖方向的自动化守卫（MAINT-14，AGENTS.md 冻结约束 1）：分层此前只靠项目引用与人工检查，
 /// Core 加一个 <c>System.Management</c> 包引用或 ViewModel 引用一个 <c>GameOptimizer.Windows</c>
 /// 类型都不会令构建失败。断言分两层，全部在现有代码上为绿：
 /// <list type="bullet">

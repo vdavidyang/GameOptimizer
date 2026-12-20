@@ -33,7 +33,7 @@ SYSTEM 上下文被 WMI 永久订阅回调。信任边界与已知攻击面：
    导入文件本身不受签名 / MAC 校验保护：能写 `%ProgramData%\GameOptimizer` 的本地攻击者即能影响优化目标，
    目录 ACL（Users 只读 + 继承禁用 + 每次启动校验修复）是当前防线。
 3. **WMI 回调命令行**：四个 WMI 永久订阅的 `CommandLineEventConsumer` 以固定对象名调用已安装
-   的 `GameOptimizer.Worker.exe`；订阅写入收敛在跨进程互斥量与事务化替换（失败恢复快照）之下，
+   由 `GameOptimizer.Worker.exe` 执行；订阅写入收敛在跨进程互斥量与事务化替换（失败恢复快照）之下，
    删除只匹配精确对象名。
 4. **安装器与发布物**：NSIS Setup.exe 以管理员权限安装。发布附件附带 `SHA256SUMS.txt`
    （哈希仅证完整性，不证来源）；Authenticode 签名接入点已在发布流水线落地（SHA-256 + RFC3161

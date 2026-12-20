@@ -128,7 +128,7 @@ internal static class AppComposition
         // 关闭时状态页与健康提醒都不读事件记录（零查询）；时延来自事件记录派生，无第二写语义。
         services.AddSingleton<IHeartbeatPreferences, RegistryHeartbeatPreferences>();
         // FEAT-25：新会话通知（opt-in 默认关）—— 偏好存 HKLM 机器级键；App 内通知条形态
-        //（开工评审定案，不走系统 toast：unpackaged 应用通知需要身份注册，与零系统写入验收面冲突）。
+        //（产品决定不走系统 toast：unpackaged 应用通知需要身份注册，与零系统写入验收面冲突）。
         services.AddSingleton<Core.Events.IEventNotificationPreferences, RegistryEventNotificationPreferences>();
         return services;
     }

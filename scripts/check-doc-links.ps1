@@ -281,7 +281,7 @@ foreach ($file in $files) {
 # --- pass 4: stale feature-count / retired-behavior phrases in user docs ------
 $staleCountFiles = @('README.md', 'docs/使用指南.md', 'docs/troubleshooting.md')
 $staleCountPatterns = @('四个开关', '三张系统状态卡', '三张状态卡', '两条订阅 + 游戏电源计划',
-    '第四开关', '第五开关', '拓扑只用于呈现', 'Windows 节能默认值', '待 SYS-01 评审')
+    '第四开关', '第五开关', '拓扑只用于呈现', 'Windows 节能默认值', '待 SYS-01 验证')
 $staleCounts = [System.Collections.Generic.List[string]]::new()
 foreach ($file in $staleCountFiles) {
     if ($files -notcontains $file) { continue }
@@ -400,7 +400,7 @@ if (Test-Path -LiteralPath $agentsPath) {
     $agentsSize = (Get-Item -LiteralPath $agentsPath).Length
     if ($agentsSize -gt $agentsSizeHintLimit) {
         Write-Host ''
-        Write-Host ("hint: AGENTS.md is {0} bytes, over the {1}-byte review hint — DOC-04 re-trigger criterion ② ('significant re-growth') is approaching; baseline recorded in docs/dev-spec.md decision index." -f $agentsSize, $agentsSizeHintLimit) -ForegroundColor Yellow
+        Write-Host ("hint: AGENTS.md is {0} bytes, over the {1}-byte size hint — DOC-04 re-trigger criterion ② ('significant re-growth') is approaching; baseline recorded in docs/dev-spec.md decision index." -f $agentsSize, $agentsSizeHintLimit) -ForegroundColor Yellow
     }
 }
 

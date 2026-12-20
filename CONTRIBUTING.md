@@ -1,6 +1,6 @@
 # Contributing to GameOptimizer
 
-感谢参与 GameOptimizer。本文档描述本仓库的开发、测试、提交与评审约定。冻结约束与现行工程红线见 [AGENTS.md](AGENTS.md)，文档总索引见 [docs/README.md](docs/README.md)。
+感谢参与 GameOptimizer。本文档描述本仓库的开发、测试和提交约定。冻结约束与现行工程红线见 [AGENTS.md](AGENTS.md)，文档总索引见 [docs/README.md](docs/README.md)。
 
 ## 项目边界
 
@@ -38,7 +38,7 @@ pwsh scripts/build-winui.ps1                     # 发版流水线：build + tes
 
 零警告口径：本地命令保持宽松（`Directory.Build.props` 刻意不设 `TreatWarningsAsErrors`，警告只报告不失败），
 CI 的构建步骤单独带 `-warnaserror` 把警告折算为错误并以 `$LASTEXITCODE` 守卫退出——含警告的分支在流水线上变红；
-自 CI-04（2026-11-18）起该机控在每次 push / PR 运行（`.github/workflows/quality.yml`：卫生与文档检查始终运行，
+自 （2026-11-18）起该机控在每次 push / PR 运行（`.github/workflows/quality.yml`：卫生与文档检查始终运行，
 代码变更时执行零警告构建），不再只在 tag 发布流水线生效。
 因此本地迭代时用 `dotnet build` 读警告，提交前按下面的检查清单自行确认清零；`scripts/build-winui.ps1` 只在发版前运行。
 
@@ -60,7 +60,7 @@ CI 的构建步骤单独带 `-warnaserror` 把警告折算为错误并以 `$LAST
 
 ## 文档地图
 
-文档索引统一维护在 [docs/README.md](docs/README.md)（按目的查找 + 现行文档 / 任务档案 / 历史归档三张表，含每份文档的范围与状态）；本文不再复制文档地图，新增文档只改那一处。
+文档索引统一维护在 [docs/README.md](docs/README.md)（按目的查找和现行文档表，含每份文档的范围与状态）；本文不再复制文档地图，新增文档只改那一处。
 
 ## 分支规范
 
@@ -113,7 +113,7 @@ chore(ci): build the winui stack only
 - 触及 WMI / 注册表 / 电源计划的改动：隔离 VM 验收结果单独记录（未做时如实说明"留待隔离 VM"及原因），矩阵见 [testing-and-vm-acceptance](docs/testing-and-vm-acceptance.md)
 - 触及 XAML / 页面交互的改动：`dotnet test tests/GameOptimizer.App.Tests` 通过；有交互提升会话时运行 `pwsh scripts/ui-smoke.ps1`（未运行需如实说明，该套件不属于确定性门禁）
 - 没有意外的 `bin/`、`obj/`、`artifacts/`、`dist/`、`temp/` 或临时日志（`pwsh scripts/check-repo-hygiene.ps1` 校验）
-- 新增的 `catch` 必须留痕：结构化失败结果 / 警告列表 / 日志 / 失败计数器 / 用户可见失败消息任一即可；确需静默时在捕获点注释写明降级语义与"无正确性影响"的理由，且不得吞掉调用方准备报告的异常（口径见 `AGENTS.md` 的 Wide Exception Catch 一节，ERR-04 定案）
+- 新增的 `catch` 必须留痕：结构化失败结果 / 警告列表 / 日志 / 失败计数器 / 用户可见失败消息任一即可；确需静默时在捕获点注释写明降级语义与"无正确性影响"的理由，且不得吞掉调用方准备报告的异常（口径见 `AGENTS.md` 的 Wide Exception Catch 一节，已定案）
 - 文档和 CHANGELOG 已同步；行为变更 / 功能落地时按 [dev-spec 文档事实来源](docs/dev-spec.md#文档事实来源)表同步对应分域文档——新增能力至少核对 `architecture.md`、`system-integration.md`（或 `data-and-migrations.md`）与 `troubleshooting.md`，界面 / 交互变更核对 `DESIGN.md`，用户可见行为同步 `README.md` 与 `使用指南.md`；测试计数只更新 dev-spec 基线并在 `外部 CI artifact` 追加记录，不把计数抄进其他文档
 
 推荐流程：
@@ -146,4 +146,4 @@ git push
 | MINOR  | 新增功能 |
 | PATCH  | Bug修复  |
 
-发布版本只有一个入口：`scripts/resolve-release-version.ps1`（REL-01）。它接受 `X.Y.Z` 三段数字版本（可选 `v`/`V` 前缀；预发布后缀、两段 / 四段、前导零、非数字一律在**构建前**失败），tag 构建取 tag 名，CI 手动触发必须显式输入版本。解析出的版本以同一 `-p:Version` 传给 Release 构建与 App / Worker 发布（`AssemblyVersion` / `FileVersion` 随之统一，关于页、更新检查、诊断报告与快照显示的就是它），再以 `/DVERSION` 传给 NSIS；打包后 `scripts/verify-release-version.ps1` 断言 App / Worker / 安装器的版本资源与 Worker `--version` 的标准输出全部一致，不一致不产出 SHA-256 清单、不进入发布。无 tag 的纯本地构建保留 `1.0.0` 默认（CI 手动触发没有该默认），不得用于正式发布。旧版 PowerShell / WPF 时代的 `v2.x` tag 已于 2026-10-24 移除，不代表当前产品线；tag 只为当前 WinUI 3 版本线打。
+发布版本只有一个入口：`scripts/resolve-release-version.ps1`。它接受 `X.Y.Z` 三段数字版本（可选 `v`/`V` 前缀；预发布后缀、两段 / 四段、前导零、非数字一律在**构建前**失败），tag 构建取 tag 名，CI 手动触发必须显式输入版本。解析出的版本以同一 `-p:Version` 传给 Release 构建与 App / Worker 发布（`AssemblyVersion` / `FileVersion` 随之统一，关于页、更新检查、诊断报告与快照显示的就是它），再以 `/DVERSION` 传给 NSIS；打包后 `scripts/verify-release-version.ps1` 断言 App / Worker / 安装器的版本资源与 Worker `--version` 的标准输出全部一致，不一致不产出 SHA-256 清单、不进入发布。无 tag 的纯本地构建保留 `1.0.0` 默认（CI 手动触发没有该默认），不得用于正式发布。旧版 PowerShell / WPF 时代的 `v2.x` tag 已于 2026-10-24 移除，不代表当前产品线；tag 只为当前 WinUI 3 版本线打。

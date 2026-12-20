@@ -10,17 +10,17 @@ WMI / IFEO / 电源计划 / 迁移 / 卸载行为，都可复用本目录在隔�
 ```
 scripts/vm-acceptance/
 ├── README.md                       # 本文件
-├── EventContract.ps1                 # 优化事件五字段基础契约与 FEAT-34 v2 扩展的纯校验
+├── EventContract.ps1 # 优化事件五字段基础契约与 v2 扩展的纯校验
 ├── AcceptanceHarness/              # 验收驱动 CLI（不进解决方案、不参与 CI 构建）
 │   ├── AcceptanceHarness.csproj    #   引用 Core + Windows，net10.0-windows10.0.19041.0 x64
 │   └── Program.cs
 ├── batch1-install-uninstall.ps1    # 全新安装：目录/ACL/快捷方式/Worker 自检退出码/App 启动冒烟 + 静默卸载
-├── batch2-upgrade.ps1              # 旧版升级成功：安装期迁移 + 首次启动导入 + WQL 收敛（MIG-01）
-├── batch3-subs-ifeo-power-cross.ps1# 订阅三件套与第三方保护 / IFEO 精确还原 / 电源计划生命周期 / Cross 清理 / §5 配置导出导入（FEAT-03）
-├── batch4-callbacks.ps1            # WMI 回调端到端：Idle+末核 / 清 bit 0 / 仅核 0 跳过 / Session 0 证据 / §6b 优化事件记录（FEAT-01 / FEAT-34）
+├── batch2-upgrade.ps1 # 旧版升级成功：安装期迁移 + 首次启动导入 + WQL 收敛
+├── batch3-subs-ifeo-power-cross.ps1# 订阅三件套与第三方保护 / IFEO 精确还原 / 电源计划生命周期 / Cross 清理 / §5 配置导出导入
+├── batch4-callbacks.ps1 # WMI 回调端到端：Idle+末核 / 清 bit 0 / 仅核 0 跳过 / Session 0 证据 / §6b 优化事件记录
 ├── batch5-failure-injection.ps1    # 升级失败注入：WMI 停服 → 门禁保留旧文件 → 重试成功 → 幂等
 ├── batch6g-observer.ps1            # 卸载决定性观察：NSIS 临时副本监视 + 静默卸载弹窗行为取证
-└── batch7-install-uninstall-gate.ps1 # INS-01：运行中程序门禁 / 卸载失败保留 Worker / 双视图清理 / /FORCE
+└── batch7-install-uninstall-gate.ps1 # 运行中程序门禁 / 卸载失败保留 Worker / 双视图清理 / /FORCE
 ```
 
 被 6g 取代的早期卸载迭代脚本（batch6 / 6c / 6d / 6e / 6f）未收编；其结论写在验收记录里
@@ -47,7 +47,7 @@ pwsh scripts/vm-acceptance/batch1-install-uninstall.ps1   # 依批次顺序 1 �
   App 页按钮同一条 Core 用例路径：`config-preview` 只算差异不写盘，`config-import` 备份现文件后
   按进程名合并写回并按新列表核对三类订阅（反作弊 / 游戏亲和性 / 游戏退出还原；退出还原未开启时只读无操作）。
   注意 `inspect` 子命令只打印两条创建事件订阅；退出还原订阅的开关与回调需在 App 页面或
-  [FEAT-08 验收行](../../docs/testing-and-vm-acceptance.md)单独核对。
+  单独核对。
 
 ## 机器可调项
 
@@ -55,7 +55,7 @@ pwsh scripts/vm-acceptance/batch1-install-uninstall.ps1   # 依批次顺序 1 �
 | --- | --- | --- |
 | `$baselinePlanGuid` | `batch3` 顶部 | 验收前快照的活动电源方案 GUID（2026-10-07 验收机为 b3700455-…）；换机器/VM 先改为实际值 |
 | 掩码 / 逻辑处理器 | `batch4` 动态计算 | 末核 / 全掩码按 `ProcessorCount` 推导；>64 逻辑处理器矩阵行仍需专用机器 |
-| 安装目录 / 数据目录 | 动态探测 | 64 位视图注册表 `InstallDir` 优先（INS-01 起安装器写 64 位视图），回退 32 位视图与 Program Files 等候选 |
+| 安装目录 / 数据目录 | 动态探测 | 64 位视图注册表 `InstallDir` 优先（安装器写入 64 位视图），回退 32 位视图与 Program Files 等候选 |
 
 ## 卸载双路径的运行方式（对应矩阵"卸载和用户数据"）
 
@@ -64,7 +64,7 @@ pwsh scripts/vm-acceptance/batch1-install-uninstall.ps1   # 依批次顺序 1 �
   需以**交互式卸载**人工应答"是"，随后核对 `%ProgramData%\GameOptimizer` 整体删除——
   该行没有全自动脚本，属已知限制。
 
-## INS-01 门禁（batch7）
+## 门禁（batch7）
 
 安装器 / 卸载器的两侧门禁都有自动化证据，`batch7` 一次跑完：
 
