@@ -100,6 +100,7 @@ internal static class AppComposition
         services.AddSingleton<IReleaseFeed, GitHubReleaseFeed>();
         services.AddSingleton<IExplicitUpdateInstaller, GitHubExplicitUpdateInstaller>();
         services.AddSingleton<ExplicitUpdateService>();
+        services.AddSingleton<IRulePackageSignatureVerifier, WindowsRulePackageSignatureVerifier>();
         services.AddSingleton<IUpdateCheckPreferences, RegistryUpdateCheckPreferences>();
         // FEAT-15：亲和性策略偏好（HKLM\SOFTWARE\GameOptimizer\AffinityPolicy，默认现行冻结规则）。
         // 只影响即时优化的掩码选择逻辑，不参与 IFEO / WMI / 电源计划等系统调度写入。
@@ -151,6 +152,7 @@ internal static class AppComposition
         // 迁移在首次启动时后台执行。卸载清理不在 App 注册（由安装程序调用 Worker uninstall 命令）。
         services.AddSingleton(WorkerInstallation.FromAppBase());
         services.AddSingleton<GameSettingsService>();
+        services.AddSingleton<RulePackageService>();
         // FEAT-03：配置导出 / 导入用例（读写机器级 games.json；导入写盘前先备份，成功后经订阅核对协调器
         // 按变更分节核对订阅，与页面保存同一条收敛路径）。构造点在协调器注册之后解析，故用工厂注册。
         services.AddSingleton(sp => new SettingsTransferService(

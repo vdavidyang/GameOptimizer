@@ -399,3 +399,9 @@ sequenceDiagram
 - 清理成功后，安装器按 `%ProgramData%\GameOptimizer\install-manifest.json` 逐项删除登记的安装文件；卸载启动器自身在核心退出后只做非递归延迟清理。外来文件、外来目录和登记文件缺失项不会被目录递归删除，清单校验 / 占用 / 重解析点 / 部分复制失败会以退出码 `6` 保留安装文件、注册信息和快捷方式，供修复后重试。成功的程序卸载会同时删除外置安装清单，随后安装器删除 32 / 64 位两个注册表视图中的本工具键，并询问是否删除 ProgramData 配置和日志（`games.json` / `profiles.json`、`logs\`、`snapshots\` 与 `.bak` 备份、`games.json.lock` 随目录整体保留或删除）。选择“否”会保留用户数据，以便重装沿用配置。
 
 系统对象的所有权规则见[Windows 系统集成](system-integration.md)；恢复排查见[故障排查](troubleshooting.md)。
+
+## 签名规则包（FEAT-49）
+
+规则包是 schemaVersion: 1 的独立 JSON 文档，包含 packageVersion、可选 installRootConstraint 与 affinityPolicy、games、antiCheat、removeGames、removeAntiCheat 和 signature。签名元数据包含 algorithm、keyId、contentSha256 与 Base64 value。contentSha256 覆盖移除根级 signature 属性后由 Utf8JsonWriter 压缩序列化的 JSON，输入属性顺序会保留。
+
+导入分为预览和确认两个阶段。预览携带完整合并结果和结构化差异，确认前零写入。确认时重新读取 games.json，指纹变化会返回 current-configuration-changed 并要求重新预览。成功写入使用 games.json.RulePackage-<timestamp>-<guid>.bak 写前备份。规则包只提供配置条目，不承载 WMI、IFEO、电源计划或进程写入命令。

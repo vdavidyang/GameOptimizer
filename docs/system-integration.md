@@ -258,6 +258,11 @@ App 启动时，程序在窗口显示前导入旧用户设置（仅当机器级�
 - **安装清单辅助脚本**：安装器仍把 WMI、IFEO、电源计划和 Worker 状态判断留在 Worker / Core 侧，但 INS-07 / FEAT-44 的文件边界由随安装包携带的 `scripts/install-manifest.ps1` 执行。NSIS 通过系统 `powershell.exe` 以 `-NoProfile -ExecutionPolicy Bypass` 调用 `Merge`、`Register` 和 `Remove`；脚本同时兼容 Windows PowerShell 5.1 与 pwsh。脚本只接受清单中的安全相对路径、校验大小与 SHA-256，并在清单写入 / 删除前拒绝重解析点、路径穿越、占用、缺失或篡改文件；脚本自身以 `0/1` 表示成功 / 拒绝，NSIS 将其映射为安装器 / 卸载器退出码 `6`，不继续注册或删除程序文件。`Remove` 的 JSON 结果会写入 NSIS 详情日志，因此外来文件和目录列表可见。
 - **用户数据保留语义（VM-03 显式化）**：卸载末尾的"是否同时删除用户配置与日志"对话框交互模式默认「否」（`MB_DEFBUTTON2`，文案推荐保留以便重装沿用游戏列表），删除必须由用户显式选「是」；`/SD IDNO` 把**静默卸载（`/S`）**的取值显式固定为「否」——静默路径永远保留用户数据（`%ProgramData%\GameOptimizer` 的配置与日志），与交互默认一致，且不再依赖按钮顺序这一隐式事实。`/FORCE` 只作用于"清理失败仍要删除程序文件"（见上条），不改变用户数据对话框的取值。
 
+## 签名规则包导入（FEAT-49）
+
+规则包导入只修改 %ProgramData%\\GameOptimizer\\games.json，不直接写 WMI、IFEO、电源计划或运行中进程。Core 在确认前完成 schemaVersion / packageVersion、文件大小、段条数、进程目标准入、重复项、安装目录约束、删除列表和签名内容指纹校验，生成结构化预览；用户确认后重新读取配置并比较预览指纹，配置变化即使预览失效。
+
+Windows 默认签名适配器从 HKLM\\SOFTWARE\\GameOptimizer\\RulePackage 读取受控 KeyId 和 PublicKey，只接受 RSA-SHA256，使用 RSA PKCS#1 SHA-256 验证包内容签名。包内公钥不参与信任决策。写入复用 SettingsWriteGate.SaveAfterLoad / IGameSettingsStore.Save，写前备份原因固定为 RulePackage，备份失败取消替换。
 ## Cross 缓存清理
 
 产品“不会修改游戏文件”的边界有一项明确例外：用户主动使用 Cross 缓存清理时，会删除经过校验的英雄联盟 `Cross` 缓存目录内容。

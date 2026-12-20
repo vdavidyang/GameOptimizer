@@ -67,6 +67,7 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
     private readonly SubscriptionReconciliationCoordinator _reconciler;
     private readonly SettingsTransferService _transfer;
     private readonly GameDiscoveryService _discovery;
+    private readonly RulePackageService? _rulePackages;
     private readonly ILogger<GamePriorityViewModel> _logger;
     private readonly ExclusiveOperationRunner _runner;
 
@@ -80,7 +81,8 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
         GameDiscoveryService discovery,
         RuntimeVerificationService runtimeVerification,
         UiBusyTracker tracker,
-        ILogger<GamePriorityViewModel> logger)
+        ILogger<GamePriorityViewModel> logger,
+        RulePackageService? rulePackages = null)
     {
         _statusService = statusService;
         _settingsService = settingsService;
@@ -89,6 +91,7 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
         _reconciler = reconciler;
         _transfer = transfer;
         _discovery = discovery;
+        _rulePackages = rulePackages;
         _logger = logger;
         _runner = new ExclusiveOperationRunner(tracker, logger, this);
         // FEAT-36：运行态核对区块与页面共用同一忙碌门与在途登记（只读查询，不进入系统写入路径）。
@@ -589,6 +592,74 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
         }, NotifyBatchCommands);
 
         return error;
+    }
+
+    /// <summary>Reads and previews a signed rule package. The package file is never written.</summary>
+    public async Task<RulePackagePreview?> PreviewRulePackageAsync(string sourcePath)
+    {
+        if (_rulePackages is null)
+        {
+            LastMessage = LocalizedText.Get("RulePackage.ServiceUnavailable");
+            return null;
+        }
+
+        RulePackagePreview? preview = null;
+        var error = await _runner.RunAsync("读取签名规则包并计算差异", async () =>
+        {
+            preview = await Task.Run(() => _rulePackages.PreviewFile(sourcePath));
+            LastMessage = LocalizedText.Get(
+                "RulePackage.PreviewMessage",
+                DescribeRulePackageOutcome(preview.OutcomeCode),
+                preview.Added.Count,
+                preview.Overwritten.Count,
+                preview.Deleted.Count,
+                preview.Unchanged.Count,
+                preview.Invalid.Count,
+                preview.Duplicates.Count,
+                preview.ProtectedProcesses.Count,
+                preview.Unsupported.Count,
+                preview.SignatureFailures.Count,
+                preview.UnsafePaths.Count);
+            _logger.LogInformation("Signed rule package preview [{OutcomeCode}] from {Path}", preview.OutcomeCode, sourcePath);
+            return null;
+        }, NotifyBatchCommands);
+
+        return error is null ? preview : null;
+    }
+
+    /// <summary>Applies an unchanged signed rule package after the user confirms its preview.</summary>
+    public async Task<string?> ApplyRulePackageAsync(RulePackagePreview preview)
+    {
+        if (_rulePackages is null)
+        {
+            return LocalizedText.Get("RulePackage.ServiceUnavailable");
+        }
+
+        var error = await _runner.RunAsync("导入签名规则包", async () =>
+        {
+            var result = await Task.Run(() => _rulePackages.Import(preview, confirmed: true));
+            LastMessage = result.Succeeded
+                ? LocalizedText.Get("RulePackage.ImportSucceeded")
+                : LocalizedText.Get("RulePackage.ImportFailed", DescribeRulePackageOutcome(result.OutcomeCode));
+            _logger.LogInformation("Signed rule package import [{OutcomeCode}] failed with {ReasonCode}: {Error}",
+                result.OutcomeCode, result.ReasonCode, result.Error);
+            if (result.Succeeded)
+            {
+                await ReloadCoreAsync();
+                return null;
+            }
+
+            return LastMessage;
+        }, NotifyBatchCommands);
+
+        return error;
+    }
+
+    private static string DescribeRulePackageOutcome(string outcomeCode)
+    {
+        var key = $"RulePackage.Outcome.{outcomeCode}";
+        var text = LocalizedText.Get(key);
+        return string.Equals(text, key, StringComparison.Ordinal) ? outcomeCode : text;
     }
 
     /// <summary>预览汇总（"同值跳过"与"覆盖"分开计数，避免把冲突数说成会改动的数量）。</summary>

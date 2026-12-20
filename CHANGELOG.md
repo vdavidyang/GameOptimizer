@@ -14,7 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- FEAT-48：App 新增中文 / 英文资源集和确定性缺失键回退，About 页与共享状态、配置门禁、导出、电源、拓扑、快照和备份文本统一从资源键生成；Core 结果补充稳定 OutcomeCode、ReasonCode 与参数访问，Worker JSON 的机器字段保持固定。
+
 - FEAT-47：关于页新增用户确认的下载并安装流程。更新器下载 Setup、SHA256SUMS.txt 和 SBOM，在唯一临时目录中校验哈希与 Authenticode 签名后才启动安装器，取消、校验失败和安装器失败均保留当前版本。
+
+- FEAT-49：游戏优先级页新增签名规则包导入。规则包在确认前只生成结构化预览，校验 schema / 版本 / RSA-SHA256 签名 / 进程准入 / 安装目录与重复项，确认后只经 games.json 写入单元保存并使用 RulePackage 写前备份；配置变化、签名失败、路径不安全、受保护进程和备份失败均零写入。
 
 - FEAT-46：显式 HybridAware 策略支持多处理器组运行时优化。按进程主组读写 GROUP_AFFINITY，游戏使用当前掩码与 P 核掩码交集，反作弊使用同组 E 核掩码；Standard 默认路径零拓扑查询，未知拓扑和空掩码保持结构化回退。
 
