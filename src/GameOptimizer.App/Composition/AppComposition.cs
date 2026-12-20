@@ -98,6 +98,8 @@ internal static class AppComposition
         // 检查只发一个公开 API GET、不携带本机标识；偏好存 HKLM\SOFTWARE\GameOptimizer\UpdateCheck，
         // 属于本工具机器级设置，不参与 IFEO / WMI / 电源计划等系统调度写入。
         services.AddSingleton<IReleaseFeed, GitHubReleaseFeed>();
+        services.AddSingleton<IExplicitUpdateInstaller, GitHubExplicitUpdateInstaller>();
+        services.AddSingleton<ExplicitUpdateService>();
         services.AddSingleton<IUpdateCheckPreferences, RegistryUpdateCheckPreferences>();
         // FEAT-15：亲和性策略偏好（HKLM\SOFTWARE\GameOptimizer\AffinityPolicy，默认现行冻结规则）。
         // 只影响即时优化的掩码选择逻辑，不参与 IFEO / WMI / 电源计划等系统调度写入。

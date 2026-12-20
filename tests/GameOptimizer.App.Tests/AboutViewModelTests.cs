@@ -3,6 +3,7 @@ using GameOptimizer.App.Tests.TestInfrastructure;
 using GameOptimizer.App.ViewModels;
 using GameOptimizer.Core.Updates;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace GameOptimizer.App.Tests;
@@ -336,5 +337,45 @@ public sealed class AboutViewModelTests
         Assert.Equal(LogLevel.Error, entry.Level);
         Assert.Same(failure, entry.Exception);
         Assert.Equal(unresolvable, viewModel.ReleasePageUrl);
+    }
+
+    [Fact]
+    public async Task InstallUpdate_RequiresReleaseResultAndRunsOnlyAfterExplicitCommand()
+    {
+        var harness = new AppTestHarness();
+        harness.ReleaseFeed.Response = ReleaseFeedResult.Found("v9.9.9", ReleaseUrl);
+        var installer = new FakeExplicitUpdateInstaller();
+        var viewModel = new AboutViewModel(
+            harness.Updates,
+            harness.UpdateCheckPreferences,
+            harness.ExternalLinks,
+            NullLogger<AboutViewModel>.Instance,
+            new ExplicitUpdateService(installer));
+
+        Assert.False(viewModel.InstallUpdateCommand.CanExecute(null));
+        await viewModel.CheckForUpdatesCommand.ExecuteAsync(null);
+        Assert.True(viewModel.InstallUpdateCommand.CanExecute(null));
+
+        await viewModel.InstallUpdateCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, installer.Calls);
+        Assert.Contains("更新安装已启动", viewModel.UpdateStatusText);
+    }
+
+    private sealed class FakeExplicitUpdateInstaller : IExplicitUpdateInstaller
+    {
+        public int Calls { get; private set; }
+
+        public Task<ExplicitUpdateResult> DownloadAndInstallAsync(
+            string releaseUrl,
+            string expectedVersion,
+            CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Task.FromResult(new ExplicitUpdateResult(
+                ExplicitUpdateOutcome.Installed,
+                "安装成功",
+                expectedVersion));
+        }
     }
 }

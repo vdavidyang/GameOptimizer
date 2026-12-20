@@ -4,9 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:pages="using:GameOptimizer.App">
 
-    <!-- 关于页（P5 + FEAT-10）：产品信息、许可与只读更新检查。
-         检查更新只查询公开版本号与发布页地址，不下载、不安装、不触碰系统调度状态；
-         启动检查偏好（默认关）写入本工具机器级设置。 -->
+    <!-- 关于页（P5 + FEAT-10 / FEAT-47）：产品信息、版本检查与用户主动确认的更新安装。 -->
     <ScrollViewer Style="{StaticResource AppPageScrollViewerStyle}"
                   HorizontalContentAlignment="Stretch">
         <StackPanel Spacing="16" MaxWidth="980" HorizontalAlignment="Stretch">
@@ -40,7 +38,7 @@
                 <Border Grid.Column="1" Style="{StaticResource AppCardSurfaceStyle}">
                     <StackPanel Spacing="10">
                         <TextBlock Text="更新检查" Style="{StaticResource AppSectionTitleStyle}" />
-                        <TextBlock Text="只读取公开版本信息，不下载、不安装，也不会改变系统优化状态。"
+                        <TextBlock Text="检查只读取公开版本信息。发现新版本后，只有点击下载并安装才会开始校验和安装。"
                                    Style="{StaticResource AppSecondaryTextStyle}" />
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <Button Command="{x:Bind ViewModel.CheckForUpdatesCommand}" Content="检查更新"
@@ -51,6 +49,9 @@
                             <Button Command="{x:Bind ViewModel.OpenReleasePageCommand}" Content="打开发布页"
                                     Visibility="{x:Bind ToVisibility(ViewModel.HasReleasePage), Mode=OneWay}"
                                     AutomationProperties.AutomationId="AboutOpenReleasePageButton" />
+                            <Button Command="{x:Bind ViewModel.InstallUpdateCommand}" Content="下载并安装"
+                                    Visibility="{x:Bind ToVisibility(ViewModel.CanInstallUpdate), Mode=OneWay}"
+                                    AutomationProperties.AutomationId="AboutInstallUpdateButton" />
                             <ProgressRing IsActive="{x:Bind ViewModel.IsCheckingUpdates, Mode=OneWay}"
                                           Width="20" Height="20" VerticalAlignment="Center"
                                           AutomationProperties.AutomationId="AboutUpdateProgressRing"
