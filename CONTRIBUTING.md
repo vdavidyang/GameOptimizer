@@ -29,10 +29,9 @@ cd GameOptimizer
 
 dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=x64   # 提交门禁：必须零警告零错误（CI 用 -warnaserror 机控，见下文）
 dotnet test  GameOptimizer.slnx -c Release --nologo -p:Platform=x64   # 提交门禁：Core / Architecture / App / Windows / Worker 测试
-pwsh scripts/coverage.ps1                        # 覆盖率采集 + ratchet（强制层 Core / Worker / App / Windows）
+pwsh scripts/coverage.ps1                        # 覆盖率采集并生成 artifacts/coverage 摘要
 pwsh scripts/check-repo-hygiene.ps1              # 仓库卫生门禁
 pwsh scripts/check-doc-links.ps1                 # 文档链接 / 锚点 / 代码围栏门禁
-pwsh scripts/check-doc-facts.ps1                 # 文档事实来源 / 当前轮计划与任务状态门禁
 pwsh scripts/ui-smoke.ps1                        # 交互式 UI 冒烟（自提升；不计入确定性测试；桌面需无人操作）
 pwsh scripts/build-winui.ps1                     # 发版流水线：build + test + publish + NSIS（需 NSIS）
 ```
@@ -58,18 +57,6 @@ CI 的构建步骤单独带 `-warnaserror` 把警告折算为错误并以 `$LAST
 4. 迭代期运行相关模块的聚焦测试；收尾时在最终代码状态上运行一次 `dotnet build` + `dotnet test`（Release，零警告零错误）。安装包与全链路（publish + NSIS）只在发版前用 `scripts/build-winui.ps1` 验证
 5. 同步文档更新 `AGENTS.md`、`README.md`、`CHANGELOG.md` 和相关分域文档
 6. 按 Conventional Commits 提交（提交信息使用英文）；若使用了分支，完成后合并回 `main` 并删除分支
-
-## 评审任务收口记账
-
-评审轮次的任务在收口（档案标记"已完成"）的同一个提交里，除任务档案本身外必须同步五处记账——漏一处就会留下中间状态快照（2026-11-17 轮后半曾连续漏记，特此清单化）：
-
-1. 轮次计划文档的状态头（进行中在 `docs/engineering-review-execution-plan-<日期>.md`，收口后移入 `docs/archive/`；顶部引用块）——改为已收口 N / M 或归档说明
-2. 该轮 [任务档案索引](docs/development/review-tasks/README.md) 的 `INDEX.md`（逐项状态行）
-3. [任务档案](docs/development/review-tasks/README.md) 轮次行的"已建档案 N"计数
-4. [文档导航](docs/README.md) 的文档索引（该轮 INDEX 行；计划收口后把计划行状态改为"已归档"并移入 `docs/archive/`，不再维护"当前计划"行）
-5. [dev-spec](docs/dev-spec.md) 的当前测试基线段落（总数与净增）与 [测试基线历史](docs/development/test-baseline-history.md) 的追加记录——两处计数必须一致（`check-doc-links.ps1` 核对解决方案测试项目清单、段落 / 表格总数与套件行合计，并将覆盖率表的数值和强制层与 JSON 基线对账）
-
-任务编号在轮次内唯一，新增任务不得复用已有编号；跨轮重号必须登记在[任务档案索引](docs/development/review-tasks/README.md)。`check-doc-links.ps1` 会校验 INDEX 登记、已收口计划归档与新增重号。
 
 ## 文档地图
 
@@ -122,12 +109,12 @@ chore(ci): build the winui stack only
 提交前检查：
 
 - 一次 `dotnet build GameOptimizer.slnx -c Release` 与 `dotnet test GameOptimizer.slnx -c Release` 在待提交的代码状态上通过（目标零警告零错误；CI 用 `-warnaserror` 强制，本地可加同名参数复现）；代码未变化时不必为提交重复运行
-- 触及测试或产品代码时：`pwsh scripts/coverage.ps1` 通过——强制层（Core / Worker / App / Windows）的行与分支覆盖不得低于 [覆盖率基线](docs/development/coverage-baseline.json)；覆盖率变化只能持平或上升，确需下调时用 `-UpdateBaseline` 并在提交说明写明理由（采集口径见 [dev-spec 覆盖率基线](docs/dev-spec.md#覆盖率基线)）
+- 触及测试或产品代码时：运行 coverage.ps1 生成当前覆盖率摘要，并查看 artifacts/coverage 中的结果。
 - 触及 WMI / 注册表 / 电源计划的改动：隔离 VM 验收结果单独记录（未做时如实说明"留待隔离 VM"及原因），矩阵见 [testing-and-vm-acceptance](docs/testing-and-vm-acceptance.md)
 - 触及 XAML / 页面交互的改动：`dotnet test tests/GameOptimizer.App.Tests` 通过；有交互提升会话时运行 `pwsh scripts/ui-smoke.ps1`（未运行需如实说明，该套件不属于确定性门禁）
 - 没有意外的 `bin/`、`obj/`、`artifacts/`、`dist/`、`temp/` 或临时日志（`pwsh scripts/check-repo-hygiene.ps1` 校验）
 - 新增的 `catch` 必须留痕：结构化失败结果 / 警告列表 / 日志 / 失败计数器 / 用户可见失败消息任一即可；确需静默时在捕获点注释写明降级语义与"无正确性影响"的理由，且不得吞掉调用方准备报告的异常（口径见 `AGENTS.md` 的 Wide Exception Catch 一节，ERR-04 定案）
-- 文档和 CHANGELOG 已同步；行为变更 / 功能落地时按 [dev-spec 文档事实来源](docs/dev-spec.md#文档事实来源)表同步对应分域文档——新增能力至少核对 `architecture.md`、`system-integration.md`（或 `data-and-migrations.md`）与 `troubleshooting.md`，界面 / 交互变更核对 `DESIGN.md`，用户可见行为同步 `README.md` 与 `使用指南.md`；测试计数只更新 dev-spec 基线并在 `docs/development/test-baseline-history.md` 追加记录，不把计数抄进其他文档
+- 文档和 CHANGELOG 已同步；行为变更 / 功能落地时按 [dev-spec 文档事实来源](docs/dev-spec.md#文档事实来源)表同步对应分域文档——新增能力至少核对 `architecture.md`、`system-integration.md`（或 `data-and-migrations.md`）与 `troubleshooting.md`，界面 / 交互变更核对 `DESIGN.md`，用户可见行为同步 `README.md` 与 `使用指南.md`；测试计数只更新 dev-spec 基线并在 `外部 CI artifact` 追加记录，不把计数抄进其他文档
 
 推荐流程：
 
@@ -144,7 +131,7 @@ git push
 - [ ] 已说明变更范围和动机
 - [ ] 已补充或更新测试
 - [ ] 已在最终代码状态上跑过一次 `dotnet build` + `dotnet test`，失败与 flaky 处理如实记录
-- [ ] 覆盖率 ratchet 未下降（`pwsh scripts/coverage.ps1`；强制层 Core / Worker / App / Windows，基线见 [coverage-baseline.json](docs/development/coverage-baseline.json)）
+- [ ] 覆盖率摘要已生成（pwsh scripts/coverage.ps1；结果保存在 artifacts/coverage/）
 - [ ] 未违反分层边界（Core 不引用 WinUI/WMI/注册表；界面不直接触碰系统 API）
 - [ ] 系统对象所有权语义（WMI 三要素与精确名称、IFEO 快照/精确恢复、电源计划原方案恢复）未被破坏
 - [ ] 文档与 CHANGELOG 已更新

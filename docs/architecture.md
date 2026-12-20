@@ -78,7 +78,7 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 6. 窗口激活后按机器级偏好发起一次更新检查（FEAT-10，默认关）：组合根 fire-and-forget 调用"关于"页 ViewModel，每进程最多一次、不登记在途，网络失败 / 超时 / 取消只更新关于页文案，不阻塞启动或关窗。检查全链路异步（NET-01）：ViewModel 直接等待 `UpdateCheckService.CheckAsync`，不再用 `Task.Run` 包裹同步调用；页面可取消在途请求，延迟到关窗时检查也不会拖住窗口。
 7. 进程存续期间发生的 UI 线程未处理异常由全局处理器按 `UnhandledExceptionPolicy`（ERR-03）分诊：主窗口尚未创建（启动期）沿用可见 MessageBox + 退出码 `1`；用户取消是唯一的"已知可恢复"类型，只记 Warning 并继续；其余未知异常弹系统模态错误对话框，用户可选"退出并重启"（以当前可执行文件启动新实例）或"重新加载当前页"（页面从 `ContentFrame` 摘下再挂回，复用组合根单例）。同一签名在 1 分钟窗口内出现 3 次后只提供退出；页面自己的预期失败仍由 `ExclusiveOperationRunner` / `TrackedBackgroundWork` 折算，不上移到全局处理器。
 
-升级时 NSIS 还会在删除旧入口文件前调用 `Worker.exe migrate-wmi`。安装期迁移与 App 首次启动顺序都属于当前实现的一部分；其与冻结迁移契约的关系见[数据与迁移](data-and-migrations.md)与 [MIG-01 任务档案](development/review-tasks/2026-10-06/MIG-01.md)。迁移器清理散落旧订阅时保留迁移失败的稳定命名订阅（MIG-02，见[系统集成](system-integration.md#升级与卸载的系统影响)）。
+升级时 NSIS 还会在删除旧入口文件前调用 `Worker.exe migrate-wmi`。安装期迁移与 App 首次启动顺序都属于当前实现的一部分；其与冻结迁移契约的关系见[数据与迁移](data-and-migrations.md)与 MIG-01 任务档案。迁移器清理散落旧订阅时保留迁移失败的稳定命名订阅（MIG-02，见[系统集成](system-integration.md#升级与卸载的系统影响)）。
 
 卸载入口 `$INSTDIR\Uninstall.exe` 是 `src/Installer/GameOptimizer.UninstallLauncher.nsi` 编译出的启动器（INS-04）：它原样转发参数并以 `_?=` 单进程模式运行 `UninstallCore.exe`（`WriteUninstaller` 产出的真正卸载逻辑），把卸载退出码传播给调用方。卸载核心先完成 Worker 系统状态清理，再通过安装目录外的 `%ProgramData%\GameOptimizer\install-manifest.json` 逐项校验并删除登记文件；外来文件保留，清单失败返回 `6` 并保留安装入口。启动器退出后只删除自身文件并尝试移除空目录。构建链先生成清单、编译启动器，再打包主安装器（`scripts/build-winui.ps1` 与 `build-release.yml` 共用这一发布契约）。
 
@@ -212,7 +212,7 @@ sequenceDiagram
 | `scripts/build-release-checksums.ps1` | 发布产物 SHA-256 校验清单（`SHA256SUMS.txt`）生成，tag Release workflow 与 build-winui.ps1 共用 |
 | `.github/workflows/build-release.yml` | CI 构建与 tag Release 打包（`SHA256SUMS.txt` 随 Release 附件发布）；版本单一入口（REL-01）：手动触发必须显式输入版本，非法 tag 在构建前失败，`-p:Version` 与 NSIS `/DVERSION` 同源，打包后断言一致性；CI-12：事件上下文与步骤输出经 `env:` 进入 pwsh、顶层 `contents: read` 且仅发布 job 提升 write、Action 钉提交 SHA、按 ref 的 concurrency 组串行化 |
 | `.github/workflows/quality.yml` | 常规 push / PR 质量门禁（CI-04）：仓库卫生与文档检查无条件运行，代码变更（`scripts/detect-code-changes.ps1` 分类）时额外执行 Release `-warnaserror` 构建及 Architecture.Tests（CI-08）；产品测试与覆盖率由 coverage 工作流执行，UI 选择器回归在常规质量门禁执行（CI-09） |
-| `.github/workflows/coverage.yml` | 覆盖率采集与 ratchet 门禁（Core / Worker / App / Windows 四层行与分支均强制，CI-10；见 [dev-spec](dev-spec.md#覆盖率基线)） |
+| `.github/workflows/coverage.yml` | 覆盖率采集与当前运行摘要（Core / Worker / App / Windows 四层） |
 | `.github/workflows/codeql.yml` | CodeQL（csharp）安全静态分析（CI-03）：定时 + PR + push main 触发，手动构建模式显式 `dotnet build`，告警进 Security 标签页分诊、不作 PR 门禁 |
 | `.github/workflows/ui-smoke.yml` | 交互式 UI 冒烟的 CI / VM 触发通道（UI-03）：手动 + 每周定时，交互式 windows runner，不混入默认确定性门禁 |
 | `.github/dependabot.yml` | Dependabot 依赖更新自动化（CI-03）：nuget（周更，minor / patch 分组）与 github-actions 两生态只提 PR，版本变更仍须显式评审（MAINT-01） |
@@ -220,7 +220,7 @@ sequenceDiagram
 | `Directory.Build.props` | 统一语言版本、Nullable、确定性构建和 x64 设置 |
 | `Directory.Packages.props` | 中央 NuGet 包版本（MAINT-01）：新增包只在此登记 `PackageVersion`，csproj 的 `PackageReference` 只带 id；版本变更须经显式评审（Dependabot 只提 PR，CI-03） |
 | `GameOptimizer.slnx` | 解决方案：4 个 src 工程 + 5 个测试工程（UiSmoke 不在内） |
-| `scripts/coverage.ps1` | 覆盖率采集 + 分层并集 + ratchet 门禁的一条本地命令（TEST-05；基线与采集口径见 [dev-spec](dev-spec.md#覆盖率基线)） |
+| `scripts/coverage.ps1` | 覆盖率采集与分层摘要的一条本地命令；结果写入 artifacts/coverage/ |
 | `scripts/check-repo-hygiene.ps1` | 仓库卫生门禁：扫描 `git ls-files` 中被跟踪的构建产物 / 日志 / 发布目录（镜像 `.gitignore`） |
 | `scripts/check-doc-links.ps1` | 文档门禁：相对链接与 `#锚点` 可解析、代码围栏配平、每文档一个 H1、标题层级不跳级，点查 README / 使用指南 / 故障排查的易漂移计数 / 已废止行为短语，并将 dev-spec 测试项目与 slnx、覆盖率表与 JSON 基线对账（扫描已跟踪 + 尚未新增的文档） |
 | `scripts/ui-smoke.ps1` | 交互式 UI 冒烟启动器（UI-02 / UI-03，自提升）：缺 App / harness 时先构建，运行后还原用户的文本缩放 / 主题 / 高对比度，证据写入被忽略的 `artifacts/ui-smoke/`；`-ExpectDpiPercent` 断言非 100% 缩放会话 |

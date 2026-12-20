@@ -112,7 +112,7 @@ if ($SelfTest) {
         'src/GameOptimizer.App/GameOptimizer.App.csproj',
         'scripts/check-repo-hygiene.ps1',
         'AGENTS.md',
-        'docs/archive/refactor-p6-report.md',
+        'docs/README.md',
         'CHANGELOG.md'
     )
     $failed = $false
