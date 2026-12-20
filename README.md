@@ -108,7 +108,7 @@
 | **游戏优先级** | 管理游戏列表和 IFEO 优先级；支持预设、本机扫描、导入 / 导出预览、安装目录约束与逐游戏策略。 |
 | **其他工具** | Cross 缓存清理、诊断与体检、确认后修复、WMI / Worker 恢复、配置备份、状态快照和脱敏支持包。 |
 | **日志** | `gui.log` / `worker.log` 末尾内容，一键打开日志目录 |
-| **关于** | 查看版本与项目信息；更新检查只查询 GitHub 公开版本，不下载或安装。 |
+| **关于** | 查看版本与项目信息；更新检查只查询 GitHub 公开版本。发现新版本后，用户确认“下载并安装”才会下载 Setup、SHA256SUMS.txt 和 SBOM，并在启动安装器前校验哈希、Authenticode 签名和时间戳。 |
 
 页面操作步骤与选项说明见[使用指南](docs/使用指南.md)。
 
@@ -131,7 +131,7 @@
 
 后台的 `GameOptimizer.Worker.exe` 由 WMI 订阅在**系统上下文（Session 0）**中调用，不面向普通用户启动，因此不在开始菜单/桌面创建入口。
 
-> "关于"页的更新检查开关是唯一的联网相关偏好：存于 `HKLM\SOFTWARE\GameOptimizer\UpdateCheck`（DWORD，默认关闭，卸载时随 `Software\GameOptimizer` 整键删除）。检查本身只对 GitHub Releases 发一次公开 `GET`，不带认证、Cookie 或任何本机标识，也不写任何系统状态。
+> "关于"页的更新检查开关是唯一的联网相关偏好：存于 `HKLM\SOFTWARE\GameOptimizer\UpdateCheck`（DWORD，默认关闭，卸载时随 `Software\GameOptimizer` 整键删除）。检查本身只对 GitHub Releases 发一次公开 `GET`，不带认证、Cookie 或任何本机标识，也不写任何系统状态。发现新版本后，只有用户明确确认“下载并安装”才会开始更新流程。更新器只接受本项目 GitHub Release 地址，下载 Setup、`SHA256SUMS.txt` 与 SBOM 到唯一临时目录，先校验 SHA-256、Authenticode 签名和时间戳，全部通过才交给现有安装器。
 
 ### 状态快照与恢复（界面 / 命令行）
 

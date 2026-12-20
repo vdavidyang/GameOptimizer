@@ -18,6 +18,7 @@ public partial class AboutViewModel : ObservableObject
     private readonly IUpdateCheckPreferences _preferences;
     private readonly IExternalLinkLauncher _externalLinks;
     private readonly ILogger<AboutViewModel> _logger;
+    private readonly ExplicitUpdateService? _explicitUpdates;
     private readonly BackfillGuard _preferenceWriteGuard = new();
     private bool _startupCheckAttempted;
     private CancellationTokenSource? _checkCancellation;
@@ -26,12 +27,14 @@ public partial class AboutViewModel : ObservableObject
         UpdateCheckService updates,
         IUpdateCheckPreferences preferences,
         IExternalLinkLauncher externalLinks,
-        ILogger<AboutViewModel> logger)
+        ILogger<AboutViewModel> logger,
+        ExplicitUpdateService? explicitUpdates = null)
     {
         _updates = updates;
         _preferences = preferences;
         _externalLinks = externalLinks;
         _logger = logger;
+        _explicitUpdates = explicitUpdates;
 
         // 偏好读取失败由适配器按默认关处理；构造期赋值不触发写回。
         _preferenceWriteGuard.Run(() => CheckOnStartup = preferences.GetCheckOnStartup());
@@ -77,15 +80,31 @@ public partial class AboutViewModel : ObservableObject
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(CheckForUpdatesCommand))]
     [NotifyCanExecuteChangedFor(nameof(CancelCheckCommand))]
+    [NotifyCanExecuteChangedFor(nameof(InstallUpdateCommand))]
     public partial bool IsCheckingUpdates { get; set; }
 
     /// <summary>发布页地址（仅当发布源给出可信地址时存在）。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasReleasePage))]
     [NotifyCanExecuteChangedFor(nameof(OpenReleasePageCommand))]
+    [NotifyCanExecuteChangedFor(nameof(InstallUpdateCommand))]
     public partial string? ReleasePageUrl { get; set; }
 
     public bool HasReleasePage => !string.IsNullOrEmpty(ReleasePageUrl);
+
+    public bool CanInstallUpdate => _explicitUpdates is not null
+        && HasReleasePage
+        && !IsCheckingUpdates
+        && !IsInstallingUpdate
+        && !string.IsNullOrEmpty(LatestVersion);
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(InstallUpdateCommand))]
+    public partial bool IsInstallingUpdate { get; set; }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(InstallUpdateCommand))]
+    public partial string? LatestVersion { get; set; }
 
     /// <summary>启动时自动检查更新（默认关；偏好写入本工具机器级设置，不参与系统调度写入）。</summary>
     [ObservableProperty]
@@ -145,6 +164,38 @@ public partial class AboutViewModel : ObservableObject
         catch (Exception ex)
         {
             _logger.LogError(ex, "打开发布页失败");
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanInstallUpdate))]
+    private async Task InstallUpdateAsync()
+    {
+        if (_explicitUpdates is null || string.IsNullOrEmpty(ReleasePageUrl) || string.IsNullOrEmpty(LatestVersion))
+        {
+            return;
+        }
+
+        IsInstallingUpdate = true;
+        try
+        {
+            var result = await _explicitUpdates.InstallAsync(
+                ReleasePageUrl,
+                LatestVersion,
+                confirmed: true,
+                CancellationToken.None);
+            UpdateStatusText = result.Succeeded
+                ? $"更新安装已启动：{result.InstalledVersion ?? LatestVersion}"
+                : $"更新未安装：{result.Message}";
+            _logger.LogInformation("显式更新结束 [{Outcome}]：{Message}", result.Outcome, result.Message);
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText = "更新未安装，当前版本保持不变。";
+            _logger.LogError(ex, "显式更新未预期失败");
+        }
+        finally
+        {
+            IsInstallingUpdate = false;
         }
     }
 
@@ -221,6 +272,8 @@ public partial class AboutViewModel : ObservableObject
                 "已取消更新检查。可稍后重新检查。",
             _ => NotCheckedStatus,
         };
+        LatestVersion = result.LatestVersion;
+        InstallUpdateCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>偏好变更即持久化；写入失败回退开关并给出说明（偏好属于机器级设置，写入需要管理员权限）。</summary>
