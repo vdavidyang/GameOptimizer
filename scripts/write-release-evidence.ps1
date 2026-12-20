@@ -7,7 +7,7 @@
   environment check to a pass: absent artifacts become `not-run`, opt-in checks
   that were deliberately disabled become `skipped`, and an explicit failure is
   recorded as `blocked`. The JSON file is the machine contract; Markdown is the
-  reviewer-friendly projection.
+  human-readable projection.
 #>
 [CmdletBinding()]
 param(

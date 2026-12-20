@@ -120,7 +120,7 @@ public sealed class StartupMaintenanceService(
     /// 按机器级最终配置核对已开启订阅（MIG-01 定案；经 RECON-01 协调器与页面保存 / 导入同一条路径）：
     /// 一致时只读零写入，漂移幂等重建，配置不可读（CFG-01）时协调器统一拒绝、零写入。
     /// 结局文案单源：失败 / 改动直接消费协调器的 <c>FailureNotes()</c> / <c>ChangedNotes()</c>；
-    /// "未改动"逐条简行与"启动订阅核对"前缀是启动日志的刻意差异位（逐字记录于 MAINT-11 任务档案）。
+    /// "未改动"逐条简行与"启动订阅核对"前缀是启动日志的刻意差异位（由 MAINT-11 约定）。
     /// </summary>
     public void RefreshSubscriptionsFromCurrentSettings(ILogger? logger)
     {

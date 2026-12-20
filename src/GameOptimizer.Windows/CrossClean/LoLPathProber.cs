@@ -12,7 +12,7 @@ namespace GameOptimizer.Windows.CrossClean;
 /// 探测失败不抛异常（记录失败继续下一个数据源），沿用旧版实现。
 /// </summary>
 /// <remarks>
-/// 候选解析与排序提取为 <c>internal</c> 纯函数（评审 TEST-01），由 LoLPathProberTests
+/// 候选解析与排序提取为 <c>internal</c> 纯函数（TEST-01），由 LoLPathProberTests
 /// 在不访问真实注册表 / 安装状态的前提下锁定行为；各探测源的系统读取保持原样。
 /// </remarks>
 public sealed class LoLPathProber : ILoLPathProber

@@ -3,7 +3,7 @@ using Microsoft.Win32;
 namespace GameOptimizer.Windows.SystemInterop;
 
 /// <summary>
-/// 注册表根访问抽象（HKLM；评审 TEST-03 接缝）：路径语义与 <see cref="Registry.LocalMachine"/> 一致。
+/// 注册表根访问抽象（HKLM；TEST-03 接缝）：路径语义与 <see cref="Registry.LocalMachine"/> 一致。
 /// 真实实现 <see cref="IfeoRegistryAccess"/> 逐方法委托 Microsoft.Win32；测试注入内存替身，
 /// 在不触碰真实注册表的前提下验证 <see cref="IfeoPriorityStore"/> 的"写入 → 快照 → 还原 → 备份清理"全链路。
 /// </summary>

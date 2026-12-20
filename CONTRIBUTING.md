@@ -1,6 +1,6 @@
 # Contributing to GameOptimizer
 
-感谢参与 GameOptimizer。本文档描述本仓库的开发、测试、提交与评审约定。冻结约束与现行工程红线见 [AGENTS.md](AGENTS.md)，文档总索引见 [docs/README.md](docs/README.md)。
+感谢参与 GameOptimizer。本文档描述本仓库的开发、测试和提交约定。冻结约束与现行工程红线见 [AGENTS.md](AGENTS.md)，文档总索引见 [docs/README.md](docs/README.md)。
 
 ## 项目边界
 
@@ -60,7 +60,7 @@ CI 的构建步骤单独带 `-warnaserror` 把警告折算为错误并以 `$LAST
 
 ## 文档地图
 
-文档索引统一维护在 [docs/README.md](docs/README.md)（按目的查找 + 现行文档 / 任务档案 / 历史归档三张表，含每份文档的范围与状态）；本文不再复制文档地图，新增文档只改那一处。
+文档索引统一维护在 [docs/README.md](docs/README.md)（按目的查找和现行文档表，含每份文档的范围与状态）；本文不再复制文档地图，新增文档只改那一处。
 
 ## 分支规范
 

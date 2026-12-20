@@ -4,7 +4,7 @@ using Xunit;
 namespace GameOptimizer.Windows.Tests;
 
 /// <summary>
-/// LoL 路径探测的确定性行为测试（评审 TEST-01）：锁定 Cross 根目录解析、游戏库两级候选展开、
+/// LoL 路径探测的确定性行为测试（TEST-01）：锁定 Cross 根目录解析、游戏库两级候选展开、
 /// config.json 解析与读取容错、注册表值名 / 卸载项 DisplayName 筛选、多源优先级合并与去重。
 /// 全部在临时目录上运行，不访问当前机器的注册表或安装状态；真实多源探测仍由
 /// GAMEOPTIMIZER_ITEST=1 门控的只读冒烟测试覆盖（SystemIntegrationTests.LoLPathProber_ProbesWithoutThrowing）。

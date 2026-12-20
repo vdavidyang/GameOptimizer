@@ -1,15 +1,15 @@
 # 发布检查单
 
-> 状态：现行发布规范；每次 Release 的实际结论记录在对应发布说明或评审记录中。
+> 状态：现行发布规范；每次 Release 的实际结论记录在对应发布说明中。
 
 > 逐项核对后发布（推 tag 触发 [`build-release.yml`](../.github/workflows/build-release.yml)）。
 > 本清单由 TEST-07（2026-11-28）建立并承载"UI 冒烟结论"项，DOC-06（2026-11-28）追加
 > "风险台账 S1 门禁"节，REL-03（2026-11-28）在"发布链"节追加 SBOM 与签名结论项。
-> 每项结论随发布记录（Release 说明或发布评审记录），不回写本文。
+> 每项结论随发布记录，不回写本文。
 
 > TEST-09：发布工作流同时上传 `artifacts/release-evidence/release-evidence.json` 与
 > `release-evidence.md`。六类证据的状态只能是 `passed`、`skipped`、`not-run` 或 `blocked`；
-> 评审以 JSON 为机器依据，Markdown 用于人工核对。`skipped` / `not-run` 不计入通过数。
+> JSON 作为机器依据，Markdown 用于人工核对。`skipped` / `not-run` 不计入通过数。
 
 ## 1. 确定性门禁（CI 机控，人工核对结论）
 
@@ -31,7 +31,7 @@
 ## 3. 风险台账 S1 门禁（DOC-06）
 
 - [ ] [开放风险登记表](development/open-risks.md) 当前无未闭环的 S1 条目；若存在 S1 条目，
-      本发布已在发布评审记录中**显式豁免并留痕**（条目编号 + 豁免理由）。
+      本发布说明中已**显式记录豁免及理由**（条目编号 + 豁免理由）。
       S1 未闭环且未豁免时不得打 tag。
 
 ## 4. 系统行为变更验收（VM 矩阵）

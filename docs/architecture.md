@@ -78,7 +78,7 @@ App 引用 Core 和 Windows；Worker 也引用 Core 和 Windows；Windows 引用
 6. 窗口激活后按机器级偏好发起一次更新检查（FEAT-10，默认关）：组合根 fire-and-forget 调用"关于"页 ViewModel，每进程最多一次、不登记在途，网络失败 / 超时 / 取消只更新关于页文案，不阻塞启动或关窗。检查全链路异步（NET-01）：ViewModel 直接等待 `UpdateCheckService.CheckAsync`，不再用 `Task.Run` 包裹同步调用；页面可取消在途请求，延迟到关窗时检查也不会拖住窗口。
 7. 进程存续期间发生的 UI 线程未处理异常由全局处理器按 `UnhandledExceptionPolicy`（ERR-03）分诊：主窗口尚未创建（启动期）沿用可见 MessageBox + 退出码 `1`；用户取消是唯一的"已知可恢复"类型，只记 Warning 并继续；其余未知异常弹系统模态错误对话框，用户可选"退出并重启"（以当前可执行文件启动新实例）或"重新加载当前页"（页面从 `ContentFrame` 摘下再挂回，复用组合根单例）。同一签名在 1 分钟窗口内出现 3 次后只提供退出；页面自己的预期失败仍由 `ExclusiveOperationRunner` / `TrackedBackgroundWork` 折算，不上移到全局处理器。
 
-升级时 NSIS 还会在删除旧入口文件前调用 `Worker.exe migrate-wmi`。安装期迁移与 App 首次启动顺序都属于当前实现的一部分；其与冻结迁移契约的关系见[数据与迁移](data-and-migrations.md)与 MIG-01 任务档案。迁移器清理散落旧订阅时保留迁移失败的稳定命名订阅（MIG-02，见[系统集成](system-integration.md#升级与卸载的系统影响)）。
+升级时 NSIS 还会在删除旧入口文件前调用 `Worker.exe migrate-wmi`。安装期迁移与 App 首次启动顺序都属于当前实现的一部分；其与冻结迁移契约的关系见[数据与迁移](data-and-migrations.md)与 MIG-01 迁移契约。迁移器清理散落旧订阅时保留迁移失败的稳定命名订阅（MIG-02，见[系统集成](system-integration.md#升级与卸载的系统影响)）。
 
 卸载入口 `$INSTDIR\Uninstall.exe` 是 `src/Installer/GameOptimizer.UninstallLauncher.nsi` 编译出的启动器（INS-04）：它原样转发参数并以 `_?=` 单进程模式运行 `UninstallCore.exe`（`WriteUninstaller` 产出的真正卸载逻辑），把卸载退出码传播给调用方。卸载核心先完成 Worker 系统状态清理，再通过安装目录外的 `%ProgramData%\GameOptimizer\install-manifest.json` 逐项校验并删除登记文件；外来文件保留，清单失败返回 `6` 并保留安装入口。启动器退出后只删除自身文件并尝试移除空目录。构建链先生成清单、编译启动器，再打包主安装器（`scripts/build-winui.ps1` 与 `build-release.yml` 共用这一发布契约）。
 
@@ -124,7 +124,7 @@ sequenceDiagram
 - **读侧纯函数聚合（FEAT-09）**：优化事件页不解析记录里的自由文本，也不新增写入面；消费侧的会话分组是 `OptimizationEventSessions` 的纯函数（时间窗切段 + 会话内目标聚类），规则版本化，界面把"约 N 分钟"与版本一起标注；会话卡片与统计卡呈现覆盖时长（FEAT-28：`CoverageDuration` = 首末事件时间差的只读派生事实，分组排序保证非负；分钟数向下取整、单事件会话不显示——"回调覆盖窗口"而非精确游玩时长，FEAT-08"不做精确会话跟踪"边界延伸）。分组只作用于已读尾部，不回填历史，也不推断"游戏结束"语义。
 - **优化效果摘要卡（FEAT-22）**：事件页顶部的统计卡消费 `OptimizationEventStatistics.Summarize` 的只读聚合（近 7 / 30 天按回调命令分列 + 最近一次会话），与下方会话卡片同源（同一批已读尾部）；聚合在读取的 `Task.Run` 内执行，统计行只含计数与命令名（PID 与目标明细保留在会话卡片层；最近会话行的覆盖时长为 FEAT-28 派生事实）。首次成功读取后出现；读取失败不出现（失败折算留在页头消息，"读不到"不伪装成"没有事件"，ERR-01 同口径）。
 - **会话摘要与会话报告导出（FEAT-30）**：`OptimizationEventSessions.Summarize` 对单个会话做纯函数聚合（结局计数、枚举失败单列、非空目标数、不同非零 PID 的"涉及进程数"、回调整体行数），不改分组规则（版本仍为 1）；FEAT-34 的可选扩展提供稳定原因、策略、动作耗时与独立调用关联；历史记录不猜测原因。会话卡片摘要行、统计卡最近会话行与导出文件同源同折算。"导出 Markdown / CSV"把当前已读尾部按会话写成用户自选文件（Markdown 与诊断报告同一编码口径 UTF-8 无 BOM，CSV 带 BOM——表格软件双击打开不乱码；会话按时间先后、会话内事件旧→新），写入经 `SessionReportExporter` → 共享原子写入单元（FILE-01），PID 脱敏跟随页面开关；尚无事件记录不落盘；零系统写入；FEAT-34 导出跟随筛选并包含详情列。
-- **新会话通知（FEAT-25）**：opt-in（默认关，`HKLM\SOFTWARE\GameOptimizer\EventNotification`，读取失败按关折算 = 零监视）。形态为 App 内通知条（主窗口置顶 InfoBar，开工评审定案 —— 系统 toast 不采用：unpackaged 应用通知需要应用身份（AUMID）注册，与任务"零系统写入"验收面冲突，且身份未注册时 toast 静默不达）。`EventNotificationWatcher`（App 层）监视 `optimize-events.jsonl` 变更，防抖合并后 复用 `IOptimizationEventLog` 尾读 + `OptimizationEventSessions` 分组 + `OptimizationEventNotificationTracker` 水位线检测（纯 Core 状态机，身份 = 会话 StartedAt；基线尾读只抬高水位线不通知；同一会话追加不重复提醒；轮转 / 截断后旧会话不重放）；通知文案 `OptimizationEventNotification.DescribeSessions` 只含"操作 / 结果"粒度（命令名映射自此单源，事件页逐条呈现委托至此），不含 PID 与目标名。监视器不注册 `UiBusyTracker`（NET-01 先例），检测回调经 `DispatcherQueue` 调度 UI；读取失败本轮无通知并留痕，监视器 Error 时停止监视（通知静默停用）。Worker、WMI 订阅与事件记录格式零改动，零第三写语义。
+- **新会话通知（FEAT-25）**：opt-in（默认关，`HKLM\SOFTWARE\GameOptimizer\EventNotification`，读取失败按关折算 = 零监视）。形态为 App 内通知条（主窗口置顶 InfoBar，产品决定 —— 系统 toast 不采用：unpackaged 应用通知需要应用身份（AUMID）注册，与任务"零系统写入"验收面冲突，且身份未注册时 toast 静默不达）。`EventNotificationWatcher`（App 层）监视 `optimize-events.jsonl` 变更，防抖合并后 复用 `IOptimizationEventLog` 尾读 + `OptimizationEventSessions` 分组 + `OptimizationEventNotificationTracker` 水位线检测（纯 Core 状态机，身份 = 会话 StartedAt；基线尾读只抬高水位线不通知；同一会话追加不重复提醒；轮转 / 截断后旧会话不重放）；通知文案 `OptimizationEventNotification.DescribeSessions` 只含"操作 / 结果"粒度（命令名映射自此单源，事件页逐条呈现委托至此），不含 PID 与目标名。监视器不注册 `UiBusyTracker`（NET-01 先例），检测回调经 `DispatcherQueue` 调度 UI；读取失败本轮无通知并留痕，监视器 Error 时停止监视（通知静默停用）。Worker、WMI 订阅与事件记录格式零改动，零第三写语义。
 - **并发与生命周期（LIFECYCLE-01）**：单实例互斥量挡住第二个 App；跨进程机器级写入锁（Core 定义 `ISystemStateLock`，Windows 提供命名互斥量实现）串行化多步的 WMI 订阅写入，锁顺序固定为"进程内门闩 → 全局锁"；启动维护登记在 `UiBusyTracker` 里参与"关闭延迟"；事件记录用文件句柄的共享模式做跨进程追加互斥；`games.json` 写入用同目录 `games.json.lock` 的独占句柄串行（有界等待、不与上述全局锁嵌套，SET-03）。拿不到锁时一律如实失败、绝不无锁写入；被强杀的进程不在此保护内，由 WMI 事务的快照恢复与下次启动的核对收敛。
 
 ## 数据与系统边界
@@ -215,10 +215,10 @@ sequenceDiagram
 | `.github/workflows/coverage.yml` | 覆盖率采集与当前运行摘要（Core / Worker / App / Windows 四层） |
 | `.github/workflows/codeql.yml` | CodeQL（csharp）安全静态分析（CI-03）：定时 + PR + push main 触发，手动构建模式显式 `dotnet build`，告警进 Security 标签页分诊、不作 PR 门禁 |
 | `.github/workflows/ui-smoke.yml` | 交互式 UI 冒烟的 CI / VM 触发通道（UI-03）：手动 + 每周定时，交互式 windows runner，不混入默认确定性门禁 |
-| `.github/dependabot.yml` | Dependabot 依赖更新自动化（CI-03）：nuget（周更，minor / patch 分组）与 github-actions 两生态只提 PR，版本变更仍须显式评审（MAINT-01） |
+| `.github/dependabot.yml` | Dependabot 依赖更新自动化（CI-03）：nuget（周更，minor / patch 分组）与 github-actions 两生态只提 PR，版本变更仍须显式批准（MAINT-01） |
 | `global.json` | .NET SDK 基线（10.0.400 及配置的 roll-forward） |
 | `Directory.Build.props` | 统一语言版本、Nullable、确定性构建和 x64 设置 |
-| `Directory.Packages.props` | 中央 NuGet 包版本（MAINT-01）：新增包只在此登记 `PackageVersion`，csproj 的 `PackageReference` 只带 id；版本变更须经显式评审（Dependabot 只提 PR，CI-03） |
+| `Directory.Packages.props` | 中央 NuGet 包版本（MAINT-01）：新增包只在此登记 `PackageVersion`，csproj 的 `PackageReference` 只带 id；版本变更须经显式批准（Dependabot 只提 PR，CI-03） |
 | `GameOptimizer.slnx` | 解决方案：4 个 src 工程 + 5 个测试工程（UiSmoke 不在内） |
 | `scripts/coverage.ps1` | 覆盖率采集与分层摘要的一条本地命令；结果写入 artifacts/coverage/ |
 | `scripts/check-repo-hygiene.ps1` | 仓库卫生门禁：扫描 `git ls-files` 中被跟踪的构建产物 / 日志 / 发布目录（镜像 `.gitignore`） |

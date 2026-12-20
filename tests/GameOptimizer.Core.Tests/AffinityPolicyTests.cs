@@ -9,7 +9,7 @@ using Xunit;
 namespace GameOptimizer.Core.Tests;
 
 /// <summary>
-/// 亲和性策略解析与接入回归（FEAT-15，SYS-01 再评审定案）：
+/// 亲和性策略解析与接入回归（FEAT-15，SYS-01 约束定案）：
 /// 混合 / 非混合 / 未知三态折算、回退原因、掩码只在单处理器组内、
 /// 以及默认策略下的行为与 FEAT-15 之前逐字节一致（不查询拓扑）。
 /// </summary>

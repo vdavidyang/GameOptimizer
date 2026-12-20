@@ -2,8 +2,6 @@
 
 This document defines the visual language and interaction rules for the GameOptimizer desktop UI. Use it when adding pages, revising existing screens, or generating UI code. The goal is to make the product easier to read and to make system-operation results clear while preserving a native WinUI 3 experience.
 
-> Last reviewed: 2026-12-19 against the current seven-page WinUI shell.
-
 The section structure is informed by [VoltAgent/awesome-design-md](https://github.com/voltagent/awesome-design-md). The guidance below is specific to GameOptimizer; it does not copy a web brand or another product's visual identity.
 
 ## Product Character and Principles

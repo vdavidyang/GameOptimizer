@@ -67,7 +67,7 @@ try {
     Write-Host "==> [3/5] Publish (self-contained win-x64, version $Version)" -ForegroundColor Cyan
     dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r $runtimeIdentifier --self-contained $selfContained -p:Platform=$platform -p:Version=$Version -o $appPublishDirectory --nologo
     if ($LASTEXITCODE -ne 0) { throw "app publish failed" }
-    # PERF-02：回调每次冷启动一个 Worker 进程，R2R 预编译削减 JIT 成本（延迟对比见任务档案）。
+    # PERF-02：回调每次冷启动一个 Worker 进程，R2R 预编译削减 JIT 成本（延迟对比见发布测量）。
     # App 不启用 —— WinUI 窗口子类化对发布形态敏感（单文件禁令前科），待发布取证后单独评估。
     dotnet publish src/GameOptimizer.Worker/GameOptimizer.Worker.csproj -c Release -r $runtimeIdentifier --self-contained $selfContained -p:Platform=$platform -p:Version=$Version -p:PublishReadyToRun=$workerReadyToRun -o $workerPublishDirectory --nologo
     if ($LASTEXITCODE -ne 0) { throw "worker publish failed" }

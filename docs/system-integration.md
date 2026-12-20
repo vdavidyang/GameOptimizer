@@ -27,7 +27,7 @@
 | 游戏退出还原电源计划（FEAT-08，默认关） | `GameProcessExited` | `GameExitPowerPlanRestoreConsumer` | `restore-power-plan` |
 | 游戏启动自动激活电源计划（FEAT-13，默认关） | `GameProcessLaunched` | `GameLaunchPowerPlanConsumer` | `activate-power-plan` |
 
-Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造监听 `Win32_Process` 事件的 WQL：三条创建事件订阅轮询间隔为 5 秒，退出事件订阅为 10 秒（`__InstanceDeletionEvent`，与创建事件同一套名称条件、引号转义与空集合拒绝；退出事件频率低于启动、10 秒在还原时延与 WMI 轮询开销之间取保守值，FEAT-08 定案）。Consumer 命令包含带引号的 Worker 绝对路径和明确的工作目录，不依赖 PATH 或用户环境变量。所有 `ManagementScope` 经 `WmiNamespaces` 工厂（`OpenSubscription()` / `OpenCimV2()`）打开，共用同一 30 秒操作超时。WMI-06：连接超时之外，枚举（`EnumerationOptions.Timeout`）、写入（`PutOptions.Timeout`）与删除（`DeleteOptions.Timeout`）也统一显式设置同一上限——`ConnectionOptions.Timeout` 不覆盖 `searcher.Get()` 的枚举过程；WinMgmt 停止或提供程序挂起时，Inspect / Enable / Disable 都在有限时间返回结构化失败（真实停服注入待隔离 VM 补证，见任务档案）。
+Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造监听 `Win32_Process` 事件的 WQL：三条创建事件订阅轮询间隔为 5 秒，退出事件订阅为 10 秒（`__InstanceDeletionEvent`，与创建事件同一套名称条件、引号转义与空集合拒绝；退出事件频率低于启动、10 秒在还原时延与 WMI 轮询开销之间取保守值，FEAT-08 定案）。Consumer 命令包含带引号的 Worker 绝对路径和明确的工作目录，不依赖 PATH 或用户环境变量。所有 `ManagementScope` 经 `WmiNamespaces` 工厂（`OpenSubscription()` / `OpenCimV2()`）打开，共用同一 30 秒操作超时。WMI-06：连接超时之外，枚举（`EnumerationOptions.Timeout`）、写入（`PutOptions.Timeout`）与删除（`DeleteOptions.Timeout`）也统一显式设置同一上限——`ConnectionOptions.Timeout` 不覆盖 `searcher.Get()` 的枚举过程；WinMgmt 停止或提供程序挂起时，Inspect / Enable / Disable 都在有限时间返回结构化失败（真实停服注入待隔离 VM 补证）。
 
 ### 所有权与失败规则
 
@@ -53,7 +53,7 @@ Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造�
   由调用方改走禁用：核对路径在列表为空且现网仍有对象时精确移除订阅并报告"已禁用"，本来就没有订阅时零写入；
   删除最后一个游戏后的保存、导入与下次启动核对都走这条路径，界面同时给出提示。
 - **订阅目标先过准入策略（SEC-05）**：四条订阅只按可写入目标生成 WQL——受保护系统进程（`lsass` / `csrss` 等 12 个）与路径形态的进程名被过滤；列表非空但全部被拒时按空列表同一规则返回 `DisableRequired`、零写入，失败文本列出被拒取值。启动核对、配置导入后的核对、配置档切换与健康中心的目标计数 / 期望查询共用同一份过滤结果，因此被过滤条目不会被当成订阅漂移。
-- **写入是两层锁、单方向的（LIFECYCLE-01 定案）**；详见 LIFECYCLE-01 任务档案。
+- **写入是两层锁、单方向的（LIFECYCLE-01 定案）**；详见本节的锁顺序说明。
   - 进程内 `SemaphoreSlim` 保护 `System.Management` 对象与替换事务——管理器全部公开方法经这一进程内门闩串行（CONC-01：原始 WMI 操作收敛在内部 `WmiSubscriptionOperations` 接缝），门闩等待自身有上限（60 秒 = 跨进程锁等待 + 一次 WMI 操作超时，RES-01），超时的调用方得到结构化失败、操作体不会执行。
   - 跨进程命名互斥量 `Global\GameOptimizer.SystemState` 只包住 `Create` / `Remove`。App、Worker（Session 0 回调与安装器调用的 `migrate-wmi` / `uninstall`）共用同一锁名，因此两个进程不会把对方"已删旧、未建新"的中间状态当成现网快照。
   - 拿不到锁（30 秒超时 / 打不开）即返回带原因的失败且**一次也不写系统**；只读的 `Inspect` 不取全局锁——写者持锁期间状态页仍可读取现网。
@@ -69,7 +69,7 @@ Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造�
 
 - **反作弊进程**：`RuntimeOptimizationService` 读取反作弊配置，为正在运行的进程设置对应优先级，并按亲和性策略绑定核心——现行冻结规则（默认）使用按逻辑处理器总数构造的掩码绑定到最后一个逻辑处理器；混合架构感知策略（FEAT-15 / FEAT-46，见下条）按进程主组绑定到拓扑报告的能效核掩码，多组机器使用组感知读写。未运行进程会跳过，逐进程错误会报告。现行规则下超过 64 个逻辑处理器时，该掩码不能跨处理器组指定末核，因此返回不支持且不改动进程。逻辑核心数经 WMI `root\cimv2` 的 `Win32_ComputerSystem` 读取，与订阅命名空间共用同一 30 秒操作超时并另有整体等待上限（RES-02）：WMI 服务挂起时按上限返回并回退进程可见核心数，回调不会无限期阻塞。
 - **游戏亲和性**：`GameAffinityService` 按亲和性策略处理每个已配置游戏——现行冻结规则（默认）读取当前亲和性掩码并清除 bit 0（掩码按主处理器组解释），其余位保持不变；混合架构感知策略（FEAT-15）把掩码限制到"当前掩码 ∩ 性能核掩码"的交集。进程若只允许该核心（现行规则）或与性能核无交集（混合策略），会被跳过，因为写入零掩码会导致无可用处理器。
-- **亲和性策略（FEAT-15，SYS-01 再评审定案；FEAT-19 逐条目覆盖）**：默认现行冻结规则与历史行为逐字节一致——默认策略不查询拓扑；只有用户显式选择混合架构感知后才查询拓扑并按同一探针选核。
+- **亲和性策略（FEAT-15；FEAT-19 逐条目覆盖）**：默认现行冻结规则与历史行为逐字节一致——默认策略不查询拓扑；只有用户显式选择混合架构感知后才查询拓扑并按同一探针选核。
   - FEAT-19 后游戏条目可带 `AffinityPolicyOverride`（继承全局 / 现行规则 / 混合感知），游戏相关性用例按"条目覆盖 → 全局默认"逐条目解析——探针每次调用至多查询一次（首个混合请求触发），全部混合请求共用同一解析结局与回退说明；覆盖只选择既有策略，不新增掩码构造算法，也不绕过 Standard 的 >64 拒绝。
   - 用户在状态页显式选用"混合架构感知"后（`HKLM\SOFTWARE\GameOptimizer\AffinityPolicy\Policy`，DWORD：0 = 现行规则、1 = 混合架构感知，缺省 / 读取失败 / 未知值一律按现行规则折算，随卸载整键删除），两个即时优化用例按拓扑探针逐核心报告的 `GROUP_AFFINITY` 选核：游戏限至"当前掩码 ∩ 性能核掩码"（严格子集，绝不授予原掩码之外的核心），反作弊限至当前主处理器组的能效核掩码（绝对组内掩码，与现行末核绑定同类写法）。
   - 多处理器组不合并成单个掩码。FEAT-46 的组感知路径先读取进程线程的主处理器组，再使用该组的独立 P / E 掩码通过 GROUP_AFFINITY 读写；任一线程跨组或掩码不一致时逐进程结构化失败。无法取得组内拓扑时回退现行规则。
@@ -94,7 +94,7 @@ Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造�
 - **进程身份约束（FEAT-18）**：配置条目可选 `InstallRoot` 安装目录约束（schema 见[数据与迁移](data-and-migrations.md)）。
   - 约束存在时，两条即时优化回调在改动每个找到的进程之前，先经 `IProcessIdentityVerifier` 端口（Windows 适配器走 `QueryFullProcessImageName`）核对目标进程的映像路径：位于约束目录内（含子目录，目录边界对齐、大小写不敏感、正斜杠归一）才优化；映像路径读不到（进程恰好退出 / 访问被拒）或不匹配时**跳过该进程并留痕，绝不静默退化为按进程名优化**。
   - 非法约束（非法字符、通配符、引号、超长、相对路径——保存入口本应拒绝，但快照 / 手工构造的内存条目可绕过）在运行时一律**不命中**并按不匹配跳过（SEC-07：fail-closed，与「约束不可用绝不退化为按进程名优化」同一契约）；合法约束还必须是绝对目录（盘符根或 UNC）。
-  - 逐条目校验与目录边界比对集中在 `ProcessIdentityPolicy`（纯字符串运算，校验与匹配共用同一归一化）；发行者 / 签名主体验证不在本阶段范围（评审计划将其列为第二阶段候选）。
+  - 逐条目校验与目录边界比对集中在 `ProcessIdentityPolicy`（纯字符串运算，校验与匹配共用同一归一化）；发行者 / 签名主体验证不在本阶段范围。
   - **IFEO 边界（如实呈现）**：Windows IFEO 按映像名生效，身份约束不能把 IFEO 键变成"路径专属"——约束只阻止不符合约束的**运行时**优化，同名进程仍会读取同一 IFEO 键；配置编辑对话框对此有明确说明文字。
 - **处理器组策略（SYS-01 定案 + FEAT-15 / FEAT-46）**：Standard 规则下反作弊"绑定末核"的掩码由逻辑处理器总数构造，无法跨处理器组表达，超过 64 个逻辑处理器时保守拒绝且不改动进程；游戏亲和性默认只清除现有掩码的 bit 0，写回值始终是系统已授予掩码的严格子集。Win32 `Get/SetProcessAffinityMask` 的 64 位掩码按进程主组解释，读取失败会以逐进程异常如实报告。HybridAware 是唯一的可选选核路径：掩码来自拓扑逐核心组事实，按进程主组使用 GROUP_AFFINITY 读写，不构造跨组单掩码；拓扑或组内事实未知时回退，不改变 Standard 的 >64 保守拒绝。
 - **枚举失败 ≠ 未找到（ERR-01 定案）**：进程名查询本身失败（访问受阻）时，两条回调命令都把该目标记为 `OperationStatus.EnumerationFailed`，文案是"进程枚举失败：\<原因\>"，并按失败呈现（`OperationStatus.IsFailure` 是这条呈现口径的唯一位置）。"跳过"因此只表示"确认无事可做"：进程确实未运行、仅绑定核心 0、已取消。影响面只在呈现层：`worker.log` 该条按 Warning 记录、汇总计入"失败"而非"跳过"；一键全开的"立即优化反作弊进程"步骤如实失败，不再宣称"当前无运行中的反作弊进程"。逐目标语义不变——一个目标枚举失败不影响其余目标，回调流程仍算完成（退出码 `0`）。

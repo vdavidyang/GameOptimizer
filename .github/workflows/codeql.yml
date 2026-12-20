@@ -2,7 +2,7 @@ name: CodeQL
 
 # 安全静态分析（CI-03）：对 csharp 源码执行 CodeQL 扫描，告警统一进 GitHub Security
 # 标签页分诊收敛。刻意不进 PR 门禁：首批告警分诊清零前，扫描结果不阻断 PR 合入；
-# 基线清零后再评估升级为门禁（评审计划 §4.3 CI-03）。
+# 基线清零后再评估升级为门禁（CI-03 §4.3）。
 # 与 build-release.yml / coverage.yml 完全独立：发布流水线与覆盖率门禁零修改。
 on:
   # 本仓库现行实践是直接提交 main（无 PR），push main 让安全告警及时进入 Security 标签页；
