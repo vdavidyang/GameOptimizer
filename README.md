@@ -1,296 +1,226 @@
-# 鱼腥味的游戏优化工具箱
+# GameOptimizer
 
-> 状态：现行用户入口；详细操作以 [docs/使用指南.md](docs/使用指南.md) 为准。
+[![Build](https://img.shields.io/github/actions/workflow/status/vdavidyang/GameOptimizer/quality.yml?branch=main&label=build)](https://github.com/vdavidyang/GameOptimizer/actions/workflows/quality.yml)
+[![Release](https://img.shields.io/github/v/release/vdavidyang/GameOptimizer)](https://github.com/vdavidyang/GameOptimizer/releases)
+[![License](https://img.shields.io/github/license/vdavidyang/GameOptimizer)](LICENSE)
 
-![GitHub last commit](https://img.shields.io/github/last-commit/vdavidyang/GameOptimizer) ![GitHub release](https://img.shields.io/github/v/release/vdavidyang/GameOptimizer) ![GitHub license](https://img.shields.io/github/license/vdavidyang/GameOptimizer)
+> Windows 界面显示名称为“鱼腥味的游戏优化工具箱”。
 
-> 最后核对：2026-12-20（复核当前功能摘要、安装清单边界与 Worker JSON 结局字段；发布输出验证见[发布检查单](docs/release-checklist.md)；完整操作步骤见[使用指南](docs/使用指南.md)）
+GameOptimizer 是一个面向 Windows 10/11 x64 的游戏调度工具。它根据机器级配置调整游戏和反作弊进程的 CPU 优先级、I/O 优先级、CPU 亲和性以及电源计划，并通过 WMI 永久事件订阅让优化在进程启动时自动执行。
 
-一个用于优化游戏性能的 Windows 桌面工具（WinUI 3 / .NET 10），通过调整**游戏 / 反作弊进程**的 CPU 优先级与 I/O 优先级、绑定 CPU 亲和性、创建游戏专用电源计划，减少系统与后台进程对游戏资源的争抢，以缓解游戏卡顿、改善 LOW 帧表现。实际效果取决于硬件配置与游戏环境，详见[注意事项](#-注意事项)。
+工具只修改系统调度规则和本工具拥有的系统对象，不修改游戏内存、游戏二进制或游戏资源文件。配置、日志和系统状态都可以在界面中检查，写入操作使用预览、快照、备份、事务替换和精确恢复规则保护。
 
 ## 目录
-- [功能特性](#-功能特性)
-- [支持游戏](#-支持游戏)
-- [系统要求](#-系统要求)
-- [快速开始](#-快速开始)
-- [界面说明](#-界面说明)
-- [数据与日志](#-数据与日志)
-- [升级与卸载](#-升级与卸载)
-- [优化原理](#-优化原理)
-- [注意事项](#-注意事项)
-- [Windows Defender / 杀软排除说明](#-windows-defender--杀软排除说明)
-- [验证下载的安装包](#-验证下载的安装包)
-- [开发者：构建与测试](#-开发者构建与测试)
-- [常见问题](#-常见问题)
-- [工程文档索引](docs/README.md)
 
-## ✨ 功能特性
+- [功能概览](#功能概览)
+- [系统要求](#系统要求)
+- [安装和首次使用](#安装和首次使用)
+- [默认支持的进程](#默认支持的进程)
+- [界面和运行方式](#界面和运行方式)
+- [数据、日志和隐私](#数据日志和隐私)
+- [Worker 命令](#worker-命令)
+- [升级和卸载](#升级和卸载)
+- [从源码构建](#从源码构建)
+- [问题排查](#问题排查)
+- [安全边界](#安全边界)
+- [许可证](#许可证)
 
-- 🚀 **通用兼容**：支持多款热门游戏，可在界面中自由增删游戏列表
-- ⚡ **性能优化**：调整优先级与亲和性，减少后台与系统进程对游戏资源的争抢
-- 🔁 **自动优化**：通过 WMI 永久事件订阅，反作弊进程一启动即自动降优先级，免值守
-- 🧲 **游戏 CPU 相关性优化**：独立 WMI 永久订阅，游戏进程一启动即自动清除其当前 CPU 亲和性掩码中的 CPU 首核位（其余核心保持系统分配不变），减少游戏与首核上中断 / 后台工作的争抢
-- 🔒 **不动游戏本体**：不修改游戏内存与文件，仅调整系统调度规则（注册表 IFEO / WMI 订阅 / 电源计划），各项修改均可随时还原
-- 🔋 **游戏电源计划**：一键创建"鱼腥味的游戏专用电源计划"电源方案（交流供电时性能优先：关闭 USB 节能、锁定处理器状态；使用电池时自动降级为 Windows 平衡（Balanced）方案的电池默认值，避免明显耗电与发热），亦可随时删除还原
-- 🔄 **游戏退出自动还原电源计划**（默认关）：独立 WMI 退出事件订阅，已配置游戏进程**全部**退出且当前是本工具游戏方案时，自动恢复游戏前使用的方案（原方案记录不可用则回退内置“平衡”）；崩溃 / 强杀漏触发时保持现状，下次游戏启动或手动关闭收敛
-- 🎯 **游戏启动自动激活电源计划**（默认关）：独立 WMI 启动事件订阅，游戏专用电源方案存在且当前不是活动方案时，任一已配置游戏启动即自动激活游戏方案（方案不存在 / 已是活动方案则零写入），与“游戏退出自动还原”按“全部退出才还原、任一启动即激活”收敛
-- 🧹 **Cross 清理**：清理英雄联盟 Cross 缓存（先显示目标与条目数，确认后才删除），缓解客户端异常
-- 🛠️ **WMI / Worker 恢复中心**：检查四条订阅和 Worker 回调记录；经确认可暂停自动化或按当前配置重建，并自动复检。配置不可读时不写系统。
-- 📦 **脱敏支持包导出**：预览并导出脱敏后的诊断、配置摘要、日志和事件记录；不联网、不上传，取消或失败不会留下半成品。
-- 🧭 **兼容性与诊断知识库**：在工具页按版本化条目解释处理器、供电、WMI、电源计划、IFEO、Worker、ACL 和配置边界；失败事实保持未知，预览与脱敏导出共用同一文本，不联网、不上传、不修改系统。
-- 📊 **状态透明**：所有开关展示系统真实状态，操作结果与失败均写入日志页可查
-- 🔌 **供电与核心拓扑透明**：状态页显示当前是交流还是电池供电、电池电量，以及物理 / 逻辑核心数、P/E 混合架构、处理器组与当前亲和性；查询失败时如实显示未知，不猜成交流电或非混合架构。拓扑默认只用于呈现，不改变现有的末核绑定与清首核策略；混合架构机器可在状态页显式切换为混合架构感知策略，多处理器组按进程主组处理。
-- 🕒 **优化事件与心跳**：查看近期回调结果和近似游戏会话，按今天 / 近 7 天 / 近 30 天快速筛选，隐藏 PID 并导出 Markdown / CSV；状态页显示各回调最近一次成功情况，不新增轮询或系统写入。
-- 🩺 **诊断、体检与修复**：只读检查订阅、IFEO、电源计划、数据目录和系统状态；修复前逐项确认，外部对象只报告、不自动接管。
-- 🧪 **部署体检**：检查 Worker、安装布局、数据目录 ACL、订阅和 Defender；可选的 WMI / Worker 演练需确认，结束后核实临时对象已清理。
-- 💾 **状态快照与配置急救**：查看、预览并确认恢复系统快照或 `games.json` 备份；清理操作只作用于对应快照或备份。
-- 🔬 **运行中进程核对**：只读比较当前配置与运行中游戏 / 反作弊进程的调度状态，不轮询、不修改系统设置。
+## 功能概览
 
-## 🎮 支持游戏
-
-| 游戏 | 进程名 |
+| 能力 | 行为 |
 | --- | --- |
-| 英雄联盟 | `League of Legends.exe` |
-| 穿越火线 | `crossfire.exe` |
-| 无畏契约（WeGame / 官方版） | `VALORANT-Win64-Shipping.exe` / `VALORANT.exe` |
-| 三角洲（WeGame / 官方版） | `DeltaForce-Win64-Shipping.exe` / `DeltaForceClient-Win64-Shipping.exe` |
-| 枪神纪 | `TPS.exe` |
-| 界外狂潮 | `FragPunk.exe` |
-| 守望先锋 | `Overwatch.exe` |
-| CSGO2 | `cs2.exe` |
-| 暗区突围 | `UAgame.exe` |
-| 永劫无间 | `NarakaBladepoint.exe` |
+| 反作弊自动优化 | 反作弊进程启动时，通过 WMI 回调调整 CPU 优先级、I/O 优先级并应用单组亲和性规则。 |
+| 游戏亲和性自动优化 | 游戏进程启动时，按当前策略清除首个 CPU 位，或在明确启用混合架构策略时使用同一处理器组内的 P/E 核掩码。 |
+| IFEO 游戏优先级 | 对配置中的游戏保存 CpuPriorityClass 和 IoPriority，写入前保存原始值，删除时只恢复本工具拥有的值。 |
+| 游戏电源计划 | 创建固定 GUID 的专用电源计划。交流和电池两列都写入，电池列使用 Windows 平衡方案的节能取值。 |
+| 游戏启动 / 退出电源动作 | 两条独立的可选 WMI 订阅。启动时激活专用方案，所有参与游戏退出后恢复此前记录的方案。两项默认关闭。 |
+| 诊断和恢复 | 检查四条订阅的 filter、consumer、binding 三要素，识别 Partial、Foreign 和 Unknown，并在确认后执行修复。 |
+| 状态快照和配置备份 | 在系统写入前创建一次基线快照，也可以手动预览、核对和恢复快照或 games.json 备份。 |
+| League of Legends Cross 清理 | 先验证目标结构并预览条目和大小，确认后删除。不会跟随目标或内部的重解析点。 |
+| 只读更新检查 | About 页面可以对公开 GitHub Releases 发起一次 GET。下载和安装必须由用户明确确认。 |
 
-反作弊进程默认覆盖 `SGuard` / `SGuard64` / `SGuardSvc64`。
+所有系统操作都返回结构化结果。界面会区分成功、跳过、失败、不可用和未知，日志记录失败原因以及必要的恢复信息。
 
-*其他游戏需求？可直接在"游戏优先级"页新增（名称 / 进程名 / CPU 优先级 / I/O 优先级），
-也可以点"添加预设"从内置预设库勾选批量加入（覆盖常见游戏与反作弊进程），也可以点"扫描本机游戏"自动发现已安装的游戏（只读扫描 Epic / Steam / WeGame / Riot 目录与卸载注册表，勾选确认后加入，扫描与确认前零写入），也可以用"导出配置 / 导入配置"在多台机器之间搬运整份列表，或提交 Issue。关键系统进程（`lsass.exe`、`csrss.exe` 等）与路径形态的进程名不允许加入，所有入口都会明确拒绝；详见[使用指南](./docs/使用指南.md)。*
+## 系统要求
 
-## ⚙️ 系统要求
+- Windows 10 或 Windows 11，64 位，最低版本 10.0.19041.0
+- x64 处理器架构
+- 安装和系统写入需要 UAC 管理员权限
+- 官方安装包自带 .NET 10 和 Windows App SDK 运行时，不需要单独安装运行时
+- 需要打包源码时，使用 .NET SDK 10.0.400 或同一 feature band 的兼容补丁版本
+- 只有构建安装包时才需要 NSIS
 
-- ✅ Windows 10 / 11 64 位（10.0.19041 及以上）
-- ✅ 启动时需同意 **UAC 管理员提权**（注册表 IFEO、WMI `root\subscription`、进程优先级与电源计划均需要）
-- ✅ 免安装 .NET 运行时：安装包内置自包含运行时，安装即用
-- ❌ 不支持 Windows 7 / 8、32 位系统
+不支持 Windows 7/8、32 位系统或多实例同时写系统状态的运行方式。
 
-## 📥 快速开始
+## 安装和首次使用
 
-1. 下载最新版本：[Release 页面](https://github.com/vdavidyang/GameOptimizer/releases)
-2. 下载 `GameOptimizer-<版本>-Setup.exe` 安装包：双击运行（管理员权限），全新安装的默认目录为 `C:\Program Files\GameOptimizer`（从旧版覆盖升级时沿用原安装目录）
-3. 从开始菜单或桌面快捷方式（鱼腥味的游戏优化工具箱）启动 **GameOptimizer**（首次启动会弹出 UAC 提权确认）
-4. 在界面中按需设置：
+1. 从 [Releases](https://github.com/vdavidyang/GameOptimizer/releases) 下载 GameOptimizer-<version>-Setup.exe 和 SHA256SUMS.txt。
+2. 比对安装包的 SHA-256。正式发布的签名信息以 Release 说明和发布检查单为准。
+3. 运行安装包并完成 UAC 确认。默认安装到 %ProgramFiles%\GameOptimizer，覆盖升级时沿用已有的专属安装目录。
+4. 启动 GameOptimizer。应用只允许一个实例，第二次启动会提示已有实例正在运行。
+5. 在“游戏优先级”页确认游戏和反作弊列表，在“自动优化”页按需启用订阅和电源计划。
+6. 首次启动会先导入可识别的旧版配置，随后在后台迁移旧 WMI 订阅并按最终配置核对当前订阅。窗口关闭会等待这段维护完成。
 
-> README 只保留快速摘要；逐步操作教程与完整安装 / 升级 / 卸载步骤以 [使用指南](./docs/使用指南.md) 为准。
->
-> 版本口径：已发布内容以 [Release 页面](https://github.com/vdavidyang/GameOptimizer/releases) 与 [CHANGELOG](./CHANGELOG.md) 为准；本文的界面与功能说明对应当前 `main`，其中尚未发布的改动见 CHANGELOG 的 `[Unreleased]`；想提前使用未发布能力需按下方"构建与测试"从源码构建。
+推荐的验证顺序是先打开“状态总览”查看真实系统状态，再使用“诊断和修复”查看不可用、Foreign 或 Partial 项，最后启用自动化开关。
 
-### 推荐设置（一次配置，长期生效）
-1. **自动优化**页 → 开启"反作弊进程自动优化"：之后反作弊进程一启动就被自动降优先级并绑定最后一个 CPU 核心
-2. **自动优化**页 → 开启"游戏进程 CPU 相关性自动优化"：游戏一启动就被自动清除 CPU 首核绑定（其余核心保持系统原本的分配）
-3. **游戏优先级**页 → "全部写入"：为游戏进程写入 IFEO 注册表优先级（系统级持久生效）
-4. **自动优化**页 → "一键全开"：顺序应用以上全部优化 + 立即优化 + 电源计划，适合快速部署
-5. **自动优化**页 → 场景配置档：把上面这套（游戏列表 + 五个开关）存成"游戏模式"，再把日常使用的一套存成"日常模式"，以后一键切换；切换前会自动保存"上一档"，可随时切回
+完整操作步骤、升级边界和故障处理见 [使用指南](docs/使用指南.md) 与 [故障排查](docs/troubleshooting.md)。
 
-### 日常使用
-未开启自动优化时，可在**自动优化**页点"立即优化反作弊进程"；游戏列表与各项开关按需调整即可，无需重启系统。
+## 默认支持的进程
 
-同一台机器**只允许运行一个实例**：重复双击会提示"已在运行"并退出（避免两次启动同时改写系统状态）。启动后立刻关闭窗口时，窗口会等后台的系统状态核对完成再自动关闭，避免把订阅写入截断在中间。
+默认列表来自 Core 的内置配置。用户可以在界面中编辑，也可以从预设库或本机只读扫描结果中添加条目。
 
-## 🖥️ 界面说明
-
-主窗口为带品牌标识的自适应左侧导航 + 页面布局。页面统一使用标题、副标题、工具栏和卡片分组，状态与结果保持可读，并随窗口宽度自动调整：
-
-| 页面 | 功能 |
+| 游戏 | 进程 |
 | --- | --- |
-| **状态总览** | 查看订阅与电源方案状态、供电和处理器拓扑、健康提醒与最近的自动优化心跳；可刷新检测结果。 |
-| **自动优化** | 管理订阅 / 电源开关、一键执行、场景配置档，以及可选的调度提示和 IFEO 漂移自愈。 |
-| **优化事件** | 查看近期回调结果与近似会话，按日期快捷筛选、隐藏 PID 并导出 Markdown / CSV；本页只读。 |
-| **游戏优先级** | 管理游戏列表和 IFEO 优先级；支持预设、本机扫描、导入 / 导出预览、签名规则包预览 / 导入、安装目录约束与逐游戏策略。 |
-| **其他工具** | Cross 缓存清理、诊断与体检、确认后修复、WMI / Worker 恢复、配置备份、状态快照和脱敏支持包。 |
-| **日志** | `gui.log` / `worker.log` 末尾内容，一键打开日志目录 |
-| **关于** | 查看版本与项目信息；更新检查只查询 GitHub 公开版本。发现新版本后，用户确认“下载并安装”才会下载 Setup、SHA256SUMS.txt 和 SBOM，并在启动安装器前校验哈希、Authenticode 签名和时间戳。 |
+| 英雄联盟 | League of Legends.exe |
+| 穿越火线 | crossfire.exe |
+| 无畏契约 | VALORANT-Win64-Shipping.exe、VALORANT.exe |
+| 三角洲 | DeltaForce-Win64-Shipping.exe、DeltaForceClient-Win64-Shipping.exe |
+| 枪神纪 | TPS.exe |
+| 界外狂潮 | FragPunk.exe |
+| 守望先锋 | Overwatch.exe |
+| CSGO2 | cs2.exe |
+| 暗区突围 | UAgame.exe |
+| 永劫无间 | NarakaBladepoint.exe |
 
-页面操作步骤与选项说明见[使用指南](docs/使用指南.md)。
+默认反作弊进程包括 SGuard、SGuard64 和 SGuardSvc64。关键系统进程、路径形态进程名和不满足准入策略的条目会被拒绝。
 
-> 开关显示的是**系统真实状态**：加载期间显示"检测中…"并禁用；操作完成后从系统重新查询回填，不会只改显示不改系统。
-> 游戏优先级页的开关只代表**本工具写入**的 IFEO 优先级——其他工具或手工写入的值会标注"外部写入"、开关为关且不会被删除（详见[系统集成 · IFEO 优先级所有权](docs/system-integration.md#ifeo-优先级所有权)）。新增 / 编辑条目时，关键系统进程（`lsass.exe`、`csrss.exe` 等）与路径形态的进程名会被明确拒绝且不保存。
+## 界面和运行方式
 
-## 📂 数据与日志
+### 七个页面
 
-所有机器级配置与日志位于 `%ProgramData%\GameOptimizer`（SYSTEM / 管理员可写，普通用户只读）：
-
-| 路径 | 内容 |
+| 页面 | 主要用途 |
 | --- | --- |
-| `%ProgramData%\GameOptimizer\games.json` | 游戏 / 反作弊列表（带 `schemaVersion` 的根对象格式；管理员可在备份后手工编辑，格式错误或配置不可读时自动优化会暂停） |
-| `%ProgramData%\GameOptimizer\install-manifest.json` | 安装清单（相对路径、大小、SHA-256、组件）；由安装器保护，普通用户只读，卸载只按登记文件删除 |
-| `%ProgramData%\GameOptimizer\profiles.json` | 场景配置档（游戏 / 反作弊列表与五个开关的命名快照，支持保存、切换与删除） |
-| `%ProgramData%\GameOptimizer\logs\gui.log` | 界面操作日志（含每次状态查询与修改结果） |
-| `%ProgramData%\GameOptimizer\logs\worker.log` | 后台 Worker 日志（WMI 回调、旧订阅迁移、卸载清理） |
-| `%ProgramData%\GameOptimizer\logs\optimize-events.jsonl` | 优化回调的结构化结局记录（一行一条 JSON），"优化事件"页和只读尾部；与日志同样 5 MB 轮转 |
-| `%ProgramData%\GameOptimizer\snapshots\` | 状态快照目录（`state-<时间戳>.json`，默认保留最近 10 份；首次系统写入前自动创建的基线快照 `state-baseline-<时间戳>.json` 不参与淘汰；继承数据目录 ACL；见下文"状态快照与恢复"） |
+| 状态总览 | 查看四条订阅、电源计划、供电状态、处理器拓扑、健康提醒、心跳和机器级偏好。 |
+| 自动优化 | 启用或禁用反作弊、游戏亲和性、退出还原、启动激活、电源计划和一键优化。 |
+| 优化事件 | 只读查看 Worker 回调结局、近似会话、筛选结果和 Markdown/CSV 导出。 |
+| 游戏优先级 | 管理游戏列表、IFEO 优先级、预设、本机扫描、配置导入导出、规则包和运行中进程核对。 |
+| 其他工具 | Cross 清理、诊断、健康修复、WMI/Worker 恢复、配置备份、状态快照、支持包和兼容性报告。 |
+| 日志 | 查看 gui.log、worker.log 的尾部并按级别或关键词筛选。 |
+| 关于 | 查看版本、许可证、发布信息和只读更新检查。 |
 
-后台的 `GameOptimizer.Worker.exe` 由 WMI 订阅在**系统上下文（Session 0）**中调用，不面向普通用户启动，因此不在开始菜单/桌面创建入口。
+### 运行流程
 
-> "关于"页的更新检查开关是唯一的联网相关偏好：存于 `HKLM\SOFTWARE\GameOptimizer\UpdateCheck`（DWORD，默认关闭，卸载时随 `Software\GameOptimizer` 整键删除）。检查本身只对 GitHub Releases 发一次公开 `GET`，不带认证、Cookie 或任何本机标识，也不写任何系统状态。发现新版本后，只有用户明确确认“下载并安装”才会开始更新流程。更新器只接受本项目 GitHub Release 地址，下载 Setup、`SHA256SUMS.txt` 与 SBOM 到唯一临时目录，先校验 SHA-256、Authenticode 签名和时间戳，全部通过才交给现有安装器。
+    sequenceDiagram
+        participant OS as Windows
+        participant WMI as root\subscription
+        participant Worker as GameOptimizer.Worker.exe
+        participant Core as Core use cases
+        participant Win as Windows adapters
 
-### 状态快照与恢复（界面 / 命令行）
+        OS->>WMI: Win32_Process creation/deletion event
+        WMI->>Worker: fixed callback command
+        Worker->>Core: load ProgramData configuration
+        Core->>Win: process / registry / power plan operation
+        Win->>OS: apply the requested system change
+        Worker->>Worker: write worker.log and event record
 
-在升级、换机或故障排查前，"其他工具"页的"状态快照"卡片可以保存当前系统状态，之后查看详情、与现网核对、预览并确认恢复，或删除不再需要的快照。恢复是两阶段：先点"预览恢复"查看逐项计划（dry-run 不写任何系统状态），确认无误后再点"确认恢复"；切换快照或修改"包含外部写入"都会使待确认的预览作废。删除同样需要二次确认。默认保留最近 10 份快照，创建第 11 份时自动删除最旧的一份并写入日志。此外，第一次执行任何系统写入前会自动创建一份 `state-baseline-<时间戳>.json` 基线快照；它不参与保留淘汰，基线创建失败只提示、不影响原操作。详细恢复步骤见[使用指南](docs/使用指南.md)。
+App 和 Worker 都通过 Core 接口访问系统。Windows 适配器才可以调用 WMI、注册表、进程 API、Power API、powercfg 或文件系统。Worker 运行在 Session 0，不显示窗口，不提供用户快捷方式。
 
-需要脚本化时，可用管理员 PowerShell 使用同一套 Core 能力：
+### 亲和性策略
 
-```powershell
-cd "C:\Program Files\GameOptimizer\Worker"
-.\GameOptimizer.Worker.exe export-state                 # 导出快照（默认写入 %ProgramData%\GameOptimizer\snapshots\，保留最近 10 份）
-.\GameOptimizer.Worker.exe verify-state <快照路径>      # 核对现网与快照是否一致（有差异退出码 1，可用于脚本）
-.\GameOptimizer.Worker.exe restore-state <快照路径> --dry-run   # 预览恢复会做哪些事，不写任何系统状态
-.\GameOptimizer.Worker.exe restore-state <快照路径>     # 按快照恢复（外部写入默认跳过，--include-foreign 显式包含）
-```
+默认规则保持保守语义。反作弊的末核绑定在超过 64 个逻辑处理器时拒绝执行，避免构造跨处理器组掩码。游戏规则只清除进程当前主组掩码中的首位。混合架构感知策略必须由用户明确启用，并且只使用拓扑探针提供的单组 GROUP_AFFINITY 掩码。拓扑未知、多组或掩码为空时回退到默认规则并显示原因。
 
-恢复只走与界面开关相同的所有权 / 事务路径：IFEO 外部值不会被误删、订阅按事务替换（回调始终指向**当前安装**的 Worker，旧路径不会复活）、电源计划按固定 GUID 认领、配置写回前自动备份为 `games.json.Restore-<yyyyMMdd-HHmmss-fff>-<GUID>.bak`。快照是结构化的事实记录（配置、IFEO 值、订阅 WQL 与回调命令行、电源计划状态），不含游戏文件与 PID；配置中的安装目录约束（`InstallRoot`）与回调命令行的 Worker 安装路径会原样保留，可能含本机用户名，分享快照文件前请留意。字段明细见[数据与迁移 · 状态快照](docs/data-and-migrations.md#全量状态快照)。
+## 数据、日志和隐私
 
-### 只读 JSON 自动化接口
+机器级数据位于 %ProgramData%\GameOptimizer，目录由 SYSTEM、Administrators 和 Users 的只读基线 ACL 保护。App 和 Worker 读取同一份配置。
 
-同一 Worker 还提供四个只读 JSON 入口，供脚本 / 运维 / CI 使用，不写任何系统状态：
-
-```powershell
-.\GameOptimizer.Worker.exe status --json                  # 只读状态（配置 / 订阅 / 电源计划 / 硬件事实）
-.\GameOptimizer.Worker.exe diagnose --json                # 只读诊断（与一键自检同一聚合）
-.\GameOptimizer.Worker.exe reconcile --dry-run --json     # 只读核对预览（writePerformed=false）
-.\GameOptimizer.Worker.exe verify-state --json <快照路径>  # 快照核对结果
-```
-
-每条命令向标准输出写**一个** JSON 信封（`schemaVersion` / `command` / `outcomeCode` / `outcomeStatus` / `reasonCode` / `warnings` / `details` / `generatedAt`），路径、用户名与 PID 默认脱敏；中文日志仍写入 `worker.log`。退出码：`0` 成功、`1` 业务失败 / 存在差异或无法核对、`2` 参数错误、`3` 锁 / 权限 / 文件 / 外部依赖不可用（例如配置不可读或 WMI 查询失败时 `reconcile` 零写入并返回 `3`）。字段与结局码契约见[系统集成 · Worker 命令契约](docs/system-integration.md#worker-命令契约)。
-
-## 🔄 升级与卸载
-
-### 从旧版本（PowerShell / WPF 版）升级
-直接运行新安装包覆盖安装即可，安装过程会自动：
-
-1. **迁移 WMI 订阅**：把指向旧 PowerShell 脚本的订阅替换为指向 `GameOptimizer.Worker.exe` 的回调；迁移成功后才清理旧入口文件，失败则旧订阅与旧脚本原样保留（可在数据目录 `logs\worker.log` 查看原因）
-2. **合并旧配置**：首次启动时把旧版用户级配置（`%LocalAppData%\GameOptimizer\games.json`，含旧版安装目录中的副本）合并进新的机器级配置目录；多份副本按进程名去重、较新者优先，冲突逐条记录；原文件改名备份为 `games.json.migrated-<用户>-<时间戳>.bak`（不删除）
-3. 机器级配置已存在时跳过导入，不会覆盖现有设置
-
-> 旧 `optimizer.log` 留在原位不迁移；新日志一律写入 `%ProgramData%\GameOptimizer\logs`。
-
-### 卸载
-从"设置 → 应用"或开始菜单卸载快捷方式执行（执行前请先关闭工具本身；安装 / 升级 / 卸载都会检测运行中的程序，交互模式提示关闭后重试，不会在运行中覆盖文件），卸载过程会：
-
-1. **清理系统状态**（删除文件前，由 Worker 完成）：移除本工具创建的四条 WMI 订阅、按备份精确还原 IFEO 优先级、删除游戏专用电源计划并恢复原活动方案，最后再核对一次四条订阅确实已不存在
-2. **清理失败则保留全部程序文件**（含后台 Worker）与卸载入口，并给出日志路径与重试说明——避免残留订阅指向一个已被删除的程序；清单校验、文件占用或脚本失败以退出码 `6` 保留程序文件、卸载注册信息和快捷方式。修好原因后重跑卸载即可（清理步骤幂等）。确认要放弃系统状态修复能力才用 `"<安装目录>\Uninstall.exe" /FORCE`，它仍不绕过安装清单边界。
-3. 清理成功后按 `%ProgramData%\GameOptimizer\install-manifest.json` 逐项删除登记文件，外来文件和目录保留并报告；卸载启动器退出后只非递归删除自身。随后删除卸载注册表项（32 / 64 位视图都清）与 `HKLM\SOFTWARE\GameOptimizer`（IFEO 备份、电源计划记录及全部机器级偏好——更新检查 / 亲和性策略 / 订阅策略 / 健康提醒 / 事件通知 / 调度提示 / IFEO 漂移自愈 / 部署提示 / 回调心跳），并清理旧版遗留的用户级环境变量 `GameOptimizerDataDir`
-4. **询问是否删除用户数据**：`%ProgramData%\GameOptimizer`（游戏列表、场景配置档、日志与快照）默认保留，选"是"才删除
-
-## 🔧 优化原理
-
-| 操作目标 | 实现方式 | 效果 |
-| --- | --- | --- |
-| 游戏进程优先级 | 通过注册表 IFEO 写入 `CpuPriorityClass`（高）+ `IoPriority`（高） | 减少系统资源争夺 |
-| 反作弊进程限制 | 由 WMI 永久订阅在进程启动后强制设为 `Idle` 优先级并绑定到 CPU 末核 | 反作弊进程一启动即自动优化，降低后台占用，避免与游戏抢资源 |
-| 游戏进程 CPU 相关性 | 由独立 WMI 永久订阅在游戏进程启动后清除其当前亲和性掩码的 CPU 首核位（其余核心保持系统分配） | 把游戏从首核移开，减少与首核上中断 / 后台工作的争抢 |
-| 游戏电源计划 | 新建"鱼腥味的游戏专用电源计划"方案：交流供电时关闭 USB 选择性暂停 / USB3 链接节能、锁定最小/最大处理器状态、禁用节流与异类调度；电池供电时自动切换为 Windows 平衡（Balanced）方案的电池默认值（处理器降频、允许核心停放、USB 节能开启） | 交流下减少节能降频与设备挂起导致的卡顿，电池下兼顾续航与发热 |
-| 游戏退出还原 | 由独立 WMI 永久订阅监听已配置游戏的进程退出事件；全部退出且当前是游戏方案时恢复游戏前方案 | 退出游戏后自动回到原来的用电 / 性能策略，不必手工切换 |
-| 游戏启动自动激活 | 由独立 WMI 永久订阅监听已配置游戏的进程启动事件；游戏方案存在且当前不是活动方案时记录原方案并激活 | 启动游戏即自动切到游戏专用电源计划，不必手工切换；与退出还原按"全部退出才还原、任一启动即激活"收敛 |
-| 混合架构亲和性策略（可选） | 状态页显式选用后，运行时优化按处理器拓扑逐核心报告的 EfficiencyClass 选核：游戏限至"当前掩码 ∩ 性能核掩码"，反作弊限至能效核掩码；只在单处理器组内选核，拓扑未知 / 非混合 / 多组自动回退现行规则并如实说明 | Intel 混合架构（P/E 核）用户可把游戏调度到 P 核、把反作弊限制在 E 核，而非固定清首核 / 绑末核；默认策略与历史行为逐字节一致 |
- | 混合架构亲和性策略（混合架构，可选） | 状态页显式选用后，运行时优化按处理器拓扑逐核心报告的 EfficiencyClass 选核：游戏限至当前主组掩码与 P 核掩码的交集，反作弊限至当前主组的 E 核掩码；拓扑未知、非混合、组掩码为空或组读写失败时结构化回退或失败 | Intel 混合架构与多处理器组用户可把游戏调度到主组 P 核、把反作弊限制在主组 E 核；默认策略与历史行为逐字节一致 |
-| 进程调度提示（可选） | 自动优化页显式开启后，两条优化回调对"本次成功优化过"的进程追加两项 `SetProcessInformation` 调度提示：电源节流关断（`ProcessPowerThrottling` opt-out 结构体，规避 Windows 11 的 EcoQoS 后台降频）与内存优先级提升到系统默认 Normal（已是默认则零写入跳过）；能力不支持记结构化跳过，单进程失败只留痕、绝不改变优化结局 | 机器级 opt-in（默认关 = 零调用）；进程退出即消失，无持久化还原对象；提示只是调度建议，实际收益取决于硬件与游戏 |
-| IFEO 漂移自愈（可选） | 自动优化页显式开启后，每次启动维护对当前配置逐游戏读取 IFEO 优先级现状：本工具写入的值漂移或缺失时按既有快照 / 写入路径重写（首写前快照）；其他工具写入的外部值只报告、永不接管；写入后再读一次复核，仍不一致只警告不改写；每次尝试重写留一条事件记录，状态页与诊断报告展示最近一次自愈 | 机器级 opt-in（默认关 = 启动维护零查询零写入）；修复只写本工具拥有的两个值，配置不可读时零写入；不做持续监控——下次启动才收敛 |
-| 部署体检 | 工具页只读体检四个部署面（Worker 与安装布局 / 数据目录 ACL / 四条订阅完整性 / Defender 状态），逐面给出"通过 / 需要处理 / 无法确认"与可复制的处理说明；首次启动提示可跳过；可选的自检演练经显式确认后：创建临时订阅（内容与生产同型、监控永不触发的合成进程名）→ 回读验证 → 真实启动一次 Worker（只读命令，退出码 0）→ 按精确名清理并核实零残留 | 只读面零写入；演练的临时订阅走 事务与全局互斥，失败也自动清理、清理失败给出对象名与重试指引；不自动修改 Defender、不优化任何真实进程 |
-
-> 所有优化**仅调整系统调度规则与注册表**，不注入、不修改任何游戏内存或文件；上表"效果"描述的是调度行为本身，实际收益取决于硬件配置、游戏类型与当时的后台负载。
-
-## ⚠️ 注意事项
-
-- IFEO 优先级需重启游戏（或系统）后才对已在运行的进程生效
-- `games.json` 存在但读不到或已损坏时，自动优化会**暂停**，不会按内置默认列表调整进程或重建订阅。先排除文件占用 / 权限问题；若内容损坏，可在"其他工具"页用"配置急救与备份管理"恢复有效备份，或修正文件内容。配置不可读期间，游戏列表的新增、编辑和保存都会被写入门禁拒绝。损坏 JSON 会尝试保留为 `games.json.Invalid-<yyyyMMdd-HHmmss-fff>-<GUID>.bak`；原因写入 `logs\worker.log`。
-- 修改 `games.json` 后：在"游戏优先级"页保存、"添加预设"或"扫描本机游戏"确认加入都会按本次实际变更的条目立即核对重建**已开启**的订阅（与配置导入同一条分节核对路径：新增或修改了游戏条目 → 核对游戏相关性、游戏退出还原与游戏启动激活三条订阅；新增了反作弊条目 → 核对反作弊订阅；内容一致零写入，未开启的订阅不会被自动启用）；只有直接手工编辑 `games.json` 文件的变更要等下次启动的核对，或在自动优化页手动"关→开"
-- 超过 64 个逻辑处理器的机器上，反作弊进程的"绑定末核"优化会被保守拒绝并如实提示（单一亲和性掩码无法跨处理器组）；游戏相关性优化仅清除 CPU 首核位
-- 优化效果取决于硬件配置、游戏类型与后台负载，本工具不承诺普适的帧率提升数字；使用前建议关闭其他优化工具避免冲突
-
-## 🛡️ Windows Defender / 杀软排除说明
-
-由于程序需要修改 IFEO、WMI、进程调度和电源计划，部分安全软件可能将其判定为高风险行为。请先核对下载来源、SHA-256、发布说明和签名状态，再决定是否放行；不要为了消除告警而添加宽泛排除项。
-
-PowerShell 命令、Windows 安全中心操作步骤与注意事项见[使用指南的杀软排除说明](docs/使用指南.md#-windows-defender--杀软排除说明)。
-
-## 🔢 验证下载的安装包
-
-每个 Release 由 CI 在打包后生成 `SHA256SUMS.txt`（安装包的 SHA-256 清单），与 `GameOptimizer-<版本>-Setup.exe` 一同发布在 Release 附件中。下载后可比对哈希，确认安装包与发布流水线产出的文件逐字节一致：
-
-```powershell
-# 计算下载文件的 SHA-256，与 SHA256SUMS.txt 中的值比对（忽略大小写即可）
-Get-FileHash -Algorithm SHA256 .\GameOptimizer-<版本>-Setup.exe
-```
-
-> 口径说明：哈希校验能发现**下载损坏或被中途替换**的安装包；它**不构成来源保证**——清单与安装包发布在同一 Release，若发布渠道被攻破两者可能被一同替换。来源验证需要 Authenticode 签名；签名状态以该 Release 的发布说明和[发布检查单](docs/release-checklist.md)为准。
-
-## 🔨 开发者：构建与测试
-
-解决方案为 .NET 10（WinUI 3 unpackaged）：`GameOptimizer.App`（界面）、`GameOptimizer.Core`（用例与领域）、`GameOptimizer.Windows`（注册表 / WMI / 电源计划 / 进程 / 文件适配器）、`GameOptimizer.Worker`（无界面 WMI 回调与维护命令）。
-
-```powershell
-dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=x64     # 目标零警告；CI 用 -warnaserror 强制
-dotnet test  GameOptimizer.slnx -c Release --nologo -p:Platform=x64     # Core / Architecture / Windows / App / Worker 测试（集成组默认跳过）
-
-# 一键全链路：build + test + publish（自包含 win-x64）+ NSIS 安装包
-pwsh scripts/build-winui.ps1
-# 产物：artifacts/publish/app、artifacts/publish/worker、dist\GameOptimizer-<版本>-Setup.exe
-```
-
-| 文件 | 作用 |
+| 路径 | 用途 |
 | --- | --- |
-| `scripts/build-winui.ps1` | 构建 / 测试 / 发布 / 打包 NSIS（版本经 `scripts/resolve-release-version.ps1` 校验，接受 `X.Y.Z` 或 `vX.Y.Z`（可选 `v`/`V` 前缀），非法输入构建前失败；无 tag 回退 `1.0.0`，仅本地开发构建；打包后断言 App / Worker / 安装器版本资源与 Worker `--version` 一致，并验证 `status --json` 的单信封 stdout 契约） |
-| `src/Installer/GameOptimizer.nsi` | NSIS 安装脚本：安装到 `$PROGRAMFILES64`（即 `C:\Program Files\GameOptimizer`，旧版覆盖升级沿用原目录）、加固 `%ProgramData%` ACL、运行中程序门禁、外置安装清单合并 / 登记、双视图注册表清理、升级迁移与逐项卸载清理 |
-| `scripts/check-repo-hygiene.ps1` | 仓库卫生门禁（禁止提交构建产物 / 临时日志） |
-| `tests/GameOptimizer.Core.Tests` | 纯 .NET 单元测试（任何机器可跑） |
-| `tests/GameOptimizer.Architecture.Tests` | IL 元数据与项目引用守卫，验证 Core 零 Windows 依赖及分层边界 |
-| `tests/GameOptimizer.App.Tests` | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统 |
-| `tests/GameOptimizer.Windows.Tests` | 解析类单测默认运行；触碰真实 WMI/注册表/powercfg 的集成测试用 `GAMEOPTIMIZER_ITEST=1` 门控（隔离环境执行），未启用时报告为 skipped |
-| `tests/GameOptimizer.Worker.Tests` | Worker 命令路由与退出码矩阵：假 `IWorkerUseCases` 注入真实 `CommandRouter`，不触碰系统状态 |
+| games.json | 游戏和反作弊配置。根对象包含 schemaVersion、games 和 antiCheat。 |
+| profiles.json | GUI 场景配置档。其 settings 使用与 games.json 相同的格式，Worker 不读取它。 |
+| logs\gui.log | GUI 操作和启动维护日志。 |
+| logs\worker.log | WMI 回调、Worker 命令和卸载清理日志。 |
+| logs\optimize-events.jsonl | 优化动作的结构化事件记录，支持尾读和轮转。 |
+| snapshots\ | 状态快照，默认保留最近十份手动快照，基线快照单独保留。 |
+| install-manifest.json | 安装器登记的发布文件清单，位于 ProgramData 目录并用于安全卸载。 |
 
-> 发布为**自包含多文件**（`PublishSingleFile` 不可用：会导致窗口子类化时 `DllNotFoundException` 杀进程）；`Setup.exe` 是唯一分发形式；本地构建默认未签名，正式 Release 的签名状态以发布说明和[发布检查单](docs/release-checklist.md)为准。tag Release 由 CI 生成 `SHA256SUMS.txt` 校验清单随附件发布（见上文[验证下载的安装包](#-验证下载的安装包)）。
+games.json 的读取结局是 Ok、Missing、Corrupt 或 Transient。只有 Ok 和 Missing 可以驱动系统写入。文件损坏或暂时不可读时，界面可以显示内置默认值帮助排查，但自动优化、WMI 重建、IFEO 写入和电源计划写入都会暂停。
 
-## ❓ 常见问题
+更新检查和支持包导出不会自动上传数据。支持包在预览和导出前脱敏用户名、机器名、绝对路径、PID 和敏感字段。更多格式、备份、快照和迁移契约见 [数据与迁移](docs/data-and-migrations.md)。
 
-**Q：会封号吗？**  
-A：本工具不修改游戏内存或文件，仅调整系统调度规则（IFEO / WMI 订阅 / 电源计划）；作者长期自用未遇到问题。但这不构成任何保证——游戏厂商的反作弊策略可能变化，请自行评估后使用。
+## Worker 命令
 
-**Q：帧率提升明显吗？**  
-A：没有普适的数字。本工具优化的是进程调度与电源策略，效果取决于硬件配置、游戏类型和当时的后台负载：在反作弊或后台进程争抢 CPU 的场景下，卡顿通常会有改善；具体幅度请以自己机器上开启 / 关闭优化的对比体验为准。
+Worker 通常由 WMI 和安装器调用。需要诊断或自动化时，可以在管理员 PowerShell 中运行以下只读或维护命令：
 
-**Q：提示需要管理员权限 / 启动没有反应？**  
-A：本工具所有功能都需要管理员权限。请确认 UAC 弹窗中选择了"是"；安装版从开始菜单启动时会自动请求提权。
+    $worker = Join-Path $env:ProgramFiles 'GameOptimizer\Worker\GameOptimizer.Worker.exe'
 
-**Q：界面弹出"遇到未预期错误"，让选择重启或重新加载当前页？**  
-A：说明当前页面出现了界面层没能自行处理的异常，页面状态可能已不一致。选"重新加载当前页"会重建当前页面（机器级配置与已经完成的系统操作不受影响）；同一错误反复出现时选"退出并重启"，或用第 3 次起只提供退出的提示框退出后重新打开。完整异常堆栈记录在 `%ProgramData%\GameOptimizer\logs\gui.log`，反馈问题时请附上该段落。启动阶段（还没出现主窗口）的失败会直接弹出"GameOptimizer 启动失败"并退出，不会静默结束。
+    & $worker --version
+    & $worker selfcheck
+    & $worker status --json
+    & $worker diagnose --json
+    & $worker reconcile --dry-run --json
+    & $worker export-state
+    & $worker verify-state --json 'C:\path\to\state.json'
+    & $worker restore-state 'C:\path\to\state.json' --dry-run
 
-**Q：开关打开失败怎么办？**  
-A：在"日志"页查看错误信息（或 `%ProgramData%\GameOptimizer\logs\gui.log`），常见原因：杀软拦截、WMI 服务异常、电源计划被占用。也可尝试关闭系统上其他优化工具后重试。
+status --json、diagnose --json、reconcile --dry-run --json 和 verify-state --json 会输出一个版本化 JSON 信封。日志不会混入 stdout。restore-state 的确认写入必须由用户明确执行，--dry-run 只生成计划。
 
-**Q：怎么知道有没有新版本？会偷偷联网吗？**  
-A：到"关于"页点"检查更新"即可，它只对 GitHub 上的公开发布列表发一次请求并比较版本号，不下载、不安装、不上传任何信息（请求只携带产品／版本信息和 GitHub API 所需的标准请求头，无认证、无 Cookie、无机器标识）；可在同一页打开"启动时自动检查更新"开关（默认关闭，每进程最多检查一次）。检查期间可点"取消检查"立即中止，页面显示"已取消"而非失败。断网、代理异常或超时只会显示"无法检查更新"，不影响使用，也不会阻塞启动或关闭窗口。
+## 升级和卸载
 
-**Q：旧版脚本（`启动优化工具.bat` / 菜单版）还能用吗？**  
-A：旧版入口已在新版本中移除；覆盖安装新版后所有功能都在图形界面里，WMI 订阅会自动迁移，游戏列表会自动合并，无需手动处理。
+升级顺序由安装器和启动维护共同保证：导入旧配置、迁移旧 WMI 订阅、按最终配置核对订阅。安装器只有在 migrate-wmi 成功后才删除旧入口文件。迁移失败时会保留旧订阅和脚本，以便旧版本继续工作。
 
-**Q：杀毒软件报毒？**  
-A：由于程序会修改 IFEO、WMI、进程调度和电源计划，安全软件可能将这些行为判定为高风险。请先核对下载来源、SHA-256、发布说明和签名状态；确认来源可信后，再按需添加精确的安装目录排除项，避免使用宽泛排除项。详见上文「🛡️ Windows Defender / 杀软排除说明」。
+卸载会先要求 Worker 清理四条订阅、IFEO 备份和游戏电源计划，再重新读取系统状态确认没有残留。无法确认清理完成时，安装文件和卸载入口会被保留，用户可以重试。安装器只删除安装清单登记的文件和本次安装拥有的目录，外来文件会保留。
 
-## ⚠️ 免责声明
+## 从源码构建
 
-本工具仅供学习和技术研究使用，作者不对使用此工具导致的任何后果负责。使用即表示您已了解并接受相关风险。
+### 环境
 
-## 📧 联系作者
+- Windows 10/11 x64
+- .NET SDK 10.0.400，版本由 global.json 固定
+- PowerShell
+- NSIS 只在创建安装包时需要
 
-- 邮箱：vdavidyang@gmail.com
-- GitHub Issues: [提交问题](https://github.com/vdavidyang/GameOptimizer/issues)
+### 常用命令
 
-## 📜 开源许可
+    dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=x64
+    dotnet test GameOptimizer.slnx -c Release --nologo -p:Platform=x64
+    pwsh scripts/coverage.ps1
+    pwsh scripts/check-repo-hygiene.ps1
+    pwsh scripts/check-doc-links.ps1
+    pwsh scripts/ui-smoke.ps1
+    pwsh scripts/build-winui.ps1
 
-本项目采用 [MIT License](./LICENSE) 开源协议。
+产物位于 artifacts/publish/app、artifacts/publish/worker 和 dist\GameOptimizer-<version>-Setup.exe。发布脚本会统一版本、生成安装清单、检查 Worker ReadyToRun、验证版本资源和 SHA256SUMS.txt。
 
----
+### 解决方案结构
 
-**⭐ 如果这个项目对你有帮助，请给我一个 Star！**
+    src/
+      GameOptimizer.Core/       领域模型、接口、用例和纯逻辑
+      GameOptimizer.Windows/    Windows 系统适配器
+      GameOptimizer.App/        WinUI 3 应用和 ViewModel
+      GameOptimizer.Worker/     无界面回调与维护入口
+      Installer/                NSIS 安装器和卸载启动器
+    tests/
+      GameOptimizer.Core.Tests/
+      GameOptimizer.Architecture.Tests/
+      GameOptimizer.App.Tests/
+      GameOptimizer.Windows.Tests/
+      GameOptimizer.Worker.Tests/
+      GameOptimizer.UiSmoke/    独立于默认解决方案的交互式冒烟
+    scripts/                    构建、发布、文档、覆盖率和 VM 验收工具
+    docs/                       架构、系统集成、数据迁移和测试文档
 
----
+开发约定见 [CONTRIBUTING.md](CONTRIBUTING.md)，冻结架构边界见 [AGENTS.md](AGENTS.md)，UI 设计规则见 [DESIGN.md](DESIGN.md)。
+
+## 问题排查
+
+1. 打开“日志”页，查看 gui.log 和 worker.log 的对应时间段。
+2. 在“其他工具”页运行只读诊断，确认配置来源、WMI 三要素、IFEO 归属、电源计划和 ACL。
+3. 配置文件损坏时，先使用配置备份卡片预览差异，再确认恢复。
+4. WMI 订阅出现 Partial、Foreign 或 Unknown 时，先保存诊断报告，再在恢复中心逐项确认修复。
+5. 涉及安装、升级、卸载、系统服务或真实电源计划的行为，使用隔离 VM 按 [测试与 VM 验收](docs/testing-and-vm-acceptance.md) 执行。
+
+## 安全边界
+
+- 需要管理员权限是因为产品要访问 IFEO、root\subscription、进程调度和电源计划。
+- IFEO、WMI 和电源计划对象使用固定标识和精确所有权。外部对象只报告，不会被静默删除。
+- WMI 替换是带快照恢复的事务。创建、删除和验证都覆盖 filter、consumer 和 binding。
+- Cross 清理只接受经过结构验证的 League 安装目录中的 Cross 目录，默认调用只生成预览。
+- 更新检查默认关闭，并且只读取公开 Release 列表。下载流程在用户确认后才开始，并验证哈希和签名。
+- 发现疑似漏洞时，请阅读 [SECURITY.md](SECURITY.md) 中的披露流程，不要在公开 Issue 中粘贴敏感细节。
+
+## 许可证
+
+本项目采用 [MIT License](LICENSE)。问题和功能建议请使用 [GitHub Issues](https://github.com/vdavidyang/GameOptimizer/issues)。
+
+用户操作说明见 [docs/使用指南.md](docs/使用指南.md)，工程文档入口见 [docs/README.md](docs/README.md)。

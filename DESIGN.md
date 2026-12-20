@@ -1,164 +1,163 @@
 # GameOptimizer UI Design System
 
-This document defines the visual language and interaction rules for the GameOptimizer desktop UI. Use it when adding pages, revising existing screens, or generating UI code. The goal is to make the product easier to read and to make system-operation results clear while preserving a native WinUI 3 experience.
+This document defines the visual language and interaction rules for the WinUI 3 application. It is written for product, design and engineering changes that affect the seven pages in src/GameOptimizer.App. The product is a Windows system utility, so clarity, state accuracy and safe confirmation take priority over decoration.
 
-The section structure is informed by [VoltAgent/awesome-design-md](https://github.com/voltagent/awesome-design-md). The guidance below is specific to GameOptimizer; it does not copy a web brand or another product's visual identity.
+## Product goals
 
-## Product Character and Principles
+- Make machine-level changes understandable before the user commits them.
+- Show facts read from Windows separately from preferences, defaults and fallbacks.
+- Make success, skipped, failed, unavailable and unknown outcomes distinguishable.
+- Keep destructive actions preview-first and make the scope of every write visible.
+- Preserve a native WinUI 3 and Windows 11 Fluent appearance.
+- Keep the interface useful at narrow widths, 200% text scaling, dark theme and high contrast.
 
-- **Native, restrained, and trustworthy.** GameOptimizer is a Windows system utility. Use familiar Fluent controls and a clear information hierarchy. Explain machine-level changes before adding decoration.
-- **A performance utility is not a game HUD.** Avoid neon RGB, glowing outlines, scoreboards, and FPS figures the application has not measured. Show only data the product actually reads or measures.
-- **Make every result understandable.** Distinguish enabled, disabled, checking, unavailable, and failed states. Unknown state must never look like disabled state.
-- **Explain impact before action.** For cleanup, deletion, writes, and restore operations, describe the target, impact, and result. Promise rollback only when the implementation can guarantee it.
-- **Prefer content over decoration.** Organize information with headings, short descriptions, native cards, and clear actions. Avoid duplicate headings, decorative charts, and nested cards without meaning.
-- **Keep primary labels free of implementation jargon.** Card titles, buttons, and switch labels state what the user controls, not how it is implemented (no “WMI subscription”, “filter / consumer / binding”, or “read-only” parentheticals). Put diagnostic detail in the report or log, and show a detail line only when it carries data, a warning, or an error.
+The application does not collect FPS, temperatures, latency or performance gains. The UI must not imply measurements that the product does not make.
 
-## Current UI Baseline
+## Current shell
 
-- The WinUI 3 shell uses a left `NavigationView` with seven pages: Status, Auto-optimize, Optimization events, Game priority, Tools, Logs, and About.
-- The Optimization-events page groups callback records into approximate per-launch sessions using a 2-minute idle gap. The page header shows the source filename and visible event / session counts. Text search and all-time / today / 7-day / 30-day filters apply to the visible sessions and exports. Two metric cards show 7-day and 30-day event totals with success, skipped, and failed counts. Session summaries retain target, outcome, involved-process, and coverage details. Expand an event for source, action, stable reason, policy origin / fallback, action duration, invocation ID, and optional process-start-to-action latency. These are observations, not play time or performance gains. Historical data explicitly says it was not collected, and the two-minute grouping remains approximate. Markdown / CSV reports retain the full record path. The page does not write system state. startup maintenance is the separate writer of ifeo-drift-repair rows.
-- The Auto-optimize page also hosts the scenario-profile block: a named profile list with the active profile marked, plus save / switch / delete actions, all behind the page's exclusive busy gate. The About page hosts the read-only update check with an in-flight cancel.
-- The game-edit dialog carries the optional install-root constraint and three per-game override dropdowns (default "follow global") with inline rejection reasons; export / import use preview dialogs before any write.
-- The Tools page's health-repair card follows the same plan → per-item confirm → execute → re-check pattern as the snapshot card. The read-only system health-check card uses one accent button and one line per check item (state mark + fact + one-sentence impact + manual-adjustment pointer) in a selectable wrapped ItemsControl — no auto-fix buttons by design (zero system writes).
-- The Auto-optimize page adds two opt-in scheduling-hint toggles (default off, refused while states are unknown or busy); the Status page mirrors the resolved policy as a read-only three-state card ("off (default) / games only / games and anti-cheat").
-- The Auto-optimize page adds the opt-in IFEO drift-repair toggle (default off, same refusal rules); the Status page adds a read-only card showing the last repair (time with rewritten / failed counts, "no repair record", or a record-read-failure note).
-- The Tools page adds the deployment-check card: a first-run InfoBar (dismissable via a machine-level preference), one accent button for the read-only four-facet check rendered as grouped lines (verdict + facts + remedy), and a separate "自检演练…" button that always opens an explicit confirmation ContentDialog (four-step explanation, cancel = zero operations) before running the controlled drill; step results use the same selectable wrapped-ItemsControl pattern as the health card.
-- The Tools page adds the configuration first-aid and backup card: a backup list (file name, reason, time, size — never absolute paths), one preview button that renders the diff against the current configuration without writing, a confirm button that appears only after a preview (selection changes revoke it), two-step delete, and a two-step "clean old backups (keep the latest N per reason)" action; all commands sit behind the page's exclusive busy gate, and an unreadable data directory is reported instead of being shown as "no backups".
-- The Tools page adds the WMI / Worker recovery center: a read-only four-subscription evidence view with complete / partial / foreign / absent / unknown states, staging residue, dangling bindings, callback-tail read outcome, and last recovery result; pause and rebuild require explicit confirmation, reuse existing subscription transactions and the global system lock, and always re-inspect after the action.
-- The Tools page adds the sanitized support-package card: preview-only aggregation of diagnostics, configuration counts, log tails and optimization-event tails; the preview text is the exact text written after a user-selected save path, uses one redactor for paths, identities, PIDs and secrets, and reports cancellation or failure without creating output.
-- The Tools page adds the compatibility-and-diagnostics knowledge card: a read-only preview maps the existing diagnostics facts to versioned support findings, preserves Unknown for failed probes, and enables export only from the current preview. Preview and saved text share the same masking context; changing the masking switch invalidates the preview. The card adds no system query or write path beyond the existing diagnostics service and atomic text exporter.
-- The Game priority page adds a collapsed-by-default runtime-verification Expander above the list. One refresh reads the live priority class, primary-group affinity mask, memory priority, and power-throttling state of configured running games / anti-cheat processes and shows the results beside their expected settings. A PID-hiding toggle re-renders cached text, the report is selectable, and nothing is polled or written.
-- The Status page adds the auto-optimization heartbeat card: a default-on heartbeat toggle, one summary line (normal / needs attention (N) / disabled / unavailable / waiting for first callback), and one wrapped selectable line per callback command stating its last successful callback time and relative age. Stale and "callbacks but never succeeded" are visibly distinct from "not enabled (subscription off or no targets)"; never-triggered commands are listed but not alarmed. Turning the toggle off states that no event record is read; a failed preference save reverts the toggle and explains the failure in the card. A read failure is shown as unavailable with its reason, never as "never triggered".
-- The Status page presents the heartbeat summary at a compact wrapping size so long state labels remain fully visible. The heartbeat and Foreign-subscription reporting preferences use native ToggleSwitch controls with clear on / off labels.
-- The Status page lays its six system capabilities out in a two-column card grid. Its game-priority list shows each configured game with a concise enabled / disabled / unavailable state, leaving process names and configured priority values to the detailed Game priority page.
-- The Optimization-events page keeps its 7-day and 30-day outcome summaries side by side in the available content width, then wraps them only when the window is too narrow for both cards.
-- The default client area is 1240 × 820. The window keeps the existing 820 × 640 physical-pixel minimum so the UI smoke narrow layout remains available. The refreshed shell uses larger page rhythm, 10 px card corners, and a 14 px hero surface for stronger grouping.
-- A project-level style dictionary (`src/GameOptimizer.App/Styles/AppStyles.xaml`, merged in `App.xaml`) defines the navigation brand mark, shell header, page / section / card title, secondary text, card surface, toolbar surface, status badge, and page scroll-viewer styles. Pages reference these styles instead of re-declaring theme attributes or opacity-based text hierarchy inline.
-- List and table text columns are weighted star columns that shrink and ellipsize, while switches and row actions are `Auto` so they never clip at any window width or text scale; the navigation pane keeps the adaptive default `PaneDisplayMode` (expanded above its threshold, compact icon pane below).
-- The app uses native Fluent controls and theme brushes. New styling must preserve light, dark, and high-contrast behavior and must not force a fixed theme.
-- Layout and hierarchy may improve, but keep the current information architecture unless a request explicitly changes navigation.
+The shell uses a left NavigationView and a content frame. The normal desktop baseline is 1180 by 780. The interactive smoke suite also checks 1040 by 720, 800 by 600, 200% text scaling, dark theme and high contrast.
 
-## Color Roles
+| Page | Responsibility |
+| --- | --- |
+| Status | Read-only system facts, subscription status, power plan, topology, health attention, heartbeat and machine-level preferences. |
+| Auto Optimize | Subscription switches, power-plan switch, immediate actions, one-click optimization and scenario profiles. |
+| Optimization Events | Read-only callback outcomes, approximate sessions, filters and Markdown or CSV export. |
+| Game Priority | Game and anti-cheat configuration, IFEO priority, presets, local discovery, import/export, signed rule packages and runtime verification. |
+| Tools | Cross cleanup, diagnostics, health repair, WMI and Worker recovery, backups, snapshots, support packages and compatibility explanations. |
+| Logs | GUI and Worker log tails with level and keyword filtering. |
+| About | Product information, license, release link and read-only update check. |
 
-Use color by semantic role, not by page or individual control. Prefer WinUI theme resources so colors respond to the system theme, user accent color, and high-contrast mode.
+Navigation labels describe user tasks. Implementation terms such as WMI filter, consumer and binding belong in diagnostic details, not primary buttons.
 
-| Role | Use | WinUI resource direction |
+## Visual language
+
+### Surfaces and color
+
+Use WinUI theme resources for backgrounds, text, borders, accent and disabled states. The shell should feel restrained and native.
+
+- Use one accent color for the primary action and selected navigation state.
+- Use neutral surfaces for ordinary cards and lists.
+- Use the platform success, caution and error roles for status feedback.
+- Keep unknown and unavailable states visibly distinct from disabled or healthy states.
+- Do not use color as the only signal. Pair it with text, an icon or a status label.
+- Avoid neon gaming palettes, glow effects, scoreboards, decorative charts and animated effects that do not convey state.
+
+### Typography
+
+Use the existing application typography and theme resources. Keep page titles prominent, supporting text short and technical values easy to copy. Use a monospaced face for log content, JSON, process names, GUIDs and paths where it improves scanning.
+
+Do not put important text inside images. Headings and labels must remain readable when the text scale increases.
+
+### Layout and spacing
+
+- Use a page title, a short purpose statement and grouped cards.
+- Keep one visually primary action per page. Secondary actions belong in the toolbar or within the relevant card.
+- Let cards grow vertically. Do not solve narrow layouts by clipping text or hiding primary actions.
+- At narrow widths, wrap action rows, collapse secondary columns and change table rows to stacked cards when needed.
+- Keep technical values aligned and copyable. Provide a detail view when a path or command is elided.
+- Avoid nested cards without a distinct decision or data boundary.
+
+## State semantics
+
+The user must be able to tell the following states apart without opening a log.
+
+| State | Meaning | Presentation |
 | --- | --- | --- |
-| Page background | Main page canvas | System page-background theme brush |
-| Card surface | Status rows, settings groups, result areas | `CardBackgroundFillColorDefaultBrush` |
-| Border | Card outlines and input boundaries | `CardStrokeColorDefaultBrush` |
-| Primary text | Headings, action names, key values | Default primary text theme brush |
-| Secondary text | Descriptions, paths, supporting detail | Secondary text theme brush; do not rely on very low opacity for hierarchy |
-| Accent | Primary action, current selection, emphasis | `AccentButtonStyle`, `AccentTextFillColorPrimaryBrush` |
-| Success / caution / error | Operation results and exceptional states | Corresponding system Success / Caution / Critical theme brushes, paired with text |
+| Checking | A read is in progress. | Progress indicator and disabled action. |
+| Enabled | The requested system object exists and matches the current configuration. | Success role and a concise fact. |
+| Disabled | The object is intentionally absent or the preference is off. | Neutral role and the expected reason. |
+| Skipped | The operation did not need to write, such as an already-active plan. | Neutral or information role with the skip reason. |
+| Unavailable | A required fact or dependency could not be read. | Caution role with a next step. |
+| Unknown | The product cannot classify the state safely. | Caution or error role, never rendered as disabled. |
+| Failed | A requested operation did not complete. | Error role, concise cause and recovery action. |
+| Foreign | An object exists but is not owned by GameOptimizer. | Caution role, ownership detail and explicit repair action. |
 
-Do not hard-code red, green, or orange values for the light theme. Never communicate a state through color alone. Keep logs, code, and process identifiers neutral rather than tinting entire screens with the accent color.
+Toggle switches always represent the latest system fact. During backfill, suppress the change handler and raise property notification if the displayed value changes. A programmatic refresh must never count as a user edit.
 
-## Typography and Text Hierarchy
+## Components and interaction rules
 
-- Use the Windows default UI typeface (Segoe UI / system theme font). Do not download or embed a brand font.
-- Page title: 28 px, Semibold. Section heading: 18 px, Semibold. Card heading: 15 px, Semibold.
-- Body text: 13–14 px. Supporting descriptions and status detail: 12–13 px. Do not shrink key action descriptions to fit a layout.
-- Use Cascadia Mono or Consolas for logs and technical text that benefits from a monospaced face. Do not use monospace for ordinary forms or descriptions.
-- Use complete verb phrases in action labels, such as “Restore original priority.” Avoid labels such as “Apply” or “Optimize” without an object.
-- Respect system text scaling. Except for glyphs and compact status markers, do not use text below 12 px.
+### Navigation and page headers
 
-## Spacing, Layout, and Hierarchy
+Page headers use a title, one sentence of context and the page's main action surface. Keep titles stable across reloads. A page reload after an unexpected UI error must preserve the navigation item and restore the ViewModel through the composition root.
 
-- Base spacing scale: 4, 8, 12, 16, 20, 24, 32, and 40 px. Use 8–12 px between related controls and 16–24 px between groups.
-- Use the shared 32 px horizontal and 28 px vertical page padding on reading-oriented pages. Constrain settings pages to a readable maximum width and let tables and logs use the available width.
-- Use a single border and 8–16 px padding for a card (current cards use 12–14 px horizontal and 8–10 px vertical). Keep card styling consistent within a page. A card should express one clear group; do not wrap every field in its own card.
-- Put primary actions beside the content they affect. Place page-level refresh near the page title; separate broad or destructive actions from routine actions.
-- Prefer natural content flow and scrolling. Avoid fixed heights that clip text. Long process names and paths may be elided, but users must have a way to inspect the full value.
-- Let dense page toolbars wrap into semantic action rows when text scaling or narrow windows would crowd controls. Keep refresh with the page title, group export actions together, and keep switches / progress indicators visible instead of forcing every control onto one line.
-- Use tables only when users need to compare repeated data across rows. At narrower widths, collapse secondary columns or switch to vertical rows; never crop switches, edit, or delete actions to fit.
+### Settings cards and switches
 
-## Depth and Shape
+A card that changes system state contains a clear label, a short effect description, the current result, and the action control. Explain why a control is disabled or unavailable. Never show a default value as if it were the live state.
 
-- Preserve native WinUI focus, pressed, hover, and disabled states. Do not create a separate hand-built shadow system for each state.
-- Use surface and a subtle border to separate ordinary cards. Let system controls provide depth for menus, dialogs, and other overlays.
-- Keep the current 10 px card radius; compact status labels may use 6 px. Use native shapes for buttons, inputs, and navigation items.
-- Do not use large gradients, glow effects, or decorative separators as a substitute for information hierarchy.
+Every system operation runs through the shared ExclusiveOperationRunner. Re-entrant actions are rejected with visible text. Long operations show progress and disable duplicate actions. UiBusyTracker keeps the window from closing while a system write or startup maintenance operation is active.
 
-## Components and Interaction States
+### Read-only fact cards
 
-### Navigation and Page Headers
+Hardware facts include power supply, battery information, physical and logical core counts, EfficiencyClass, processor groups and current process affinity. Query failures are labelled unknown. CCD count is unknown because the product has no public Windows API for it.
 
-- Use the Fluent `NavigationView` and semantically clear icons. An icon must not replace a page label.
-- Keep page title, refresh action, and current-task status in consistent positions and hierarchy across pages. The title must not compete with the primary action.
+The topology card explains that topology is presentation-only under the standard policy. The optional HybridAware selector appears with its applicability reason. A failed preference save restores the previous selection and reports the failure beside the control.
 
-### Settings Cards and Toggles
+### Destructive, restore and export actions
 
-- Place the setting name, short description, and actual system state next to each toggle. Explain why a toggle is unavailable.
-- While the system state is being read, show progress and disable the toggle. Do not show a default value as if it were the actual system state.
-- Show success, skipped, and failed outcomes in text. A failure should include a practical next step; keep detailed exceptions in the log.
+- Cross cleanup shows the validated target, item count and total size before confirmation.
+- Snapshot restore has a preview phase. The preview does not write. Selecting another snapshot or changing the include-foreign option invalidates confirmation.
+- Snapshot and backup deletion require their own explicit confirmation.
+- A dry-run is labelled as a plan or preview, never as a completed restore.
+- Export buttons stay disabled until a valid report exists. A canceled or failed save produces no partial file and a visible result.
+- Feedback links open a prefilled browser page. The application does not submit the issue.
 
-### Read-only Capability Cards
+### Forms and lists
 
-- Read-only hardware facts — current power supply (AC / battery / unknown, battery charge) and processor topology (physical / logical cores, EfficiencyClass, processor groups, current affinity) — use the same card surface and status severity as toggles. A failed query or an undefined native value is explicitly labelled unknown (Caution) or failed (Error); never render it as AC or non-hybrid by default.
-- The power plan card states which AC / DC column is currently in effect and, on battery, how many settings fall back to the Windows energy-saving defaults. Battery-mode degradation is expected behavior, not a failure.
-- Topology is presentation-only by default: the UI must not imply that it changes the frozen anti-cheat last-core binding or the game clear-bit-0 rule. CCD count has no public Windows API and must be shown as unknown rather than inferred.
-- The one exception is the affinity-policy card placed directly below the topology card: a compact ComboBox ("current rules (default)" / "hybrid-aware") plus an applicability line. Selection is enabled only when the topology proves a hybrid P/E machine; non-hybrid / unknown / failed topologies render "not applicable (reason)" with the control disabled, and the stored preference is displayed but never activated. Saving happens on selection change behind the page's busy gate; a failed save reverts the selection to the previously stored value and explains the failure in place. Programmatic backfill after refresh must never register as a user edit (same rule as toggles).
+Keep labels visible and place validation beside the field. Game rows expose display name, process, CPU priority, I/O priority, ownership state and row actions. Discovery rows show source, install root and whether the candidate is addable, already listed or rejected.
 
-### Actions, Progress, and Undo
+Process names, paths and GUIDs use copyable text. Do not hide technical values solely to make a card look cleaner.
 
-- Give each page one visually primary action. Use clear labels for broad actions such as “Write all” or “Restore all,” distinct from per-item controls.
-- For longer operations, show inline progress and prevent duplicate submissions. Offer Cancel only when the operation supports cancellation.
-- Show one-click results step by step as succeeded, skipped, or failed. Offer undo only for steps that actually changed state in that operation.
-- Before irreversible actions such as deletion or cache cleanup, explain the actual target and consequence. Afterward, describe what was processed instead of showing a generic “Done.”
-- Snapshot restore and delete are two-phase: “Preview restore (no writes)” renders the per-item plan and is the only way to enable “Confirm restore”; selecting another snapshot or changing “Include foreign” invalidates the pending confirmation and requires a new preview. Delete needs its own explicit second confirmation. A dry-run must never be labelled or presented as a restore, and nothing is restored on startup.
-- Export / share actions on a report stay secondary to the report's primary action and stay disabled until the report exists (the diagnostics card's “Save to file” and “Open feedback page”). A canceled save writes nothing and says so; the feedback link only opens the browser with the prefilled issue — the tool never submits anything on the user's behalf, and the prefilled body follows the same masking state the user sees.
+### Logs and event records
 
-### Forms and Lists
+The log surface shows the source path and uses a monospaced face. Log scrolling is independent from the page. Filters redraw the already-read tail and do not trigger another system query. Optimization events expose action, target, result and reason. Missing historical fields say that they were not collected.
 
-- Keep field labels visible; do not use placeholder text as a label. Put validation errors next to the relevant field and explain how to fix them.
-- Give game-list columns clear headings or equivalent labels for display name, process name, priority, state, and row actions. At narrow widths, use stacked row cards rather than hiding toggles or actions.
-- Keep technical values such as process names, GUIDs, and file paths easy to identify and copy. If a value is elided, provide a way to inspect the full value.
-- Discovery candidate lists (local game scan) show each candidate's source and install location, keep “addable / already listed / rejected” counts separate in the page result text, open the selection dialog only when there is something to confirm, and report “nothing found” honestly instead of inventing candidates.
+## Accessibility and adaptation
 
-### Feedback, Empty States, and Logs
+- Support light theme, dark theme, high contrast and at least 200% text scaling.
+- Give switches, icon-only buttons, status controls and dialogs accessible names.
+- Preserve a logical keyboard focus order.
+- Use sufficient contrast from theme resources.
+- Keep explanation text wrapped. Smoke probes fail when registered text becomes clipped, leaves the client area or forms a narrow vertical column.
+- Make primary actions reachable when the window narrows.
+- Do not rely on hover-only explanations.
 
-- Use the right `InfoBar` or status severity, a short title, a specific result, and any needed follow-up action. Do not render errors as ordinary unmarked text.
-- Unhandled UI exceptions are the only surface that falls back to a system-modal Win32 dialog (it must work when XAML itself is suspect and while no page can render): state that the page state may be inconsistent, show the exception message and the `gui.log` path, and offer two explicit choices — exit and restart, or reload the current page. Repeated identical exceptions collapse into an exit-only notice. Page-level expected failures still belong in the page's own `InfoBar` / result text, never in this dialog.
-- Empty states such as no configured games, no detected install path, no snapshot files, or no logs should explain why and offer a useful action instead of leaving a large blank area. The snapshot card distinguishes “no snapshots yet” (offer “Create snapshot”) from “the list could not be read” (show the error and a retry), and never claims there are no snapshots when the read failed.
-- Use a monospaced face in the log area and clearly show the log source and file path. Scroll long logs independently so they do not force the whole page to scroll.
+## Implementation boundaries
 
-## Window Adaptation and Accessibility
+- Page and dialog code-behind classes stay in the root namespace GameOptimizer.App because the XAML compiler depends on that layout.
+- x:Bind function members are instance methods. Referenced properties cannot be const. ContentDialog properties assigned by generated XamlTypeInfo cannot be init-only.
+- Pages and ViewModels call Core interfaces and use cases. They do not access registry, WMI, processes, power plans or file adapters directly.
+- System work runs off the UI thread through the shared operation runner. Do not duplicate its gate, logging or exception conversion in a page.
+- Use the existing resource keys and shared text helpers before adding new copy. Keep diagnostic detail in the report or log when it does not help the immediate decision.
 
-- Use the adaptive behavior of WinUI navigation. Keep page actions available when the window narrows; avoid fixed columns and overly wide inputs that force one window size.
-- Treat the current 1180 × 780 window as the normal desktop baseline and check narrow windows, resizing, and high DPI. When content becomes tight, collapse secondary columns, wrap the action row, then switch table rows to a vertical layout.
-- Key explanation text (card titles, page summaries) must never clip or be squeezed into a near-vertical column: card titles beside switches wrap (`TextWrapping="Wrap"`) instead of trimming, and the interactive smoke suite asserts registered probe texts stay readable, horizontally inside the client, and never taller than twice their width.
-- Support light, dark, high-contrast, and at least 200% text scaling. Prefer theme brushes and do not embed text in images.
-- Make every action keyboard-accessible with a logical focus order. Give switches, icon-only buttons, and status controls names a screen reader can understand.
-- Do not use color as the only cue. Keep disabled states readable.
+## Do and do not
 
-## Do / Don't
+### Do
 
-**Do**
+- Show the operation target, scope, current state and available recovery path.
+- Explain why a write was skipped or why a fact is unavailable.
+- Use native WinUI controls and theme resources.
+- Reuse ViewModels, Core use cases, result types and shared text.
+- Check the normal and narrow layouts, theme variants, text scaling and keyboard navigation.
 
-- Reuse WinUI 3 controls and theme resources to retain native appearance and accessibility behavior.
-- Show actual state, operation target, scope, and available restore behavior.
-- Give asynchronous system operations clear loading, success, skipped, failure, and cancellation states.
-- Adapt layouts to window width and inspect pages at enlarged text sizes.
-- Reuse existing ViewModel commands and Core use cases; keep UI code out of the Windows system adapters.
+### Do not
 
-**Don't**
+- Claim a frame-rate improvement, absolute safety or compatibility guarantee.
+- Show a fabricated value when a Windows query failed.
+- Bypass ViewModels or Core to call system APIs from XAML code-behind.
+- Convert unknown into off, healthy or successful.
+- Hide primary actions or clip explanations to preserve a fixed layout.
 
-- Promise a frame-rate improvement or “absolute safety” from system optimizations.
-- Show FPS, temperature, latency, or optimization gains the code does not collect.
-- Use a neon gaming theme, full-screen dashboard, decorative charts without meaning, or excessive animation.
-- Bypass ViewModels and Core use cases to access the registry, WMI, processes, or power plans from XAML code-behind.
-- Display “unknown / check failed” as “off / healthy,” or use color alone to distinguish success and failure.
-- Solve narrow-window overflow by shrinking text, clipping explanations, or hiding primary actions.
+## UI change checklist
 
-## UI Change Checklist
+1. The page renders live facts and operation outcomes separately from preferences and defaults.
+2. Loading, empty, success, skipped, unavailable, unknown, failed and disabled states have an explicit presentation.
+3. System writes use the page busy gate and report a result visible in the page.
+4. Destructive and restore actions have preview and confirmation semantics that match the Core use case.
+5. The change works at the baseline window size, narrow sizes, dark theme, high contrast and enlarged text.
+6. Keyboard focus, accessible names and contrast were checked.
+7. App.Tests were updated when interaction semantics changed. UI smoke was run when an interactive elevated session was available.
+8. README, the user guide, architecture documents and CHANGELOG were updated when the user-visible behavior changed.
 
-1. The page uses actual system state and operation results; no UI default is presented as system state.
-2. Loading, empty, success, skipped, failure, and disabled states are all represented; important failures include a next step.
-3. Check the default and narrow windows, light and dark themes, high contrast, and enlarged text; explanation texts must survive all of them without clipping (the smoke suite's no-clip probes guard the registered ones).
-4. Check keyboard focus, screen-reader names, text contrast, and scaling.
-5. New styles use theme resources and preserve architecture boundaries; no unimplemented data or performance claim was introduced.
+## Prompt for design and coding agents
 
-## Prompt for Design and Coding Agents
-
-Design GameOptimizer screens according to this document and continue the native Windows 11 Fluent desktop experience. Keep the UI clear, restrained, and accessible. Prefer system theme resources and native WinUI controls. Emphasize actual state, explain the impact of privileged system operations, and cover loading, unknown, success, skipped, failure, and empty states. Do not invent performance data or bypass ViewModels and Core use cases to access Windows APIs.
+Design GameOptimizer as a native Windows system utility. Use clear Fluent surfaces, actual system facts, explicit operation outcomes and accessible controls. Explain the scope of privileged actions before the user confirms them. Reuse the existing ViewModels and Core use cases. Do not invent performance data or access Windows APIs from presentation code.
