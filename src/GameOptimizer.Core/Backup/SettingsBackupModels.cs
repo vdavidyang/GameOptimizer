@@ -29,6 +29,9 @@ public static class SettingsBackupReasons
 
     /// <summary>配置急救恢复（FEAT-35）自身写入前的备份：恢复动作也可回退。</summary>
     public const string FirstAid = "FirstAid";
+
+    /// <summary>签名规则包导入前的写前备份（FEAT-49）。</summary>
+    public const string RulePackage = "RulePackage";
 }
 
 /// <summary>

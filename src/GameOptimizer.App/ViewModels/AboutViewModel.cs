@@ -12,7 +12,7 @@ namespace GameOptimizer.App.ViewModels;
 /// </summary>
 public partial class AboutViewModel : ObservableObject
 {
-    private const string NotCheckedStatus = "尚未检查更新。";
+    private static string NotCheckedStatus => LocalizedText.Get("About.NotChecked");
 
     private readonly UpdateCheckService _updates;
     private readonly IUpdateCheckPreferences _preferences;
@@ -42,11 +42,11 @@ public partial class AboutViewModel : ObservableObject
 
     public string ProjectUrl { get; } = "https://github.com/vdavidyang/GameOptimizer";
 
-    public string ProductName => "鱼腥味的游戏优化工具箱";
+    public string ProductName => LocalizedText.Get("About.ProductName");
 
-    public string Author => "作者：鱼腥味 / vdavidyang";
+    public string Author => LocalizedText.Get("About.Author");
 
-    public string License => "许可证：MIT";
+    public string License => LocalizedText.Get("About.License");
 
     /// <summary>当前程序版本（三段式，用于与发布标签比较与呈现）。</summary>
     public string CurrentVersion
@@ -59,18 +59,41 @@ public partial class AboutViewModel : ObservableObject
         }
     }
 
-    public string Version => $"版本：{CurrentVersion}";
+    public string Version => LocalizedText.Get("About.Version", CurrentVersion);
 
-    public string Description =>
-        "本工具仅调整系统调度规则，不修改任何游戏内存或文件；"
-        + "自动优化由无界面的 GameOptimizer.Worker 在系统上下文中完成。";
+    public string Description => LocalizedText.Get("About.Description");
 
-    public string Disclaimer =>
-        "本工具仅供学习和技术研究使用；优化效果取决于硬件配置与游戏环境，作者不对使用本工具导致的任何后果负责。"
-        + "使用即表示您已了解并接受相关风险。";
+    public string Disclaimer => LocalizedText.Get("About.Disclaimer");
 
-    public string SupportNote =>
-        "如果这个工具帮你减少了游戏卡顿，欢迎在 GitHub 主页右上角 Star 或 Sponsor 支持作者持续维护，感谢！";
+    public string SupportNote => LocalizedText.Get("About.SupportNote");
+
+    public string PageTitle => LocalizedText.Get("About.PageTitle");
+
+    public string PageSubtitle => LocalizedText.Get("About.PageSubtitle");
+
+    public string ProjectLinkText => LocalizedText.Get("About.ProjectLink");
+
+    public string UpdateSectionTitle => LocalizedText.Get("About.UpdateSectionTitle");
+
+    public string UpdateDescription => LocalizedText.Get("About.UpdateDescription");
+
+    public string CheckButtonText => LocalizedText.Get("About.CheckButton");
+
+    public string CancelButtonText => LocalizedText.Get("About.CancelButton");
+
+    public string ReleaseButtonText => LocalizedText.Get("About.ReleaseButton");
+
+    public string InstallButtonText => LocalizedText.Get("About.InstallButton");
+
+    public string ProgressName => LocalizedText.Get("About.ProgressName");
+
+    public string StartupToggleText => LocalizedText.Get("About.StartupToggle");
+
+    public string ResultName => LocalizedText.Get("About.ResultName");
+
+    public string ProductSectionTitle => LocalizedText.Get("About.ProductSectionTitle");
+
+    public string DisclaimerTitle => LocalizedText.Get("About.DisclaimerTitle");
 
     /// <summary>最近一次更新检查的呈现文本；从未检查时为说明性空态。</summary>
     [ObservableProperty]
@@ -184,13 +207,13 @@ public partial class AboutViewModel : ObservableObject
                 confirmed: true,
                 CancellationToken.None);
             UpdateStatusText = result.Succeeded
-                ? $"更新安装已启动：{result.InstalledVersion ?? LatestVersion}"
-                : $"更新未安装：{result.Message}";
+                ? LocalizedText.Get("About.InstallStarted", result.InstalledVersion ?? LatestVersion)
+                : LocalizedText.Get($"About.InstallResult.{result.OutcomeCode}");
             _logger.LogInformation("显式更新结束 [{Outcome}]：{Message}", result.Outcome, result.Message);
         }
         catch (Exception ex)
         {
-            UpdateStatusText = "更新未安装，当前版本保持不变。";
+            UpdateStatusText = LocalizedText.Get("About.InstallUnexpectedFailure");
             _logger.LogError(ex, "显式更新未预期失败");
         }
         finally
@@ -222,7 +245,7 @@ public partial class AboutViewModel : ObservableObject
         using var cancellation = new CancellationTokenSource();
         _checkCancellation = cancellation;
         IsCheckingUpdates = true;
-        UpdateStatusText = "正在检查更新…";
+        UpdateStatusText = LocalizedText.Get("About.Checking");
         try
         {
             var current = CurrentVersion;
@@ -240,7 +263,7 @@ public partial class AboutViewModel : ObservableObject
             // UpdateCheckService 已折算端口失败；这里兜底，保证关于页不因检查更新而崩溃。
             _logger.LogError(ex, "更新检查失败");
             ReleasePageUrl = null;
-            UpdateStatusText = "无法检查更新：发生未预期错误。不影响本次使用，可稍后重试。";
+            UpdateStatusText = LocalizedText.Get("About.NetworkFailure");
             return null;
         }
         finally
@@ -255,21 +278,13 @@ public partial class AboutViewModel : ObservableObject
         ReleasePageUrl = result.ReleaseUrl;
         UpdateStatusText = result.Outcome switch
         {
-            UpdateCheckOutcome.NewVersionAvailable =>
-                $"发现新版本：{result.LatestVersion}（当前 {result.CurrentVersion}）。"
-                + "本工具不会自动下载或安装，请到 GitHub Releases 手动下载安装包；"
-                + "下载后请用 SHA-256 校验（发布页附带 SHA256SUMS.txt，"
-                + "可运行 Get-FileHash -Algorithm SHA256 <安装包> 与清单比对）。",
-            UpdateCheckOutcome.UpToDate =>
-                $"当前已是最新版本（{result.LatestVersion}），无需操作。",
-            UpdateCheckOutcome.Timeout =>
-                "无法检查更新：请求超时（网络较慢或代理设置异常）。不影响本次使用，可稍后重试。",
-            UpdateCheckOutcome.NetworkFailure =>
-                "无法检查更新：网络不可用或请求被拒绝。不影响本次使用，可稍后重试。",
-            UpdateCheckOutcome.InvalidResponse =>
-                "无法检查更新：发布侧没有可比较的版本标签（或接口返回异常）。请直接打开 GitHub Releases 页面查看。",
-            UpdateCheckOutcome.Canceled =>
-                "已取消更新检查。可稍后重新检查。",
+            UpdateCheckOutcome.NewVersionAvailable => LocalizedText.Get(
+                "About.NewVersion", result.LatestVersion, result.CurrentVersion),
+            UpdateCheckOutcome.UpToDate => LocalizedText.Get("About.UpToDate", result.LatestVersion),
+            UpdateCheckOutcome.Timeout => LocalizedText.Get("About.Timeout"),
+            UpdateCheckOutcome.NetworkFailure => LocalizedText.Get("About.NetworkFailure"),
+            UpdateCheckOutcome.InvalidResponse => LocalizedText.Get("About.InvalidResponse"),
+            UpdateCheckOutcome.Canceled => LocalizedText.Get("About.Canceled"),
             _ => NotCheckedStatus,
         };
         LatestVersion = result.LatestVersion;
@@ -297,7 +312,7 @@ public partial class AboutViewModel : ObservableObject
                 () => _preferences.SaveCheckOnStartup(value)) is { } error)
         {
             _preferenceWriteGuard.Run(() => CheckOnStartup = !value);
-            PreferenceMessageText = "启动检查设置保存失败（需要管理员权限）；已恢复为关闭。";
+            PreferenceMessageText = LocalizedText.Get("About.PreferenceSaveFailed");
             return;
         }
 

@@ -34,6 +34,46 @@ public sealed record ExplicitUpdateResult(
     string? Error = null)
 {
     public bool Succeeded => Outcome == ExplicitUpdateOutcome.Installed;
+
+    public string OutcomeCode => Outcome switch
+    {
+        ExplicitUpdateOutcome.Installed => "installed",
+        ExplicitUpdateOutcome.NotConfirmed => "not-confirmed",
+        ExplicitUpdateOutcome.Canceled => "canceled",
+        ExplicitUpdateOutcome.InvalidRelease => "invalid-release",
+        ExplicitUpdateOutcome.HashMismatch => "hash-mismatch",
+        ExplicitUpdateOutcome.SignatureMissing => "signature-missing",
+        ExplicitUpdateOutcome.SignatureInvalid => "signature-invalid",
+        ExplicitUpdateOutcome.ManifestMissing => "manifest-missing",
+        ExplicitUpdateOutcome.SbomMissing => "sbom-missing",
+        ExplicitUpdateOutcome.DiskFull => "disk-full",
+        ExplicitUpdateOutcome.InstallerFailed => "installer-failed",
+        _ => "download-failed",
+    };
+
+    public string ReasonCode => Outcome switch
+    {
+        ExplicitUpdateOutcome.Installed => "success",
+        ExplicitUpdateOutcome.NotConfirmed => "confirmation-required",
+        ExplicitUpdateOutcome.InvalidRelease => "release-invalid",
+        ExplicitUpdateOutcome.DownloadFailed => "download-failed",
+        ExplicitUpdateOutcome.HashMismatch => "asset-hash-mismatch",
+        ExplicitUpdateOutcome.SignatureMissing => "signature-missing",
+        ExplicitUpdateOutcome.SignatureInvalid => "signature-invalid",
+        ExplicitUpdateOutcome.ManifestMissing => "manifest-missing",
+        ExplicitUpdateOutcome.SbomMissing => "sbom-missing",
+        ExplicitUpdateOutcome.Canceled => "canceled",
+        ExplicitUpdateOutcome.DiskFull => "disk-full",
+        ExplicitUpdateOutcome.InstallerFailed => "installer-failed",
+        _ => "unknown",
+    };
+
+    public IReadOnlyDictionary<string, string?> Parameters =>
+        new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["installedVersion"] = InstalledVersion,
+            ["error"] = Error,
+        };
 }
 
 /// <summary>FEAT-47 显式更新安装端口。实现负责临时目录、资产下载、清单 / SBOM / Authenticode 校验和安装器启动。</summary>
