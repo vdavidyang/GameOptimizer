@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Continue'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $evd  = "$repo\temp\vmevidence"
 
-# 机器基线活动电源方案（2026-10-07 验收机的快照实际值；在 VM/其他机器上先改为当前活动方案 GUID）
+# 运行前将该 GUID 改为本次 VM 验收开始时的活动电源方案 GUID。
 $baselinePlanGuid = 'b3700455-1a40-4754-9352-fc99a63055db'
 Start-Transcript -Path "$evd\batch3-subscriptions-ifeo-powerplan-cross.log" -Force | Out-Null
 

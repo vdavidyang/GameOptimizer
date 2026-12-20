@@ -23,6 +23,7 @@ The Unreleased section describes the current main branch. Release notes and sign
 
 ### Changed
 
+- Audited project documentation, clarified navigation in the Chinese user guide, and removed an unused documentation manifest.
 - Reworked the WinUI 3 shell, page hierarchy, card layout, state badges, responsive behavior and resource-backed copy while keeping the Core and Windows boundaries intact.
 - Split the App composition root into Windows, Core, App service, ViewModel and page registrations. Container resolvability is covered by App.Tests.
 - Made settings readability a system-write gate. Corrupt and transient games.json reads pause automation, while explicit empty games and antiCheat arrays remain valid configurations that disable their subscriptions.
@@ -37,6 +38,7 @@ The Unreleased section describes the current main branch. Release notes and sign
 
 ### Fixed
 
+- Corrected stale VM acceptance, affinity, power-plan, JSON example, CLI field and release-signing descriptions.
 - Prevented an unreadable configuration from being silently replaced by the built-in list during Worker callbacks, startup reconciliation, import, export, backup restore or profile switching.
 - Prevented settings writes from using a shared games.json.tmp, losing a pre-write backup, leaving a temp file after failure or replacing a file before its contents were flushed.
 - Prevented WMI operations from treating an incomplete chain as disabled, deleting by substring, ignoring the binding, or reporting a broken snapshot restore as success.

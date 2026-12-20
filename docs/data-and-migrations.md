@@ -99,7 +99,7 @@
       "Process": "ExampleGame.exe",
       "Cpu": 3,
       "Io": 3,
-      "InstallRoot": "C:\Games\Example"
+      "InstallRoot": "C:\\Games\\Example"
     }
   ],
   "antiCheat": [

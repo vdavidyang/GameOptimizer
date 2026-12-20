@@ -4,7 +4,7 @@
 
 本文说明 GameOptimizer 拥有的 Windows 系统状态、Worker 的调用方式，以及卸载时会恢复或删除哪些内容。修改这些行为前，也要执行[测试与 VM 验收](testing-and-vm-acceptance.md)中的隔离虚拟机清单。
 
-> 最后核对：2026-12-20（同步 JSON `outcomeStatus` 与 发布版 Worker stdout / stderr 校验；系统写入契约已复核）。
+> 最后核对：2026-12-20（同步 JSON `outcomeStatus` 与发布版 Worker stdout / stderr 校验；系统写入契约已复核）。
 
 ## 权限与进程模型
 
@@ -67,7 +67,7 @@ Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造�
 
 ### 回调行为
 
-- **反作弊进程**：`RuntimeOptimizationService` 读取反作弊配置，为正在运行的进程设置对应优先级，并按亲和性策略绑定核心——现行冻结规则（默认）使用按逻辑处理器总数构造的掩码绑定到最后一个逻辑处理器；混合架构感知策略（见下条）按进程主组绑定到拓扑报告的能效核掩码，多组机器使用组感知读写。未运行进程会跳过，逐进程错误会报告。现行规则下超过 64 个逻辑处理器时，该掩码不能跨处理器组指定末核，因此返回不支持且不改动进程。逻辑核心数经 WMI `root\cimv2` 的 `Win32_ComputerSystem` 读取，与订阅命名空间共用同一 30 秒操作超时并另有整体等待上限：WMI 服务挂起时按上限返回并回退进程可见核心数，回调不会无限期阻塞。
+- **反作弊进程**：`RuntimeOptimizationService` 读取反作弊配置，为正在运行的进程设置对应优先级，并按亲和性策略绑定核心——现行冻结规则（默认）仅在总逻辑处理器数不超过 64 时构造单组掩码并绑定到最后一个逻辑处理器；混合架构感知策略（见下条）按进程主组绑定到拓扑报告的能效核掩码，多组机器使用组感知读写。未运行进程会跳过，逐进程错误会报告。现行规则下超过 64 个逻辑处理器时，该掩码不能跨处理器组指定末核，因此返回不支持且不改动进程。逻辑核心数经 WMI `root\cimv2` 的 `Win32_ComputerSystem` 读取，与订阅命名空间共用同一 30 秒操作超时并另有整体等待上限：WMI 服务挂起时按上限返回并回退进程可见核心数，回调不会无限期阻塞。
 - **游戏亲和性**：`GameAffinityService` 按亲和性策略处理每个已配置游戏——现行冻结规则（默认）读取当前亲和性掩码并清除 bit 0（掩码按主处理器组解释），其余位保持不变；混合架构感知策略把掩码限制到"当前掩码 ∩ 性能核掩码"的交集。进程若只允许该核心（现行规则）或与性能核无交集（混合策略），会被跳过，因为写入零掩码会导致无可用处理器。
 - **亲和性策略（逐条目覆盖）**：默认现行冻结规则与历史行为逐字节一致——默认策略不查询拓扑；只有用户显式选择混合架构感知后才查询拓扑并按同一探针选核。
   - 后游戏条目可带 `AffinityPolicyOverride`（继承全局 / 现行规则 / 混合感知），游戏相关性用例按"条目覆盖 → 全局默认"逐条目解析——探针每次调用至多查询一次（首个混合请求触发），全部混合请求共用同一解析结局与回退说明；覆盖只选择既有策略，不新增掩码构造算法，也不绕过 Standard 的 >64 拒绝。
@@ -152,7 +152,7 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<
 - **硬件能力只读呈现**：`WindowsSystemHardwareInspector` 通过 `GetSystemPowerStatus`（交流 / 电池 / 未知、电池标志与电量）、`GetLogicalProcessorInformationEx(RelationProcessorCore)`（物理核心与 EfficiencyClass）、`GetActiveProcessorCount` / `GetActiveProcessorGroupCount`（逻辑处理器与组）与 `GetProcessAffinityMask`（当前进程主组相关性）提供只读能力。
   - 255 与其他未定义值一律映射为未知，查询失败返回结构化失败，绝不猜成交流电或非混合架构；CCD 没有公开查询接口，模型与呈现均明示未知。
   - 同一探针默认只进入状态页、诊断报告与 `selfcheck` 的呈现链路；用户显式选择混合架构感知后，它同时参与游戏 / 反作弊选核。默认路径不参与末核绑定、清 bit 0 或任何亲和性计算（冻结行为不变）。
-  - 本机（AMD Ryzen 7 5800H）实测：除两项核心停放设置的 DC 值（25 / 0）被本机固件以 Power API 错误码 13 拒绝（`powercfg /setdcvalueindex` 对核心停放也只接受 100）、按 best-effort 转为逐项警告（方案仍创建并激活）外，其余设置的 AC / DC 值经真实 Power API 写入并由 WMI 回读与矩阵一致。混合架构真机与电池实际放电证据待补（开放风险条目 42）。
+  - Windows 或硬件固件可能拒绝个别设置值；该项会按 best-effort 作为警告返回，其他设置项继续处理。隔离 VM 与混合架构硬件验收状态见[开放风险登记表条目 42](development/open-risks.md)。
 - 激活本工具方案前，`PowerPlanStateStore` 保存原活动方案 GUID。读取或写入失败都会以警告报告（不再静默），删除时据此回退内置"平衡"。若删除时无法读取当前活动方案，操作会取消，避免在不知道还原目标时删除当前方案。
 - 若原方案记录缺失、已不存在或切换失败，移除流程会回退到内置“平衡”方案；恢复 / 切换成功后才删除本工具方案。
 - 设置应用与激活经 **Power API**（`PowerWriteACValueIndex` / `PowerWriteDCValueIndex` / `PowerSetActiveScheme`，powrprof.dll）进程内完成：应用一次优化设置不再启动 24 个 `powercfg` 子进程（启用一次方案合计约 4 个）。枚举 / 复制 / 改名 / 删除仍走 `powercfg` 子进程，每条命令检查退出码并把 stderr 并入失败详情；子进程超过 30 秒未退出时终止整个进程树并返回明确错误，终止结局按 `ExitedBeforeKill` / `TreeKilled` / `KillFailed` / `ExitUnknown` 结构化记录，只有确认退出才描述为“已终止进程树”。输出按**系统** OEM 代码页（`GetOEMCP`，与用户文化无关）解码；GetOEMCP、代码页 provider 或对应编码任一步不可用时 fail-closed，不猜用户文化 / 控制台编码，也不启动 `powercfg`。SYSTEM 上下文与中文方案名不受用户语言影响。PowerWrite* 的改动在方案**重新激活**时生效——两条启用路径都在设置写入之后调用激活，刷新时序不变。`powercfg` 无法启动（被策略拦截、可执行文件缺失、安全软件注入等）时，改名与删除和其他命令一样折算为结构化失败，不向用例层抛异常；`PowerPlanService` 的创建 / 更新 / 删除入口同样把适配器抛出的契约外异常折算为失败结果（信封不抛异常）。
@@ -219,7 +219,7 @@ Worker 每次只接收一个命令：固定命令（含一次性 `broker` 服务
 | `verify-state <路径>` | 现网与快照逐分节核对（只读）：一致退出 `0`；发现差异**或**任一分节无法核对（快照侧未知 / 现网查询失败）退出 `1`——这是给脚本用的"现网是否回到快照状态"判定，不是诊断报告（selfcheck 承担后者） |
 | `--version` | 向标准输出发出一行三段版本号并写入 `worker.log`，退出码 `0`（该输出读取运行时程序集版本——与关于页 / 更新检查 / 诊断报告同源；发布链一致性断言 `scripts/verify-release-version.ps1` 以它比对发布版本） |
 | `broker` | 首个切片：一次性提升权限命名管道服务，只接受一个 `apply-ifeo-priority` 请求（校验协议版本、请求时效、请求 ID、进程名字符集与优先级枚举；管道仅授权已认证用户），经既有 `IfeoPriorityStore` 所有权 / 快照语义执行后退出。非提升启动直接失败；App 管理员清单暂不变，低权限 UI 切换待实机验证 |
-| `status --json` | 只读 JSON：向标准输出写一个信封（`schemaVersion` / `command` / `outcomeCode` / 的 `outcomeStatus` / `reasonCode` / `warnings` / `details` / `generatedAt`，路径 / 用户名 / PID 脱敏）；拓扑 / 电源 / 配置查询失败时 `outcomeCode=partial`、`outcomeStatus=Degraded` 并退出 `1`，否则 `ok` / `Succeeded` 退出 `0`；不写系统状态 |
+| `status --json` | 只读 JSON：向标准输出写一个信封（`schemaVersion` / `command` / `outcomeCode` / `outcomeStatus` / `reasonCode` / `warnings` / `details` / `generatedAt`，路径 / 用户名 / PID 脱敏）；拓扑 / 电源 / 配置查询失败时 `outcomeCode=partial`、`outcomeStatus=Degraded` 并退出 `1`，否则 `ok` / `Succeeded` 退出 `0`；不写系统状态 |
 | `diagnose --json` | 只读 JSON：复用 `selfcheck` 的只读诊断聚合输出同一信封；任一分节缺失时 `partial` / `Degraded` 并退出 `1`，否则 `ok` / `Succeeded` 退出 `0` |
 | `reconcile --dry-run --json` | 只读 JSON：输出核对预览（`details.writePerformed=false`），不调用任何写接口；配置 `Corrupt` / `Transient` 或参与核对的订阅查询失败时 `unavailable` / `Unavailable` 并退出 `3`，否则 `ok` / `Succeeded` 退出 `0` |
 | `verify-state --json <路径>` | 只读 JSON：快照核对结果信封（一致 `ok` / `Succeeded` 退出 `0`；存在差异或无法核对 `failed` / `Failed` 退出 `1`；快照装载失败 `unavailable` / `Unavailable` 退出 `3`）；与无 `--json` 形态共用同一核对用例 |

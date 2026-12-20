@@ -1,7 +1,6 @@
 # VM 验收工具（scripts/vm-acceptance）
 
 本目录提供全链路验收矩阵的可执行实现。
-按 testing-and-vm-acceptance.md 的验收政策，凡改动
 按 [testing-and-vm-acceptance.md](../../docs/testing-and-vm-acceptance.md) 的验收政策，凡改动
 WMI / IFEO / 电源计划 / 迁移 / 卸载行为，都可复用本目录在隔离 VM 或授权机器上重跑矩阵。
 
@@ -45,24 +44,21 @@ pwsh scripts/vm-acceptance/batch1-install-uninstall.ps1   # 依批次顺序 1 �
   `cross-clean` / `add-test-processes` / `remove-test-processes` / `print-games-json` /
   `config-export <path>` / `config-preview <path>` / `config-import <path>`（配置导出 / 导入走
   App 页按钮同一条 Core 用例路径：`config-preview` 只算差异不写盘，`config-import` 备份现文件后
-  按进程名合并写回并按新列表核对三类订阅（反作弊 / 游戏亲和性 / 游戏退出还原；退出还原未开启时只读无操作）。
-  注意 `inspect` 子命令只打印两条创建事件订阅；退出还原订阅的开关与回调需在 App 页面或
-  单独核对。
+  按进程名合并写回，并按实际导入分节核对关联订阅（反作弊、游戏亲和性、游戏退出还原与游戏启动激活；两条电源计划订阅未开启时只读无操作）。
+  注意 inspect 命令只打印两条创建事件订阅；游戏退出还原与游戏启动激活的开关和回调需在 App 页面或单独核对。
 
 ## 机器可调项
 
 | 项 | 位置 | 说明 |
 | --- | --- | --- |
-| `$baselinePlanGuid` | `batch3` 顶部 | 验收前快照的活动电源方案 GUID（2026-10-07 验收机为 b3700455-…）；换机器/VM 先改为实际值 |
+| `$baselinePlanGuid` | `batch3` 顶部 | 验收开始前 VM 当前活动电源方案的 GUID；运行前核对并填写 |
 | 掩码 / 逻辑处理器 | `batch4` 动态计算 | 末核 / 全掩码按 `ProcessorCount` 推导；>64 逻辑处理器矩阵行仍需专用机器 |
 | 安装目录 / 数据目录 | 动态探测 | 64 位视图注册表 `InstallDir` 优先（安装器写入 64 位视图），回退 32 位视图与 Program Files 等候选 |
 
 ## 卸载双路径的运行方式（对应矩阵"卸载和用户数据"）
 
 - 保留数据：`batch6g` 全自动（静默卸载 + 弹窗行为观察），或 `batch1` §7。
-- 删除数据：静默模式不弹确认（NSIS 无 `/SD` 的 MessageBox 行为，见验收记录"观察 ④"），
-  需以**交互式卸载**人工应答"是"，随后核对 `%ProgramData%\GameOptimizer` 整体删除——
-  该行没有全自动脚本，属已知限制。
+- 删除数据：交互式卸载允许用户明确选择删除；静默卸载通过 NSIS 的 `/SD IDNO` 固定保留 `%ProgramData%\GameOptimizer` 用户数据。
 
 ## 门禁（batch7）
 

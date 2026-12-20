@@ -35,11 +35,10 @@ SYSTEM 上下文被 WMI 永久订阅回调。信任边界与已知攻击面：
 3. **WMI 回调命令行**：四个 WMI 永久订阅的 `CommandLineEventConsumer` 以固定对象名调用已安装
    由 `GameOptimizer.Worker.exe` 执行；订阅写入收敛在跨进程互斥量与事务化替换（失败恢复快照）之下，
    删除只匹配精确对象名。
-4. **安装器与发布物**：NSIS Setup.exe 以管理员权限安装。发布附件附带 `SHA256SUMS.txt`
-   （哈希仅证完整性，不证来源）；Authenticode 签名接入点已在发布流水线落地（SHA-256 + RFC3161
-   时间戳，签名后逐项验证），正式签名待签名证书——未签名期间发布说明会如实注明（见
-   [发布检查单](docs/release-checklist.md)）。各 Release 的第三方组件构成以随附的 CycloneDX
-   SBOM（App / Worker 各一份）为准。
+4. **安装器与发布物**：NSIS Setup.exe 以管理员权限安装。Release 附件包含 SHA256SUMS.txt
+   （哈希只证明完整性，不证明来源）。发布流水线在配置签名凭据时对产物进行 Authenticode 签名并验证 SHA-256 + RFC3161
+   时间戳；签名结论以各 Release 的说明和[发布检查单](docs/release-checklist.md)为准。
+   各 Release 的第三方组件构成以随附的 CycloneDX SBOM（App / Worker 各一份）为准。
 5. **不触碰的游戏面**：本工具从不修改游戏内存或游戏二进制文件；唯一的文件删除功能是用户发起、
    预览先行、结构校验的 League `Cross` 缓存清理（不跟随 reparse 点）。
 

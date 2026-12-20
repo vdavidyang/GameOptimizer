@@ -190,7 +190,7 @@ internal static class Program
                 // FEAT-03：配置导出 / 导入的机器级验收入口（与 App 页按钮同一条 Core 用例路径）。
                 // export  = 生成导出内容并写入指定路径（预览与写入同一文本）；
                 // preview = 只算差异预览并打印逐条分类，不写任何文件；
-                // import  = 应用导入（备份现文件 → 合并写回 → 按新列表核对三类订阅），打印结局与备份路径。
+                // import  = 应用导入（备份现文件 → 合并写回 → 按实际导入分节核对关联订阅），打印结局与备份路径。
                 case "config-export":
                 {
                     var transfer = NewTransfer(settingsStore);
