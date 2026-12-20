@@ -4,7 +4,7 @@ namespace GameOptimizer.App.EventNotifications;
 
 /// <summary>
 /// 新会话通知监视器（FEAT-25）：Start / Stop 由组合根（按偏好）与事件页开关控制；
-/// 检测到运行期间新增的优化会话时触发回调。App 内通知条形态（计划 §6.6 开工评审定案）——
+/// 检测到运行期间新增的优化会话时触发回调。App 内通知条形态（产品决定）——
 /// 系统 toast 不采用：unpackaged WinUI 的应用通知需要应用身份（AUMID）注册，要么安装期
 /// 写入（与"零系统写入"验收面冲突）要么运行时写入，身份未注册时 toast 还会静默不达。
 /// </summary>

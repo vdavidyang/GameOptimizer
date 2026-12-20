@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    GameOptimizer.App.Tests — App/UI 核心交互回归（工程评审 TEST-02）。
+    GameOptimizer.App.Tests — App/UI 核心交互回归（TEST-02）。
     以内存假接口实现驱动真实 Core 用例装配 ViewModel（组装对齐 App.xaml.cs 组合根），
     锁定状态回填、忙碌门控、订阅开关、一键全开/撤销与游戏编辑校验等交互语义；
     不实例化任何 XAML / WinUI 类型，也不触碰真实 WMI / 注册表 / powercfg。

@@ -11,7 +11,7 @@
          UI-01 布局规则：文本列为加权星号列（窄窗 / 文本缩放时按比例收缩并省略号裁剪）。
          这里用 ItemsControl 而不是 ListView：ListViewItem 的默认内边距会让表头与行的列边界错位，
          而 ItemsControl 的条目直接由模板呈现，表头与行共用同一组星号列与同一个 12px 左边距，
-         对齐由构造保证（本页在真机上的可见性未人工核验，见工程评审 UI-01 的未执行项）。 -->
+         对齐由构造保证（本页在真机上的可见性人工核验尚未执行）。 -->
     <Grid Padding="28,24,28,28" RowSpacing="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />

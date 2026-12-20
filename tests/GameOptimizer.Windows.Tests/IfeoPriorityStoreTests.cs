@@ -7,7 +7,7 @@ using Xunit;
 namespace GameOptimizer.Windows.Tests;
 
 /// <summary>
-/// IfeoPriorityStore 的确定性行为测试（评审 TEST-03）：经 <see cref="IIfeoRegistryRoot"/> 接缝注入
+/// IfeoPriorityStore 的确定性行为测试（TEST-03）：经 <see cref="IIfeoRegistryRoot"/> 接缝注入
 /// 内存注册表，在不触碰真实注册表的前提下锁定"写入 → 快照 → 还原 → 备份清理"全链路 ——
 /// 冻结的备份格式（9 值）、快照保留最初记录、无备份不动（NotOwned）、只删本工具两值
 /// （Debugger 等他人值保留）、原类型精确还原、空壳键清理范围与并发重建结局（IFEO-02）；另锁定提取的
