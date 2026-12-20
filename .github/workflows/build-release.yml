@@ -184,7 +184,7 @@ jobs:
       # 测试失败时只有控制台日志不够：上传 trx 供逐用例定位（CI-02）。
       - name: 上传测试结果（失败时）
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-results
           path: artifacts/test-results/**/*.trx
@@ -357,7 +357,7 @@ jobs:
         run: ./scripts/write-release-evidence.ps1 -Version "$env:RELEASE_VERSION" -OutputDirectory artifacts/release-evidence
 
       - name: 上传安装包为工作流产物
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: GameOptimizer-${{ github.ref_name }}
           path: |
@@ -368,7 +368,7 @@ jobs:
           if-no-files-found: error
 
       - name: 创建 Release 并上传附件
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         if: startsWith(github.ref, 'refs/tags/')
         with:
           name: GameOptimizer ${{ github.ref_name }}
