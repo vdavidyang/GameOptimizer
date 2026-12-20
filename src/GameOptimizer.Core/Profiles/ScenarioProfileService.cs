@@ -18,7 +18,7 @@ namespace GameOptimizer.Core.Profiles;
 /// 开始之后各步骤互不阻断，失败如实计入逐步骤结局——界面据此呈现"半切换"并提供重试
 /// （重试即再调一次 <see cref="SwitchTo"/>，各步骤幂等），不做静默回滚。</para>
 /// </summary>
-public sealed class ScenarioProfileService
+public sealed class ScenarioProfileService : IScenarioProfileSwitcher
 {
     /// <summary>切换前备份 <c>games.json</c> 的命名原因（<c>games.json.Profile-&lt;yyyyMMdd-HHmmss-fff&gt;-&lt;GUID&gt;.bak</c>）。</summary>
     public const string SwitchBackupReason = SettingsBackupReasons.Profile;

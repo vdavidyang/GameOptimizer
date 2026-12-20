@@ -7,6 +7,7 @@ using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.PowerPlan;
+using GameOptimizer.Core.Profiles;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
@@ -86,11 +87,48 @@ internal sealed class WorkerUseCases : IWorkerUseCases
         };
     }
 
-    public GameExitPowerPlanResult RestorePowerPlanOnGameExit(IReadOnlyList<GameDefinition> games) =>
-        _composition.CreateGameExitPowerPlanService().RestoreIfAllGamesExited(games);
+    public GameExitPowerPlanResult RestorePowerPlanOnGameExit(IReadOnlyList<GameDefinition> games)
+    {
+        var scenario = _composition.CreateGameScenarioAutomationService().HandleExit();
+        if (scenario.Outcome == GameScenarioAutomationOutcome.Failed)
+        {
+            return new GameExitPowerPlanResult(
+                GameExitPowerPlanOutcome.Failed,
+                scenario.Message) { Scenario = scenario, FailureReason = OptimizationReason.WriteFailed };
+        }
+
+        if (scenario.Outcome == GameScenarioAutomationOutcome.SkippedGameStillRunning)
+        {
+            return new GameExitPowerPlanResult(
+                GameExitPowerPlanOutcome.SkippedGameStillRunning,
+                scenario.Message) { Scenario = scenario };
+        }
+
+        if (scenario.Outcome == GameScenarioAutomationOutcome.Restored)
+        {
+            return new GameExitPowerPlanResult(
+                GameExitPowerPlanOutcome.Restored,
+                scenario.Message) { Scenario = scenario };
+        }
+
+        return _composition.CreateGameExitPowerPlanService().RestoreIfAllGamesExited(games) with { Scenario = scenario };
+    }
 
     public GameLaunchPowerPlanResult ActivatePowerPlanOnGameLaunch() =>
-        _composition.CreateGameLaunchPowerPlanService().ActivateForGameLaunch();
+        ActivatePowerPlanWithScenario();
+
+    private GameLaunchPowerPlanResult ActivatePowerPlanWithScenario()
+    {
+        var scenario = _composition.CreateGameScenarioAutomationService().HandleLaunch();
+        if (scenario.Outcome == GameScenarioAutomationOutcome.Failed)
+        {
+            return new GameLaunchPowerPlanResult(
+                GameLaunchPowerPlanOutcome.Failed,
+                scenario.Message) { Scenario = scenario, FailureReason = OptimizationReason.WriteFailed };
+        }
+
+        return _composition.CreateGameLaunchPowerPlanService().ActivateForGameLaunch() with { Scenario = scenario };
+    }
 
     public WmiMigrationResult MigrateWmi(string workerPath)
         => _composition.CreateWmiMigrator().Migrate(new WorkerInstallation(workerPath));

@@ -16,3 +16,9 @@ public interface IScenarioProfileStore
     /// <summary>原子保存整份档案目录（先写临时文件再替换）。</summary>
     ScenarioProfileSaveResult Save(ScenarioProfileCatalog catalog);
 }
+
+/// <summary>场景切换用例的最小端口，供自动场景编排复用并支持确定性失败注入。</summary>
+public interface IScenarioProfileSwitcher
+{
+    ScenarioProfileSwitchResult SwitchTo(string profileId);
+}

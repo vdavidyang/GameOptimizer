@@ -1,6 +1,7 @@
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.Profiles;
 
 namespace GameOptimizer.Core.PowerPlan;
 
@@ -49,12 +50,16 @@ public sealed record GameExitPowerPlanResult(
 
     public IReadOnlyList<string> WarningList { get; init; } = Warnings ?? [];
 
+    /// <summary>FEAT-45：若本次退出匹配了按游戏场景档，携带场景恢复结局。</summary>
+    public GameScenarioAutomationResult? Scenario { get; init; }
+
     /// <summary>回调流程是否完成（恢复成功或确认无需处理）。仅 <see cref="GameExitPowerPlanOutcome.Failed"/> 为 false。</summary>
     public bool Succeeded => Outcome != GameExitPowerPlanOutcome.Failed;
 
     /// <summary>本次是否真的写入了电源方案（供事件记录区分"已还原"与"跳过"）。</summary>
     public bool ChangedSystem => Outcome is GameExitPowerPlanOutcome.Restored
-        or GameExitPowerPlanOutcome.RestoredBalanced;
+        or GameExitPowerPlanOutcome.RestoredBalanced
+        || Scenario?.ChangedSystem == true;
 }
 
 /// <summary>

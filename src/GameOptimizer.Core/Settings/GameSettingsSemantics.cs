@@ -32,7 +32,8 @@ public static class GameSettingsSemantics
         && ProcessIdentityPolicy.AreEquivalentRoots(left.InstallRoot, right.InstallRoot)
         && left.AffinityPolicyOverride == right.AffinityPolicyOverride
         && left.ExitRestoreParticipation == right.ExitRestoreParticipation
-        && left.LaunchActivationParticipation == right.LaunchActivationParticipation;
+        && left.LaunchActivationParticipation == right.LaunchActivationParticipation
+        && string.Equals(left.ScenarioProfileId, right.ScenarioProfileId, StringComparison.Ordinal);
 
     /// <summary>反作弊条目的语义相等：名称、进程名、运行时优先级与身份约束（FEAT-18）。</summary>
     public static bool SameAntiCheat(AntiCheatDefinition left, AntiCheatDefinition right) =>

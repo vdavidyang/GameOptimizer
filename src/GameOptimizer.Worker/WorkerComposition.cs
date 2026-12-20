@@ -5,6 +5,7 @@ using GameOptimizer.Core.Health;
 using GameOptimizer.Core.Maintenance;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.PowerPlan;
+using GameOptimizer.Core.Profiles;
 using GameOptimizer.Core.Settings;
 using GameOptimizer.Core.Snapshot;
 using GameOptimizer.Core.Status;
@@ -116,6 +117,28 @@ internal sealed class WorkerComposition
 
     internal GameLaunchPowerPlanService CreateGameLaunchPowerPlanService() =>
         new(new PowerPlanAdapter(), new PowerPlanStateStore());
+
+    internal ScenarioProfileService CreateScenarioProfileService()
+    {
+        var settingsStore = CreateSettingsStore();
+        return new ScenarioProfileService(
+            new JsonScenarioProfileStore(_locations.ProfilesJsonPath),
+            settingsStore,
+            new AntiCheatSubscriptionService(new WmiSubscriptionManager()),
+            new GameAffinitySubscriptionService(new WmiSubscriptionManager()),
+            new GameExitSubscriptionService(new WmiSubscriptionManager()),
+            new GameLaunchSubscriptionService(new WmiSubscriptionManager()),
+            new PowerPlanService(new PowerPlanAdapter(), new PowerPlanStateStore()),
+            new WorkerInstallation(WorkerPath ?? string.Empty));
+    }
+
+    internal GameScenarioAutomationService CreateGameScenarioAutomationService() =>
+        new(
+            CreateSettingsStore(),
+            new JsonScenarioProfileStore(_locations.ProfilesJsonPath),
+            new WindowsProcessController(),
+            CreateScenarioProfileService(),
+            new JsonGameScenarioStateStore(_locations.ScenarioStatePath));
 
     internal WmiLegacySubscriptionMigrator CreateWmiMigrator()
     {

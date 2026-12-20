@@ -67,6 +67,7 @@ public sealed partial class GameEditDialog : AppDialogBase
         CpuBox.SelectedValue = (int)game.Cpu;
         IoBox.SelectedValue = (int)game.Io;
         InstallRootBox.Text = game.InstallRoot ?? string.Empty;
+        ScenarioProfileIdBox.Text = game.ScenarioProfileId ?? string.Empty;
         AffinityPolicyBox.SelectedValue = (int)game.AffinityPolicyOverride;
         LaunchActivationBox.SelectedValue = (int)game.LaunchActivationParticipation;
         ExitRestoreBox.SelectedValue = (int)game.ExitRestoreParticipation;
@@ -80,6 +81,7 @@ public sealed partial class GameEditDialog : AppDialogBase
         Cpu = (CpuPriority)Convert.ToInt32(CpuBox.SelectedValue),
         Io = (IoPriority)Convert.ToInt32(IoBox.SelectedValue),
         InstallRoot = NormalizeInstallRoot(InstallRootBox.Text),
+        ScenarioProfileId = NormalizeScenarioProfileId(ScenarioProfileIdBox.Text),
         AffinityPolicyOverride = SelectedEnum<GameAffinityPolicyOverride>(AffinityPolicyBox.SelectedValue),
         LaunchActivationParticipation = SelectedEnum<GamePowerPlanParticipation>(LaunchActivationBox.SelectedValue),
         ExitRestoreParticipation = SelectedEnum<GamePowerPlanParticipation>(ExitRestoreBox.SelectedValue),
@@ -100,6 +102,12 @@ public sealed partial class GameEditDialog : AppDialogBase
 
     /// <summary>安装目录约束：空白折算为 null（无约束），其余去两端空白（FEAT-18）。</summary>
     private static string? NormalizeInstallRoot(string text)
+    {
+        var trimmed = text.Trim();
+        return trimmed.Length == 0 ? null : trimmed;
+    }
+
+    private static string? NormalizeScenarioProfileId(string text)
     {
         var trimmed = text.Trim();
         return trimmed.Length == 0 ? null : trimmed;
@@ -145,6 +153,13 @@ public sealed partial class GameEditDialog : AppDialogBase
         if (ProcessIdentityPolicy.DescribeRejection(NormalizeInstallRoot(InstallRootBox.Text)) is { } identityError)
         {
             ShowError(identityError);
+            args.Cancel = true;
+            return;
+        }
+
+        if (!ScenarioProfileReferencePolicy.IsValid(NormalizeScenarioProfileId(ScenarioProfileIdBox.Text)))
+        {
+            ShowError($"场景配置档 ID 不合法，长度不得超过 {ScenarioProfileReferencePolicy.MaxLength}，且不能包含路径分隔符");
             args.Cancel = true;
             return;
         }

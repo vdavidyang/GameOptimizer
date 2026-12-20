@@ -19,6 +19,7 @@ public sealed class ProgramDataLocations : IGameDataLocations
         DataDirectory = dataDirectory;
         GamesJsonPath = Path.Combine(dataDirectory, "games.json");
         ProfilesJsonPath = Path.Combine(dataDirectory, "profiles.json");
+        ScenarioStatePath = Path.Combine(dataDirectory, "scenario-state.json");
         LogsDirectory = Path.Combine(dataDirectory, "logs");
         GuiLogPath = Path.Combine(LogsDirectory, "gui.log");
         WorkerLogPath = Path.Combine(LogsDirectory, "worker.log");
@@ -28,6 +29,7 @@ public sealed class ProgramDataLocations : IGameDataLocations
     public string DataDirectory { get; }
     public string GamesJsonPath { get; }
     public string ProfilesJsonPath { get; }
+    public string ScenarioStatePath { get; }
     public string LogsDirectory { get; }
     public string GuiLogPath { get; }
     public string WorkerLogPath { get; }

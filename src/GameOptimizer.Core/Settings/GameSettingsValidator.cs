@@ -23,7 +23,8 @@ public static class GameSettingsValidator
         !string.IsNullOrWhiteSpace(game.Name)
         && !string.IsNullOrWhiteSpace(game.Process)
         && IsValidCpuPriority((int)game.Cpu)
-        && IsValidIoPriority((int)game.Io);
+        && IsValidIoPriority((int)game.Io)
+        && ScenarioProfileReferencePolicy.IsValid(game.ScenarioProfileId);
 
     public static bool IsValid(AntiCheatDefinition antiCheat) =>
         !string.IsNullOrWhiteSpace(antiCheat.Name)

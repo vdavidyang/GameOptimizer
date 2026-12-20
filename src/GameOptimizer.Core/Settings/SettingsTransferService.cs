@@ -166,6 +166,7 @@ public sealed class SettingsTransferService
                 AffinityPolicyOverride = game.AffinityPolicyOverride,
                 ExitRestoreParticipation = game.ExitRestoreParticipation,
                 LaunchActivationParticipation = game.LaunchActivationParticipation,
+                ScenarioProfileId = game.ScenarioProfileId,
             })
             .ToList(),
         AntiCheat = settings.AntiCheat

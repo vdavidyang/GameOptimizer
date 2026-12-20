@@ -68,6 +68,9 @@ public sealed class GameDefinition
 
     /// <summary>游戏启动自动激活参与（FEAT-19）：缺省跟随全局开关；Exclude 的条目不进启动订阅的 WQL。</summary>
     public GamePowerPlanParticipation LaunchActivationParticipation { get; init; } = GamePowerPlanParticipation.Inherit;
+
+    /// <summary>FEAT-45：可选的自动场景配置档标识。缺失时游戏沿用全局启动 / 退出电源计划语义。</summary>
+    public string? ScenarioProfileId { get; init; }
 }
 
 /// <summary>反作弊进程定义（名称、进程名、运行时优先级）。
