@@ -4,7 +4,7 @@
 > 架构与运行时行为见 [architecture.md](architecture.md) / [system-integration.md](system-integration.md)，
 > 工程约束与冻结规则见 [AGENTS.md](../AGENTS.md)，任务定义与执行记录见 [任务档案](development/review-tasks/README.md)。
 > 历史快照不在这里改写——任务档案与归档计划中的计数和结论是当时快照，不随本文回写。
-> 最后核对：2026-12-20（DOC-11 复核当前基线与历史索引一致；Release x64 构建、解决方案测试与 coverage ratchet 证据见 MAINT-34）。
+> 最后核对：2026-12-20（Phase 4 FEAT-45～49 收口复核；Release x64 构建、解决方案测试与 coverage ratchet 证据见本轮测试基线历史）。
 
 ## 快速导航
 
@@ -21,16 +21,16 @@
 
 ## 当前测试基线
 
-维护规则：本表是唯一维护当前确定性门禁计数的地方。当前基线更新于 2026-12-20（MAINT-34 收口后，本机 Release x64 构建、解决方案测试与 coverage ratchet 通过；全库 **2351 通过 + 14 skipped**，总计 2365，较 2026-12-19 基线净增 +25）。本轮新增结果映射回归覆盖 Core、App 与 Worker。逐次证据见[测试基线历史](development/test-baseline-history.md)；交互式 UI 冒烟与门控系统检查单列，跳过不等于通过。
+维护规则：本表是唯一维护当前确定性门禁计数的地方。当前基线更新于 2026-12-20（Phase 4 FEAT-45～49 收口后，本机 Release x64 构建、解决方案测试与 coverage ratchet 通过；全库 **2397 通过 + 14 skipped**，总计 2411，较 MAINT-34 基线净增 +46）。本轮新增场景编排、处理器组运行时、显式更新、资源化结果和规则包导入回归覆盖 Core、App、Windows 与 Worker。逐次证据见[测试基线历史](development/test-baseline-history.md)；交互式 UI 冒烟与门控系统检查单列，跳过不等于通过。
 
 | 测试项目 | 用例数 | 说明 |
 | --- | --- | --- |
-| `GameOptimizer.Core.Tests` | 1217 | 纯 .NET 确定性单元测试，任何机器可运行；逐任务的用例构成见各轮任务档案。 |
+| `GameOptimizer.Core.Tests` | 1245 | 纯 .NET 确定性单元测试，任何机器可运行；逐任务的用例构成见各轮任务档案。 |
 | `GameOptimizer.Architecture.Tests` | 9 | 冻结依赖方向的守卫（MAINT-14）：IL 元数据断言（NetArchTest）+ csproj 包 / 项目引用断言，违规注入三例转红；不进覆盖率分层。 |
-| `GameOptimizer.App.Tests` | 479 | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统；逐任务用例见各轮任务档案。 |
-| `GameOptimizer.Windows.Tests` | 497 | 适配器解析、受控文件系统与进程间原语测试（MAINT-19 起按 `Category=Process` / `Integration` 可过滤）；另有 `GAMEOPTIMIZER_ITEST=1` 门控的真实系统集成检查 13 例（IFEO-03 起含 1 例真实注册表写入判别；FEAT-36 起含 1 例自建子进程的运行态读回），未设置时报告为 skipped；另有 1 例真实 symlink 用例因非提升会话跳过，合计 14 skipped，均不计入通过数。 |
+| `GameOptimizer.App.Tests` | 484 | ViewModel 交互回归：内存假件驱动真实 Core 用例装配页面 ViewModel，不实例化 XAML、不触碰系统；逐任务用例见各轮任务档案。 |
+| `GameOptimizer.Windows.Tests` | 510 | 适配器解析、受控文件系统与进程间原语测试（MAINT-19 起按 `Category=Process` / `Integration` 可过滤）；另有 `GAMEOPTIMIZER_ITEST=1` 门控的真实系统集成检查 13 例（IFEO-03 起含 1 例真实注册表写入判别；FEAT-36 起含 1 例自建子进程的运行态读回），未设置时报告为 skipped；另有 1 例真实 symlink 用例因非提升会话跳过，合计 14 skipped，均不计入通过数。 |
 | `GameOptimizer.Worker.Tests` | 149 | Worker 命令路由与退出码矩阵：假用例注入真实命令 handler，不触碰系统状态。 |
-| **合计** | **2351** | 1217 + 9 + 479 + 497 + 149；另有 14 skipped（不计入通过数），交互式 UI 冒烟不计入本表。 |
+| **合计** | **2397** | 1245 + 9 + 484 + 510 + 149；另有 14 skipped（不计入通过数），交互式 UI 冒烟不计入本表。 |
 
 > 逐任务的用例构成、构建门禁与“行为不变”证据统一记录在[测试基线历史索引](development/test-baseline-history.md)及其[完整原文归档](archive/test-baseline-history-detail-2026-11-30.md)；本表只维护当前门禁计数，避免与任务档案重复维护。
 
@@ -56,10 +56,10 @@ TEST-07 起 App 层分母排除 XAML / WinRT 源生成器产物（`obj/` 下的�
 
 | 层 | 程序集 | 基线行覆盖（ratchet 下限） | 已覆盖 / 有效行 | 基线分支覆盖（ratchet 下限） | ratchet |
 | --- | --- | --- | --- | --- | --- |
-| Core | `GameOptimizer.Core` | 94.55% | 7389 / 7815 | 84.59% | **强制** |
-| Windows | `GameOptimizer.Windows` | 66.94% | 1992 / 2976 | 62.88% | **强制** |
-| App | `GameOptimizer.App` | 77.03% | 4004 / 5198 | 68.80% | **强制** |
-| Worker | `GameOptimizer.Worker` | 74.17% | 761 / 1026 | 70.02% | **强制** |
+| Core | `GameOptimizer.Core` | 92.85% | 8250 / 8885 | 82.24% | **强制** |
+| Windows | `GameOptimizer.Windows` | 67.10% | 2186 / 3258 | 62.65% | **强制** |
+| App | `GameOptimizer.App` | 74.85% | 4053 / 5415 | 67.55% | **强制** |
+| Worker | `GameOptimizer.Worker` | 76.80% | 937 / 1220 | 71.35% | **强制** |
 
 > 上表数值是 `coverage-baseline.json` 的 ratchet 下限，不是最近一次实测值；最近实测值见下方收口记录与各轮任务档案。
 
@@ -78,6 +78,8 @@ TEST-07 起 App 层分母排除 XAML / WinRT 源生成器产物（`obj/` 下的�
 2026-12-08（FEAT-41～FEAT-44 收口）：Release x64 零警告构建、解决方案测试和覆盖率棘轮通过；全库 2323 通过 + 14 skipped（1201 + 9 + 476 + 497 + 14 skipped + 140）。新增 Broker 协议、处理器组亲和性、Worker JSON CLI 与安装清单脚本确定性验证；覆盖率基线用 `-UpdateBaseline` 显式重录：Core 行 94.55% / 分支 84.59%（7389 / 7815，2844 / 3362）、Windows 行 66.94% / 分支 62.88%（1992 / 2976，747 / 1188）、App 行 77.03% / 分支 68.80%（4004 / 5198，1519 / 2208）、Worker 行 74.17% / 分支 70.02%（761 / 1026，355 / 507）。Windows / Worker 下限下降来自新增未由确定性测试覆盖的系统 / CLI 入口路径，非扩大容差；WMI、IFEO、处理器组实机、低权限 Broker、Session 0 与真实安装证据仍待隔离环境验证。
 
 2026-12-19（RISK-05 收口）：本机 Release x64 零警告构建、完整确定性测试、coverage ratchet、仓库卫生和文档门禁通过；本机全库 2326 通过 + 14 skipped（1201 + 9 + 478 + 497 + 14 skipped + 141）。coverage 实测为 Core 94.51% / 84.56%、Windows 66.94% / 62.88%、App 77.00% / 68.81%、Worker 74.37% / 70.60%，均通过既有 ratchet。远端 run 50501115615 的 UI Smoke、发布构建、类别过滤、ReadyToRun、NSIS、artifact 和版本一致性通过；远端 Windows runner 计数为 2328 通过 + 13 skipped。重启后 WMI 持久性、干净隔离 VM、低权限 Broker、Session 0 安装轮次和正式 tag / GitHub Release 继续按任务边界待验证。
+
+2026-12-20（Phase 4 FEAT-45～49 收口）：本机 Release x64 构建零错误零警告，解决方案测试 2397 通过 + 14 skipped，coverage ratchet 通过并用 `pwsh scripts/coverage.ps1 -UpdateBaseline` 显式重录。新增生产路径扩大了各层分母，当前基线为 Core 行 / 分支 92.85% / 82.24%（8250 / 8885，3361 / 4087）、Windows 67.10% / 62.65%（2186 / 3258，827 / 1320）、App 74.85% / 67.55%（4053 / 5415，1530 / 2265）、Worker 76.80% / 71.35%（937 / 1220，406 / 569）。下调来自 FEAT-45～49 新增的场景、处理器组、更新、资源和规则包路径进入覆盖率分母，未扩大容差；真实多语言 UI、签名产物、规则包机器公钥、多处理器组和隔离 VM 验收仍按任务档案开放。
 
 #### 历史测量说明
 
