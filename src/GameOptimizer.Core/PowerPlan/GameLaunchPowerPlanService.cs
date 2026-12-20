@@ -1,5 +1,6 @@
 using GameOptimizer.Core.Events;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Profiles;
 
 namespace GameOptimizer.Core.PowerPlan;
 
@@ -39,6 +40,9 @@ public sealed record GameLaunchPowerPlanResult(
     };
 
     public IReadOnlyList<string> WarningList { get; init; } = Warnings ?? [];
+
+    /// <summary>FEAT-45：若本次启动匹配了按游戏场景档，携带场景切换结局。</summary>
+    public GameScenarioAutomationResult? Scenario { get; init; }
 
     /// <summary>回调流程是否完成（激活成功或确认无需处理）。仅 <see cref="GameLaunchPowerPlanOutcome.Failed"/> 为 false。</summary>
     public bool Succeeded => Outcome != GameLaunchPowerPlanOutcome.Failed;

@@ -51,6 +51,14 @@
             <TextBlock Text="运行时优化前会核对进程映像路径必须位于该目录内，不匹配则跳过。注意：IFEO 优先级写入仍按进程名生效，同名程序仍会读取同一 IFEO 键，此约束无法限制 IFEO。"
                        FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
         </StackPanel>
+        <StackPanel Spacing="4">
+            <TextBlock Text="自动场景配置档（可选）" FontSize="12" />
+            <TextBox x:Name="ScenarioProfileIdBox" PlaceholderText="填写 profiles.json 中的配置档 ID"
+                     AutomationProperties.AutomationId="GameEditScenarioProfileIdBox"
+                     AutomationProperties.Name="自动场景配置档" />
+            <TextBlock Text="游戏启动时按此配置档切换，最后一个参与游戏退出后恢复进入前的配置。"
+                       FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+        </StackPanel>
         <!-- FEAT-19 策略覆盖：默认全部"跟随全局"，与既有条目的行为逐字节一致。 -->
         <StackPanel Spacing="4">
             <TextBlock Text="策略覆盖（可选，默认跟随全局）" FontSize="12" />

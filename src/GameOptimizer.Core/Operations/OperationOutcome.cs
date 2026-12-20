@@ -167,7 +167,9 @@ public static class OperationOutcomeExtensions
         };
 
     public static OperationOutcome ToOutcome(this GameLaunchPowerPlanResult result) =>
-        result.Outcome switch
+        result.Scenario?.BlocksBasePowerPlanAction == true
+            ? new(OperationOutcomeStatus.Unavailable, "scenario-switch-failed")
+            : result.Outcome switch
         {
             GameLaunchPowerPlanOutcome.Failed when result.Reason is OptimizationReason.ReadFailed or OptimizationReason.EnumerationFailed
                 => new(OperationOutcomeStatus.Unavailable, result.Reason.ToString()),

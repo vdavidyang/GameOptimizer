@@ -158,6 +158,11 @@ internal static class GameSettingsJsonCodec
                 writer.WriteString("LaunchActivationParticipation", game.LaunchActivationParticipation.ToString());
             }
 
+            if (!string.IsNullOrWhiteSpace(game.ScenarioProfileId))
+            {
+                writer.WriteString("ScenarioProfileId", game.ScenarioProfileId);
+            }
+
             writer.WriteEndObject();
         }
 
@@ -271,6 +276,7 @@ internal static class GameSettingsJsonCodec
         var (affinityOverride, affinityOverrideValid) = ReadOptionalEnum(item, "AffinityPolicyOverride", GameAffinityPolicyOverride.Inherit);
         var (exitRestore, exitRestoreValid) = ReadOptionalEnum(item, "ExitRestoreParticipation", GamePowerPlanParticipation.Inherit);
         var (launchActivation, launchActivationValid) = ReadOptionalEnum(item, "LaunchActivationParticipation", GamePowerPlanParticipation.Inherit);
+        var (scenarioProfileId, scenarioProfileIdValid) = ReadScenarioProfileId(item);
 
         var game = new GameDefinition
         {
@@ -282,9 +288,26 @@ internal static class GameSettingsJsonCodec
             AffinityPolicyOverride = affinityOverride,
             ExitRestoreParticipation = exitRestore,
             LaunchActivationParticipation = launchActivation,
+            ScenarioProfileId = scenarioProfileId,
         };
-        return installRootValid && affinityOverrideValid && exitRestoreValid && launchActivationValid
+        return installRootValid && affinityOverrideValid && exitRestoreValid && launchActivationValid && scenarioProfileIdValid
             && GameSettingsValidator.IsValid(game) ? game : null;
+    }
+
+    private static (string? Value, bool Valid) ReadScenarioProfileId(JsonElement item)
+    {
+        if (!item.TryGetProperty("ScenarioProfileId", out var element))
+        {
+            return (null, true);
+        }
+
+        if (element.ValueKind != JsonValueKind.String)
+        {
+            return (null, false);
+        }
+
+        var value = element.GetString();
+        return ScenarioProfileReferencePolicy.IsValid(value) ? (value, true) : (null, false);
     }
 
     /// <summary>

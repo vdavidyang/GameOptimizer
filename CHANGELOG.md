@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- FEAT-45：游戏条目可绑定场景配置档。Worker 启动 / 退出回调复用既有场景切换、电源计划和订阅路径，持久化参与进程快照以支持多游戏并发与目标档案覆盖配置后的安全恢复；配置、状态或进程事实不可确认时保持系统不变。
+
 - MAINT-34：Core 结果新增统一的 `Succeeded` / `Degraded` / `Failed` / `Unavailable` / `Skipped` 状态投影；Worker JSON 信封和系统日志、App IFEO 操作日志、安装清单脚本与 NSIS 安装门均消费结构化状态，原退出码和结果字段保持兼容。
 
 - FEAT-44 / INS-07：发布阶段生成 `schemaVersion: 1` 安装清单并在安装 / 升级时合并到 `%ProgramData%\GameOptimizer\install-manifest.json`；卸载先清理系统状态，再按清单校验、预检占用并逐项删除登记文件，外来文件和目录保留并在 JSON `foreign` 中报告。清单损坏、缺失、篡改、路径穿越、重解析点、占用或安装期 ACL / 发布文件校验失败均以退出码 `6` fail-closed；`/FORCE` 不扩大清单边界。`install-manifest.ps1` 同时兼容 Windows PowerShell 5.1 与 pwsh，支持 `Verify` / `Repair`。
