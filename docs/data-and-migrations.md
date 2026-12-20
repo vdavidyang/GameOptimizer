@@ -47,7 +47,7 @@
 | `processId` | 整数 | 未定位到进程时为 `0`（两条电源计划回调固定为 `0`） |
 | `status` | `OperationStatus` 成员名 | `Succeeded` / `Skipped` / `Failed` / `EnumerationFailed`；两条电源计划回调按结局映射：恢复成功（含回退“平衡”）与激活成功记 `Succeeded`，各类跳过（含方案缺失 / 已是活动方案）记 `Skipped`，检查或写入失败记 `Failed` |
 
-- **刻意不含中文消息**：Core 用例返回的 `Message` 只进 `worker.log`。事件文件因此不是界面本地化的障碍，也不构成对用例文案的程序化消费（见 [COPY-01 任务档案](development/review-tasks/2026-10-07/COPY-01.md)）。呈现文案由 App 侧从结构化字段映射。
+- **刻意不含中文消息**：Core 用例返回的 `Message` 只进 `worker.log`。事件文件因此不是界面本地化的障碍，也不构成对用例文案的程序化消费（见 COPY-01 任务档案）。呈现文案由 App 侧从结构化字段映射。
 - 大小上限与轮转备份与统一日志一致：5 MB、保留 `.1` / `.2`（同一个 Worker 在同一个目录里写两个文件，两套轮转语义必须相同）。
 - **追加经与统一日志共用的 `ReliableFileAppender`**（LIFECYCLE-01 定案；LOG-01 / LOG-02：跨进程锁文件、写方 `FileShare.Read`、读方 `FileShare.ReadWrite | FileShare.Delete`、有界重试、轮转与追加同临界区、从不抛出），串行 / 重试 / 轮转口径在[数据位置与所有权](#数据位置与所有权)节单点维护，此处不复述。事件记录侧特有的两条事实：读方可在轮转期间继续读取，回调追加与“优化事件”页刷新互不挤掉；追加失败只留 `worker.log` 警告、不改回调退出码——权威记录仍是日志。
 - **写入方不限于 Worker（FEAT-32）**：App 启动维护的 IFEO 漂移自愈（默认关）也向本文件追加 `ifeo-drift-repair` 行——经同一 `IOptimizationEventLog` 抽象与同一 `ReliableFileAppender` 串行口径（GUI 侧追加失败折算为 `gui.log` 警告与结果模型的 `EventAppendError`，不吞）；除该登记项外 GUI 仍只读。

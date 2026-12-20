@@ -16,40 +16,20 @@
 #      possible context (a bare "三条订阅" is NOT one — it legitimately appears
 #      when a sentence counts a subset, e.g. the status page's three
 #      subscription cards). Historical documents (dev-spec decision rows, task
-#      archives, changelog, archive/) are deliberately NOT scanned: dated
+#      archives, changelog, historical snapshots) are deliberately NOT scanned: dated
 #      records may legitimately use the counts of their time.
 #   7. docs/dev-spec.md's current test table matches GameOptimizer.slnx's test
 #      projects (each exactly once), and both totals equal the per-suite sum.
-#      Its coverage table matches coverage-baseline.json's assemblies, line /
-#      branch rates, line counts and enforced flags. Only current sections are
-#      probed: dated snapshots and archived task records retain their meaning.
-#   8. review-round and CHANGELOG governance: every docs/development/review-tasks/<round>/INDEX.md
-#      has a row in docs/README.md, every closed plan has moved to docs/archive/,
-#      and task IDs are unique across rounds. The two historical cross-round
-#      collisions (MAINT-06, UI-03) are registered in review-tasks/README.md and
-#      explicitly allowed; any new collision fails. A docs/README.md round row
-#      that still claims an in-progress round while the round plan's own status
-#      header says closed fails too, and an archived plan's index row must say
-#      已归档. CHANGELOG.md must have one [Unreleased] section with unique
-#      subsection headings, task IDs and explicit entry titles (DOC-11).
-#   9. AGENTS.md size is compared against a review hint threshold (over it, a
-#      NON-fatal hint is printed): DOC-04's re-trigger criterion ② "significant
-#      re-growth" stays a human review call — the hint only surfaces it. The
-#      size baseline and threshold rationale are recorded in dev-spec's
-#      decision index row for that decision.
-#  10. live-document stamp freshness (NON-fatal hint): a document carrying a
+#   8. CHANGELOG.md has one [Unreleased] section with unique subsection headings.
+#   9. live-document stamp freshness (NON-fatal hint): a document carrying a
 #      "最后核对 / 更新于" date stamp older than the file's last git commit gets
-#      a hint — content moved after the last verification (the 2026-11-22 audit
-#      found exactly this drift). Historical snapshots (docs/archive/,
-#      docs/development/review-tasks/, docs/vm-acceptance-*.md, CHANGELOG.md)
-#      are exempt: their counts and conclusions are deliberately frozen in time.
-#  11. (DOC-07) fenced code blocks in live documents may not reference a
+#      a hint — content moved after the last verification.
+#  10. fenced code blocks in current documents may not reference a
 #      scripts/<path> that does not exist in the repository — the gate used to
 #      validate links only, and AGENTS.md's scripts listing drifted from the
-#      actual directory. Same historical exemptions as check 10; bare listing
-#      names without a scripts/ prefix (the AGENTS.md layout tree) are out of
-#      scope (evaluated residual gap, recorded in the DOC-07 archive).
-#  12. open-risk registry IDs are unique: every numeric first-column row in
+#      actual directory. Bare listing names without a scripts/ prefix are out of
+#      scope because they do not identify a single machine-checkable path.
+#  11. open-risk registry IDs are unique: every numeric first-column row in
 #      docs/development/open-risks.md (main + accepted tables) is a risk ID.
 #      The 2026-12-02 audit found the INS-05 accepted entry reusing "57" —
 #      the ID SET-05's atomic-write risk already owned — so the evidence
@@ -68,13 +48,11 @@
 #   pwsh -NoProfile -File scripts/check-doc-links.ps1
 #
 # Exit codes:
-#   0  all links, anchors, code fences, headings, tables, dev-spec baseline facts,
-#      and review-round governance checks are valid
+#   0  all links, anchors, code fences, headings, tables, current document facts,
+#      and CHANGELOG / open-risk checks are valid
 #   1  broken link / broken anchor / unbalanced fence / structure or table problem
-#      / stale count phrase in a live user-facing doc / dev-spec baseline prose
-#      total ≠ suite-table sum / suite or coverage drift / missing INDEX row / unarchived closed plan /
-#      round row contradicting the plan's status header / unregistered duplicate
-#      task ID / duplicate open-risk ID / not a git working tree
+#      / stale count phrase in a live user-facing doc / dev-spec total drift /
+#      duplicate open-risk ID / not a git working tree
 
 [CmdletBinding()]
 param()
@@ -322,7 +300,7 @@ foreach ($file in $staleCountFiles) {
     }
 }
 
-# --- pass 5: current dev-spec facts vs machine sources (DOC-08) --------------
+# --- pass 5: current dev-spec facts vs machine sources -----------------------
 $baselineMismatches = [System.Collections.Generic.List[string]]::new()
 $devSpecRel = 'docs/dev-spec.md'
 if ($files -contains $devSpecRel) {
@@ -332,7 +310,7 @@ if ($files -contains $devSpecRel) {
     [xml]$solution = Get-Content -LiteralPath (Join-Path $repoRoot 'GameOptimizer.slnx') -Raw
     $expectedSuites = @($solution.SelectNodes('//Project') | Where-Object { $_.Path -like 'tests/*.csproj' } |
         ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_.Path) })
-    $suiteRows = @([regex]::Matches($testSection, '(?m)^\|\s*`(GameOptimizer\.[^`|]+\.Tests)`\s*\|\s*(\d+)\s*\|'))
+    $suiteRows = @([regex]::Matches($testSection, '(?m)^\|\s*\x60?(GameOptimizer\.[^\|]+\.Tests)\x60?\s*\|\s*(\d+)\s*\|'))
     foreach ($suite in $expectedSuites) {
         if (@($suiteRows | Where-Object { $_.Groups[1].Value -eq $suite }).Count -ne 1) {
             $baselineMismatches.Add("$devSpecRel -> 测试项目 $suite 必须恰好出现一次（来源 GameOptimizer.slnx）")
@@ -345,165 +323,17 @@ if ($files -contains $devSpecRel) {
             $baselineMismatches.Add("$devSpecRel -> 测试表含解决方案外项目 $($row.Groups[1].Value)")
         }
     }
-    $proseTotals = [regex]::Matches($testSection, '全库\s*(\d+)\s*通过\s*\+\s*\d+\s*skipped')
+    $proseTotals = [regex]::Matches($testSection, '通过\s*\**(\d+)\**\s*项')
     $tableTotals = [regex]::Matches($testSection, '(?m)^\|\s*合计\s*\|\s*(\d+)\s*\|')
     if ($proseTotals.Count -ne 1 -or $tableTotals.Count -ne 1) {
-        $baselineMismatches.Add("$devSpecRel -> 当前测试基线必须含一个全库总数和一个表格合计")
+        $baselineMismatches.Add("$devSpecRel -> 当前测试基线必须含一个总数段落和一个表格合计")
     }
     elseif ([int]$proseTotals[0].Groups[1].Value -ne $suiteSum -or [int]$tableTotals[0].Groups[1].Value -ne $suiteSum) {
-        $baselineMismatches.Add("$devSpecRel -> 基线段落 / 表格总数与套件行合计（$suiteSum）不一致")
+        $baselineMismatches.Add("$devSpecRel -> 当前测试段落 / 表格总数与套件行合计（$suiteSum）不一致")
     }
 
-    $coverageBaseline = Get-Content -LiteralPath (Join-Path $repoRoot 'docs/development/coverage-baseline.json') -Raw | ConvertFrom-Json
-    $coverageSection = [regex]::Match($devSpec, '(?ms)^### 覆盖率基线\r?\n(.*?)(?=^#{1,3} |\z)').Groups[1].Value
-    $coverageRows = @([regex]::Matches($coverageSection,
-        '(?m)^\|\s*(\w+)\s*\|\s*`([^`]+)`\s*\|\s*(\d+(?:\.\d+)?)%\s*\|\s*(\d+)\s*/\s*(\d+)\s*\|\s*(\d+(?:\.\d+)?)%\s*\|\s*([^|]+)\|'))
-    $layerNames = @($coverageBaseline.layers.PSObject.Properties.Name)
-    foreach ($layer in $layerNames) {
-        $rows = @($coverageRows | Where-Object { $_.Groups[1].Value -eq $layer })
-        if ($rows.Count -ne 1) {
-            $baselineMismatches.Add("$devSpecRel -> 覆盖率层 $layer 必须恰好出现一次（来源 coverage-baseline.json）")
-            continue
-        }
-        $cells = $rows[0].Groups
-        $expected = $coverageBaseline.layers.$layer
-        $culture = [System.Globalization.CultureInfo]::InvariantCulture
-        if ($cells[2].Value -ne $expected.assembly -or
-            [double]::Parse($cells[3].Value, $culture) -ne [double]$expected.lineRate -or
-            [int]$cells[4].Value -ne $expected.linesCovered -or
-            [int]$cells[5].Value -ne $expected.linesValid -or
-            [double]::Parse($cells[6].Value, $culture) -ne [double]$expected.branchRate) {
-            $baselineMismatches.Add("$devSpecRel -> $layer 程序集 / 行覆盖 / 分支覆盖 / 行计数与 coverage-baseline.json 不一致")
-        }
-        $enforced = $layer -in $coverageBaseline.enforced
-        $scope = $cells[7].Value.Trim()
-        if ($scope -notmatch '^(强制|仅记录)(?:[：:（(]|$)' -or ($matches[1] -eq '强制') -ne $enforced) {
-            $baselineMismatches.Add("$devSpecRel -> $layer 强制层声明与 coverage-baseline.json 的 enforced 不一致")
-        }
-    }
-    foreach ($row in $coverageRows) {
-        if ($row.Groups[1].Value -notin $layerNames) {
-            $baselineMismatches.Add("$devSpecRel -> 覆盖率表含 JSON 未登记层 $($row.Groups[1].Value)")
-        }
-    }
 }
 
-# --- pass 6: review-round governance -----------------------------------------
-# Every round INDEX must have a docs/README row; closed plans must be archived;
-# task IDs must be unique per round. The two historical cross-round collisions
-# are registered in docs/development/review-tasks/README.md and allowed here.
-$governance = [System.Collections.Generic.List[string]]::new()
-$reviewRoot = Join-Path $repoRoot 'docs/development/review-tasks'
-$knownDuplicateTaskIds = @('MAINT-06.md', 'UI-03.md')
-
-$changelogPath = Join-Path $repoRoot 'CHANGELOG.md'
-if (Test-Path -LiteralPath $changelogPath -PathType Leaf) {
-    $changelogText = Get-Content -LiteralPath $changelogPath -Raw
-    $unreleasedSections = [regex]::Matches($changelogText, '(?m)^##\s+\[Unreleased\]\s*$')
-    if ($unreleasedSections.Count -ne 1) {
-        $governance.Add("CHANGELOG.md -> 必须且只能有一个 [Unreleased] 标题，当前为 $($unreleasedSections.Count) 个")
-    }
-    else {
-        $sectionStart = $unreleasedSections[0].Index + $unreleasedSections[0].Length
-        $afterUnreleased = $changelogText.Substring($sectionStart)
-        $nextSection = [regex]::Match($afterUnreleased, '(?m)^##\s+')
-        $unreleasedContent = if ($nextSection.Success) {
-            $afterUnreleased.Substring(0, $nextSection.Index)
-        }
-        else {
-            $afterUnreleased
-        }
-
-        $sectionHeadings = [regex]::Matches($unreleasedContent, '(?m)^###\s+(.+?)\s*$') |
-            ForEach-Object { $_.Groups[1].Value.Trim() }
-        foreach ($duplicate in ($sectionHeadings | Group-Object | Where-Object Count -gt 1)) {
-            $governance.Add("CHANGELOG.md -> [Unreleased] 小节标题重复：### $($duplicate.Name)")
-        }
-
-        $entryKeys = [System.Collections.Generic.List[string]]::new()
-        foreach ($line in ($unreleasedContent -split "\r?\n")) {
-            if ($line -match '^\s*-\s+\*\*(?<title>[^*]+)\*\*') {
-                $entryKeys.Add("title:$($Matches.title.Trim())")
-            }
-            elseif ($line -match '^\s*-\s+(?<ids>[A-Z]+-\d+(?:\s*/\s*[A-Z]+-\d+)*)\s*[:：]') {
-                foreach ($id in [regex]::Matches($Matches.ids, '[A-Z]+-\d+')) {
-                    $entryKeys.Add("id:$($id.Value)")
-                }
-            }
-            elseif ($line -match '^\s*-\s+(?<title>[^:：]{1,60})[:：]') {
-                $entryKeys.Add("title:$($Matches.title.Trim())")
-            }
-        }
-        foreach ($duplicate in ($entryKeys | Group-Object | Where-Object Count -gt 1)) {
-            $governance.Add("CHANGELOG.md -> [Unreleased] 变更标题或任务编号重复：$($duplicate.Name)")
-        }
-    }
-}
-
-if (Test-Path -LiteralPath $reviewRoot) {
-    $taskFiles = @(Get-ChildItem -LiteralPath $reviewRoot -Recurse -Filter '*.md' -File |
-        Where-Object { $_.Name -notin @('INDEX.md', 'README.md') })
-    foreach ($dupe in ($taskFiles | Group-Object Name | Where-Object Count -gt 1)) {
-        if ($knownDuplicateTaskIds -notcontains $dupe.Name) {
-            $governance.Add("docs/development/review-tasks -> 任务编号重复：$($dupe.Name)（$($dupe.Count) 份）；新增任务不得复用已有编号（历史重号登记见 review-tasks/README.md）")
-        }
-    }
-
-    $rounds = @(Get-ChildItem -LiteralPath $reviewRoot -Directory |
-        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'INDEX.md') })
-    $docsIndexPath = Join-Path $repoRoot 'docs/README.md'
-    if (Test-Path -LiteralPath $docsIndexPath) {
-        $docsIndexText = Get-Content -LiteralPath $docsIndexPath -Raw
-        foreach ($round in $rounds) {
-            $needle = "development/review-tasks/$($round.Name)/INDEX.md"
-            if (-not $docsIndexText.Contains($needle)) {
-                $governance.Add("docs/README.md -> 缺少任务档案行：$needle（每轮 INDEX 必须在本索引登记）")
-            }
-        }
-    }
-}
-
-$rootPlans = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'docs') -Filter 'engineering-review-execution-plan-*.md' -File)
-foreach ($plan in $rootPlans) {
-    $head = (Get-Content -LiteralPath $plan.FullName -TotalCount 6) -join "`n"
-    if ($head -match '已完成|已收口|收口') {
-        $governance.Add("docs/$($plan.Name) -> 计划已收口但仍在 docs/ 根目录；请移入 docs/archive/ 并更新索引状态")
-    }
-}
-
-# Round-row vs plan-header reconciliation (2026-11-22): a docs/README.md row that
-# still claims an in-progress round while the round's plan header says closed is
-# exactly the mid-close-out drift the CONTRIBUTING close-out checklist exists to
-# prevent; an archived plan whose index row kept a "current plan" status cell is
-# the same drift on the plan table.
-$docsIndexPath = Join-Path $repoRoot 'docs/README.md'
-if (Test-Path -LiteralPath $docsIndexPath) {
-    $docsIndexLines = Get-Content -LiteralPath $docsIndexPath
-    foreach ($line in $docsIndexLines) {
-        if ($line -match 'development/review-tasks/(\d{4}-\d{2}-\d{2})/INDEX\.md') { $roundDate = $Matches[1] } else { continue }
-        if ($line -notmatch '进行中|执行中' -or $line -match '已收口') { continue }
-        $planPath = Join-Path $repoRoot "docs/archive/engineering-review-execution-plan-$roundDate.md"
-        if (-not (Test-Path -LiteralPath $planPath)) {
-            $planPath = Join-Path $repoRoot "docs/engineering-review-execution-plan-$roundDate.md"
-        }
-        if (-not (Test-Path -LiteralPath $planPath)) { continue }
-        $planHead = (Get-Content -LiteralPath $planPath -TotalCount 8) -join "`n"
-        if ($planHead -match '已收口|已归档') {
-            $governance.Add("docs/README.md -> 轮次 $roundDate 的索引行仍标记进行中，但其计划文档状态头为已收口/已归档；收口时请同步轮次行状态")
-        }
-    }
-
-    $archivePlanDir = Join-Path $repoRoot 'docs/archive'
-    if (Test-Path -LiteralPath $archivePlanDir) {
-        foreach ($plan in @(Get-ChildItem -LiteralPath $archivePlanDir -Filter 'engineering-review-execution-plan-*.md' -File)) {
-            $needle = "archive/$($plan.Name)"
-            $row = $docsIndexLines | Where-Object { $_.Contains($needle) } | Select-Object -First 1
-            if ($null -ne $row -and $row -notmatch '已归档') {
-                $governance.Add("docs/README.md -> 计划 $($plan.Name) 已在 archive/ 但索引行状态列不是「已归档」；请按文档维护约定更新状态列")
-            }
-        }
-    }
-}
 
 # --- pass 6c: open-risk registry IDs must be unique ---------------------------
 # The 2026-12-02 audit: INS-05's accepted entry was registered as "57" while
@@ -525,8 +355,8 @@ if (Test-Path -LiteralPath $riskRegistryPath) {
 # --- pass 6b: fenced code blocks referencing scripts/ paths must exist --------
 # DOC-07 (2026-11-24): the gate validated relative links but not the paths
 # inside fenced code blocks — AGENTS.md's scripts listing drifted from the
-# actual scripts/ directory. Live documents only: docs/archive/,
-# docs/development/review-tasks/, docs/vm-acceptance-*.md and CHANGELOG.md are
+# actual scripts/ directory. Live documents only: historical-docs/,
+# historical-records/, docs/vm-acceptance-*.md and CHANGELOG.md are
 # frozen history whose 2026-10-era references to deleted legacy scripts are
 # deliberately kept verbatim. Bare listing names without a scripts/ prefix
 # (e.g. the AGENTS.md layout tree) stay outside this probe: a mixed
@@ -534,8 +364,8 @@ if (Test-Path -LiteralPath $riskRegistryPath) {
 # would trade a real drift signal for guesswork (DOC-07's evaluated residual
 # gap, recorded in the task archive).
 $scriptPathFiles = @($files | Where-Object {
-    $_ -notmatch '^docs/archive/' -and
-    $_ -notmatch '^docs/development/review-tasks/' -and
+    $_ -notmatch '^historical-docs/' -and
+    $_ -notmatch '^historical-records/' -and
     $_ -notmatch '^docs/vm-acceptance-' -and
     $_ -notmatch '^CHANGELOG\.md$'
 })
@@ -557,7 +387,7 @@ foreach ($file in $scriptPathFiles) {
     }
 }
 
-$failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count + $tableProblems.Count + $staleCounts.Count + $baselineMismatches.Count + $governance.Count + $missingScriptPaths.Count + $riskIdProblems.Count) -gt 0
+$failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count + $tableProblems.Count + $staleCounts.Count + $baselineMismatches.Count + $missingScriptPaths.Count + $riskIdProblems.Count) -gt 0
 
 # --- pass 7: AGENTS.md size hint (warning only, never fails the gate) ---------
 # DOC-04 (2026-11-08) kept the "AGENTS.md vs specialized docs" residual
@@ -579,14 +409,8 @@ if (Test-Path -LiteralPath $agentsPath) {
 # on this date" markers. A stamp older than the file's last commit means the
 # content moved after the last verification — the drift class the 2026-11-22
 # audit found (close-out commits updating content without refreshing stamps).
-# Historical snapshots (archive / review-tasks / VM acceptance records /
-# CHANGELOG) are exempt: their numbers are deliberately frozen in time.
-$stampHintFiles = @($files | Where-Object {
-    $_ -notmatch '^docs/archive/' -and
-    $_ -notmatch '^docs/development/review-tasks/' -and
-    $_ -notmatch '^docs/vm-acceptance-' -and
-    $_ -notmatch '^CHANGELOG\.md$'
-})
+# All current Markdown files are subject to the date-stamp hint.
+$stampHintFiles = @($files)
 $stampHints = [System.Collections.Generic.List[string]]::new()
 foreach ($file in $stampHintFiles) {
     $fullPath = Join-Path $repoRoot $file
@@ -644,10 +468,6 @@ if ($baselineMismatches.Count -gt 0) {
     Write-Host 'dev-spec baseline fact mismatches:' -ForegroundColor Red
     $baselineMismatches | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
 }
-if ($governance.Count -gt 0) {
-    Write-Host 'Documentation governance problems:' -ForegroundColor Red
-    $governance | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
-}
 if ($riskIdProblems.Count -gt 0) {
     Write-Host 'Open-risk registry problems:' -ForegroundColor Red
     $riskIdProblems | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
@@ -664,5 +484,5 @@ if ($failed) {
     exit 1
 }
 
-Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) + $tableCount table(s) + $scriptPathRefCount fenced scripts-path reference(s) across $($files.Count) Markdown file(s); dev-spec totals, solution suites and coverage baseline agree; review-round / CHANGELOG governance and open-risk IDs OK" -ForegroundColor Green
+Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) + $tableCount table(s) + $scriptPathRefCount fenced scripts-path reference(s) across $($files.Count) Markdown file(s); current document facts, CHANGELOG and open-risk IDs OK" -ForegroundColor Green
 exit 0

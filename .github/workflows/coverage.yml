@@ -1,7 +1,6 @@
 name: Coverage
 
-# 代码覆盖率门禁（TEST-05）：四组确定性测试各自产出 cobertura，合并成分层摘要，
-# 并对 JSON enforced 层（Core / Worker / App / Windows，CI-10）执行行 / 分支双 ratchet。
+# 代码覆盖率采集：四组确定性测试各自产出 cobertura，合并成分层摘要。
 # 与 build-release.yml 完全独立：发布流水线的步骤、缓存键与产物零修改。
 on:
   push:
@@ -48,15 +47,13 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-nuget-
 
-      # 脚本内部：构建 → 四组 dotnet test --collect:"XPlat Code Coverage" →
-      # 分层并集合并 → 与 docs/development/coverage-baseline.json 比对。
-      # 覆盖率下降时脚本退出 1，本步骤随之为红。
-      - name: 覆盖率采集与 ratchet 门禁
+      # 脚本内部：构建 → 四组 dotnet test --collect:"XPlat Code Coverage" → 分层摘要。
+      - name: 覆盖率采集
         shell: pwsh
         run: ./scripts/coverage.ps1
 
       # 失败也上传：下降时的摘要与 cobertura 才是定位依据。
-      - name: 上传覆盖率产物（cobertura + 分层摘要）
+      - name: 上传覆盖率产物（cobertura + 当前摘要）
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

@@ -1,26 +1,16 @@
 {
   "schemaVersion": 1,
-  "currentReviewRound": "2026-12-19",
   "sources": [
     { "fact": "architecture", "path": "architecture.md", "owner": "architecture" },
     { "fact": "system-integration", "path": "system-integration.md", "owner": "system-integration" },
     { "fact": "data-and-migrations", "path": "data-and-migrations.md", "owner": "data-and-migrations" },
     { "fact": "testing-and-vm-acceptance", "path": "testing-and-vm-acceptance.md", "owner": "testing" },
     { "fact": "test-baseline", "path": "dev-spec.md", "owner": "test-baseline" },
-    { "fact": "review-tasks", "path": "development/review-tasks/README.md", "owner": "review-governance" },
     { "fact": "open-risks", "path": "development/open-risks.md", "owner": "risk-register" },
     { "fact": "user-guide", "path": "使用指南.md", "owner": "user-docs" },
     { "fact": "design", "path": "../DESIGN.md", "owner": "ui" },
-    { "fact": "documentation-navigation", "path": "README.md", "owner": "documentation-governance" },
-    { "fact": "engineering-review-plan", "path": "engineering-review-execution-plan-2026-12-19.md", "owner": "review-governance" },
-    { "fact": "review-round-index", "path": "development/review-tasks/2026-12-19/INDEX.md", "owner": "review-governance" },
-    { "fact": "test-baseline-history", "path": "development/test-baseline-history.md", "owner": "test-baseline-history" },
+    { "fact": "documentation-navigation", "path": "README.md", "owner": "documentation" },
     { "fact": "changelog", "path": "../CHANGELOG.md", "owner": "release-history" }
   ],
-  "reviewRound": {
-    "plan": "engineering-review-execution-plan-2026-12-19.md",
-    "index": "development/review-tasks/2026-12-19/INDEX.md",
-    "expectedTasks": ["RISK-05", "SEC-09", "MAINT-32", "MAINT-33", "MAINT-34", "DOC-11", "REL-05", "FEAT-45", "FEAT-46", "FEAT-47", "FEAT-48", "FEAT-49"]
-  },
   "generatedSummary": "artifacts/doc-facts/summary.md"
 }
