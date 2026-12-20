@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="About.PageTitle" xml:space="preserve"><value>About</value></data>
+  <data name="About.PageSubtitle" xml:space="preserve"><value>Version, update checks, and product information</value></data>
+  <data name="About.Author" xml:space="preserve"><value>Author: Fishy / vdavidyang</value></data>
+  <data name="About.License" xml:space="preserve"><value>License: MIT</value></data>
+  <data name="About.Version" xml:space="preserve"><value>Version: {0}</value></data>
+  <data name="About.SupportNote" xml:space="preserve"><value>If this tool helps reduce game stutter, please Star or Sponsor the project on GitHub. Thank you!</value></data>
+  <data name="About.ProjectLink" xml:space="preserve"><value>GitHub project</value></data>
+  <data name="About.UpdateSectionTitle" xml:space="preserve"><value>Update check</value></data>
+  <data name="About.UpdateDescription" xml:space="preserve"><value>The check reads public version information only. Download and installation start only after you click the button.</value></data>
+  <data name="About.CheckButton" xml:space="preserve"><value>Check for updates</value></data>
+  <data name="About.CancelButton" xml:space="preserve"><value>Cancel check</value></data>
+  <data name="About.ReleaseButton" xml:space="preserve"><value>Open release page</value></data>
+  <data name="About.InstallButton" xml:space="preserve"><value>Download and install</value></data>
+  <data name="About.ProgressName" xml:space="preserve"><value>Update check progress</value></data>
+  <data name="About.StartupToggle" xml:space="preserve"><value>Check for updates at startup</value></data>
+  <data name="About.ResultName" xml:space="preserve"><value>Update check result</value></data>
+  <data name="About.ProductSectionTitle" xml:space="preserve"><value>Product information</value></data>
+  <data name="About.DisclaimerTitle" xml:space="preserve"><value>Disclaimer</value></data>
+  <data name="About.ProductName" xml:space="preserve"><value>Fishy Game Optimizer</value></data>
+  <data name="About.Description" xml:space="preserve"><value>This tool changes system scheduling rules only. It does not modify game memory or files. Automatic optimization runs through the headless GameOptimizer.Worker in the system context.</value></data>
+  <data name="About.Disclaimer" xml:space="preserve"><value>This tool is for learning and technical research. Results depend on hardware and the game environment. Use means that you understand and accept the related risks.</value></data>
+  <data name="About.NotChecked" xml:space="preserve"><value>Updates have not been checked.</value></data>
+  <data name="About.Checking" xml:space="preserve"><value>Checking for updates…</value></data>
+  <data name="About.NewVersion" xml:space="preserve"><value>New version found: {0} (current {1}). Click Download and install to verify SHA-256 and Authenticode before starting the installer.</value></data>
+  <data name="About.UpToDate" xml:space="preserve"><value>You are using the latest version ({0}).</value></data>
+  <data name="About.Timeout" xml:space="preserve"><value>Cannot check for updates: the request timed out. You can try again later.</value></data>
+  <data name="About.NetworkFailure" xml:space="preserve"><value>Cannot check for updates: the network is unavailable or the request was rejected. You can try again later.</value></data>
+  <data name="About.InvalidResponse" xml:space="preserve"><value>Cannot check for updates: no comparable release tag was returned. Open GitHub Releases to check manually.</value></data>
+  <data name="About.Canceled" xml:space="preserve"><value>Update check canceled. You can check again later.</value></data>
+  <data name="About.InstallStarted" xml:space="preserve"><value>Update installation started: {0}</value></data>
+  <data name="About.InstallFailed" xml:space="preserve"><value>Update was not installed: {0}</value></data>
+  <data name="About.InstallUnexpectedFailure" xml:space="preserve"><value>Update was not installed. The current version was kept.</value></data>
+  <data name="About.PreferenceSaveFailed" xml:space="preserve"><value>Could not save the startup check setting. Administrator permission is required. The setting was turned off again.</value></data>
+  <data name="About.InstallResult.installed" xml:space="preserve"><value>Update installation started: {0}</value></data>
+  <data name="About.InstallResult.not-confirmed" xml:space="preserve"><value>Update was not confirmed. Nothing was downloaded or replaced.</value></data>
+  <data name="About.InstallResult.invalid-release" xml:space="preserve"><value>The release URL or version is invalid. Nothing was downloaded.</value></data>
+  <data name="About.InstallResult.download-failed" xml:space="preserve"><value>Could not download the update or read release information. The current version was kept.</value></data>
+  <data name="About.InstallResult.hash-mismatch" xml:space="preserve"><value>Setup SHA-256 verification failed. The current version was kept.</value></data>
+  <data name="About.InstallResult.signature-missing" xml:space="preserve"><value>Setup has no Authenticode signature. The current version was kept.</value></data>
+  <data name="About.InstallResult.signature-invalid" xml:space="preserve"><value>Setup Authenticode signature is invalid. The current version was kept.</value></data>
+  <data name="About.InstallResult.manifest-missing" xml:space="preserve"><value>The release is missing Setup or SHA256SUMS.txt. The current version was kept.</value></data>
+  <data name="About.InstallResult.sbom-missing" xml:space="preserve"><value>The release is missing its SBOM. The current version was kept.</value></data>
+  <data name="About.InstallResult.canceled" xml:space="preserve"><value>Update canceled. The current version was kept.</value></data>
+  <data name="About.InstallResult.disk-full" xml:space="preserve"><value>There is not enough disk space. The current version was kept.</value></data>
+  <data name="About.InstallResult.installer-failed" xml:space="preserve"><value>The installer failed. The current version was kept.</value></data>
+  <data name="RulePackage.DialogImport" xml:space="preserve"><value>Import</value></data>
+  <data name="RulePackage.DialogClose" xml:space="preserve"><value>Close</value></data>
+  <data name="RulePackage.DialogCancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="RulePackage.DialogInstructions" xml:space="preserve"><value>games.json is unchanged until you confirm. The current configuration is checked again during import, so changes invalidate this preview.</value></data>
+  <data name="RulePackage.DialogSummary" xml:space="preserve"><value>Outcome: {0}. {1} added, {2} overwritten, {3} deleted, {4} unchanged, {5} invalid, {6} duplicate, {7} protected process, {8} unsupported, {9} unsafe path, {10} signature issue(s).</value></data>
+  <data name="RulePackage.Change" xml:space="preserve"><value>{0}: {1} / {2} / {3}</value></data>
+  <data name="RulePackage.Issue" xml:space="preserve"><value>{0}: {1} ({2})</value></data>
+  <data name="RulePackage.Category.invalid" xml:space="preserve"><value>Invalid entry</value></data>
+  <data name="RulePackage.Category.duplicate" xml:space="preserve"><value>Duplicate</value></data>
+  <data name="RulePackage.Category.protected-process" xml:space="preserve"><value>Protected process</value></data>
+  <data name="RulePackage.Category.unsupported" xml:space="preserve"><value>Unsupported</value></data>
+  <data name="RulePackage.Category.signature" xml:space="preserve"><value>Signature issue</value></data>
+  <data name="RulePackage.Category.unsafe-path" xml:space="preserve"><value>Unsafe path</value></data>
+  <data name="RulePackage.ChangeType.added" xml:space="preserve"><value>Added</value></data>
+  <data name="RulePackage.ChangeType.overwritten" xml:space="preserve"><value>Overwritten</value></data>
+  <data name="RulePackage.ChangeType.deleted" xml:space="preserve"><value>Deleted</value></data>
+  <data name="RulePackage.Outcome.preview-ready" xml:space="preserve"><value>Preview ready</value></data>
+  <data name="RulePackage.Outcome.imported" xml:space="preserve"><value>Imported</value></data>
+  <data name="RulePackage.Outcome.not-confirmed" xml:space="preserve"><value>Not confirmed</value></data>
+  <data name="RulePackage.Outcome.configuration-unavailable" xml:space="preserve"><value>Current configuration unavailable</value></data>
+  <data name="RulePackage.Outcome.invalid-package" xml:space="preserve"><value>Invalid package</value></data>
+  <data name="RulePackage.Outcome.signature-failed" xml:space="preserve"><value>Signature verification failed</value></data>
+  <data name="RulePackage.Outcome.unsupported-schema" xml:space="preserve"><value>Unsupported schema version</value></data>
+  <data name="RulePackage.Outcome.unsupported-package-version" xml:space="preserve"><value>Unsupported package version</value></data>
+  <data name="RulePackage.Outcome.unsafe-path" xml:space="preserve"><value>Unsafe install path</value></data>
+  <data name="RulePackage.Outcome.invalid-entry" xml:space="preserve"><value>Invalid entry</value></data>
+  <data name="RulePackage.Outcome.duplicate-entry" xml:space="preserve"><value>Duplicate process</value></data>
+  <data name="RulePackage.Outcome.protected-process" xml:space="preserve"><value>Protected process included</value></data>
+  <data name="RulePackage.Outcome.current-configuration-changed" xml:space="preserve"><value>Configuration changed. Preview again.</value></data>
+  <data name="RulePackage.Outcome.backup-failed" xml:space="preserve"><value>Pre-write backup failed</value></data>
+  <data name="RulePackage.Outcome.write-failed" xml:space="preserve"><value>Configuration write failed</value></data>
+  <data name="RulePackage.Outcome.no-changes" xml:space="preserve"><value>No changes to import</value></data>
+  <data name="RulePackage.Outcome.unsupported-policy" xml:space="preserve"><value>Unsupported rule policy</value></data>
+  <data name="RulePackage.PreviewMessage" xml:space="preserve"><value>Rule package preview: {0} ({1} added, {2} overwritten, {3} deleted, {4} unchanged, {5} invalid, {6} duplicate, {7} protected process, {8} unsupported, {9} signature failure(s), {10} unsafe path(s))</value></data>
+  <data name="RulePackage.ServiceUnavailable" xml:space="preserve"><value>Signed rule package import is unavailable.</value></data>
+  <data name="RulePackage.ImportSucceeded" xml:space="preserve"><value>Signed rule package imported. games.json was saved with a RulePackage backup.</value></data>
+  <data name="RulePackage.ImportFailed" xml:space="preserve"><value>Signed rule package was not imported: {0}.</value></data>
+  <data name="RulePackage.InvalidPreview" xml:space="preserve"><value>This preview is invalid or has already been used. Generate a new preview.</value></data>
+  <data name="RulePackage.Reason.unknown-key" xml:space="preserve"><value>The machine trust anchor is missing or the KeyId does not match</value></data>
+  <data name="RulePackage.Reason.key-id-mismatch" xml:space="preserve"><value>KeyId does not match</value></data>
+  <data name="RulePackage.Reason.unsupported-algorithm" xml:space="preserve"><value>The signature algorithm is unsupported</value></data>
+  <data name="RulePackage.Reason.content-hash-mismatch" xml:space="preserve"><value>The content SHA-256 does not match</value></data>
+  <data name="RulePackage.Reason.signature-mismatch" xml:space="preserve"><value>The signature value does not match</value></data>
+  <data name="RulePackage.Reason.signature-not-base64" xml:space="preserve"><value>The signature value is not valid Base64</value></data>
+  <data name="RulePackage.Reason.key-invalid" xml:space="preserve"><value>The machine public key is invalid</value></data>
+  <data name="RulePackage.Reason.trust-anchor-unavailable" xml:space="preserve"><value>The machine trust anchor is unavailable</value></data>
+  <data name="Common.ListSeparator" xml:space="preserve"><value>; </value></data>
+  <data name="Wmi.QueryFailed" xml:space="preserve"><value>Query failed</value></data>
+  <data name="Wmi.Foreign" xml:space="preserve"><value>All three parts exist, but the content was not written for the current configuration.</value></data>
+  <data name="Wmi.CompleteMatching" xml:space="preserve"><value>Filter, consumer, and binding exist and match the current configuration.</value></data>
+  <data name="Wmi.Complete" xml:space="preserve"><value>Filter, consumer, and binding all exist.</value></data>
+  <data name="Wmi.MissingParts" xml:space="preserve"><value>Missing parts: {0}</value></data>
+  <data name="Settings.SourceFile" xml:space="preserve"><value>games.json</value></data>
+  <data name="Settings.SourceLastKnownGood" xml:space="preserve"><value>last successfully read configuration</value></data>
+  <data name="Settings.SourceDefaults" xml:space="preserve"><value>built-in defaults</value></data>
+  <data name="Settings.Summary" xml:space="preserve"><value>{0}: {1} item(s)</value></data>
+  <data name="Settings.PausedSuffix" xml:space="preserve"><value>; configuration is unreadable, automatic optimization is paused</value></data>
+  <data name="Settings.FallbackSuffix" xml:space="preserve"><value>; {0}</value></data>
+  <data name="Settings.WarningSuffix" xml:space="preserve"><value>; {0} parse warning(s)</value></data>
+  <data name="Settings.GatePaused" xml:space="preserve"><value>Configuration is unreadable, automatic optimization is paused: {0}</value></data>
+  <data name="Settings.FailureItem" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="Settings.ExportBlocked" xml:space="preserve"><value>Export canceled: configuration is unreadable ({0}). The current list is only a built-in fallback. Repair games.json or restore an .Invalid-*.bak backup and try again.</value></data>
+  <data name="Settings.ExportPreview" xml:space="preserve"><value>Export preview generated: {0} game(s), {1} anti-cheat item(s) (nothing written)</value></data>
+  <data name="Settings.ExportDefaultsSuffix" xml:space="preserve"><value>; no machine configuration file exists, so the built-in list is shown</value></data>
+  <data name="Settings.ExportWritten" xml:space="preserve"><value>Configuration exported to {0} ({1} game(s), {2} anti-cheat item(s))</value></data>
+  <data name="Settings.ExportDefaultsWarning" xml:space="preserve"><value>No machine configuration file exists. This is the built-in list, not the saved machine configuration.</value></data>
+  <data name="Settings.ExportLastKnownGoodWarning" xml:space="preserve"><value>The configuration is unreadable. This list came from the last successful read in this process, not the current file.</value></data>
+  <data name="PowerPlan.ForeignSameName" xml:space="preserve"><value>A plan with the same name but a different GUID exists ({0}). It is not owned by this tool.</value></data>
+  <data name="PowerPlan.Renamed" xml:space="preserve"><value>Current display name: {0} (standard name: {1})</value></data>
+  <data name="PowerSupply.QueryFailed" xml:space="preserve"><value>Power state query failed: {0}</value></data>
+  <data name="PowerSupply.UnknownReason" xml:space="preserve"><value>unknown reason</value></data>
+  <data name="PowerSupply.Ac" xml:space="preserve"><value>AC power</value></data>
+  <data name="PowerSupply.Battery" xml:space="preserve"><value>battery power</value></data>
+  <data name="PowerSupply.Unknown" xml:space="preserve"><value>power state unknown (Windows did not report AC or battery)</value></data>
+  <data name="PowerSupply.BatteryInfoUnknown" xml:space="preserve"><value>; battery information unknown</value></data>
+  <data name="PowerSupply.BatteryPercent" xml:space="preserve"><value>; battery {0}%</value></data>
+  <data name="PowerSupply.BatteryLevelUnknown" xml:space="preserve"><value>; battery level unknown</value></data>
+  <data name="PowerSupply.NoBattery" xml:space="preserve"><value>; no battery detected</value></data>
+  <data name="PowerSupply.ColumnUnknown" xml:space="preserve"><value>Cannot confirm the active power column.</value></data>
+  <data name="PowerSupply.ColumnAc" xml:space="preserve"><value>The game power plan is using the AC column with performance-first values.</value></data>
+  <data name="PowerSupply.ColumnBattery" xml:space="preserve"><value>The game power plan is using the battery column. {0} processor / USB settings use Windows Balanced battery defaults.</value></data>
+  <data name="PowerSupply.ColumnUnknownState" xml:space="preserve"><value>The power state is unknown. Windows will select the AC or battery column automatically.</value></data>
+  <data name="Topology.QueryFailed" xml:space="preserve"><value>Processor topology query failed: {0}</value></data>
+  <data name="Topology.Unknown" xml:space="preserve"><value>Processor topology unknown</value></data>
+  <data name="Topology.Classes" xml:space="preserve"><value>, efficiency classes {0}</value></data>
+  <data name="Topology.Hybrid" xml:space="preserve"><value>hybrid architecture, {0} performance core(s), {1} efficiency core(s){2}</value></data>
+  <data name="Topology.NonHybrid" xml:space="preserve"><value>non-hybrid architecture{0}</value></data>
+  <data name="Topology.AffinityKnown" xml:space="preserve"><value>current process affinity 0x{0:X}</value></data>
+  <data name="Topology.AffinityUnknown" xml:space="preserve"><value>current process affinity unknown</value></data>
+  <data name="Topology.Summary" xml:space="preserve"><value>{0}, {1} physical core(s), {2} logical processor(s), {3} processor group(s), up to {4} per group, {5}</value></data>
+  <data name="Topology.Over64" xml:space="preserve"><value>; last-core binding is disabled above 64 logical processors</value></data>
+  <data name="Restore.Preview" xml:space="preserve"><value>Restore preview (dry-run, no system writes): {0} item(s) planned</value></data>
+  <data name="Restore.Result" xml:space="preserve"><value>Restore result: {0} executed, {1} skipped, {2} failed</value></data>
+  <data name="Restore.Planned" xml:space="preserve"><value>planned</value></data>
+  <data name="Restore.Executed" xml:space="preserve"><value>completed</value></data>
+  <data name="Restore.Skipped" xml:space="preserve"><value>skipped</value></data>
+  <data name="Restore.Failed" xml:space="preserve"><value>failed</value></data>
+  <data name="Baseline.Created" xml:space="preserve"><value>Baseline snapshot created automatically: {0}</value></data>
+  <data name="Baseline.Failed" xml:space="preserve"><value>Automatic baseline snapshot failed. The operation continues: {0}</value></data>
+  <data name="Backup.Unrecognized" xml:space="preserve"><value>unrecognized backup name (possibly copied by hand)</value></data>
+  <data name="Backup.Save" xml:space="preserve"><value>backup before normal save</value></data>
+  <data name="Backup.Import" xml:space="preserve"><value>backup before configuration import</value></data>
+  <data name="Backup.Profile" xml:space="preserve"><value>backup before profile switch</value></data>
+  <data name="Backup.Restore" xml:space="preserve"><value>backup before snapshot restore</value></data>
+  <data name="Backup.Legacy" xml:space="preserve"><value>backup before legacy migration</value></data>
+  <data name="Backup.Invalid" xml:space="preserve"><value>copy of corrupt file</value></data>
+  <data name="Backup.FirstAid" xml:space="preserve"><value>backup before first-aid restore</value></data>
+  <data name="Backup.RulePackage" xml:space="preserve"><value>backup before signed rule package import</value></data>
+  <data name="Backup.Unknown" xml:space="preserve"><value>backup ({0})</value></data>
+  <data name="Backup.PreviewHeader" xml:space="preserve"><value>Backup {0}: {1} game(s), {2} anti-cheat item(s)</value></data>
+  <data name="Backup.Diff" xml:space="preserve"><value>After restore: {0} added, {1} removed, {2} changed, {3} unchanged</value></data>
+  <data name="Backup.Unreadable" xml:space="preserve"><value>The current configuration is unreadable, so differences cannot be calculated. The backup will replace the file after the current file is backed up.</value></data>
+  <data name="Backup.Warnings" xml:space="preserve"><value>{0} parse warning(s) (invalid entries skipped): {1}</value></data>
+  <data name="Backup.RestoreFailed" xml:space="preserve"><value>Restore failed. The current configuration was not modified: {0}</value></data>
+  <data name="Backup.RestoreCompleted" xml:space="preserve"><value>Restore completed: wrote {0} game(s) and {1} anti-cheat item(s)</value></data>
+  <data name="Backup.RestoreBackupPath" xml:space="preserve"><value>The configuration before restore was backed up: {0}</value></data>
+  <data name="Backup.Note" xml:space="preserve"><value>Note: {0}</value></data>
+  <data name="RulePackage.ImportButton" xml:space="preserve"><value>Import signed rule package</value></data>
+  <data name="RulePackage.DialogTitle" xml:space="preserve"><value>Import signed rule package</value></data>
+  <data name="RulePackage.ListName" xml:space="preserve"><value>Rule package changes</value></data>
+  <data name="RulePackage.Section.Games" xml:space="preserve"><value>game</value></data>
+  <data name="RulePackage.Section.AntiCheat" xml:space="preserve"><value>anti-cheat</value></data>
+</root>

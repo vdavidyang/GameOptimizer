@@ -25,17 +25,17 @@ internal static class ViewModelText
         if (!state.QuerySucceeded)
         {
             // 状态契约保证查询失败时 Error 非空，回退文本与状态页该卡片的"查询失败"标签一致。
-            return state.Error ?? "查询失败";
+            return state.Error ?? LocalizedText.Get("Wmi.QueryFailed");
         }
 
         return state.ContentCompleteness switch
         {
             WmiSubscriptionCompleteness.Foreign =>
-                "三要素齐全，但内容不是当前配置写入的（可能为同名订阅、旧版本残留或回调指向其他程序）",
-            WmiSubscriptionCompleteness.Complete => "filter / consumer / binding 三要素齐全，内容与当前配置一致",
+                LocalizedText.Get("Wmi.Foreign"),
+            WmiSubscriptionCompleteness.Complete => LocalizedText.Get("Wmi.CompleteMatching"),
             _ => state.IsComplete
-                ? "filter / consumer / binding 三要素齐全"
-                : $"三要素缺失：{state.DescribeParts()}",
+                ? LocalizedText.Get("Wmi.Complete")
+                : LocalizedText.Get("Wmi.MissingParts", state.DescribeParts()),
         };
     }
 
@@ -45,26 +45,26 @@ internal static class ViewModelText
     {
         var source = status.SettingsSource switch
         {
-            SettingsSource.File => "games.json",
-            SettingsSource.LastKnownGood => "上次读取成功的配置",
-            _ => "内置默认",
+            SettingsSource.File => LocalizedText.Get("Settings.SourceFile"),
+            SettingsSource.LastKnownGood => LocalizedText.Get("Settings.SourceLastKnownGood"),
+            _ => LocalizedText.Get("Settings.SourceDefaults"),
         };
-        var text = $"{sourceLabel}：{source} · {status.GameListCount} 项";
+        var text = LocalizedText.Get("Settings.Summary", sourceLabel, source, status.GameListCount);
         if (!status.SettingsOutcome.CanApplyToSystem())
         {
-            text += "；配置不可读，自动优化已暂停";
+            text += LocalizedText.Get("Settings.PausedSuffix");
         }
 
         // Missing 是正常的"尚未创建配置"，来源已写明内置默认，不再重复解释回退原因。
         if (status.SettingsOutcome != SettingsLoadOutcome.Missing
             && !string.IsNullOrEmpty(status.SettingsFallbackReason))
         {
-            text += $"；{status.SettingsFallbackReason}";
+            text += LocalizedText.Get("Settings.FallbackSuffix", status.SettingsFallbackReason);
         }
 
         if (status.SettingsWarnings.Count > 0)
         {
-            text += $"；{status.SettingsWarnings.Count} 条解析警告";
+            text += LocalizedText.Get("Settings.WarningSuffix", status.SettingsWarnings.Count);
         }
 
         return text;
@@ -77,12 +77,13 @@ internal static class ViewModelText
     public static string ConfigGatePaused(SettingsLoadOutcome outcome, string? fallbackReason)
     {
         var detail = string.IsNullOrWhiteSpace(fallbackReason) ? outcome.Describe() : fallbackReason;
-        return $"配置不可读，自动优化已暂停：{detail}";
+        return LocalizedText.Get("Settings.GatePaused", detail);
     }
 
     /// <summary>批量条目失败摘要："目标：消息"以"；"连接；无失败条目时为空字符串。</summary>
     public static string FailureDetails(IReadOnlyList<OperationItemResult> items) =>
-        string.Join("；", items.Where(i => i.Status.IsFailure()).Select(i => $"{i.Target}：{i.Message}"));
+        string.Join(LocalizedText.Get("Common.ListSeparator"), items.Where(i => i.Status.IsFailure())
+            .Select(i => LocalizedText.Get("Settings.FailureItem", i.Target, i.Message)));
 
     /// <summary>
     /// UI-06：配置不可读（Corrupt / Transient）时拒绝导出的提示 —— 此时界面列表只是内置默认的
@@ -92,21 +93,21 @@ internal static class ViewModelText
     public static string ExportBlocked(SettingsLoadResult load)
     {
         var reason = string.IsNullOrWhiteSpace(load.FallbackReason) ? load.Outcome.Describe() : load.FallbackReason;
-        return $"已取消导出：配置不可读（{reason}），当前列表只是内置默认值，不代表本机配置；请修复 games.json（或从 .Invalid-*.bak 备份恢复）后重试";
+        return LocalizedText.Get("Settings.ExportBlocked", reason);
     }
 
     /// <summary>UI-06：导出预览在页面提示条上的摘要；内置默认列表时附带来源警示。</summary>
     public static string ExportPreviewMessage(SettingsExportContent content)
     {
-        var text = $"导出预览已生成：游戏 {content.GamesExported} 项，反作弊 {content.AntiCheatExported} 项（尚未写入文件）";
+        var text = LocalizedText.Get("Settings.ExportPreview", content.GamesExported, content.AntiCheatExported);
         return content.Source == SettingsSource.Defaults
-            ? $"{text}；当前没有机器级配置文件，以上为内置默认列表"
+            ? $"{text}{LocalizedText.Get("Settings.ExportDefaultsSuffix")}"
             : text;
     }
 
     /// <summary>UI-06：导出成功（已写入用户选定路径）的提示条文本。</summary>
     public static string ExportWritten(SettingsExportContent content, string targetPath) =>
-        $"配置已导出：{targetPath}（游戏 {content.GamesExported} 项，反作弊 {content.AntiCheatExported} 项）";
+        LocalizedText.Get("Settings.ExportWritten", targetPath, content.GamesExported, content.AntiCheatExported);
 
     /// <summary>
     /// UI-06：导出预览对话框的来源警示（显著标识"不是已保存的配置"）；文件来源返回空字符串，
@@ -114,8 +115,8 @@ internal static class ViewModelText
     /// </summary>
     public static string ExportSourceWarning(SettingsSource source) => source switch
     {
-        SettingsSource.Defaults => "当前没有机器级配置文件（games.json）：以上内容为内置默认列表，不是已保存的本机配置，请确认后再分享。",
-        SettingsSource.LastKnownGood => "当前配置不可读：以上内容来自本进程上次读取成功的配置（只读兜底），不是文件当前内容。",
+        SettingsSource.Defaults => LocalizedText.Get("Settings.ExportDefaultsWarning"),
+        SettingsSource.LastKnownGood => LocalizedText.Get("Settings.ExportLastKnownGoodWarning"),
         _ => string.Empty,
     };
 
@@ -134,13 +135,13 @@ internal static class ViewModelText
         if (!status.Exists)
         {
             return status.ForeignSameNameGuid is { } foreign
-                ? $"存在同名但 GUID 不同的方案（{foreign}），不属于本工具"
+                ? LocalizedText.Get("PowerPlan.ForeignSameName", foreign)
                 : string.Empty;
         }
 
         return status.NameMatches || status.Name is not { } name
             ? string.Empty
-            : $"当前显示名称：{name}（标准名称：{KnownIdentifiers.PowerPlanName}）";
+            : LocalizedText.Get("PowerPlan.Renamed", name, KnownIdentifiers.PowerPlanName);
     }
 
     /// <summary>
@@ -151,27 +152,29 @@ internal static class ViewModelText
     {
         if (!status.QuerySucceeded)
         {
-            return $"供电状态查询失败：{status.Error ?? "未知原因"}";
+            return LocalizedText.Get("PowerSupply.QueryFailed", status.Error ?? LocalizedText.Get("PowerSupply.UnknownReason"));
         }
 
         var text = status.State switch
         {
-            PowerSupplyState.Ac => "交流电供电",
-            PowerSupplyState.Battery => "电池供电",
-            _ => "供电方式未知（系统未报告交流 / 电池状态）",
+            PowerSupplyState.Ac => LocalizedText.Get("PowerSupply.Ac"),
+            PowerSupplyState.Battery => LocalizedText.Get("PowerSupply.Battery"),
+            _ => LocalizedText.Get("PowerSupply.Unknown"),
         };
 
         if (!status.BatteryInfoKnown)
         {
-            text += "；电池信息未知";
+            text += LocalizedText.Get("PowerSupply.BatteryInfoUnknown");
         }
         else if (status.HasBattery)
         {
-            text += status.BatteryPercent is { } percent ? $"；电池 {percent}%" : "；电池电量未知";
+            text += status.BatteryPercent is { } percent
+                ? LocalizedText.Get("PowerSupply.BatteryPercent", percent)
+                : LocalizedText.Get("PowerSupply.BatteryLevelUnknown");
         }
         else
         {
-            text += "；未检测到电池";
+            text += LocalizedText.Get("PowerSupply.NoBattery");
         }
 
         return $"{text}。{PowerSupplyColumnNote(status)}";
@@ -182,15 +185,15 @@ internal static class ViewModelText
     {
         if (!status.QuerySucceeded)
         {
-            return "无法确认当前生效的电源列。";
+            return LocalizedText.Get("PowerSupply.ColumnUnknown");
         }
 
         return status.State switch
         {
-            PowerSupplyState.Ac => "游戏电源计划按交流列生效，性能优先。",
+            PowerSupplyState.Ac => LocalizedText.Get("PowerSupply.ColumnAc"),
             PowerSupplyState.Battery =>
-                $"游戏电源计划按电池列生效，{GamePowerPlanSettings.ReducedOnBattery.Count} 项处理器 / USB 设置降级为 Windows 平衡（Balanced）的电池默认值。",
-            _ => "供电方式未知，无法确认当前生效的电源列；Windows 会按交流 / 电池自动切换。",
+                LocalizedText.Get("PowerSupply.ColumnBattery", GamePowerPlanSettings.ReducedOnBattery.Count),
+            _ => LocalizedText.Get("PowerSupply.ColumnUnknownState"),
         };
     }
 
@@ -202,30 +205,36 @@ internal static class ViewModelText
     {
         if (!topology.QuerySucceeded)
         {
-            return $"处理器拓扑查询失败：{topology.Error ?? "未知原因"}";
+            return LocalizedText.Get("Topology.QueryFailed", topology.Error ?? LocalizedText.Get("PowerSupply.UnknownReason"));
         }
 
         if (topology.PhysicalCoreCount <= 0)
         {
-            return "处理器拓扑未知";
+            return LocalizedText.Get("Topology.Unknown");
         }
 
         var classes = topology.EfficiencyClasses.Count == 0
             ? string.Empty
-            : $"，能效等级 {string.Join(" / ", topology.EfficiencyClasses)}";
+            : LocalizedText.Get("Topology.Classes", string.Join(" / ", topology.EfficiencyClasses));
         var architecture = topology.IsHybrid
-            ? $"混合架构，性能核 {topology.PerformanceCoreCount}，能效核 {topology.EfficiencyCoreCount}{classes}"
-            : $"非混合架构{classes}";
+            ? LocalizedText.Get("Topology.Hybrid", topology.PerformanceCoreCount, topology.EfficiencyCoreCount, classes)
+            : LocalizedText.Get("Topology.NonHybrid", classes);
         var affinity = topology.CurrentAffinityKnown
-            ? $"当前进程相关性 0x{topology.CurrentProcessAffinityMask:X}"
-            : "当前进程相关性未知";
+            ? LocalizedText.Get("Topology.AffinityKnown", topology.CurrentProcessAffinityMask)
+            : LocalizedText.Get("Topology.AffinityUnknown");
 
-        var text = $"{architecture}，物理核心 {topology.PhysicalCoreCount}，逻辑处理器 {topology.LogicalProcessorCount}，"
-            + $"处理器组 {topology.ProcessorGroupCount}，每组最多 {topology.MaxProcessorsPerGroup} 个处理器，{affinity}";
+        var text = LocalizedText.Get(
+            "Topology.Summary",
+            architecture,
+            topology.PhysicalCoreCount,
+            topology.LogicalProcessorCount,
+            topology.ProcessorGroupCount,
+            topology.MaxProcessorsPerGroup,
+            affinity);
 
         if (topology.LogicalProcessorCount > 64)
         {
-            text += "；超过 64 逻辑处理器，末核绑定已禁用";
+            text += LocalizedText.Get("Topology.Over64");
         }
 
         return text + "。";
@@ -236,16 +245,16 @@ internal static class ViewModelText
     {
         var text = new StringBuilder();
         text.AppendLine(dryRun
-            ? $"恢复预览（dry-run，未写入系统）：计划 {result.PlannedCount} 项"
-            : $"恢复结果：执行 {result.ExecutedCount} 项，跳过 {result.SkippedCount} 项，失败 {result.FailedCount} 项");
+            ? LocalizedText.Get("Restore.Preview", result.PlannedCount)
+            : LocalizedText.Get("Restore.Result", result.ExecutedCount, result.SkippedCount, result.FailedCount));
         foreach (var item in result.Items)
         {
             var status = item.Status switch
             {
-                StateRestoreItemStatus.Planned => "计划",
-                StateRestoreItemStatus.Executed => "完成",
-                StateRestoreItemStatus.Skipped => "跳过",
-                StateRestoreItemStatus.Failed => "失败",
+                StateRestoreItemStatus.Planned => LocalizedText.Get("Restore.Planned"),
+                StateRestoreItemStatus.Executed => LocalizedText.Get("Restore.Executed"),
+                StateRestoreItemStatus.Skipped => LocalizedText.Get("Restore.Skipped"),
+                StateRestoreItemStatus.Failed => LocalizedText.Get("Restore.Failed"),
                 _ => item.Status.ToString(),
             };
             text.AppendLine($"[{status}] {item.Target}" + (string.IsNullOrEmpty(item.Detail) ? string.Empty : $"：{item.Detail}"));
@@ -262,9 +271,9 @@ internal static class ViewModelText
     {
         null => string.Empty,
         _ when baseline.Created =>
-            $"已自动创建基线快照 {Path.GetFileName(baseline.Path)}（工具页“状态快照”卡可核对或恢复）",
+            LocalizedText.Get("Baseline.Created", Path.GetFileName(baseline.Path)),
         _ when baseline.Failed =>
-            $"自动创建基线快照失败（不影响本次操作）：{baseline.Error}",
+            LocalizedText.Get("Baseline.Failed", baseline.Error),
         _ => string.Empty,
     };
 
@@ -283,19 +292,20 @@ internal static class ViewModelText
     {
         if (!recognized)
         {
-            return "未识别的备份命名（可能是手工复制）";
+            return LocalizedText.Get("Backup.Unrecognized");
         }
 
         return reason switch
         {
-            SettingsBackupReasons.Save => "普通保存前备份",
-            SettingsBackupReasons.Import => "配置导入前备份",
-            SettingsBackupReasons.Profile => "配置档切换前备份",
-            SettingsBackupReasons.Restore => "快照恢复前备份",
-            SettingsBackupReasons.Legacy => "旧格式迁移前备份",
-            SettingsBackupReasons.Invalid => "损坏文件副本",
-            SettingsBackupReasons.FirstAid => "配置急救恢复前备份",
-            _ => $"备份（{reason}）",
+            SettingsBackupReasons.Save => LocalizedText.Get("Backup.Save"),
+            SettingsBackupReasons.Import => LocalizedText.Get("Backup.Import"),
+            SettingsBackupReasons.Profile => LocalizedText.Get("Backup.Profile"),
+            SettingsBackupReasons.Restore => LocalizedText.Get("Backup.Restore"),
+            SettingsBackupReasons.Legacy => LocalizedText.Get("Backup.Legacy"),
+            SettingsBackupReasons.Invalid => LocalizedText.Get("Backup.Invalid"),
+            SettingsBackupReasons.FirstAid => LocalizedText.Get("Backup.FirstAid"),
+            SettingsBackupReasons.RulePackage => LocalizedText.Get("Backup.RulePackage"),
+            _ => LocalizedText.Get("Backup.Unknown", reason),
         };
     }
 
@@ -306,7 +316,7 @@ internal static class ViewModelText
     public static string DescribeBackupPreview(SettingsBackupPreview preview)
     {
         var text = new StringBuilder();
-        text.AppendLine($"备份 {preview.FileName}：游戏 {preview.GamesInBackup} 项，反作弊 {preview.AntiCheatInBackup} 项");
+        text.AppendLine(LocalizedText.Get("Backup.PreviewHeader", preview.FileName, preview.GamesInBackup, preview.AntiCheatInBackup));
         if (preview.CurrentReadable)
         {
             text.AppendLine($"游戏：{DescribeBackupDiff(preview.Games)}");
@@ -314,12 +324,15 @@ internal static class ViewModelText
         }
         else
         {
-            text.AppendLine("当前配置不可读，无法计算差异；恢复将以备份内容整份替换（当前文件会先备份，可回退）");
+            text.AppendLine(LocalizedText.Get("Backup.Unreadable"));
         }
 
         if (preview.Warnings.Count > 0)
         {
-            text.AppendLine($"解析警告 {preview.Warnings.Count} 条（无效条目已跳过）：{string.Join("；", preview.Warnings)}");
+            text.AppendLine(LocalizedText.Get(
+                "Backup.Warnings",
+                preview.Warnings.Count,
+                string.Join(LocalizedText.Get("Common.ListSeparator"), preview.Warnings)));
         }
 
         return text.ToString().TrimEnd();
@@ -327,7 +340,7 @@ internal static class ViewModelText
 
     /// <summary>恢复差异摘要：备份相对当前配置的增 / 减 / 变 / 同四类计数（SET-07 配对口径）。</summary>
     private static string DescribeBackupDiff(SettingsBackupDiff diff) =>
-        $"恢复后新增 {diff.Added} 项、移除 {diff.Removed} 项、变化 {diff.Changed} 项、不变 {diff.Unchanged} 项";
+        LocalizedText.Get("Backup.Diff", diff.Added, diff.Removed, diff.Changed, diff.Unchanged);
 
     /// <summary>
     /// 配置备份恢复结果（FEAT-35）：写入条目数、恢复前当前配置的备份（可再次回退），
@@ -338,20 +351,20 @@ internal static class ViewModelText
         var text = new StringBuilder();
         if (!result.Restored)
         {
-            text.AppendLine($"恢复失败（当前配置未修改）：{result.Error}");
+            text.AppendLine(LocalizedText.Get("Backup.RestoreFailed", result.Error));
         }
         else
         {
-            text.AppendLine($"恢复完成：写入游戏 {result.GamesWritten} 项、反作弊 {result.AntiCheatWritten} 项");
+            text.AppendLine(LocalizedText.Get("Backup.RestoreCompleted", result.GamesWritten, result.AntiCheatWritten));
             if (result.BackupPath is { Length: > 0 } backupPath)
             {
-                text.AppendLine($"恢复前的配置已备份：{Path.GetFileName(backupPath)}（可再次从本列表恢复）");
+                text.AppendLine(LocalizedText.Get("Backup.RestoreBackupPath", Path.GetFileName(backupPath)));
             }
         }
 
         foreach (var note in result.Notes)
         {
-            text.AppendLine($"备注：{note}");
+            text.AppendLine(LocalizedText.Get("Backup.Note", note));
         }
 
         return text.ToString().TrimEnd();

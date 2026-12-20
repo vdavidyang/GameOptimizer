@@ -18,7 +18,32 @@ public enum OperationOutcomeStatus
     Skipped,
 }
 
-public sealed record OperationOutcome(OperationOutcomeStatus Status, string? ReasonCode = null);
+/// <summary>Stable machine values shared by App, Worker JSON and logs.</summary>
+public static class OperationOutcomeCodes
+{
+    public const string Succeeded = "ok";
+    public const string Degraded = "partial";
+    public const string Failed = "failed";
+    public const string Unavailable = "unavailable";
+    public const string Skipped = "skipped";
+}
+
+public sealed record OperationOutcome(OperationOutcomeStatus Status, string? ReasonCode = null)
+{
+    /// <summary>Stable code for automation. Display text must be produced by the App resource layer.</summary>
+    public string OutcomeCode => Status switch
+    {
+        OperationOutcomeStatus.Succeeded => OperationOutcomeCodes.Succeeded,
+        OperationOutcomeStatus.Degraded => OperationOutcomeCodes.Degraded,
+        OperationOutcomeStatus.Unavailable => OperationOutcomeCodes.Unavailable,
+        OperationOutcomeStatus.Skipped => OperationOutcomeCodes.Skipped,
+        _ => OperationOutcomeCodes.Failed,
+    };
+
+    /// <summary>Structured parameters for machine consumers. Human-readable messages stay outside Core.</summary>
+    public IReadOnlyDictionary<string, string?> Parameters { get; init; } =
+        new Dictionary<string, string?>(StringComparer.Ordinal);
+}
 
 public static class OperationOutcomeExtensions
 {

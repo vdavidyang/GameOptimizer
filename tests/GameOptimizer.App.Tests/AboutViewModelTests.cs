@@ -97,9 +97,7 @@ public sealed class AboutViewModelTests
 
         var expected =
             $"发现新版本：9.9.9（当前 {viewModel.CurrentVersion}）。"
-            + "本工具不会自动下载或安装，请到 GitHub Releases 手动下载安装包；"
-            + "下载后请用 SHA-256 校验（发布页附带 SHA256SUMS.txt，"
-            + "可运行 Get-FileHash -Algorithm SHA256 <安装包> 与清单比对）。";
+            + "点击“下载并安装”后会先校验 SHA-256 和 Authenticode 签名，再运行安装器。";
         Assert.Equal(expected, viewModel.UpdateStatusText);
         Assert.Equal(ReleaseUrl, viewModel.ReleasePageUrl);
         Assert.True(viewModel.HasReleasePage);

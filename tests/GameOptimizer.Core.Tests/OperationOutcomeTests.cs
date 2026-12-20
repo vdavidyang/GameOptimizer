@@ -7,6 +7,7 @@ using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Repair;
 using GameOptimizer.Core.Snapshot;
+using GameOptimizer.Core.Updates;
 using Xunit;
 
 namespace GameOptimizer.Core.Tests;
@@ -410,5 +411,30 @@ public sealed class OperationOutcomeTests
         Assert.Equal(
             OperationOutcomeStatus.Failed,
             new BrokerResponse(BrokerProtocol.CurrentVersion, Guid.NewGuid(), BrokerOutcomeCode.Failed).ToOutcome().Status);
+    }
+
+    [Fact]
+    public void OutcomeCarriesStableCodeAndParametersSeparatelyFromDisplayText()
+    {
+        var outcome = new OperationOutcome(OperationOutcomeStatus.Degraded, "some-items-failed")
+        {
+            Parameters = new Dictionary<string, string?> { ["failedCount"] = "2" },
+        };
+
+        Assert.Equal("partial", outcome.OutcomeCode);
+        Assert.Equal("some-items-failed", outcome.ReasonCode);
+        Assert.Equal("2", outcome.Parameters["failedCount"]);
+    }
+
+    [Fact]
+    public void ExplicitUpdateReasonCodeDoesNotExposeDisplayText()
+    {
+        var result = new ExplicitUpdateResult(
+            ExplicitUpdateOutcome.SignatureInvalid,
+            "签名无效",
+            Error: "provider-specific error text");
+
+        Assert.Equal("signature-invalid", result.ReasonCode);
+        Assert.Equal("provider-specific error text", result.Parameters["error"]);
     }
 }

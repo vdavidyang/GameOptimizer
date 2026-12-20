@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="About.PageTitle" xml:space="preserve"><value>关于</value></data>
+  <data name="About.PageSubtitle" xml:space="preserve"><value>版本信息、更新检查与产品说明</value></data>
+  <data name="About.Author" xml:space="preserve"><value>作者：鱼腥味 / vdavidyang</value></data>
+  <data name="About.License" xml:space="preserve"><value>许可证：MIT</value></data>
+  <data name="About.Version" xml:space="preserve"><value>版本：{0}</value></data>
+  <data name="About.SupportNote" xml:space="preserve"><value>如果这个工具帮你减少了游戏卡顿，欢迎在 GitHub 主页右上角 Star 或 Sponsor 支持作者持续维护，感谢！</value></data>
+  <data name="About.ProjectLink" xml:space="preserve"><value>GitHub 主页</value></data>
+  <data name="About.UpdateSectionTitle" xml:space="preserve"><value>更新检查</value></data>
+  <data name="About.UpdateDescription" xml:space="preserve"><value>检查只读取公开版本信息。发现新版本后，只有点击下载并安装才会开始校验和安装。</value></data>
+  <data name="About.CheckButton" xml:space="preserve"><value>检查更新</value></data>
+  <data name="About.CancelButton" xml:space="preserve"><value>取消检查</value></data>
+  <data name="About.ReleaseButton" xml:space="preserve"><value>打开发布页</value></data>
+  <data name="About.InstallButton" xml:space="preserve"><value>下载并安装</value></data>
+  <data name="About.ProgressName" xml:space="preserve"><value>更新检查进度</value></data>
+  <data name="About.StartupToggle" xml:space="preserve"><value>启动时自动检查更新</value></data>
+  <data name="About.ResultName" xml:space="preserve"><value>更新检查结果</value></data>
+  <data name="About.ProductSectionTitle" xml:space="preserve"><value>产品说明</value></data>
+  <data name="About.DisclaimerTitle" xml:space="preserve"><value>免责声明</value></data>
+  <data name="About.ProductName" xml:space="preserve"><value>鱼腥味的游戏优化工具箱</value></data>
+  <data name="About.Description" xml:space="preserve"><value>本工具仅调整系统调度规则，不修改任何游戏内存或文件；自动优化由无界面的 GameOptimizer.Worker 在系统上下文中完成。</value></data>
+  <data name="About.Disclaimer" xml:space="preserve"><value>本工具仅供学习和技术研究使用；优化效果取决于硬件配置与游戏环境，作者不对使用本工具导致的任何后果负责。使用即表示您已了解并接受相关风险。</value></data>
+  <data name="About.NotChecked" xml:space="preserve"><value>尚未检查更新。</value></data>
+  <data name="About.Checking" xml:space="preserve"><value>正在检查更新…</value></data>
+  <data name="About.NewVersion" xml:space="preserve"><value>发现新版本：{0}（当前 {1}）。点击“下载并安装”后会先校验 SHA-256 和 Authenticode 签名，再运行安装器。</value></data>
+  <data name="About.UpToDate" xml:space="preserve"><value>当前已是最新版本（{0}），无需操作。</value></data>
+  <data name="About.Timeout" xml:space="preserve"><value>无法检查更新：请求超时（网络较慢或代理设置异常）。不影响本次使用，可稍后重试。</value></data>
+  <data name="About.NetworkFailure" xml:space="preserve"><value>无法检查更新：网络不可用或请求被拒绝。不影响本次使用，可稍后重试。</value></data>
+  <data name="About.InvalidResponse" xml:space="preserve"><value>无法检查更新：发布侧没有可比较的版本标签（或接口返回异常）。请直接打开 GitHub Releases 页面查看。</value></data>
+  <data name="About.Canceled" xml:space="preserve"><value>已取消更新检查。可稍后重新检查。</value></data>
+  <data name="About.InstallStarted" xml:space="preserve"><value>更新安装已启动：{0}</value></data>
+  <data name="About.InstallFailed" xml:space="preserve"><value>更新未安装：{0}</value></data>
+  <data name="About.InstallUnexpectedFailure" xml:space="preserve"><value>更新未安装，当前版本保持不变。</value></data>
+  <data name="About.PreferenceSaveFailed" xml:space="preserve"><value>启动检查设置保存失败（需要管理员权限）；已恢复为关闭。</value></data>
+  <data name="About.InstallResult.installed" xml:space="preserve"><value>更新安装已启动：{0}</value></data>
+  <data name="About.InstallResult.not-confirmed" xml:space="preserve"><value>更新尚未确认，未下载或替换当前版本。</value></data>
+  <data name="About.InstallResult.invalid-release" xml:space="preserve"><value>发布地址或版本号无效，未下载更新。</value></data>
+  <data name="About.InstallResult.download-failed" xml:space="preserve"><value>更新下载或读取发布信息失败，当前版本保持不变。</value></data>
+  <data name="About.InstallResult.hash-mismatch" xml:space="preserve"><value>安装包 SHA-256 校验失败，当前版本保持不变。</value></data>
+  <data name="About.InstallResult.signature-missing" xml:space="preserve"><value>安装包缺少 Authenticode 签名，当前版本保持不变。</value></data>
+  <data name="About.InstallResult.signature-invalid" xml:space="preserve"><value>安装包 Authenticode 签名无效，当前版本保持不变。</value></data>
+  <data name="About.InstallResult.manifest-missing" xml:space="preserve"><value>发布缺少安装包或 SHA256SUMS.txt，当前版本保持不变。</value></data>
+  <data name="About.InstallResult.sbom-missing" xml:space="preserve"><value>发布缺少 SBOM，当前版本保持不变。</value></data>
+  <data name="About.InstallResult.canceled" xml:space="preserve"><value>更新已取消，当前版本保持不变。</value></data>
+  <data name="About.InstallResult.disk-full" xml:space="preserve"><value>磁盘空间不足，当前版本保持不变。</value></data>
+  <data name="About.InstallResult.installer-failed" xml:space="preserve"><value>安装器失败，当前版本保持不变。</value></data>
+  <data name="RulePackage.DialogImport" xml:space="preserve"><value>导入</value></data>
+  <data name="RulePackage.DialogClose" xml:space="preserve"><value>关闭</value></data>
+  <data name="RulePackage.DialogCancel" xml:space="preserve"><value>取消</value></data>
+  <data name="RulePackage.DialogInstructions" xml:space="preserve"><value>确认前不会修改 games.json。导入时会再次核对当前配置，配置发生变化后本预览会失效。</value></data>
+  <data name="RulePackage.DialogSummary" xml:space="preserve"><value>结局 {0}。新增 {1} 项，覆盖 {2} 项，删除 {3} 项，无变化 {4} 项，无效 {5} 项，重复 {6} 项，受保护进程 {7} 项，不支持 {8} 项，不安全路径 {9} 项，签名问题 {10} 项。</value></data>
+  <data name="RulePackage.Change" xml:space="preserve"><value>{0}：{1} / {2} / {3}</value></data>
+  <data name="RulePackage.Issue" xml:space="preserve"><value>{0}：{1}（{2}）</value></data>
+  <data name="RulePackage.Category.invalid" xml:space="preserve"><value>无效条目</value></data>
+  <data name="RulePackage.Category.duplicate" xml:space="preserve"><value>重复项</value></data>
+  <data name="RulePackage.Category.protected-process" xml:space="preserve"><value>受保护进程</value></data>
+  <data name="RulePackage.Category.unsupported" xml:space="preserve"><value>不支持</value></data>
+  <data name="RulePackage.Category.signature" xml:space="preserve"><value>签名问题</value></data>
+  <data name="RulePackage.Category.unsafe-path" xml:space="preserve"><value>不安全路径</value></data>
+  <data name="RulePackage.ChangeType.added" xml:space="preserve"><value>新增</value></data>
+  <data name="RulePackage.ChangeType.overwritten" xml:space="preserve"><value>覆盖</value></data>
+  <data name="RulePackage.ChangeType.deleted" xml:space="preserve"><value>删除</value></data>
+  <data name="RulePackage.Outcome.preview-ready" xml:space="preserve"><value>可预览</value></data>
+  <data name="RulePackage.Outcome.imported" xml:space="preserve"><value>已导入</value></data>
+  <data name="RulePackage.Outcome.not-confirmed" xml:space="preserve"><value>未确认</value></data>
+  <data name="RulePackage.Outcome.configuration-unavailable" xml:space="preserve"><value>当前配置不可用</value></data>
+  <data name="RulePackage.Outcome.invalid-package" xml:space="preserve"><value>规则包无效</value></data>
+  <data name="RulePackage.Outcome.signature-failed" xml:space="preserve"><value>签名验证失败</value></data>
+  <data name="RulePackage.Outcome.unsupported-schema" xml:space="preserve"><value>不支持的 schema 版本</value></data>
+  <data name="RulePackage.Outcome.unsupported-package-version" xml:space="preserve"><value>不支持的规则包版本</value></data>
+  <data name="RulePackage.Outcome.unsafe-path" xml:space="preserve"><value>安装目录不安全</value></data>
+  <data name="RulePackage.Outcome.invalid-entry" xml:space="preserve"><value>条目无效</value></data>
+  <data name="RulePackage.Outcome.duplicate-entry" xml:space="preserve"><value>存在重复进程</value></data>
+  <data name="RulePackage.Outcome.protected-process" xml:space="preserve"><value>包含受保护进程</value></data>
+  <data name="RulePackage.Outcome.current-configuration-changed" xml:space="preserve"><value>当前配置已变化，请重新预览</value></data>
+  <data name="RulePackage.Outcome.backup-failed" xml:space="preserve"><value>写前备份失败</value></data>
+  <data name="RulePackage.Outcome.write-failed" xml:space="preserve"><value>配置写入失败</value></data>
+  <data name="RulePackage.Outcome.no-changes" xml:space="preserve"><value>没有需要导入的变化</value></data>
+  <data name="RulePackage.Outcome.unsupported-policy" xml:space="preserve"><value>不支持的规则策略</value></data>
+  <data name="RulePackage.PreviewMessage" xml:space="preserve"><value>规则包预览：{0}（新增 {1}，覆盖 {2}，删除 {3}，无变化 {4}，无效 {5}，重复 {6}，受保护进程 {7}，不支持 {8}，签名失败 {9}，不安全路径 {10}）</value></data>
+  <data name="RulePackage.ServiceUnavailable" xml:space="preserve"><value>签名规则包导入服务不可用。</value></data>
+  <data name="RulePackage.ImportSucceeded" xml:space="preserve"><value>签名规则包已导入，games.json 已使用 RulePackage 备份原因保存。</value></data>
+  <data name="RulePackage.ImportFailed" xml:space="preserve"><value>签名规则包未导入：{0}。</value></data>
+  <data name="RulePackage.InvalidPreview" xml:space="preserve"><value>规则包预览无效或已使用，请重新生成预览。</value></data>
+  <data name="RulePackage.Reason.unknown-key" xml:space="preserve"><value>本机信任锚不存在或 KeyId 不匹配</value></data>
+  <data name="RulePackage.Reason.key-id-mismatch" xml:space="preserve"><value>KeyId 不匹配</value></data>
+  <data name="RulePackage.Reason.unsupported-algorithm" xml:space="preserve"><value>签名算法不受支持</value></data>
+  <data name="RulePackage.Reason.content-hash-mismatch" xml:space="preserve"><value>内容 SHA-256 不匹配</value></data>
+  <data name="RulePackage.Reason.signature-mismatch" xml:space="preserve"><value>签名值不匹配</value></data>
+  <data name="RulePackage.Reason.signature-not-base64" xml:space="preserve"><value>签名值不是有效的 Base64</value></data>
+  <data name="RulePackage.Reason.key-invalid" xml:space="preserve"><value>机器公钥无效</value></data>
+  <data name="RulePackage.Reason.trust-anchor-unavailable" xml:space="preserve"><value>机器信任锚不可用</value></data>
+  <data name="Common.ListSeparator" xml:space="preserve"><value>；</value></data>
+  <data name="Wmi.QueryFailed" xml:space="preserve"><value>查询失败</value></data>
+  <data name="Wmi.Foreign" xml:space="preserve"><value>三要素齐全，但内容不是当前配置写入的（可能为同名订阅、旧版本残留或回调指向其他程序）</value></data>
+  <data name="Wmi.CompleteMatching" xml:space="preserve"><value>filter / consumer / binding 三要素齐全，内容与当前配置一致</value></data>
+  <data name="Wmi.Complete" xml:space="preserve"><value>filter / consumer / binding 三要素齐全</value></data>
+  <data name="Wmi.MissingParts" xml:space="preserve"><value>三要素缺失：{0}</value></data>
+  <data name="Settings.SourceFile" xml:space="preserve"><value>games.json</value></data>
+  <data name="Settings.SourceLastKnownGood" xml:space="preserve"><value>上次读取成功的配置</value></data>
+  <data name="Settings.SourceDefaults" xml:space="preserve"><value>内置默认</value></data>
+  <data name="Settings.Summary" xml:space="preserve"><value>{0}：{1} · {2} 项</value></data>
+  <data name="Settings.PausedSuffix" xml:space="preserve"><value>；配置不可读，自动优化已暂停</value></data>
+  <data name="Settings.FallbackSuffix" xml:space="preserve"><value>；{0}</value></data>
+  <data name="Settings.WarningSuffix" xml:space="preserve"><value>；{0} 条解析警告</value></data>
+  <data name="Settings.GatePaused" xml:space="preserve"><value>配置不可读，自动优化已暂停：{0}</value></data>
+  <data name="Settings.FailureItem" xml:space="preserve"><value>{0}：{1}</value></data>
+  <data name="Settings.ExportBlocked" xml:space="preserve"><value>已取消导出：配置不可读（{0}），当前列表只是内置默认值，不代表本机配置；请修复 games.json（或从 .Invalid-*.bak 备份恢复）后重试</value></data>
+  <data name="Settings.ExportPreview" xml:space="preserve"><value>导出预览已生成：游戏 {0} 项，反作弊 {1} 项（尚未写入文件）</value></data>
+  <data name="Settings.ExportDefaultsSuffix" xml:space="preserve"><value>；当前没有机器级配置文件，以上为内置默认列表</value></data>
+  <data name="Settings.ExportWritten" xml:space="preserve"><value>配置已导出：{0}（游戏 {1} 项，反作弊 {2} 项）</value></data>
+  <data name="Settings.ExportDefaultsWarning" xml:space="preserve"><value>当前没有机器级配置文件（games.json）：以上内容为内置默认列表，不是已保存的本机配置，请确认后再分享。</value></data>
+  <data name="Settings.ExportLastKnownGoodWarning" xml:space="preserve"><value>当前配置不可读：以上内容来自本进程上次读取成功的配置（只读兜底），不是文件当前内容。</value></data>
+  <data name="PowerPlan.ForeignSameName" xml:space="preserve"><value>存在同名但 GUID 不同的方案（{0}），不属于本工具</value></data>
+  <data name="PowerPlan.Renamed" xml:space="preserve"><value>当前显示名称：{0}（标准名称：{1}）</value></data>
+  <data name="PowerSupply.QueryFailed" xml:space="preserve"><value>供电状态查询失败：{0}</value></data>
+  <data name="PowerSupply.UnknownReason" xml:space="preserve"><value>未知原因</value></data>
+  <data name="PowerSupply.Ac" xml:space="preserve"><value>交流电供电</value></data>
+  <data name="PowerSupply.Battery" xml:space="preserve"><value>电池供电</value></data>
+  <data name="PowerSupply.Unknown" xml:space="preserve"><value>供电方式未知（系统未报告交流 / 电池状态）</value></data>
+  <data name="PowerSupply.BatteryInfoUnknown" xml:space="preserve"><value>；电池信息未知</value></data>
+  <data name="PowerSupply.BatteryPercent" xml:space="preserve"><value>；电池 {0}%</value></data>
+  <data name="PowerSupply.BatteryLevelUnknown" xml:space="preserve"><value>；电池电量未知</value></data>
+  <data name="PowerSupply.NoBattery" xml:space="preserve"><value>；未检测到电池</value></data>
+  <data name="PowerSupply.ColumnUnknown" xml:space="preserve"><value>无法确认当前生效的电源列。</value></data>
+  <data name="PowerSupply.ColumnAc" xml:space="preserve"><value>游戏电源计划按交流列生效，性能优先。</value></data>
+  <data name="PowerSupply.ColumnBattery" xml:space="preserve"><value>游戏电源计划按电池列生效，{0} 项处理器 / USB 设置降级为 Windows 平衡（Balanced）的电池默认值。</value></data>
+  <data name="PowerSupply.ColumnUnknownState" xml:space="preserve"><value>供电方式未知，无法确认当前生效的电源列；Windows 会按交流 / 电池自动切换。</value></data>
+  <data name="Topology.QueryFailed" xml:space="preserve"><value>处理器拓扑查询失败：{0}</value></data>
+  <data name="Topology.Unknown" xml:space="preserve"><value>处理器拓扑未知</value></data>
+  <data name="Topology.Classes" xml:space="preserve"><value>，能效等级 {0}</value></data>
+  <data name="Topology.Hybrid" xml:space="preserve"><value>混合架构，性能核 {0}，能效核 {1}{2}</value></data>
+  <data name="Topology.NonHybrid" xml:space="preserve"><value>非混合架构{0}</value></data>
+  <data name="Topology.AffinityKnown" xml:space="preserve"><value>当前进程相关性 0x{0:X}</value></data>
+  <data name="Topology.AffinityUnknown" xml:space="preserve"><value>当前进程相关性未知</value></data>
+  <data name="Topology.Summary" xml:space="preserve"><value>{0}，物理核心 {1}，逻辑处理器 {2}，处理器组 {3}，每组最多 {4} 个处理器，{5}</value></data>
+  <data name="Topology.Over64" xml:space="preserve"><value>；超过 64 逻辑处理器，末核绑定已禁用</value></data>
+  <data name="Restore.Preview" xml:space="preserve"><value>恢复预览（dry-run，未写入系统）：计划 {0} 项</value></data>
+  <data name="Restore.Result" xml:space="preserve"><value>恢复结果：执行 {0} 项，跳过 {1} 项，失败 {2} 项</value></data>
+  <data name="Restore.Planned" xml:space="preserve"><value>计划</value></data>
+  <data name="Restore.Executed" xml:space="preserve"><value>完成</value></data>
+  <data name="Restore.Skipped" xml:space="preserve"><value>跳过</value></data>
+  <data name="Restore.Failed" xml:space="preserve"><value>失败</value></data>
+  <data name="Baseline.Created" xml:space="preserve"><value>已自动创建基线快照 {0}（工具页“状态快照”卡可核对或恢复）</value></data>
+  <data name="Baseline.Failed" xml:space="preserve"><value>自动创建基线快照失败（不影响本次操作）：{0}</value></data>
+  <data name="Backup.Unrecognized" xml:space="preserve"><value>未识别的备份命名（可能是手工复制）</value></data>
+  <data name="Backup.Save" xml:space="preserve"><value>普通保存前备份</value></data>
+  <data name="Backup.Import" xml:space="preserve"><value>配置导入前备份</value></data>
+  <data name="Backup.Profile" xml:space="preserve"><value>配置档切换前备份</value></data>
+  <data name="Backup.Restore" xml:space="preserve"><value>快照恢复前备份</value></data>
+  <data name="Backup.Legacy" xml:space="preserve"><value>旧格式迁移前备份</value></data>
+  <data name="Backup.Invalid" xml:space="preserve"><value>损坏文件副本</value></data>
+  <data name="Backup.FirstAid" xml:space="preserve"><value>配置急救恢复前备份</value></data>
+  <data name="Backup.RulePackage" xml:space="preserve"><value>签名规则包导入前备份</value></data>
+  <data name="Backup.Unknown" xml:space="preserve"><value>备份（{0}）</value></data>
+  <data name="Backup.PreviewHeader" xml:space="preserve"><value>备份 {0}：游戏 {1} 项，反作弊 {2} 项</value></data>
+  <data name="Backup.Diff" xml:space="preserve"><value>恢复后新增 {0} 项、移除 {1} 项、变化 {2} 项、不变 {3} 项</value></data>
+  <data name="Backup.Unreadable" xml:space="preserve"><value>当前配置不可读，无法计算差异；恢复将以备份内容整份替换（当前文件会先备份，可回退）</value></data>
+  <data name="Backup.Warnings" xml:space="preserve"><value>解析警告 {0} 条（无效条目已跳过）：{1}</value></data>
+  <data name="Backup.RestoreFailed" xml:space="preserve"><value>恢复失败（当前配置未修改）：{0}</value></data>
+  <data name="Backup.RestoreCompleted" xml:space="preserve"><value>恢复完成：写入游戏 {0} 项、反作弊 {1} 项</value></data>
+  <data name="Backup.RestoreBackupPath" xml:space="preserve"><value>恢复前的配置已备份：{0}（可再次从本列表恢复）</value></data>
+  <data name="Backup.Note" xml:space="preserve"><value>备注：{0}</value></data>
+  <data name="RulePackage.ImportButton" xml:space="preserve"><value>导入签名规则包</value></data>
+  <data name="RulePackage.DialogTitle" xml:space="preserve"><value>导入签名规则包</value></data>
+  <data name="RulePackage.ListName" xml:space="preserve"><value>规则包差异列表</value></data>
+  <data name="RulePackage.Section.Games" xml:space="preserve"><value>游戏</value></data>
+  <data name="RulePackage.Section.AntiCheat" xml:space="preserve"><value>反作弊</value></data>
+</root>

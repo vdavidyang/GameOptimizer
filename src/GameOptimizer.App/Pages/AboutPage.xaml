@@ -9,9 +9,9 @@
                   HorizontalContentAlignment="Stretch">
         <StackPanel Spacing="16" MaxWidth="980" HorizontalAlignment="Stretch">
             <StackPanel Spacing="4">
-                <TextBlock Text="关于" Style="{StaticResource AppPageTitleStyle}"
+                <TextBlock Text="{x:Bind ViewModel.PageTitle}" Style="{StaticResource AppPageTitleStyle}"
                            AutomationProperties.AutomationId="AboutPageTitle" />
-                <TextBlock Text="版本信息、更新检查与产品说明" Style="{StaticResource AppPageSubtitleStyle}" />
+                <TextBlock Text="{x:Bind ViewModel.PageSubtitle}" Style="{StaticResource AppPageSubtitleStyle}" />
             </StackPanel>
 
             <Grid ColumnSpacing="16">
@@ -29,7 +29,7 @@
                                    AutomationProperties.AutomationId="AboutVersionText" />
                         <TextBlock Text="{x:Bind ViewModel.SupportNote}" Style="{StaticResource AppPageSubtitleStyle}"
                                    TextWrapping="Wrap" Margin="0,6,0,0" />
-                        <HyperlinkButton Content="GitHub 主页" Command="{x:Bind ViewModel.OpenProjectSiteCommand}"
+                        <HyperlinkButton Content="{x:Bind ViewModel.ProjectLinkText}" Command="{x:Bind ViewModel.OpenProjectSiteCommand}"
                                          HorizontalAlignment="Left" Padding="0"
                                          AutomationProperties.AutomationId="AboutOpenSiteLink" />
                     </StackPanel>
@@ -37,30 +37,30 @@
 
                 <Border Grid.Column="1" Style="{StaticResource AppCardSurfaceStyle}">
                     <StackPanel Spacing="10">
-                        <TextBlock Text="更新检查" Style="{StaticResource AppSectionTitleStyle}" />
-                        <TextBlock Text="检查只读取公开版本信息。发现新版本后，只有点击下载并安装才会开始校验和安装。"
+                        <TextBlock Text="{x:Bind ViewModel.UpdateSectionTitle}" Style="{StaticResource AppSectionTitleStyle}" />
+                        <TextBlock Text="{x:Bind ViewModel.UpdateDescription}"
                                    Style="{StaticResource AppSecondaryTextStyle}" />
                         <StackPanel Orientation="Horizontal" Spacing="10">
-                            <Button Command="{x:Bind ViewModel.CheckForUpdatesCommand}" Content="检查更新"
+                            <Button Command="{x:Bind ViewModel.CheckForUpdatesCommand}" Content="{x:Bind ViewModel.CheckButtonText}"
                                     AutomationProperties.AutomationId="AboutCheckUpdatesButton" />
-                            <Button Command="{x:Bind ViewModel.CancelCheckCommand}" Content="取消检查"
+                            <Button Command="{x:Bind ViewModel.CancelCheckCommand}" Content="{x:Bind ViewModel.CancelButtonText}"
                                     Visibility="{x:Bind ToVisibility(ViewModel.IsCheckingUpdates), Mode=OneWay}"
                                     AutomationProperties.AutomationId="AboutCancelCheckButton" />
-                            <Button Command="{x:Bind ViewModel.OpenReleasePageCommand}" Content="打开发布页"
+                            <Button Command="{x:Bind ViewModel.OpenReleasePageCommand}" Content="{x:Bind ViewModel.ReleaseButtonText}"
                                     Visibility="{x:Bind ToVisibility(ViewModel.HasReleasePage), Mode=OneWay}"
                                     AutomationProperties.AutomationId="AboutOpenReleasePageButton" />
-                            <Button Command="{x:Bind ViewModel.InstallUpdateCommand}" Content="下载并安装"
+                            <Button Command="{x:Bind ViewModel.InstallUpdateCommand}" Content="{x:Bind ViewModel.InstallButtonText}"
                                     Visibility="{x:Bind ToVisibility(ViewModel.CanInstallUpdate), Mode=OneWay}"
                                     AutomationProperties.AutomationId="AboutInstallUpdateButton" />
                             <ProgressRing IsActive="{x:Bind ViewModel.IsCheckingUpdates, Mode=OneWay}"
                                           Width="20" Height="20" VerticalAlignment="Center"
                                           AutomationProperties.AutomationId="AboutUpdateProgressRing"
-                                          AutomationProperties.Name="更新检查进度" />
+                                          AutomationProperties.Name="{x:Bind ViewModel.ProgressName}" />
                         </StackPanel>
                         <ToggleSwitch IsOn="{x:Bind ViewModel.CheckOnStartup, Mode=TwoWay}"
-                                      Header="启动时自动检查更新"
+                                      Header="{x:Bind ViewModel.StartupToggleText}"
                                       AutomationProperties.AutomationId="AboutStartupCheckToggle"
-                                      AutomationProperties.Name="启动时自动检查更新" />
+                                      AutomationProperties.Name="{x:Bind ViewModel.StartupToggleText}" />
                         <TextBlock Text="{x:Bind ViewModel.PreferenceMessageText, Mode=OneWay}"
                                    Style="{StaticResource AppSecondaryTextStyle}"
                                    Visibility="{x:Bind ToVisibility(ViewModel.HasPreferenceMessage), Mode=OneWay}" />
@@ -68,16 +68,16 @@
                                    Style="{StaticResource AppSecondaryTextStyle}"
                                    IsTextSelectionEnabled="True"
                                    AutomationProperties.AutomationId="AboutUpdateStatusText"
-                                   AutomationProperties.Name="更新检查结果" />
+                                   AutomationProperties.Name="{x:Bind ViewModel.ResultName}" />
                     </StackPanel>
                 </Border>
             </Grid>
 
             <Border Style="{StaticResource AppCardSurfaceStyle}">
                 <StackPanel Spacing="10">
-                    <TextBlock Text="产品说明" Style="{StaticResource AppSectionTitleStyle}" />
+                    <TextBlock Text="{x:Bind ViewModel.ProductSectionTitle}" Style="{StaticResource AppSectionTitleStyle}" />
                     <TextBlock Text="{x:Bind ViewModel.Description}" Style="{StaticResource AppSecondaryTextStyle}" />
-                    <TextBlock Text="免责声明" Style="{StaticResource AppCardTitleStyle}" Margin="0,6,0,0" />
+                    <TextBlock Text="{x:Bind ViewModel.DisclaimerTitle}" Style="{StaticResource AppCardTitleStyle}" Margin="0,6,0,0" />
                     <TextBlock Text="{x:Bind ViewModel.Disclaimer}" Style="{StaticResource AppSecondaryTextStyle}" />
                 </StackPanel>
             </Border>
