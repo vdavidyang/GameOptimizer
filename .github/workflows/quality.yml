@@ -41,6 +41,10 @@ jobs:
         shell: pwsh
         run: ./scripts/check-doc-links.ps1
 
+      - name: Agent 文本预算与规则清单
+        shell: pwsh
+        run: ./scripts/check-agent-text.ps1
+
   # 2) 变更分类：判定本次 push / PR 是否触及代码。分类不可定（手动触发、基线不可达、
   #    空 diff）时按"触及代码"处理——宁可多构建一次，绝不静默跳过门禁（见脚本头部说明）。
   changes:

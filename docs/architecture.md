@@ -2,7 +2,7 @@
 
 > 状态：现行规范；项目职责、依赖方向与入口以源码和本文为准。
 
-> 最后核对：2026-12-20（同步 Worker JSON 结构化结局状态与 发布版 stdout 校验；架构边界与入口事实已复核）。
+> 最后核对：2026-12-21（同步 Worker JSON 结构化结局状态与 发布版 stdout 校验；架构边界与入口事实已复核）。
 
 ## 项目定位
 
@@ -140,92 +140,9 @@ sequenceDiagram
 
 ## 入口与关键配置
 
-| 路径 | 职责 |
-| --- | --- |
-| `src/GameOptimizer.App/App.xaml.cs` | App 启动、单实例入口、依赖注册、旧配置导入与后台启动维护（顺序为导入 → WMI 迁移 → WMI 核对 → IFEO 漂移自愈四步，自愈默认关 = 零调用） |
-| `src/GameOptimizer.App/UnhandledExceptionPolicy.cs` | UI 未处理异常的分类策略：启动期 / 已知可恢复 / 未知三类与滑动窗口重复检测，纯逻辑、不依赖 WinUI |
-| `src/GameOptimizer.App/TrackedBackgroundWork.cs` | 启动维护的关闭保护：先登记在途再开跑，窗口关闭延迟到维护结束 |
-| `src/GameOptimizer.Core/Concurrency/ISystemStateLock.cs` | 机器级写入的跨进程锁端口与共享超时口径 |
-| `src/GameOptimizer.Windows/SystemInterop/GlobalSystemStateLock.cs` | 命名互斥量实现的跨进程锁与 App 单实例守卫 |
-| `src/GameOptimizer.Core/PowerPlan/GamePowerPlanSettings.cs` | 游戏电源计划的 AC / DC 设置矩阵：12 项设置、两组 GUID、`Reduced` / `Same` 电池策略与 `ReducedOnBattery`（UI 文案的唯一来源） |
-| `src/GameOptimizer.Core/Status/HardwareModels.cs` | 只读硬件能力模型：`PowerSupplyStatus`（交流 / 电池 / 未知、电池信息与电量）与 `ProcessorTopology`（物理 / 逻辑核心、EfficiencyClass、处理器组、当前相关性） |
-| `src/GameOptimizer.Windows/SystemInterop/WindowsSystemHardwareInspector.cs` | 只读硬件探针：`GetSystemPowerStatus` / `GetLogicalProcessorInformationEx` / 处理器组与当前相关性；未定义值映射为未知，P/Invoke 按 硬化 |
-| `src/GameOptimizer.App/MainWindow.xaml` / `.xaml.cs` | 导航外壳和页面选择 |
-| `src/GameOptimizer.Worker/Program.cs` | Worker 入口：数据目录供应 + 日志建立，随后交给命令路由；顶层异常兜底（未处理异常折算为退出码 `1` 并尽力写入 `worker.log`） |
-| `src/GameOptimizer.Worker/CommandRouter.cs` | 命令表分发与退出码契约（`IWorkerUseCases` 接缝可替换，矩阵由 `Worker.Tests` 锁定）：固定命令（`--version` / `selfcheck` / `migrate-wmi` / `uninstall` / `broker` 与四条回调）经 `RunFixedCommand` 单点校验"只接受命令本身"；四个只读 JSON CLI 入口在普通命令路由前截获、stdout 只输出单个信封；回调结局同时追加进优化事件记录；命令处理函数抛出的契约外异常折算为 `Failure` 并写 Critical 日志 |
-| `src/GameOptimizer.Worker/SelfCheckReportLogger.cs` / `StateSnapshotCommandRunner.cs` / `JsonCliOutput.cs` | 从 `CommandRouter` 外提：前者把纯结构化 `DiagnosticsReport` 逐分节渲染为日志行（含  `selfcheck[供电状态]` / `selfcheck[核心拓扑]`，可直接注入测试），`StateSnapshotCommandRunner` 承载三命令的参数形态、逐项留痕与退出码折算，`JsonCliOutput` 生成稳定 JSON 信封（固定英文代码、脱敏详情、stdout 不混日志）；`export-state` 另把保留策略删除的最旧快照与删除失败写入 `worker.log` |
-| `src/GameOptimizer.Worker/WorkerUseCases.cs` | Worker 组合根：逐命令装配 Core 用例与 Windows 适配器 |
-| `src/GameOptimizer.Core/Events/OptimizationExplanation.cs` | 稳定原因 / 动作 / 策略事实与每调用有界事件批次；Core 决策携带事实，Worker / 自愈入口负责独立关联，单调耗时只解释动作，不改变系统写入或退出码 |
-| `src/GameOptimizer.Core/Events/JsonOptimizationEventLog.cs` | 优化事件记录的格式、追加与尾部读取（`logs\optimize-events.jsonl`）；追加走共享的 `ReliableFileAppender` |
-| `src/GameOptimizer.Core/Logging/ReliableFileAppender.cs` | 共享的高可靠文件追加单元：按路径门闩、整批写入（`FileShare.Read`）、轮转与追加同临界区、仅共享 / 锁定冲突的有界重试、失败计数；随后“大小核查 → 轮转 → 追加"整体在跨进程锁文件临界区内执行（与 `games.json.lock` 同型，从不与 `SystemState` 嵌套），多进程追加不再因并发轮转丢行；统一日志（`FileLoggerProvider`）与优化事件记录共用 |
-| `src/GameOptimizer.Core/IO/AtomicTextFileWriter.cs` | 外部文本导出的原子写入单元：诊断报告与配置导出共用——内容先写进程 ID + GUID 唯一同目录临时文件，关闭后才原子替换目标（仅共享 / 锁定冲突有界重试，失败时既有目标逐字节不变、自有临时文件必被清理）；确认覆盖语义与 UTF-8 无 BOM 编码不变 |
-| `src/GameOptimizer.Core/IO/RetryableFile.cs` | 共享文件 I/O 重试管道：有界重试读（`ReadTextWithRetry` + `IsRetryable`）、原子替换（`MoveWithRetry`，仅 ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION 有界重试）、冲突判定（`IsSharingConflict`，HResult 低 16 位 32 / 33）与自有临时文件清理的唯一实现；`games.json` / `profiles.json` 存储、`AtomicTextFileWriter` 导出与 `ReliableFileAppender` 追加共用一份（重试窗口与失败语义由契约矩阵零修改锁定；刻意不合并 `games.json.lock` 与其他锁） |
-| `src/GameOptimizer.Core/ProductVersion.cs` | 产品版本解析单源：入口程序集版本（Worker / App 各自的版本），无法解析时回退 Core 程序集版本，再不可得 `0.0.0`；诊断报告与快照 `ToolVersion`共用 |
-| `src/GameOptimizer.Core/Optimization/SubscriptionDescriptor.cs` | 订阅描述符与消费实现：一条 WMI 订阅的全部差异位（固定名 / 目标选择 ± 参与 / 创建或退出事件 WQL / "应禁用"文案 / 核对主题 / 列表来源）以静态代码注册于各订阅 Service 类；Enable / Disable / Inspect / 期望查询 / 门禁与核对的唯一实现是泛型 `DescriptorSubscriptionService` / `DescriptorSubscriptionRefresher`，四对 Service / Refresher 塌缩为门面（公共签名、WQL 语义与文案逐字节不变；新增第五条订阅 = 注册描述符 + 声明门面，不做运行时动态注册） |
-| `src/GameOptimizer.Core/Events/OptimizationEventSessions.cs` | 事件记录的消费侧会话分组：纯函数、规则版本化；按空闲窗口切段并在会话内按目标聚类，只对已读尾部生效；`Summarize` 输出单会话结构化摘要 |
-| `src/GameOptimizer.Core/Events/OptimizationHeartbeat.cs` | 回调心跳聚合：纯函数对已读尾部按回调命令聚合最近成功 / 最近事件 / 事件与成功计数，输出 Normal / Stale / NeverSucceeded / NotExpected；阈值判定为"超过"（恰好等于仍正常），从未触发的零事件命令不参与健康提醒；零文件 I/O、零写盘 |
-| `src/GameOptimizer.Core/Status/IHeartbeatPreferences.cs` / `src/GameOptimizer.Windows/IO/RegistryHeartbeatPreferences.cs` | 心跳偏好端口与适配器：`HKLM\SOFTWARE\GameOptimizer\Heartbeat` 的 `Enabled`（默认开，关 = 零事件记录读取）与 `StaleAfterDays`（默认 7，折算到 1–30）；读取失败按默认值折算，写入失败上抛 |
-| `src/GameOptimizer.Core/Events/SessionReportExporter.cs` | 会话报告文件导出：Markdown（UTF-8 无 BOM）/ CSV（UTF-8 带 BOM）写入用户自选路径，内容 = 页面所见，写入经共享原子写入单元 |
-| `src/GameOptimizer.App/ViewModels/EventsViewModel.cs` | 优化事件面板：会话卡片映射、会话 / 行排序、PID 脱敏与只读刷新门控 |
-| `src/GameOptimizer.Core/Updates/UpdateCheckService.cs` | 只读更新检查用例：异步消费 `IReleaseFeed` 的结构化结果并比较版本，六种结局不抛异常（取消与超时分列）；`ReleaseVersion.TryParseTag` 与适配器共用标签解析口径 |
-| `src/GameOptimizer.Windows/Updates/GitHubReleaseFeed.cs` | GitHub Releases 适配器：原生异步单次 GET 发布列表、10 秒上限用可链接令牌实现、系统代理、无认证 / Cookie / 机器标识，跳过草稿 / 预发布并按最高 `vX.Y.Z` 选取；调用方取消 / 截止超时 / 网络失败分别折算为结构化结局，`HttpClient` 释放其 handler |
-| `src/GameOptimizer.Windows/IO/RegistryUpdateCheckPreferences.cs` / `src/GameOptimizer.App/ViewModels/AboutViewModel.cs` | 更新检查偏好存储与关于页消费：`HKLM\SOFTWARE\GameOptimizer\UpdateCheck` 默认关、构造期不写回、保存失败回退开关；手动检查在途门控、启动检查每进程一次，检查直接等待异步用例且可取消（取消后恢复按钮并显示"已取消"文案） |
-| `src/GameOptimizer.Core/Profiles/ScenarioProfileService.cs` | 场景配置档用例：保存当前为命名档案、按档案切换（上一档捕获 → 配置写入工作单元（锁内写前备份 + 原子写回）→ 四条订阅既有开关路径 → 电源计划既有创建 / 删除）、半切换逐步骤如实上报；`JsonScenarioProfileStore` 拥有 `profiles.json`（`schemaVersion=1`）的原子写与四档读取结局，内嵌配置与 `games.json` 共用同一份条目映射与序列化 |
-| `src/GameOptimizer.App/ViewModels/ScenarioProfileViewModel.cs` | 自动优化页的档位区块：档案列表 / 当前档标记 / 保存当前 / 切换 / 重试 / 删除与三种如实口径（未执行 / 已切换 / 半切换），复用页面 `ExclusiveOperationRunner` 做互斥门控 |
-| `src/GameOptimizer.Core/Settings/GamePresetCatalog.cs` | 内置游戏 / 反作弊预设候选（与 `DefaultSettings` 兜底列表互不为来源，只作为"添加预设"的数据） |
-| `src/GameOptimizer.Core/Settings/SettingsTransferService.cs` | 配置导出 / 导入用例：导出用与存储同一写入器序列化后写用户选定路径、导入按归一化进程名合并（写前必备份、备份失败即取消）、写入后按新列表核对四类订阅；差异预览的"同名同值 / 覆盖"与合并去重共用 `GameSettingsSemantics` |
-| `src/GameOptimizer.Core/Settings/GameSettingsJsonCodec.cs` | games.json 格式的纯编解码单点（由 `JsonGameSettingsStore` 拆出）：schemaVersion 读取、根对象 / 旧数组条目映射与校验、当前格式序列化；无文件 I/O、无锁、无加载结局折算（存储侧仍全在 `JsonGameSettingsStore`）；导出导入、内嵌配置、快照与 Load 共用同一实现（条目校验不可能漂移）；调用方经 `JsonGameSettingsStore` 同名转发，引用面不变 |
-| `src/GameOptimizer.Core/Settings/ProcessTargetPolicy.cs` | 关键系统进程与进程名形状的准入门槛：旧配置导入、全部配置变更入口、订阅目标生成与 IFEO / 运行时写入共用同一判定与拒绝原因；只做进程名准入，不做路径识别或签名校验 |
-| `src/GameOptimizer.Core/Settings/ProcessIdentityPolicy.cs` | 配置条目可选安装目录约束的校验与目录边界比对：单点归一化（大小写不敏感、正斜杠归一、尾分隔符剥离、显式非法字符集）同时供保存入口校验 / 拒绝原因与运行时匹配共用；非法 / 相对路径约束在运行时一律不命中（fail-closed，不因约束不可用退化为按进程名优化）；IFEO 按映像名生效的边界在此注释并要求 UI 如实呈现；`AreEquivalentRoots` 供语义相等比较 |
-| `src/GameOptimizer.Core/Settings/GameSettingsSemantics.cs` | 配置条目语义相等与进程名去重口径的唯一实现：`ProcessKey` 复用 `WmiQueryBuilder.NormalizeProcessName`（缺省 `.exe`），`SameGame` / `SameAntiCheat` 比较全部生效字段（名称、进程名、优先级、`InstallRoot`、策略覆盖）；导入预览 / 合并、新增与编辑去重、本机发现去重、WQL 目标去重与 `verify-state` 配置核对共用，不可能各写一套 |
-| `src/GameOptimizer.Core/Optimization/IProcessIdentityVerifier.cs` / `ProcessIdentityGate.cs` | 运行时身份核对端口与其门：门在逐进程优化前经端口核对映像路径——约束存在且路径读不到 / 不在约束目录内即跳过并留痕，绝不静默退化为按进程名优化；跳过文案不含路径（路径属机器数据，不得进事件记录） |
-| `src/GameOptimizer.Windows/SystemInterop/WindowsProcessIdentityVerifier.cs` | 映像路径查询适配器（实现 Core 端口）：`OpenProcess` + `QueryFullProcessImageName`，查询失败折算为结构化失败（错误文本、无路径、不抛出）；P/Invoke 按硬化要求（`LibraryImport` + System32 搜索限定） |
-| `src/GameOptimizer.Core/Domain/OptimizerModels.cs` | 每游戏策略继承 / 覆盖：条目可选 `AffinityPolicyOverride`（继承全局 / 现行规则 / 混合感知）与 `ExitRestoreParticipation` / `LaunchActivationParticipation`（参与 / 排除）三个可选枚举字段，参与规则在 Core 单点判定；亲和性覆盖按"条目覆盖 → 全局默认"逐条目解析（拓扑探针每次优化调用至多查询一次），被排除游戏不进对应订阅 WQL、也不阻塞退出还原的"全部已退出"判定 |
-| `src/GameOptimizer.Core/Diagnostics/DiagnosticsService.cs` | 只读诊断聚合用例：版本 / 系统能力（含 >64 判定）/ 反作弊与游戏亲和性两条创建事件订阅与退出还原/ 启动激活两条 opt-in 订阅——四条订阅——的三要素与内容归属（齐全但 WQL / 回调不是当前配置生成的记 `Foreign`）/ IFEO 备份与逐配置进程归属（Owned / Drift / Foreign / Missing）/ 电源计划 / Worker 可达性 / 数据目录 ACL / 配置来源逐节容错编排；Worker `selfcheck` 与 App 生成报告共用，报告为纯结构化模型（呈现文案在 App / Worker 侧） |
-| `src/GameOptimizer.Core/Health/SystemHealthCheckService.cs` / `src/GameOptimizer.Windows/Health/WindowsSystemHealthProbe.cs` | 只读系统体检：适配器只读聚合注册表 / powercfg /list / 拓扑的原始事实（逐项失败折算进事实、永不抛出），Core 用例归类为九项结构化结论（"未设置按 Windows 文档默认折算"的映射单点；读取失败绝不折算为开或关）；工具页卡片与诊断报告 [系统体检] 分节共用，接口只有读取方法 |
-| `src/GameOptimizer.Core/Optimization/ProcessSchedulingHints.cs` / `ProcessSchedulingHintService.cs` | 进程调度提示：策略 record（`Enabled` / `ApplyToAntiCheat`，`AppliesTo` 是唯一门判定）与双控制器端口（电源节流关断 / 内存优先级提升——Core 不见 Win32 结构体）+ 逐进程逐项应用用例（每 Apply 至多一次能力探测、已是默认零写入跳过、单项失败不传染、空列表零调用）；结局由 Worker 装配层按机器级策略附加进优化结果，Core 优化用例本体不生产它（App"立即优化"路径零变化） |
-| `src/GameOptimizer.Windows/SystemInterop/WindowsProcessSchedulingController.cs` / `src/GameOptimizer.Windows/IO/RegistryProcessSchedulingPolicyPreferences.cs` | 调度提示适配器（实现 Core 端口）：`SetProcessInformation` / `GetProcessInformation`（节流 opt-out 结构体 / 内存优先级 Normal=5，能力探测各一次按实例缓存——节流探测为自身进程一次 opt-out 写、内存优先级为自身进程一次读）与 `HKLM\...\ProcessSchedulingPolicy` 偏好键（缺失 / 读取失败 / 非 1 值按关折算、写失败上抛）；P/Invoke 按硬化要求（`LibraryImport` + System32 搜索限定 + 显式 `EntryPoint`） |
-| `src/GameOptimizer.Core/Maintenance/IfeoDriftRepairService.cs` / `src/GameOptimizer.Windows/IO/RegistryIfeoDriftRepairPreferences.cs` | IFEO 漂移自愈：Core 用例按机器级 opt-in（`HKLM\...\IfeoDriftRepair\Enabled`，缺失 / 读取失败 / 非 1 值按关折算——关 = 零查询零写入）对当前配置逐游戏读现网事实、按四态归类（`Owned / Foreign` 零写，`Drift / Missing` 复用 `IfeoPriorityStore` 既有快照 / 写入路径重写）、写入后复核（读取失败不改判、不一致只警告不改写）、配置门禁前置、单项失败不传染；每次"尝试重写"追加一行 `ifeo-drift-repair` 事件（`KnownIdentifiers` 登记、非 Worker 命令），"最近一次自愈"聚合单源 `IfeoDriftRepairEventQueries.LastRun` 供状态页 / 诊断报告 / selfcheck 共用 |
-| `src/GameOptimizer.Core/Maintenance/DeploymentCheckService.cs` / `CallbackDrillService.cs` / `src/GameOptimizer.Windows/SystemInterop/WorkerProcessRunner.cs` / `src/GameOptimizer.Windows/IO/RegistryDeploymentWizardPreferences.cs` | 部署体检向导：Core 只读体检复用诊断聚合报告折算四个部署面（Worker / ACL / 四条订阅 / Defender 信息性）的三态结论；演练四步（临时订阅 事务创建 → 回读验证 → Worker 以只读 selfcheck 真实启动要求退出码 0 → 精确名清理核实零残留）——WQL 经生产构造器生成、目标为登记的永不触发合成名，清理保证执行、失败单独呈现；进程适配器 30 秒超时杀整棵树、输出双侧排空不解析；首次提示偏好存 `HKLM\...\DeploymentWizard` |
-| `src/GameOptimizer.Core/Diagnostics/DiagnosticsReportExporter.cs` / `src/GameOptimizer.App/ViewModels/DiagnosticsFeedbackLink.cs` | 诊断报告一键导出：前者把呈现层已渲染（含脱敏状态）的报告文本写入用户自选路径（UTF-8 无 BOM，与日志 / 配置导出同一编码口径；异常上抛由页面独占执行模板折算，取消不进入用例）；后者纯函数构建预填标题 / 正文的 GitHub 新建 Issue 链接（标题带版本、正文编码页面当前报告，超长报告按比例收缩并追加"改用保存到文件"的截断说明，链接长度恒在上限内），工具只启动浏览器、不发任何请求 |
-| `src/GameOptimizer.Windows/IO/DataDirectoryAclInspector.cs` / `DataDirectoryAclBaseline.cs` | 数据目录 ACL 只读检查：读 DACL 判定与安装器 `icacls` 同基线的加固口径，ACE 判定为 internal 纯函数（确定性测试对齐 `DataDirectoryProvisioner.CreateHardenedSecurity`）；加固基线（三个主体 + `(OI)(CI)`）由 `DataDirectoryAclBaseline` 单点维护、供应器与检查器共用 |
-| `src/GameOptimizer.Core/Snapshot/StateSnapshotService.cs` | 全量状态快照的用例门面：公共签名冻结、只做入口编排与按路径读写；捕获 / 核对 / 恢复分别由同目录 `StateSnapshotCapture` / `StateSnapshotVerifier` / `StateSnapshotRestorer` 承担，捕获全程只读，恢复只经既有收敛路径（IFEO / 事务 / 存储原子保存），回调命令行永远按当前 Worker 安装生成；同目录含版本化模型、手写 JSON 与原子文件存储（默认 `%ProgramData%\GameOptimizer\snapshots\`）及 verify / restore 共用的现网读取与配置内容解析辅助 |
-| `src/GameOptimizer.Core/Snapshot/StateSnapshotLibraryService.cs` | GUI 快照库门面：创建 / 列表 / 详情 / 核对 / dry-run 预览 / 确认恢复 / 删除只委托冻结的 `StateSnapshotService` 与文件库，不保存"已预览"状态、不在启动时恢复；同目录文件库增加托管目录 `List`（按写入时间倒序）、`DeleteManaged`（只允许目录内直接子文件）、同秒默认名序号、GUID 唯一临时文件与"最近 10 份"保留策略（跳过本次刚写入文件，删除路径 / 失败原因随结果返回） |
-| `src/GameOptimizer.App/ViewModels/SnapshotPanelViewModel.cs` | Tools 页快照卡片区块：列表 / 详情 / 核对 / 预览 / 确认恢复 / 两阶段删除；切换选中项或修改"包含外部写入"使待确认预览作废；复用页面 `ExclusiveOperationRunner`，忙碌时全部命令禁用，空态只在列表成功读取且为空时显示 |
-| `src/GameOptimizer.App/ViewModels/DeploymentPanelViewModel.cs` | Tools 页部署体检 / 受控演练面板：持有结果、提示偏好和三个命令，由 Singleton `ToolsViewModel` 构造并持有；共用同一 `ExclusiveOperationRunner` / 页面 Busy / `UiBusyTracker`，消息回写页面，脱敏切换只重绘已缓存结果，子属性经 INPC 更新嵌套 XAML 绑定 |
-| `src/GameOptimizer.Core/Backup/SettingsBackupService.cs` | 配置急救与备份管理用例：只读列出 `%ProgramData%` 内 `games.json.<原因>-<时间戳>.bak` 备份族（目录不存在 = 空清单，枚举失败如实返回）、预览备份内容与当前配置的差异（当前格式 / 旧数组只读解析，schemaVersion 不符不猜旧格式）、经设置写入单元两阶段恢复（锁内 `FirstAid` 备份当前文件 + 原子替换 → 两段订阅核对，核对降级只进备注）、删除与按原因保留；只做数据目录内文件操作，绝不触碰现网文件 |
-| `src/GameOptimizer.App/ViewModels/BackupPanelViewModel.cs` | Tools 页配置急救与备份管理区块：列表 / 预览 / 确认恢复 / 两阶段删除与清理；选中项或登记另一动作时作废待确认状态；复用页面 `ExclusiveOperationRunner`，读取失败与"没有备份"分开呈现，界面只显示文件名与大小 |
-| `src/GameOptimizer.Core/Optimization/RuntimeVerification.cs` | 运行态生效核对用例（只读）：`IRunningProcessInspector` 端口返回进程实时优先级类 / 主组亲和性 / 内存优先级 / 电源节流四字段；`RuntimeVerificationService` 按 门禁与 身份约束逐实例枚举，期望口径复用运行时优化（IFEO 优先级、标准 / 混合亲和性、末核 / 能效核掩码，`>64` 逻辑处理器保守报不支持），调度提示未开启时对应行记"未请求"，读不到与未生效分列 |
-| `src/GameOptimizer.Windows/SystemInterop/WindowsRunningProcessInspector.cs` | 运行中进程只读事实探针（实现 Core 端口）：一次 `OpenProcess(QUERY_LIMITED)` 后 `GetPriorityClass` / `GetProcessAffinityMask` / `GetProcessInformation(ProcessMemoryPriority, ProcessPowerThrottling)`，字段级失败带 Win32 原因、不抛出；电源节流读取按平台能力（Win10 22H2 不支持 `GetProcessInformation`）如实标注；P/Invoke 按硬化要求（`LibraryImport` + System32 搜索限定 + 显式 `EntryPoint`） |
-| `src/GameOptimizer.App/ViewModels/RuntimeVerificationPanelViewModel.cs` / `RuntimeVerificationText.cs` | Game Priority 页运行态核对区块：刷新（页面独占门控）/ 隐藏 PID（只重画不重查）/ 状态摘要与可复制报告文本；空态、配置不可读与配置为空分开呈现；`RuntimeVerificationText` 单一维护结局词表与逐项"期望｜实际 → 结局"格式 |
-| `src/GameOptimizer.App/Pages/AppPageBase.cs` / `AppDialogBase.cs` | 页面 / 对话框基类：七个页面与五个对话框的统一根。`AppPageBase.ToVisibility`（布尔 → 可见性，x:Bind 函数绑定的 protected 实例成员，XAML 绑定红线）三页共用；`AppDialogBase.ShowError` 单点承载"错误条文本 + 可见"语义——各对话框 XAML 的 `ErrorText` 生成字段是 private，子类在 `InitializeComponent` 后以 `AttachErrorText(ErrorText)` 一行接线。基类与子类同在根命名空间（命名空间红线），对应 XAML 的根元素即基类类型（否则 .g.i.cs 的基类子句冲突 CS0263） |
-| `src/GameOptimizer.App/Pages/SettingsExportDialog.xaml(.cs)` / `SettingsImportDialog.xaml(.cs)` | 导出内容预览 / 导入差异预览对话框（确认前不写盘；文件位置选择由 `GamePriorityPage` 的 WinUI 选择器完成） |
-| `src/GameOptimizer.Core/Discovery/GameDiscoveryService.cs` / `IGameInstallationScanner.cs` | 本机游戏只读扫描的折算用例：扫描 → `ProcessTargetPolicy` 准入过滤 → 按归一化进程名去重（缺省 `.exe`，保留首现；）→ 已在游戏 / 反作弊列表单列；配置不可用（Corrupt / Transient）整体拒绝且不扫描。零系统写入——加入列表仍走 `GameSettingsService.AddGamesAndAntiCheats` 既有批量入口 |
-| `src/GameOptimizer.Windows/Discovery/WindowsGameInstallationScanner.cs`（现行实现为协调器 + `.Epic` / `.Steam` / `.LauncherDirectories` / `.UninstallRegistry` / `.GameDirectories` 五个分域 partial） | 本机游戏安装只读扫描器（实现 Core 接口）：协调器承载固定来源顺序表与 `AggregateSources`，七个来源的分域实现分布于五个 partial 文件（成员逐字搬迁）：Epic 清单（`LaunchExecutable`）→ Steam 库（`libraryfolders.vdf` + `appmanifest_*.acf` + 目录扫描）→ WeGame / Riot 目录约定（`rail_apps` 布局展开一级、`common_apps` 等基础设施目录跳过）→ 卸载注册表（只收进程名命中 `GamePresetCatalog` 的条目，宁缺勿滥）→ Battle.net / GOG 厂商标记卸载项（Publisher 为 Blizzard Entertainment（排除 Battle.net Agent 本体）/ GOG.com 的条目即为游戏、不过预设库门；Agent 的 SQLite 产品数据库因"不新增运行时依赖"红线不走）；目录扫描深度 ≤ 4、单根按大小上限 8、噪音筛（安装器 / 运行库 / 反作弊辅助 / 版本号安装包）、重解析点不跟随；来源级失败经 `GameScanResult.SourceErrors` 结构化返回并继续其余来源、单份清单 / 单个候选的损坏或非法路径字段只跳过该条，注册表键句柄即读即释。解析与筛选为 internal 可测函数；`Scan(CancellationToken = default, IProgress<GameScanProgress>? = null)`：来源之间与目录遍历响应取消（OCE 原样上抛——不进来源错误、不被逐条兜底吞掉），每完成一来源上报一次进度（失败来源也报 0，顺序 = 来源顺序），无取消 / 无进度时与拆分前行为逐字一致（Core 调用面零修改） |
-| `src/GameOptimizer.App/Pages/GameScanDialog.xaml(.cs)` | 扫描结果勾选对话框：候选按来源与安装目录列出，"全选 / 清除"与"至少勾选一项"客户端校验、服务端失败保持打开并回显原因；复用 `PresetItem` 展示模型，确认后经 `GamePriorityViewModel.AddDiscoveredGamesAsync` 走预设同一条批量路径 |
-| `src/GameOptimizer.Core/Domain/KnownIdentifiers.cs` | 稳定 WMI / 电源计划标识；升级兼容名称不得随意改动 |
-| `src/Installer/GameOptimizer.nsi` | 安装、升级、运行中程序门禁、ACL、快捷方式（使用 all-users 上下文）、安装目录门禁（盘符根 / UNC 根 / 非空非专属目录拒绝）、注册表双视图、外置安装清单合并 / 登记和逐项卸载流程 |
-| `scripts/install-manifest.ps1` | 安装清单生成、升级合并、运行时登记、验证、修复和安全卸载辅助；Windows PowerShell 5.1 与 pwsh 均可执行，所有路径和哈希失败均 fail-closed |
-| `scripts/build-winui.ps1` | Release 构建、测试、发布、生成并自检安装清单、可选 NSIS 打包与 SHA-256 校验清单；发布布局为自包含多文件目录（不用 `PublishSingleFile`——单文件布局破坏 WinUI 窗口子类化，报 `DllNotFoundException`），安装器按原样打包发布目录。版本经单一入口解析并以同一 `-p:Version` 贯穿构建 / 发布，清单在签名后对应最终 App / Worker / Uninstall.exe 字节 |
-| `scripts/resolve-release-version.ps1` | 发布版本单一入口：接受 `X.Y.Z` 三段数字版本（可选 `v`/`V` 前缀），非法输入在构建前失败；CI（tag 名 / 手动输入）与 build-winui.ps1 共用同一校验口径，无 tag 的纯本地构建回退 `1.0.0` |
-| `scripts/verify-release-version.ps1` | 打包后版本一致性断言：App / Worker / 安装器的版本资源与 Worker `--version` 的标准输出必须全部等于解析出的发布版本，不一致不产出 SHA-256 清单 |
-| `scripts/build-release-checksums.ps1` | 发布产物 SHA-256 校验清单（`SHA256SUMS.txt`）生成，tag Release workflow 与 build-winui.ps1 共用 |
-| `.github/workflows/build-release.yml` | CI 构建与 tag Release 打包（`SHA256SUMS.txt` 随 Release 附件发布）；版本单一入口：手动触发必须显式输入版本，非法 tag 在构建前失败，`-p:Version` 与 NSIS `/DVERSION` 同源，打包后断言一致性；事件上下文与步骤输出经 `env:` 进入 pwsh、顶层 `contents: read` 且仅发布 job 提升 write、Action 钉提交 SHA、按 ref 的 concurrency 组串行化 |
-| `.github/workflows/quality.yml` | 常规 push / PR 质量门禁：仓库卫生与文档检查无条件运行，代码变更（`scripts/detect-code-changes.ps1` 分类）时额外执行 Release `-warnaserror` 构建及 Architecture.Tests；产品测试与覆盖率由 coverage 工作流执行，UI 选择器回归在常规质量门禁执行 |
-| `.github/workflows/coverage.yml` | 覆盖率采集与当前运行摘要（Core / Worker / App / Windows 四层） |
-| `.github/workflows/codeql.yml` | CodeQL（csharp）安全静态分析：定时 + PR + push main 触发，手动构建模式显式 `dotnet build`，告警进 Security 标签页分诊、不作 PR 门禁 |
-| `.github/workflows/ui-smoke.yml` | 交互式 UI 冒烟的 CI / VM 触发通道：手动 + 每周定时，交互式 windows runner，不混入默认确定性门禁 |
-| `.github/dependabot.yml` | Dependabot 依赖更新自动化：nuget（周更，minor / patch 分组）与 github-actions 两生态只提 PR，版本变更仍须显式批准 |
-| `global.json` | .NET SDK 基线（10.0.400 及配置的 roll-forward） |
-| `Directory.Build.props` | 统一语言版本、Nullable、确定性构建和 x64 设置 |
-| `Directory.Packages.props` | 中央 NuGet 包版本：新增包只在此登记 `PackageVersion`，csproj 的 `PackageReference` 只带 id；版本变更须经显式批准（Dependabot 只提 PR） |
-| `GameOptimizer.slnx` | 解决方案：4 个 src 工程 + 5 个测试工程（UiSmoke 不在内） |
-| `scripts/coverage.ps1` | 覆盖率采集与分层摘要的一条本地命令；结果写入 artifacts/coverage/ |
-| `scripts/check-repo-hygiene.ps1` | 仓库卫生门禁：扫描 `git ls-files` 中被跟踪的构建产物 / 日志 / 发布目录（镜像 `.gitignore`） |
-| `scripts/check-doc-links.ps1` | 文档门禁：相对链接与 `#锚点` 可解析、代码围栏配平、每文档一个 H1、标题层级不跳级，点查 README / 使用指南 / 故障排查的易漂移计数 / 已废止行为短语，并将 dev-spec 测试项目与 slnx、覆盖率表与 JSON 基线对账（扫描已跟踪 + 尚未新增的文档） |
-| `scripts/ui-smoke.ps1` | 交互式 UI 冒烟启动器（自提升）：缺 App / harness 时先构建，运行后还原用户的文本缩放 / 主题 / 高对比度，证据写入被忽略的 `artifacts/ui-smoke/`；`-ExpectDpiPercent` 断言非 100% 缩放会话 |
-| `src/GameOptimizer.App/Assets/AppIcon.ico` | exe 文件图标 + 窗口图标（`AppWindow.SetIcon` 按绝对路径加载；经 `Link` `Content` 项发布到应用根目录） |
+逐符号清单不再复制到本文。源码、项目文件和测试是唯一可执行事实来源。需要追踪入口时，使用代码图谱并从这些稳定边界开始：GameOptimizer.slnx 与各 .csproj 定义项目图，src/GameOptimizer.App/App.xaml.cs 是交互式组合根，src/GameOptimizer.Worker/Program.cs 是无界面入口，GameOptimizer.Architecture.Tests 证明依赖方向，GameOptimizer.Worker.Tests 证明命令契约。
 
+系统行为的稳定标识、文件格式和验收矩阵分别由 [Windows 系统集成](system-integration.md)、[数据与迁移](data-and-migrations.md) 和 [测试与 VM 验收](testing-and-vm-acceptance.md) 维护。新增类型或入口时只改源码、测试和对应的事实来源，不在此处追加源码清单。
 ## 修改指引
 
 改动功能前，定位对应的 Core 用例、接口、Windows 适配器、App / Worker 调用方及测试。不要把系统访问放进 ViewModel 或 XAML code-behind。涉及 WMI、IFEO、电源计划、迁移或卸载时，先阅读[Windows 系统集成](system-integration.md)，并按[测试与 VM 验收](testing-and-vm-acceptance.md)执行。用户可见行为写入 README 或[使用指南](使用指南.md)；技术文档加入[文档索引](README.md)。

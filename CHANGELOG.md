@@ -8,6 +8,7 @@ The Unreleased section describes the current main branch. Release notes and sign
 
 ### Added
 
+- Added an executable agent-text audit with a 4096-byte AGENTS.md budget, Markdown/rule inventory, and CI enforcement.
 - Localized App resources with deterministic fallback text, stable Core outcome and reason codes, and versioned Worker JSON envelopes.
 - A read-only update check on the About page and an explicit, user-confirmed installer flow that downloads the Setup, checksum list and SBOM only after confirmation, then verifies SHA-256 and Authenticode information before launching the installer.
 - Signed rule-package import with preview, schema and version validation, RSA-SHA256 verification, process admission checks, install-root checks and a write-before backup.
@@ -23,6 +24,7 @@ The Unreleased section describes the current main branch. Release notes and sign
 
 ### Changed
 
+- Replaced the root agent contract's repeated source inventory and architecture prose with links to tests, scripts, and a measured audit report.
 - Audited project documentation, clarified navigation in the Chinese user guide, and removed an unused documentation manifest.
 - Reworked the WinUI 3 shell, page hierarchy, card layout, state badges, responsive behavior and resource-backed copy while keeping the Core and Windows boundaries intact.
 - Split the App composition root into Windows, Core, App service, ViewModel and page registrations. Container resolvability is covered by App.Tests.

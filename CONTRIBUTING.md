@@ -4,18 +4,7 @@
 
 ## 项目边界
 
-GameOptimizer 是 .NET 10、WinUI 3、C# 编写的 Windows 10/11 x64 工具。项目使用以下分层：
-
-| 项目 | 责任 |
-| --- | --- |
-| src/GameOptimizer.Core | 领域模型、配置格式、校验、用例、状态结果和接口。不得引用 WinUI、WMI、注册表、PowerShell 或其他 Windows API。 |
-| src/GameOptimizer.Windows | Core 接口的 Windows 实现，包括 WMI、IFEO、进程、处理器组、电源计划、ACL、文件、更新和安装相关适配器。 |
-| src/GameOptimizer.App | WinUI 3 组合根、页面、ViewModel 和对话框。系统操作必须经过 Core 接口。 |
-| src/GameOptimizer.Worker | WMI 回调、维护命令、快照命令、JSON CLI 和一次性 Broker 入口。Worker 没有用户界面。 |
-| src/Installer | NSIS 安装和卸载脚本。 |
-
-依赖方向固定为 App/Worker → Core + Windows，Windows → Core。Architecture.Tests 会阻止新的反向依赖。
-
+项目分层、入口和依赖方向以 [架构总览](docs/architecture.md)、GameOptimizer.slnx 和各项目文件为准。GameOptimizer.Architecture.Tests 会阻止新的反向依赖，本文不复制项目职责表。
 ## 开发环境
 
 - Windows 10/11 x64
@@ -38,29 +27,7 @@ GameOptimizer 是 .NET 10、WinUI 3、C# 编写的 Windows 10/11 x64 工具。�
 
 ## 测试套件
 
-| 项目 | 覆盖范围 | 环境 |
-| --- | --- | --- |
-| GameOptimizer.Core.Tests | 配置、领域语义、用例编排、结果和文件行为 | 纯 .NET，默认运行 |
-| GameOptimizer.Architecture.Tests | IL 和工程引用依赖方向 | 默认运行，独立于产品覆盖率 |
-| GameOptimizer.App.Tests | ViewModel 交互、忙碌门、状态回填和文本合同 | 不实例化真实 XAML，不访问系统 |
-| GameOptimizer.Windows.Tests | Windows 适配器、解析、文件系统和受控系统集成 | 真实系统测试由 GAMEOPTIMIZER_ITEST=1 开启 |
-| GameOptimizer.Worker.Tests | CommandRouter、退出码、JSON CLI 和回调分支 | 使用假用例，不改系统 |
-| GameOptimizer.UiSmoke | 真实 WinUI 窗口、导航、缩放、主题和 UI Automation | 独立于 GameOptimizer.slnx，需要无人操作的提升会话 |
-
-聚焦迭代时可以运行单个项目：
-
-    dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo -p:Platform=x64
-    dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo -p:Platform=x64
-    dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo -p:Platform=x64
-    dotnet test tests/GameOptimizer.Worker.Tests/GameOptimizer.Worker.Tests.csproj -c Release --nologo -p:Platform=x64
-    dotnet test tests/GameOptimizer.Architecture.Tests/GameOptimizer.Architecture.Tests.csproj -c Release --nologo -p:Platform=x64
-
-测试或产品代码变更时，运行一次覆盖率摘要：
-
-    pwsh scripts/coverage.ps1
-
-覆盖率结果写入 artifacts/coverage。确定性测试、覆盖率和隔离 VM 的职责统一记录在 [测试与 VM 验收](docs/testing-and-vm-acceptance.md)。
-
+测试项目清单和类别由 scripts/test-projects.ps1 从 GameOptimizer.slnx 派生。确定性测试使用 Release x64，真实系统测试由 GAMEOPTIMIZER_ITEST=1 门控，UI 冒烟经 scripts/ui-smoke.ps1 单独运行。聚焦迭代时直接传入目标项目路径，收尾运行解决方案测试与仓库门禁。
 ## 修改流程
 
 1. 先判断改动属于 Core 用例、Windows 适配器、Worker 命令、App UI、安装器还是脚本。
@@ -73,43 +40,13 @@ GameOptimizer 是 .NET 10、WinUI 3、C# 编写的 Windows 10/11 x64 工具。�
 
 ## 不能绕过的设计规则
 
-- Core 不得引用 Windows 或 UI。ViewModel 和 XAML code-behind 不得访问系统 API。
-- WMI 操作必须把 filter、consumer 和 binding 作为一个事务处理。精确名称匹配，禁止子串清理。
-- IFEO 只恢复本工具拥有的 CpuPriorityClass 和 IoPriority。外部值要保留。
-- 电源计划以固定 GUID 识别，创建失败要补偿，删除要确认当前活动方案可读。
-- games.json 的 Corrupt 和 Transient 结局不允许驱动系统写入。显式空数组是合法空配置。
-- 设置文件使用同目录锁、唯一临时文件、落盘和原子替换。WMI 使用 Global\GameOptimizer.SystemState。
-- 超过 64 个逻辑处理器时不能构造跨处理器组的反作弊掩码。
-- Cross 清理必须预览、确认、重验证，不能跟随重解析点。
-- Worker 保持无界面、无快捷方式、无交互输入。
-
-详细约束以 [AGENTS.md](AGENTS.md) 和分域文档为准。
-
+能由编译器、测试或脚本检查的约束不在本文重复。依赖方向由 Architecture.Tests 检查，仓库卫生、Markdown 和 agent 文本预算分别由 scripts/check-repo-hygiene.ps1、scripts/check-doc-links.ps1 和 scripts/check-agent-text.ps1 检查。WMI、IFEO、电源计划、配置、迁移和卸载的系统语义见对应分域文档，新增行为必须复用已有 Core 用例和结果类型。
 ## UI 改动
 
-UI 改动需要同时检查：
-
-- 页面仍通过 ViewModel 和 Core 用例访问系统。
-- 每个耗时操作都经过 ExclusiveOperationRunner，忙碌拒绝可见。
-- 真实状态回填不会触发用户编辑。
-- 解释文本在窄窗口、200% 文本缩放、深色主题和高对比度下不裁切。
-- 交互语义变更有 App.Tests 覆盖。具备交互提升会话时运行 pwsh scripts/ui-smoke.ps1，并在提交说明中记录是否运行。
-
+UI 视觉和交互取舍以 DESIGN.md 为准。交互语义变更更新 App.Tests，具备交互提升会话时运行 pwsh scripts/ui-smoke.ps1 并记录结果。页面系统操作必须经过现有 ViewModel、Core 用例和共享忙碌门。
 ## 文档和 CHANGELOG
 
-文档职责如下：
-
-- README.md 面向用户，提供安装、快速开始、命令和常见边界。
-- docs/使用指南.md 面向逐步操作。
-- docs/architecture.md 维护项目、入口和执行流程。
-- docs/system-integration.md 维护 Windows 对象的所有权和失败契约。
-- docs/data-and-migrations.md 维护文件格式、ACL、备份、快照和迁移。
-- DESIGN.md 维护 WinUI 视觉和交互规则。
-- CHANGELOG.md 在 Unreleased 下记录用户可见和工程维护变化。
-- docs/dev-spec.md 是测试基线的唯一来源，不要把测试数量复制到其他文档。
-
-新增长期文档时，只在 docs/README.md 增加索引项。
-
+README 和 docs/使用指南.md 面向用户，architecture.md、system-integration.md、data-and-migrations.md 和 testing-and-vm-acceptance.md 分别维护工程事实。新增长期文档只登记到 docs/README.md。行为变更在 CHANGELOG.md 的 Unreleased 小节记录。
 ## 分支和提交
 
 仓库由单一维护者维护时可以直接提交 main。需要隔离实验、风险较高或准备外部审查的改动使用短生命周期分支，完成后合并并删除。分支名应说明目的，例如：

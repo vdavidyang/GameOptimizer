@@ -149,6 +149,47 @@ public sealed class FrozenDependencyDirectionTests
         }
     }
 
+    [Fact]
+    public void Solution_DeclaresOnlyX64AndMapsEveryProjectToIt()
+    {
+        var solution = XDocument.Load(Path.Combine(FindRepoRoot(), "GameOptimizer.slnx"));
+
+        var namedPlatforms = solution.Descendants("Platform")
+            .Select(element => (string?)element.Attribute("Name"))
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Select(name => name!)
+            .ToArray();
+        Assert.Equal(["x64"], namedPlatforms);
+
+        var projects = solution.Descendants("Project")
+            .Where(element => ((string?)element.Attribute("Path"))?.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) == true)
+            .ToArray();
+        Assert.NotEmpty(projects);
+        Assert.All(projects, project =>
+        {
+            Assert.Equal("*|x64", project.Element("Platform")?.Attribute("Solution")?.Value);
+            Assert.Equal("x64", project.Element("Platform")?.Attribute("Project")?.Value);
+        });
+    }
+
+    [Fact]
+    public void ProductProjects_DeclareTheSupportedTargetFrameworks()
+    {
+        var expected = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["src/GameOptimizer.Core/GameOptimizer.Core.csproj"] = "net10.0",
+            ["src/GameOptimizer.Windows/GameOptimizer.Windows.csproj"] = "net10.0-windows10.0.19041.0",
+            ["src/GameOptimizer.App/GameOptimizer.App.csproj"] = "net10.0-windows10.0.19041.0",
+            ["src/GameOptimizer.Worker/GameOptimizer.Worker.csproj"] = "net10.0-windows10.0.19041.0",
+        };
+
+        foreach (var (relativePath, targetFramework) in expected)
+        {
+            var project = XDocument.Load(Path.Combine(FindRepoRoot(), relativePath.Replace('/', Path.DirectorySeparatorChar)));
+            Assert.Equal(targetFramework, project.Descendants("TargetFramework").Single().Value);
+        }
+    }
+
     // ---- 断言辅助 ----
 
     private static Assembly Load(string name) => Assembly.Load(name);

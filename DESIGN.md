@@ -157,7 +157,3 @@ The log surface shows the source path and uses a monospaced face. Log scrolling 
 6. Keyboard focus, accessible names and contrast were checked.
 7. App.Tests were updated when interaction semantics changed. UI smoke was run when an interactive elevated session was available.
 8. README, the user guide, architecture documents and CHANGELOG were updated when the user-visible behavior changed.
-
-## Prompt for design and coding agents
-
-Design GameOptimizer as a native Windows system utility. Use clear Fluent surfaces, actual system facts, explicit operation outcomes and accessible controls. Explain the scope of privileged actions before the user confirms them. Reuse the existing ViewModels and Core use cases. Do not invent performance data or access Windows APIs from presentation code.

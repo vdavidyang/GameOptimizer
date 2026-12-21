@@ -4,7 +4,7 @@
 
 GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常规门禁应与真实注册表 / WMI / 电源计划写入隔离；安装及系统行为须在一次性 Windows VM 中验证。
 
-> 最后核对：2026-12-20（同步结构化 JSON 结局字段、发布 stdout 检查和文档门禁；测试项目与环境验收边界已复核）。
+> 最后核对：2026-12-21（同步结构化 JSON 结局字段、发布 stdout 检查和文档门禁；测试项目与环境验收边界已复核）。
 
 ## 测试层级
 
@@ -25,55 +25,18 @@ Windows 的 Cross symlink 用例另按提升身份门控，与 `GAMEOPTIMIZER_IT
 
 ## 仓库门禁
 
-依赖：Windows 10/11 x64、由 `global.json` 选择的 SDK（10.0.400 及其 roll-forward 设置）、PowerShell；打 NSIS 安装包还需要 NSIS。
+CI 直接运行仓库卫生、文档结构、agent 文本预算、零警告构建和架构测试。测试项目集合与类别由 scripts/test-projects.ps1 从 GameOptimizer.slnx 派生，避免在文档、工作流和脚本之间维护第二份清单。完整本地发布链由 scripts/build-winui.ps1 负责。确定性测试使用 Release x64，真实系统测试只在设置 GAMEOPTIMIZER_ITEST=1 的隔离环境中运行，交互式 UI 冒烟经 scripts/ui-smoke.ps1 单独运行。
 
-```powershell
-# Release 构建：零警告、零错误（本地宽松；CI 构建步骤另加 -warnaserror 机控）
-# 所有 build / test 入口统一传 -p:Platform=x64，产物恒在 bin\x64\<cfg>；
-# check-repo-hygiene.ps1 会拒绝平台无关的 bin\Release / bin\Debug 树。
-dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=x64
+下列脚本是门禁的可执行入口：
 
-# 确定性测试项目（清单单一来源：GameOptimizer.slnx；脚本派生项目路径与已声明类别）
-pwsh scripts/test-projects.ps1
-$projects = @(& ./scripts/test-projects.ps1)
-foreach ($project in $projects) {
-    dotnet test $project.Path -c Release --nologo -p:Platform=x64
-}
+- scripts/check-repo-hygiene.ps1
+- scripts/check-doc-links.ps1
+- scripts/check-agent-text.ps1
+- scripts/test-projects.ps1
+- scripts/build-winui.ps1
+- scripts/ui-smoke.ps1
 
-# 真实系统集成检查（9 例只读 + 2 例 WMI 写入验证 + 1 例真实注册表写入判别 + 1 例运行态读回，共 13 例），仅在隔离 VM 运行；
-# 未设置环境变量时报告为 skipped，不计入通过数
-$env:GAMEOPTIMIZER_ITEST = '1'
-dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo -p:Platform=x64
-Remove-Item Env:GAMEOPTIMIZER_ITEST
-
-# 代码覆盖率：四组 cobertura + 分层并集摘要（只记录当前运行）
-# 产物：artifacts/coverage/summary.md、summary.json 与四份 coverage.cobertura.xml
-# 摘要：artifacts/coverage/summary.json
-pwsh scripts/coverage.ps1
-
-# 完整本机构建 / 测试 / 发布 / 安装包流程
-pwsh scripts/build-winui.ps1
-
-# 竞争 / 时序敏感用例的夜间重复门（Category=Concurrency 标记用例 × 20 次，
-# 失败上传 trx；不属于提交 / 发布门禁，CI 通道 concurrency-repeat.yml；
-# 含该标记的项目集合由 scripts/test-projects.ps1 -ConcurrencyOnly 派生）
-dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --nologo -p:Platform=x64 --filter "Category=Concurrency"
-dotnet test tests/GameOptimizer.App.Tests/GameOptimizer.App.Tests.csproj -c Release --nologo -p:Platform=x64 --filter "Category=Concurrency"
-
-# 交互式 UI 自动化冒烟（自提升；不在解决方案 / 确定性计数；CI 通道 ui-smoke.yml）
-# 只读交互；桌面需无人操作；证据写入被忽略的 artifacts/ui-smoke/<时间戳>/
-# 非 100% 缩放会话加 -ExpectDpiPercent <N> 断言渲染 DPI（套件不改系统缩放）
-pwsh scripts/ui-smoke.ps1
-
-# 已跟踪文件卫生检查
-pwsh scripts/check-repo-hygiene.ps1
-
-# 文档链接 / 锚点 / 代码围栏检查（CI 同步执行）
-pwsh scripts/check-doc-links.ps1
-```
-
-该门禁校验链接、锚点、代码围栏、标题层级、表格形状、用户文档中的易漂移短语、dev-spec 当前测试项目与总数、CHANGELOG 的 Unreleased 小节，以及开放风险编号唯一性。
-
+脚本输出和 CI 产物是当前运行结果。本文只保留环境边界和 VM 取证要求，不复制命令实现、测试项目清单或工作流步骤。
 ### UI 冒烟影响范围选择
 
 [`detect-ui-changes.ps1`](../scripts/detect-ui-changes.ps1) 定义发布前的保守影响范围；[`test-ui-change-selector.ps1`](../scripts/test-ui-change-selector.ps1) 在隔离 Git 夹具验证代码 / 依赖 / 文档、首次发布及差异失败矩阵，quality 每次运行。
