@@ -95,10 +95,10 @@
         <!-- 优化效果摘要卡（FEAT-22）：与上方会话卡片同源（同一批已读尾部）的时间窗统计，
              只含计数与命令名，PID 与目标明细保留在下方会话卡片层（截图友好）。
              首次成功读取后出现；读取失败不出现（不假装有统计，失败折算在页头消息里）。 -->
-        <Border Grid.Row="2" Style="{StaticResource AppCardSurfaceStyle}" Padding="18,16"
+        <Border Grid.Row="2" Style="{StaticResource AppCardSurfaceStyle}" Padding="14,12"
                 AutomationProperties.AutomationId="EventsStatsCard"
                 Visibility="{x:Bind ToVisibility(ViewModel.HasStats), Mode=OneWay}">
-            <StackPanel Spacing="12">
+            <StackPanel Spacing="8">
                 <TextBlock Text="优化效果摘要" Style="{StaticResource AppCardTitleStyle}"
                            AutomationProperties.AutomationId="EventsStatsCardTitle" />
                 <ItemsControl ItemsSource="{x:Bind ViewModel.StatsWindows, Mode=OneWay}"
@@ -106,21 +106,21 @@
                               AutomationProperties.Name="优化效果摘要统计">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <ItemsWrapGrid Orientation="Horizontal" ItemWidth="400" MaximumRowsOrColumns="2" />
+                            <ItemsWrapGrid Orientation="Horizontal" ItemWidth="360" MaximumRowsOrColumns="2" />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:OptimizationEventWindowSummary">
                             <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                                    CornerRadius="10" Padding="16" Margin="0,0,12,0" Width="388">
-                                <StackPanel Spacing="10">
+                                    CornerRadius="10" Padding="12" Margin="0,0,8,0" Width="348">
+                                <StackPanel Spacing="6">
                                     <TextBlock Text="{x:Bind Period}" Style="{StaticResource AppCardTitleStyle}" />
-                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <TextBlock Text="{x:Bind Events}" Style="{StaticResource AppMetricValueStyle}" />
-                                        <TextBlock Text="条事件" Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Bottom" />
+                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind Events}" Style="{StaticResource AppCompactMetricValueStyle}" VerticalAlignment="Center" />
+                                        <TextBlock Text="条事件" Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Center" />
                                     </StackPanel>
-                                    <Grid ColumnSpacing="12">
+                                    <Grid ColumnSpacing="10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="*" />

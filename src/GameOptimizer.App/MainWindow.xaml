@@ -16,11 +16,11 @@
                     PaneDisplayMode="Auto"
                     CompactModeThresholdWidth="720"
                     ExpandedModeThresholdWidth="1100"
-                    IsTitleBarAutoPaddingEnabled="True"
+                    IsTitleBarAutoPaddingEnabled="False"
                     Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
                     SelectionChanged="OnNavSelectionChanged">
         <NavigationView.PaneHeader>
-            <StackPanel Orientation="Horizontal" Spacing="10" Margin="12,12,12,16">
+            <StackPanel Orientation="Horizontal" Spacing="10" Margin="12,10,12,14">
                 <Border Style="{StaticResource AppBrandMarkStyle}">
                     <FontIcon Glyph="&#xE7FC;"
                               FontSize="18"
@@ -35,10 +35,10 @@
             </StackPanel>
         </NavigationView.PaneHeader>
         <NavigationView.Header>
-            <Grid Margin="0,12,32,12">
-                <StackPanel Grid.Column="0" Spacing="2">
-                    <TextBlock Text="GameOptimizer" Style="{StaticResource AppHeaderTitleStyle}" />
-                    <TextBlock Text="系统状态与游戏优化控制台" Style="{StaticResource AppHeaderSubtitleStyle}" />
+            <Grid Height="52" Margin="0,0,32,0">
+                <StackPanel VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="GameOptimizer" Style="{StaticResource AppShellTitleStyle}" />
+                    <TextBlock Text="系统状态与游戏优化控制台" Style="{StaticResource AppShellSubtitleStyle}" />
                 </StackPanel>
             </Grid>
         </NavigationView.Header>

@@ -417,6 +417,7 @@ public sealed class StatusViewModelTests
         Assert.Contains("游戏相关性自动优化：已读记录内无回调", vm.HeartbeatDetailText);
         Assert.Contains("游戏退出还原电源计划：未启用", vm.HeartbeatDetailText);
         Assert.Contains("游戏启动激活电源计划：未启用", vm.HeartbeatDetailText);
+        Assert.DoesNotContain("订阅未开启或无目标", vm.HeartbeatDetailText);
         Assert.False(vm.HasHeartbeatNote);
     }
 

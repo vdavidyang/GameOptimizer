@@ -24,6 +24,8 @@ The Unreleased section describes the current main branch. Release notes and sign
 
 ### Changed
 
+- Tightened the shell title bar and aligned the optimization summary metrics. Removed default-state wording from status toggles and simplified the heartbeat not-enabled labels.
+- Refined the WinUI layout for the shared shell header, status overview, optimization events summary, and game priority tool groups. The status page now uses the clearer “外部订阅处理方式” label while keeping the existing behavior and automation IDs.
 - Replaced the root agent contract's repeated source inventory and architecture prose with links to tests, scripts, and a measured audit report.
 - Audited project documentation, clarified navigation in the Chinese user guide, and removed an unused documentation manifest.
 - Reworked the WinUI 3 shell, page hierarchy, card layout, state badges, responsive behavior and resource-backed copy while keeping the Core and Windows boundaries intact.

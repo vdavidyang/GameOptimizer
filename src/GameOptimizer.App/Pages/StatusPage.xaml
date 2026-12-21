@@ -8,7 +8,7 @@
     <ScrollViewer Style="{StaticResource AppPageScrollViewerStyle}"
                   AutomationProperties.AutomationId="StatusPageScroll"
                   AutomationProperties.Name="系统状态页面滚动区">
-        <StackPanel Spacing="24" MaxWidth="1160" HorizontalAlignment="Stretch">
+        <StackPanel Spacing="20" MaxWidth="1160" HorizontalAlignment="Stretch">
             <Grid ColumnSpacing="18">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -30,7 +30,7 @@
                 </StackPanel>
             </Grid>
 
-            <Border Style="{StaticResource AppHeroSurfaceStyle}">
+            <Border Style="{StaticResource AppHeroSurfaceStyle}" Padding="20,18">
                 <Grid ColumnSpacing="24">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.5*" />
@@ -85,13 +85,13 @@
                           AutomationProperties.Name="系统状态卡片">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <ItemsWrapGrid Orientation="Horizontal" ItemWidth="420" MaximumRowsOrColumns="2" />
+                        <ItemsWrapGrid Orientation="Horizontal" ItemWidth="400" MaximumRowsOrColumns="2" />
                     </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:StatusItem">
                         <Border Style="{StaticResource AppCardSurfaceStyle}" Margin="0,0,12,12"
-                                Width="408" Padding="18,16">
+                                Width="388" Padding="16,14">
                             <Grid ColumnSpacing="12" RowSpacing="8">
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
@@ -114,6 +114,8 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
+
+            <TextBlock Text="策略与监控" Style="{StaticResource AppSectionTitleStyle}" />
 
             <Grid ColumnSpacing="16">
                 <Grid.ColumnDefinitions>
@@ -155,7 +157,7 @@
                                    Style="{StaticResource AppSecondaryTextStyle}"
                                    Visibility="{x:Bind ToVisibility(ViewModel.HasHeartbeatNote), Mode=OneWay}"
                                    AutomationProperties.AutomationId="StatusHeartbeatNote" />
-                        <ToggleSwitch x:Name="HeartbeatToggle" Header="心跳检查（默认开）"
+                        <ToggleSwitch x:Name="HeartbeatToggle" Header="心跳检查"
                                       IsOn="{x:Bind ViewModel.HeartbeatEnabled, Mode=OneWay}"
                                       IsEnabled="{x:Bind ViewModel.HeartbeatToggleEnabled, Mode=OneWay}"
                                       OnContent="开" OffContent="关" Toggled="OnHeartbeatToggleChanged"
@@ -172,17 +174,17 @@
                 </Grid.ColumnDefinitions>
                 <Border Grid.Column="0" Style="{StaticResource AppCardSurfaceStyle}"
                         AutomationProperties.AutomationId="StatusForeignPolicyCard"
-                        AutomationProperties.Name="Foreign 订阅处置策略">
+                        AutomationProperties.Name="外部订阅处理方式">
                     <StackPanel Spacing="8">
-                        <TextBlock Text="Foreign 订阅处置" Style="{StaticResource AppCardTitleStyle}" />
-                        <TextBlock Text="内容与当前配置不一致的订阅，默认会按当前配置重建。"
+                        <TextBlock Text="外部订阅处理方式" Style="{StaticResource AppCardTitleStyle}" />
+                        <TextBlock Text="检测到与当前配置不一致的系统订阅时，选择是否只报告而不自动重建。"
                                    Style="{StaticResource AppCardBodyStyle}" />
-                        <ToggleSwitch x:Name="ForeignPolicyToggle" Header="Foreign 只报告（默认关）"
+                        <ToggleSwitch x:Name="ForeignPolicyToggle" Header="仅报告外部订阅"
                                       IsOn="{x:Bind ViewModel.ReportForeignOnly, Mode=OneWay}"
                                       IsEnabled="{x:Bind ViewModel.ForeignPolicyEnabled, Mode=OneWay}"
                                       OnContent="开" OffContent="关" Toggled="OnForeignPolicyToggleChanged"
                                       AutomationProperties.AutomationId="StatusForeignPolicyToggle"
-                                      AutomationProperties.Name="Foreign 订阅只报告开关" />
+                                      AutomationProperties.Name="外部订阅仅报告开关" />
                     </StackPanel>
                 </Border>
                 <Border Grid.Column="1" Style="{StaticResource AppCardSurfaceStyle}"

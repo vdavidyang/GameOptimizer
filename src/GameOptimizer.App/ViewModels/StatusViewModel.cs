@@ -462,7 +462,7 @@ public partial class StatusViewModel : ObservableObject
             : summary.Commands.Any(command => command.State == HeartbeatCommandState.Normal)
                 ? "正常"
                 : summary.Commands.All(command => command.State == HeartbeatCommandState.NotExpected)
-                    ? "未启用（订阅未开启或无目标）"
+                    ? "未启用"
                     : "等待首次自动优化回调";
         HeartbeatDetailText = string.Join(
             Environment.NewLine,
@@ -479,7 +479,7 @@ public partial class StatusViewModel : ObservableObject
         var name = HeartbeatCommandName(command.Operation);
         return command.State switch
         {
-            HeartbeatCommandState.NotExpected => $"{name}：未启用（订阅未开启或无目标）",
+            HeartbeatCommandState.NotExpected => $"{name}：未启用",
             HeartbeatCommandState.Normal =>
                 $"{name}：正常（最近成功 {DescribeMoment(command.LastSuccessAt!.Value)}，"
                 + $"{DescribeAge(summary.EvaluatedAt - command.LastSuccessAt.Value)}）",
