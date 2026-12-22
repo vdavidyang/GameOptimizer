@@ -3,8 +3,8 @@
   采集四组确定性测试的代码覆盖率并生成当前运行摘要。
 .DESCRIPTION
   对 Core / Windows / App / Worker 四个测试项目分别执行 dotnet test --collect，
-  合并 cobertura 结果并输出 artifacts/coverage/summary.md、summary.json。
-  脚本只记录本次运行结果，不读取或写入仓库内的覆盖率历史基线。
+  合并 cobertura 结果并输出 artifacts/coverage/summary.md、summary.json，
+  再按 scripts/coverage-baseline.json 检查行覆盖率与分支覆盖率。
 #>
 [CmdletBinding()]
 param(
@@ -79,7 +79,7 @@ try {
     New-Item -ItemType Directory -Path $resultsRoot -Force | Out-Null
 
     if (-not $SkipBuild) {
-        Write-Host "==> [1/3] Build ($Configuration)" -ForegroundColor Cyan
+        Write-Host "==> [1/4] Build ($Configuration)" -ForegroundColor Cyan
         # CI-11：唯一构建口径是显式 -p:Platform=x64（解决方案级与项目级一致），所有产物恒在
         # bin\x64\<cfg>\...；不再依赖 Directory.Build.props 对 slnx 全局 "Any CPU" 的改写
         # （全局属性无法被 props 覆盖）。这里的显式构建让失败在第一步就暴露（产品程序集经
@@ -91,10 +91,10 @@ try {
         }
     }
     else {
-        Write-Host '==> [1/3] Build skipped (-SkipBuild)' -ForegroundColor DarkGray
+        Write-Host '==> [1/4] Build skipped (-SkipBuild)' -ForegroundColor DarkGray
     }
 
-    Write-Host "==> [2/3] Tests + coverage ($($layers.Count) suites)" -ForegroundColor Cyan
+    Write-Host "==> [2/4] Tests + coverage ($($layers.Count) suites)" -ForegroundColor Cyan
     $suiteRuns = @()
     foreach ($layer in $layers) {
         $suiteDir = Join-Path $resultsRoot $layer.Layer.ToLowerInvariant()
@@ -113,7 +113,7 @@ try {
         $suiteRuns += [pscustomobject]@{ Layer = $layer.Layer; Suite = $layer.Suite; Assembly = $layer.Assembly; Directory = $suiteDir }
     }
 
-    Write-Host '==> [3/3] Merge current coverage summary' -ForegroundColor Cyan
+    Write-Host '==> [3/4] Merge current coverage summary' -ForegroundColor Cyan
 
     # ── 合并：同一程序集 / 源文件 / 行号在多份 cobertura 里出现时取并集（命中即算覆盖），
     #    分支按已覆盖数取最大（对跨组并集是保守下界）。
@@ -316,6 +316,11 @@ try {
         }
     }
     Write-TextFile (Join-Path $resultsRoot 'summary.json') ($summaryJson | ConvertTo-Json -Depth 6)
+
+    Write-Host '==> [4/4] Enforce committed coverage baseline' -ForegroundColor Cyan
+    & (Join-Path $scriptDir 'check-coverage-baseline.ps1') `
+        -SummaryPath (Join-Path $resultsRoot 'summary.json') `
+        -BaselinePath (Join-Path $scriptDir 'coverage-baseline.json')
 
     Write-Host ''
     Write-Host "    摘要：$([System.IO.Path]::GetRelativePath($repoRoot, (Join-Path $resultsRoot 'summary.md')))" -ForegroundColor DarkGray

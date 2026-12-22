@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "measuredOn": "2026-12-23",
+  "collector": "coverlet.collector",
+  "tolerance": 0.1,
+  "branchTolerance": 0.25,
+  "enforced": [
+    "Core",
+    "Windows",
+    "App",
+    "Worker"
+  ],
+  "layers": {
+    "Core": {
+      "assembly": "GameOptimizer.Core",
+      "lineRate": 92.85,
+      "branchRate": 82.21
+    },
+    "Windows": {
+      "assembly": "GameOptimizer.Windows",
+      "lineRate": 67.1,
+      "branchRate": 62.65
+    },
+    "App": {
+      "assembly": "GameOptimizer.App",
+      "lineRate": 74.85,
+      "branchRate": 67.55
+    },
+    "Worker": {
+      "assembly": "GameOptimizer.Worker",
+      "lineRate": 76.8,
+      "branchRate": 71.35
+    }
+  }
+}

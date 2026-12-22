@@ -23,16 +23,16 @@
 | DESIGN.md | 11348 | 10950 | 混合 | 删除仅面向 agent 的 prompt，保留视觉和交互取舍 |
 | README.md | 13766 | 13766 | 保留 | 用户安装、使用和边界说明 |
 | SECURITY.md | 3547 | 3547 | 保留 | 漏洞披露渠道与威胁模型 |
-| CHANGELOG.md | 7742 | 8450 | 保留 | 历史记录 |
+| CHANGELOG.md | 7742 | 8830 | 保留 | 历史记录 |
 | docs/README.md | 3048 | 3202 | 转换 | 导航保留，删除不存在的 CLAUDE.md 链接并加入审计报告 |
 | docs/agent-text-audit.md | — | 8661 | 保留 | 本报告由脚本校验，字节数以当前脚本输出为准 |
 | docs/architecture.md | 63335 | 33389 | 混合 | 删除逐符号源码清单，保留跨进程流程与边界 |
 | docs/system-integration.md | 72995 | 72995 | 混合 | 稳定标识和行为由测试约束，Windows 对象与失败取舍保留 |
 | docs/data-and-migrations.md | 56620 | 56620 | 混合 | schema 和写入规则有类型/测试，迁移与恢复语义保留 |
 | docs/testing-and-vm-acceptance.md | 31264 | 29246 | 混合 | 删除重复 CI 命令和项目清单，保留 VM 证据矩阵 |
-| docs/dev-spec.md | 3233 | 3471 | 混合 | 测试计数保留为唯一人工摘要，规则由 CI 执行 |
-| docs/development/open-risks.md | 25957 | 25957 | 保留 | 风险证据和接受判断无法由编译器替代 |
-| docs/release-checklist.md | 4126 | 4126 | 混合 | CI 已执行的步骤可删除，发布人工结论保留 |
+| docs/dev-spec.md | 3233 | 3904 | 混合 | 测试计数保留为唯一人工摘要，规则由 CI 执行 |
+| docs/development/open-risks.md | 25957 | 25996 | 保留 | 风险证据和接受判断无法由编译器替代 |
+| docs/release-checklist.md | 4126 | 4483 | 混合 | CI 已执行的步骤可删除，发布人工结论保留 |
 | docs/troubleshooting.md | 30477 | 30477 | 保留 | 用户症状、恢复路径和诊断判断 |
 | docs/使用指南.md | 42860 | 42856 | 保留 | 用户操作说明 |
 | scripts/vm-acceptance/README.md | 5580 | 5580 | 保留 | 真实机器验收步骤与人工证据 |

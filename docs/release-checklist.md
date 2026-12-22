@@ -30,9 +30,19 @@
 
 ## 3. 风险台账 S1 门禁
 
-- [ ] [开放风险登记表](development/open-risks.md) 当前无未闭环的 S1 条目；若存在 S1 条目，
-      本发布说明中已**显式记录豁免及理由**（条目编号 + 豁免理由）。
-      S1 未闭环且未豁免时不得打 tag。
+- [ ] 发布工作流检查 [开放风险登记表](development/open-risks.md)。存在开放 S1 时，
+      `docs/release-waivers/<版本>.md` 必须为每个条目提供 `Reason:` 说明。检查器将理由附到自动生成的 Release notes。
+      缺少任一条目或理由时，发布构建在开始打包前失败。
+- [ ] 没有开放 S1 时，Release notes 中记录门禁结果为无开放 S1 风险。
+
+豁免文件格式如下，编号须与开放风险表中的 S1 条目一致：
+
+```markdown
+# Release risk waivers for 1.2.3
+
+## Risk 3
+Reason: 说明本版本发布该风险的具体理由。
+```
 
 ## 4. 系统行为变更验收（VM 矩阵）
 

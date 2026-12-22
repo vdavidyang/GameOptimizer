@@ -37,6 +37,14 @@ jobs:
         shell: pwsh
         run: ./scripts/test-ui-change-selector.ps1
 
+      - name: 覆盖率基线门禁自测
+        shell: pwsh
+        run: ./scripts/test-coverage-baseline.ps1
+
+      - name: 发布 S1 风险门禁自测
+        shell: pwsh
+        run: ./scripts/test-release-risk-gate.ps1
+
       - name: 文档检查（相对链接 / 锚点 / 代码围栏）
         shell: pwsh
         run: ./scripts/check-doc-links.ps1

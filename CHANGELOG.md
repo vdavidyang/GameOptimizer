@@ -8,6 +8,8 @@ The Unreleased section describes the current main branch. Release notes and sign
 
 ### Added
 
+- Added a committed four-layer line and branch coverage baseline with a tolerance gate in the coverage script.
+- Added a release gate for open S1 risks. Versioned waiver reasons are attached to generated Release notes.
 - Added an executable agent-text audit with a 4096-byte AGENTS.md budget, Markdown/rule inventory, and CI enforcement.
 - Localized App resources with deterministic fallback text, stable Core outcome and reason codes, and versioned Worker JSON envelopes.
 - A read-only update check on the About page and an explicit, user-confirmed installer flow that downloads the Setup, checksum list and SBOM only after confirmation, then verifies SHA-256 and Authenticode information before launching the installer.
@@ -24,6 +26,7 @@ The Unreleased section describes the current main branch. Release notes and sign
 
 ### Changed
 
+- Extracted rule-package parsing, validation, canonicalization, and signature verification into a Core parser while retaining the public service hash helper.
 - Tightened the shell title bar and aligned the optimization summary metrics. Removed default-state wording from status toggles and simplified the heartbeat not-enabled labels.
 - Refined the WinUI layout for the shared shell header, status overview, optimization events summary, and game priority tool groups. The status page now uses the clearer “外部订阅处理方式” label while keeping the existing behavior and automation IDs.
 - Replaced the root agent contract's repeated source inventory and architecture prose with links to tests, scripts, and a measured audit report.

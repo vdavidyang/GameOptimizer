@@ -36,6 +36,8 @@ name: Build Release
 #   build-winui.ps1 不执行——本地分发 / 复验直接调用 scripts/sign-release.ps1（SBOM 可用
 #   dotnet-CycloneDX 复现）；本地构建的 Setup.exe 保持未签名，唯一分发形态是 CI 的 Release 附件。
 # * REL-04：Worker 与本地同样启用 PublishReadyToRun，并独立验证 PE 的 RTR native header。
+# * REL-06：版本解析后检查开放 S1 风险。所有开放 S1 都须有同版本的
+#   docs/release-waivers/<version>.md 理由，理由会附到自动生成的 Release notes。
 #
 # CI-12（发布工作流安全加固）：① 所有事件上下文 / 步骤输出经 `env:` 传入 pwsh（不拼进
 # 命令行或双引号串，消除表达式注入面；非法版本在解析步骤以校验失败退出）；② 最小权限逐 job
@@ -114,6 +116,14 @@ jobs:
         run: |
           $candidate = if ($env:GO_EVENT_NAME -eq "workflow_dispatch") { $env:GO_INPUT_VERSION } else { $env:GO_REF_NAME }
           ./scripts/resolve-release-version.ps1 -Candidate $candidate -RequireExplicit
+
+      # REL-06：开放 S1 风险必须在当前版本的正式豁免文件中逐项说明。
+      - name: 检查发布 S1 风险与版本化豁免（REL-06）
+        id: release_risk_gate
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.release_version.outputs.version }}
+        run: ./scripts/check-release-risk-gate.ps1 -Version "$env:RELEASE_VERSION" -GitHubOutput
 
       - name: 安装 .NET SDK（global.json 固定版本）
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -383,3 +393,4 @@ jobs:
             artifacts/sbom/*.json
             artifacts/release-evidence/*
           generate_release_notes: true
+          body_path: ${{ steps.release_risk_gate.outputs.notes_path }}
