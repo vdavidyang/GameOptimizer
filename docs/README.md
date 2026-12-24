@@ -14,29 +14,31 @@
 
 ## 现行文档
 
-| 文档 | 内容 | 状态 |
-| --- | --- | --- |
-| [README](../README.md) | 产品介绍、安装、界面说明、数据路径、构建与测试、FAQ | 现行 |
-| [使用指南](使用指南.md) | 中文逐步操作手册 | 现行 |
-| [CONTRIBUTING](../CONTRIBUTING.md) | 开发环境、修改流程、分支与提交约定 | 现行 |
-| [AGENTS](../AGENTS.md) | 仅保留不可机械检查的工作判断与可执行入口 | 现行 |
-| [DESIGN](../DESIGN.md) | WinUI 视觉与交互规范 | 现行 |
-| [SECURITY](../SECURITY.md) | 支持版本、漏洞披露渠道与威胁模型摘要 | 现行 |
-| [架构总览](architecture.md) | 项目职责、依赖方向、App 与 Worker 流程、关键入口 | 现行 |
-| [Windows 系统集成](system-integration.md) | 权限、IFEO、WMI、亲和性、电源计划、安装与卸载 | 现行 |
-| [数据与迁移](data-and-migrations.md) | 配置文件、ProgramData、ACL、旧配置导入、状态快照和备份 | 现行 |
-| [测试与 VM 验收](testing-and-vm-acceptance.md) | 确定性测试、环境门控、安装与系统行为验收清单 | 现行 |
-| [VM 验收工具说明](../scripts/vm-acceptance/README.md) | 隔离 VM 验收批次、驱动 CLI 和运行条件 | 现行工具说明 |
-| [发布检查单](release-checklist.md) | 发布前置核对清单 | 现行 |
-| [故障排查](troubleshooting.md) | 症状、日志位置、只读诊断和处理建议 | 现行 |
-| [开发规格](dev-spec.md) | 当前测试基线和文档事实来源归属 | 现行 |
-| [开放风险登记表](development/open-risks.md) | 条件触发与已接受风险的统一检索面 | 现行 |
-| [CHANGELOG](../CHANGELOG.md) | 版本变更记录 | 现行 |
-| [agent-text-audit](agent-text-audit.md) | agent-facing 文本清单、分类、执行映射和字节预算 | 现行 |
+本表收录除本文自身外的全部现行维护 Markdown 文档（全仓库共 18 个 Markdown 文件；链接与锚点由 `check-doc-links.ps1` 校验，字节预算由 `check-agent-text.ps1` 校验）。
+
+| 文档 | 内容 |
+| --- | --- |
+| [README](../README.md) | 产品介绍、安装、界面说明、数据路径、构建与测试、安全边界 |
+| [使用指南](使用指南.md) | 中文逐步操作手册（安装、初始设置、日常功能、卸载与 Defender 排除） |
+| [CONTRIBUTING](../CONTRIBUTING.md) | 开发环境、修改流程、分支合并与提交约定 |
+| [AGENTS](../AGENTS.md) | 工作循环、人工决策原则与可执行检查入口（≤4096 字节） |
+| [DESIGN](../DESIGN.md) | WinUI 视觉与交互规范 |
+| [SECURITY](../SECURITY.md) | 支持版本、漏洞披露渠道与威胁模型摘要 |
+| [架构总览](architecture.md) | 项目职责、依赖方向、App 与 Worker 流程、关键入口 |
+| [Windows 系统集成](system-integration.md) | 权限、IFEO、WMI、亲和性、电源计划、Worker 契约、安装与卸载 |
+| [数据与迁移](data-and-migrations.md) | 配置文件、ProgramData、ACL、日志与事件、旧配置导入、状态快照、备份与规则包 |
+| [测试与 VM 验收](testing-and-vm-acceptance.md) | 测试层级、环境门控、CI 测试门禁与隔离 VM 验收矩阵 |
+| [VM 验收工具说明](../scripts/vm-acceptance/README.md) | 隔离 VM 验收批次脚本、驱动 CLI 和运行前提（工具目录说明） |
+| [发布检查单](release-checklist.md) | 发布前置核对清单（S1 风险门禁、UI 冒烟结论、签名与 SBOM） |
+| [故障排查](troubleshooting.md) | 症状索引、日志位置、只读诊断命令和恢复提示 |
+| [开发规格](dev-spec.md) | 当前测试计数、覆盖率基线摘要和文档事实来源归属 |
+| [开放风险登记表](development/open-risks.md) | 开放与已闭环风险、触发条件和关联文档检索表 |
+| [CHANGELOG](../CHANGELOG.md) | 版本变更记录（`[Unreleased]` 结构受 `check-doc-links.ps1` 校验） |
+| [agent-text-audit](agent-text-audit.md) | agent-facing 文本字节台账与上下文预算（字节列由 `check-agent-text.ps1` 精确核对） |
 
 ## 文档维护约定
 
-- 当前实现以源码、类型、测试和 CI 为准。若文档与实现冲突，应先确认差异，再更新说明。
-- 用户操作说明放在 README 或使用指南。实现契约和验收流程放在对应的工程文档。
-- 测试计数只在 [开发规格](dev-spec.md) 中维护。
-- 新增长期维护的文档时，在本文索引表中添加一行。
+- 当前实现以源码、类型、测试和 CI 为准；文档与实现冲突时先核对源码，再修正文档，不为迁就过时文档改动产品行为。
+- 每个事实域只设一个详细来源，其他文档写结论摘要并链接过去；事实域归属见 [开发规格 · 文档事实来源](dev-spec.md#文档事实来源)。
+- 测试计数与覆盖率基线表只在 [开发规格](dev-spec.md) 维护；agent 文本字节数只在 `agent-text-audit.md` 的表格列维护（改完其他 Markdown 后最后更新它）。
+- 新增长期维护的文档时，在本文索引表中添加一行并纳入 `agent-text-audit.md` 字节台账；不要为一次性过程记录新建长期文档（用提交说明、PR 描述或对应 `CHANGELOG` 条目承载）。

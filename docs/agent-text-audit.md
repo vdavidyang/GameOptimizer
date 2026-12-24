@@ -8,9 +8,9 @@
 
 - 发现 1 个根 agent 规则文件：AGENTS.md。
 - 发现 0 个仓库内 SKILL.md、Cursor 规则、Windsurf 规则、Cline 规则或 Copilot instruction 文件。
-- 工作区的 temp/ 目录另有 27 个被忽略的 Markdown/rule 文件，共 597998 bytes，包含历史复制品和第三方工具文档。它们属于 scratch，不是产品仓库合同，仓库卫生门禁也禁止将 temp/ 文件加入索引，因此不纳入下面的 tracked inventory。
-- 纳入清单的 Markdown 文件包括根目录文档、docs/ 分域文档和 scripts/vm-acceptance/README.md。
-- scripts/check-agent-text.ps1 每次运行重新读取 git tracked 文件，输出当前字节数，并把 AGENTS.md 限制在 4096 bytes 以内。
+- 被忽略的临时 / scratch 文件（例如工作区 `temp/` 目录下的历史复制品与第三方工具文档）不属于产品仓库合同，不纳入下面的 Markdown 清单。
+- 纳入清单的 Markdown 文件包括根目录文档、`docs/` 分域文档（含 `development/open-risks.md`）、本报告和 `scripts/vm-acceptance/README.md`，共 18 个。
+- `scripts/check-agent-text.ps1` 每次运行通过 `git -c core.quotepath=off ls-files --cached --others --exclude-standard` 读取已跟踪与未跟踪但未忽略的文件（UTF-8 解码，中文路径不乱码；新增文档在 `git add` 前就会被检查），输出当前字节数，精确核对下表“当前 bytes”列（缺少行或多出已删除 `.md` 行都会失败），并把 `AGENTS.md` 限制在 4096 bytes 以内。
 
 ## 文件清单与分类
 
@@ -19,23 +19,23 @@
 | 文件 | 基线 bytes | 当前 bytes | 分类 | 处理 |
 | --- | ---: | ---: | --- | --- |
 | AGENTS.md | 16249 | 2264 | 混合 | 删除源码清单、架构复述和命令重复，保留工作判断与可执行入口 |
-| CONTRIBUTING.md | 10592 | 7333 | 混合 | 删除重复项目表和设计规则，保留贡献流程 |
-| DESIGN.md | 11348 | 10950 | 混合 | 删除仅面向 agent 的 prompt，保留视觉和交互取舍 |
-| README.md | 13766 | 13766 | 保留 | 用户安装、使用和边界说明 |
-| SECURITY.md | 3547 | 3547 | 保留 | 漏洞披露渠道与威胁模型 |
-| CHANGELOG.md | 7742 | 8830 | 保留 | 历史记录 |
-| docs/README.md | 3048 | 3202 | 转换 | 导航保留，删除不存在的 CLAUDE.md 链接并加入审计报告 |
-| docs/agent-text-audit.md | — | 8661 | 保留 | 本报告由脚本校验，字节数以当前脚本输出为准 |
-| docs/architecture.md | 63335 | 33389 | 混合 | 删除逐符号源码清单，保留跨进程流程与边界 |
-| docs/system-integration.md | 72995 | 72995 | 混合 | 稳定标识和行为由测试约束，Windows 对象与失败取舍保留 |
-| docs/data-and-migrations.md | 56620 | 56620 | 混合 | schema 和写入规则有类型/测试，迁移与恢复语义保留 |
-| docs/testing-and-vm-acceptance.md | 31264 | 29246 | 混合 | 删除重复 CI 命令和项目清单，保留 VM 证据矩阵 |
-| docs/dev-spec.md | 3233 | 3904 | 混合 | 测试计数保留为唯一人工摘要，规则由 CI 执行 |
-| docs/development/open-risks.md | 25957 | 25996 | 保留 | 风险证据和接受判断无法由编译器替代 |
-| docs/release-checklist.md | 4126 | 4483 | 混合 | CI 已执行的步骤可删除，发布人工结论保留 |
-| docs/troubleshooting.md | 30477 | 30477 | 保留 | 用户症状、恢复路径和诊断判断 |
-| docs/使用指南.md | 42860 | 42856 | 保留 | 用户操作说明 |
-| scripts/vm-acceptance/README.md | 5580 | 5580 | 保留 | 真实机器验收步骤与人工证据 |
+| CONTRIBUTING.md | 10592 | 7743 | 混合 | 删除重复项目表和设计规则，保留贡献流程 |
+| DESIGN.md | 11348 | 11153 | 混合 | 删除仅面向 agent 的 prompt，保留视觉和交互取舍 |
+| README.md | 13766 | 16103 | 保留 | 用户安装、使用和边界说明 |
+| SECURITY.md | 3547 | 3921 | 保留 | 漏洞披露渠道与威胁模型 |
+| CHANGELOG.md | 7742 | 9167 | 保留 | 历史记录 |
+| docs/README.md | 3048 | 4028 | 转换 | 导航保留，删除不存在的 CLAUDE.md 链接并加入审计报告 |
+| docs/agent-text-audit.md | — | 8961 | 保留 | 本报告由脚本校验，字节数以当前脚本输出为准 |
+| docs/architecture.md | 63335 | 34088 | 混合 | 删除逐符号源码清单，保留跨进程流程与边界 |
+| docs/system-integration.md | 72995 | 76343 | 混合 | 稳定标识和行为由测试约束，Windows 对象与失败取舍保留 |
+| docs/data-and-migrations.md | 56620 | 59515 | 混合 | schema 和写入规则有类型/测试，迁移与恢复语义保留 |
+| docs/testing-and-vm-acceptance.md | 31264 | 29430 | 混合 | 删除重复 CI 命令和项目清单，保留 VM 证据矩阵 |
+| docs/dev-spec.md | 3233 | 3817 | 混合 | 测试计数保留为唯一人工摘要，规则由 CI 执行 |
+| docs/development/open-risks.md | 25957 | 24256 | 保留 | 风险证据和接受判断无法由编译器替代 |
+| docs/release-checklist.md | 4126 | 5265 | 混合 | CI 已执行的步骤可删除，发布人工结论保留 |
+| docs/troubleshooting.md | 30477 | 33261 | 保留 | 用户症状、恢复路径和诊断判断 |
+| docs/使用指南.md | 42860 | 46678 | 保留 | 用户操作说明 |
+| scripts/vm-acceptance/README.md | 5580 | 7761 | 保留 | 真实机器验收步骤与人工证据 |
 
 ## claim 分类与执行映射
 
@@ -71,9 +71,9 @@
 
 ## 可执行改动
 
-- 新增 scripts/check-agent-text.ps1。它扫描 tracked Markdown/rule 文件，报告精确 bytes 和近似 tokens，核对本报告的当前字节列，拒绝未知 agent 规则文件，拒绝 AGENTS.md 超过 4096 bytes，并拒绝新的未登记标题。
+- `scripts/check-agent-text.ps1` 扫描已跟踪及未跟踪未忽略的 Markdown / rule 文件，报告精确 bytes 和近似 tokens，核对本报告的当前字节列（含拒绝多余 `.md` 行），拒绝未知 agent 规则文件，拒绝 `AGENTS.md` 超过 4096 bytes，并拒绝未登记的标题。
 - Architecture.Tests 新增解决方案仅有 x64 平台、每个项目映射 x64，以及四个产品项目目标框架的断言。
-- quality.yml 和 build-release.yml 应运行 check-agent-text.ps1，防止根指令重新膨胀或出现未审计规则文件。
+- `quality.yml` 和 `build-release.yml` 均已运行 `check-agent-text.ps1`，防止根指令重新膨胀或出现未审计规则文件。
 - docs/architecture.md 不再维护逐符号源码目录。需要关系、调用方和影响范围时使用代码图谱与测试。
 
 ## 上下文预算的实测结果
@@ -82,11 +82,11 @@
 
 | 指标 | 基线 | 当前 | 变化 |
 | --- | ---: | ---: | ---: |
-| UTF-8 bytes | 304347 | 255130 | -49217 |
-| bytes / 4 近似 tokens | 76087 | 63783 | -12305 |
+| UTF-8 bytes | 304347 | 265663 | -38684 |
+| bytes / 4 近似 tokens | 76087 | 66416 | -9671 |
 
-仅 AGENTS.md 从 16249 bytes 降到 2264 bytes，释放约 3497 个近似 tokens。architecture.md 的逐符号清单删除释放 29949 bytes，约 7488 个近似 tokens。剩余文本集中在跨进程顺序、外部 Windows 状态、人工验收和产品取舍，这些内容不能由一个 C# 类型或单个测试完整替代。
+仅 `AGENTS.md` 从 16249 bytes 降到 2264 bytes，释放约 3497 个近似 tokens。architecture.md 的逐符号清单删除释放 29949 bytes，约 7488 个近似 tokens。剩余文本集中在跨进程顺序、外部 Windows 状态、人工验收和产品取舍，这些内容不能由一个 C# 类型或单个测试完整替代。
 
 脚本每次 CI 运行都会重算这些值。若 AGENTS.md 重新超过 4096 bytes 或出现新的 agent 规则文件，质量门禁直接失败。这给出了一个可重复的经验标准：能被执行检查承担的文本不占用根上下文，只有人类判断和外部证据要求进入根合同。
 
-最后核对：2026-12-21。
+最后核对：2026-12-25。

@@ -15,25 +15,23 @@
 #      The list stays deliberately narrow: only phrases that are stale in every
 #      possible context (a bare "三条订阅" is NOT one — it legitimately appears
 #      when a sentence counts a subset, e.g. the status page's three
-#      subscription cards). Historical documents (dev-spec decision rows, task
-#      archives, changelog, historical snapshots) are deliberately NOT scanned: dated
-#      records may legitimately use the counts of their time.
+#      subscription cards). CHANGELOG.md is deliberately NOT scanned: dated
+#      release entries may legitimately use the counts of their time.
+#      AGENTS.md's 4096-byte budget and the byte ledger are enforced separately
+#      by scripts/check-agent-text.ps1.
 #   7. docs/dev-spec.md's current test table matches GameOptimizer.slnx's test
 #      projects (each exactly once), and both totals equal the per-suite sum.
 #   8. CHANGELOG.md has one [Unreleased] section with unique subsection headings.
 #   9. live-document stamp freshness (NON-fatal hint): a document carrying a
 #      "最后核对 / 更新于" date stamp older than the file's last git commit gets
 #      a hint — content moved after the last verification.
-#  10. fenced code blocks in current documents may not reference a
-#      scripts/<path> that does not exist in the repository — the gate used to
-#      validate links only, and AGENTS.md's scripts listing drifted from the
-#      actual directory. Bare listing names without a scripts/ prefix are out of
-#      scope because they do not identify a single machine-checkable path.
+#  10. fenced code blocks in live documents (excluding CHANGELOG.md) may not
+#      reference a scripts/<path> that does not exist in the repository. Bare
+#      listing names without a scripts/ prefix are out of scope because they do
+#      not identify a single machine-checkable path.
 #  11. open-risk registry IDs are unique: every numeric first-column row in
-#      docs/development/open-risks.md (main + accepted tables) is a risk ID.
-#      The 2026-12-02 audit found the INS-05 accepted entry reusing "57" —
-#      the ID SET-05's atomic-write risk already owned — so the evidence
-#      file's #risk-57 anchor silently resolved to the wrong entry.
+#      docs/development/open-risks.md (main + accepted tables) is a risk ID;
+#      duplicate IDs break cross-document numeric references.
 #
 # Anchors follow GitHub's slug rules: heading text is lowercased, inline Markdown
 # is stripped, characters other than letters / digits / spaces / '-' / '_' are
@@ -52,7 +50,7 @@
 #      and CHANGELOG / open-risk checks are valid
 #   1  broken link / broken anchor / unbalanced fence / structure or table problem
 #      / stale count phrase in a live user-facing doc / dev-spec total drift /
-#      duplicate open-risk ID / not a git working tree
+#      duplicate open-risk ID / malformed CHANGELOG [Unreleased] section / not a git working tree
 
 [CmdletBinding()]
 param()
@@ -335,12 +333,9 @@ if ($files -contains $devSpecRel) {
 }
 
 
-# --- pass 6c: open-risk registry IDs must be unique ---------------------------
-# The 2026-12-02 audit: INS-05's accepted entry was registered as "57" while
-# SET-05's atomic-write risk already owned that number, and nothing failed —
-# the registry carried two risks under one ID. Every numeric first-column row
-# in open-risks.md (main + accepted tables) is a risk ID; the registry is the
-# single live risk index and there is no separate evidence-anchor document.
+# --- pass 6: open-risk registry IDs must be unique ---------------------------
+# Every numeric first-column row in open-risks.md (main + accepted tables) is a
+# risk ID; the registry is the single live risk index.
 $riskIdProblems = [System.Collections.Generic.List[string]]::new()
 $riskRegistryPath = Join-Path $repoRoot 'docs/development/open-risks.md'
 if (Test-Path -LiteralPath $riskRegistryPath) {
@@ -352,23 +347,10 @@ if (Test-Path -LiteralPath $riskRegistryPath) {
     }
 }
 
-# --- pass 6b: fenced code blocks referencing scripts/ paths must exist --------
-# DOC-07 (2026-11-24): the gate validated relative links but not the paths
-# inside fenced code blocks — AGENTS.md's scripts listing drifted from the
-# actual scripts/ directory. Live documents only: historical-docs/,
-# historical-records/, docs/vm-acceptance-*.md and CHANGELOG.md are
-# frozen history whose 2026-10-era references to deleted legacy scripts are
-# deliberately kept verbatim. Bare listing names without a scripts/ prefix
-# (e.g. the AGENTS.md layout tree) stay outside this probe: a mixed
-# file/directory list has no single machine-checkable shape, and adding one
-# would trade a real drift signal for guesswork (DOC-07's evaluated residual
-# gap, recorded in the task archive).
-$scriptPathFiles = @($files | Where-Object {
-    $_ -notmatch '^historical-docs/' -and
-    $_ -notmatch '^historical-records/' -and
-    $_ -notmatch '^docs/vm-acceptance-' -and
-    $_ -notmatch '^CHANGELOG\.md$'
-})
+# --- pass 7: fenced code blocks referencing scripts/ paths must exist --------
+# Exclude CHANGELOG.md only: dated release entries may reference scripts that
+# have since been removed or renamed. All other live docs must resolve.
+$scriptPathFiles = @($files | Where-Object { $_ -ne 'CHANGELOG.md' })
 $missingScriptPaths = [System.Collections.Generic.List[string]]::new()
 $scriptPathRefCount = 0
 foreach ($file in $scriptPathFiles) {
@@ -387,29 +369,46 @@ foreach ($file in $scriptPathFiles) {
     }
 }
 
-$failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count + $tableProblems.Count + $staleCounts.Count + $baselineMismatches.Count + $missingScriptPaths.Count + $riskIdProblems.Count) -gt 0
-
-# --- pass 7: AGENTS.md size hint (warning only, never fails the gate) ---------
-# DOC-04 (2026-11-08) kept the "AGENTS.md vs specialized docs" residual
-# duplication with re-trigger criterion ② "significant re-growth". The size
-# baseline and threshold live in dev-spec's decision index row; this probe
-# only surfaces the hint — whether the criterion has fired stays a human call.
-$agentsSizeHintLimit = 50000
-$agentsPath = Join-Path $repoRoot 'AGENTS.md'
-if (Test-Path -LiteralPath $agentsPath) {
-    $agentsSize = (Get-Item -LiteralPath $agentsPath).Length
-    if ($agentsSize -gt $agentsSizeHintLimit) {
-        Write-Host ''
-        Write-Host ("hint: AGENTS.md is {0} bytes, over the {1}-byte size hint — DOC-04 re-trigger criterion ② ('significant re-growth') is approaching; baseline recorded in docs/dev-spec.md decision index." -f $agentsSize, $agentsSizeHintLimit) -ForegroundColor Yellow
+# --- pass 8: CHANGELOG.md [Unreleased] structure -----------------------------
+# Exactly one "## [Unreleased]" heading (outside fenced code blocks), and its
+# "### ..." subsection headings must be unique within that section.
+$changelogProblems = [System.Collections.Generic.List[string]]::new()
+$changelogRel = 'CHANGELOG.md'
+if ($files -contains $changelogRel) {
+    $inFence = $false
+    $unreleasedCount = 0
+    $inUnreleased = $false
+    $subsections = @{}
+    foreach ($line in (Get-Content -LiteralPath (Join-Path $repoRoot $changelogRel))) {
+        if ($line -match '^\s*(```|~~~)') { $inFence = -not $inFence; continue }
+        if ($inFence) { continue }
+        if ($line -match '^## \[Unreleased\]\s*$') {
+            $unreleasedCount++
+            $inUnreleased = $true
+            continue
+        }
+        if ($line -match '^##\s+') {
+            $inUnreleased = $false
+        }
+        if ($inUnreleased -and $line -match '^###\s+(.+?)\s*$') {
+            $sub = $Matches[1].Trim().ToLowerInvariant()
+            if ($subsections.ContainsKey($sub)) {
+                $changelogProblems.Add("$changelogRel -> [Unreleased] 下 ### 小节标题重复：$($Matches[1].Trim())")
+            }
+            else {
+                $subsections[$sub] = $true
+            }
+        }
+    }
+    if ($unreleasedCount -ne 1) {
+        $changelogProblems.Add("$changelogRel -> 必须且只能有一个 ## [Unreleased] 标题（当前 $unreleasedCount 个）")
     }
 }
 
-# --- pass 8: live-document stamp freshness (warning only, never fails) ---------
+# --- pass 9: live-document stamp freshness (warning only, never fails) ---------
 # The "最后核对 / 更新于" stamps are the maintainer's "verified against the code
 # on this date" markers. A stamp older than the file's last commit means the
-# content moved after the last verification — the drift class the 2026-11-22
-# audit found (close-out commits updating content without refreshing stamps).
-# All current Markdown files are subject to the date-stamp hint.
+# content moved after the last verification.
 $stampHintFiles = @($files)
 $stampHints = [System.Collections.Generic.List[string]]::new()
 foreach ($file in $stampHintFiles) {
@@ -476,7 +475,12 @@ if ($missingScriptPaths.Count -gt 0) {
     Write-Host 'Missing scripts/ paths referenced inside fenced code blocks (live docs):' -ForegroundColor Red
     $missingScriptPaths | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
 }
+if ($changelogProblems.Count -gt 0) {
+    Write-Host 'CHANGELOG [Unreleased] structure problems:' -ForegroundColor Red
+    $changelogProblems | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+}
 
+$failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count + $tableProblems.Count + $staleCounts.Count + $baselineMismatches.Count + $missingScriptPaths.Count + $riskIdProblems.Count + $changelogProblems.Count) -gt 0
 if ($failed) {
     Write-Host ''
     Write-Host 'Docs check failed. Tips: heading anchors follow GitHub slugs — lowercased,' -ForegroundColor Yellow

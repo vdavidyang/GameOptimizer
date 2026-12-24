@@ -46,6 +46,8 @@ The Unreleased section describes the current main branch. Release notes and sign
 ### Fixed
 
 - Corrected stale VM acceptance, affinity, power-plan, JSON example, CLI field and release-signing descriptions.
+- Corrected documentation drift across README, user guide, troubleshooting, domain docs and the open-risk registry, and repaired stripped identifiers, links and Markdown formatting.
+- Restored the CHANGELOG structure check in `check-doc-links.ps1` and tightened `check-agent-text.ps1` to cover untracked Markdown and stale audit rows.
 - Prevented an unreadable configuration from being silently replaced by the built-in list during Worker callbacks, startup reconciliation, import, export, backup restore or profile switching.
 - Prevented settings writes from using a shared games.json.tmp, losing a pre-write backup, leaving a temp file after failure or replacing a file before its contents were flushed.
 - Prevented WMI operations from treating an incomplete chain as disabled, deleting by substring, ignoring the binding, or reporting a broken snapshot restore as success.

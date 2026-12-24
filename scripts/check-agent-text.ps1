@@ -2,8 +2,10 @@
 #
 # Keeps agent-facing instructions measurable. The repository has one root agent
 # contract. Mechanical rules belong in source, tests, or CI. This gate reports
-# the tracked Markdown inventory, enforces the root context budget, and rejects
-# unregistered agent-rule files.
+# the Markdown inventory (tracked plus untracked non-ignored files, so new docs
+# are checked before `git add`), enforces the root context budget, verifies the
+# byte ledger in docs/agent-text-audit.md, and rejects unregistered agent-rule
+# files.
 
 [CmdletBinding()]
 param(
@@ -11,6 +13,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# git outputs UTF-8; decode native stdout as UTF-8 so non-ASCII paths (docs/使用指南.md) are not mangled.
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
 $maxAgentsBytes = 4096
 
@@ -38,9 +42,12 @@ $classification = @{
 function Get-TrackedPaths {
     Push-Location $repoRoot
     try {
-        $paths = @(git ls-files)
+        $paths = @(git -c core.quotepath=off ls-files --cached --others --exclude-standard)
         if ($LASTEXITCODE -ne 0) { throw "git ls-files failed (exit $LASTEXITCODE)" }
-        return $paths | ForEach-Object { $_.Replace('\', '/') }
+        return $paths |
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path -LiteralPath (Join-Path $repoRoot $_)) } |
+            ForEach-Object { $_.Replace('\', '/') } |
+            Sort-Object -Unique
     }
     finally { Pop-Location }
 }
@@ -96,7 +103,7 @@ if (Test-Path -LiteralPath $agentsPath) {
 
 if ($SelfTest) {
     if ($agentsBytes -le 0) { throw 'Self-test requires AGENTS.md' }
-    if ($markdown.Count -lt 1) { throw 'Self-test requires tracked Markdown files' }
+    if ($markdown.Count -lt 1) { throw 'Self-test requires Markdown files' }
     Write-Host "agent text self-test OK ($($markdown.Count) Markdown files; AGENTS.md $agentsBytes bytes)"
     exit 0
 }
@@ -115,10 +122,20 @@ $reportPath = Join-Path $repoRoot 'docs/agent-text-audit.md'
 if (Test-Path -LiteralPath $reportPath) {
     $reportRows = @{}
     $reportText = [IO.File]::ReadAllText($reportPath)
-    foreach ($match in [regex]::Matches($reportText, '(?m)^\|\s*([^|]+?)\s*\|\s*[^|]+\s*\|\s*(\d+)\s*\|')) {
-        $path = $match.Groups[1].Value.Trim()
-        if ($markdown -contains $path) {
-            $reportRows[$path] = [int]$match.Groups[2].Value
+    $inFence = $false
+    foreach ($line in ($reportText -split "`r?`n")) {
+        if ($line -match '^\s*(```|~~~)') { $inFence = -not $inFence; continue }
+        if ($inFence) { continue }
+        $m = [regex]::Match($line, '^\|\s*([^|]+?)\s*\|\s*[^|]+\s*\|\s*(\d+)\s*\|')
+        if (-not $m.Success) { continue }
+        $path = $m.Groups[1].Value.Trim()
+        if ($path -match '(?i)\.md$') {
+            if ($markdown -contains $path) {
+                $reportRows[$path] = [int]$m.Groups[2].Value
+            }
+            else {
+                Write-Error "docs/agent-text-audit.md 含已不在当前 Markdown 清单中的多余文件行：$path"
+            }
         }
     }
 
@@ -132,7 +149,7 @@ if (Test-Path -LiteralPath $reportPath) {
     }
 }
 
-Write-Host "agent text inventory ($($rows.Count) Markdown/rule files in the audit set)" -ForegroundColor Cyan
+Write-Host "agent text inventory ($($rows.Count) Markdown/rule files in the audit set; byte ledger OK)" -ForegroundColor Cyan
 $rows | Sort-Object Path | Format-Table -AutoSize
 Write-Host "AGENTS.md context budget: $agentsBytes / $maxAgentsBytes bytes (approximately $(Get-ApproximateTokens $agentsBytes) tokens)" -ForegroundColor Cyan
 Write-Host "Agent-rule files: $($agentFacing -join ', ')" -ForegroundColor Cyan

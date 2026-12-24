@@ -32,15 +32,16 @@ SYSTEM 上下文被 WMI 永久订阅回调。信任边界与已知攻击面：
    不套用旧版导入的来源目录限制。关键系统进程由 `ProcessTargetPolicy` 拒绝——永不写入、永不监控。
    导入文件本身不受签名 / MAC 校验保护：能写 `%ProgramData%\GameOptimizer` 的本地攻击者即能影响优化目标，
    目录 ACL（Users 只读 + 继承禁用 + 每次启动校验修复）是当前防线。
-3. **WMI 回调命令行**：四个 WMI 永久订阅的 `CommandLineEventConsumer` 以固定对象名调用已安装
-   由 `GameOptimizer.Worker.exe` 执行；订阅写入收敛在跨进程互斥量与事务化替换（失败恢复快照）之下，
-   删除只匹配精确对象名。
+3. **WMI 回调命令行**：四个 WMI 永久订阅的 `CommandLineEventConsumer` 使用固定对象名，
+   命令模板固定为带引号的已安装 `GameOptimizer.Worker.exe` 绝对路径、固定回调子命令和固定工作目录；
+   订阅写入收敛在跨进程互斥量与事务化替换（失败恢复快照）之下，删除只匹配精确对象名（binding 按精确 `__RELPATH`）。
 4. **安装器与发布物**：NSIS Setup.exe 以管理员权限安装。Release 附件包含 SHA256SUMS.txt
    （哈希只证明完整性，不证明来源）。发布流水线在配置签名凭据时对产物进行 Authenticode 签名并验证 SHA-256 + RFC3161
    时间戳；签名结论以各 Release 的说明和[发布检查单](docs/release-checklist.md)为准。
    各 Release 的第三方组件构成以随附的 CycloneDX SBOM（App / Worker 各一份）为准。
-5. **不触碰的游戏面**：本工具从不修改游戏内存或游戏二进制文件；唯一的文件删除功能是用户发起、
-   预览先行、结构校验的 League `Cross` 缓存清理（不跟随 reparse 点）。
+5. **不触碰的游戏面**：本工具从不修改游戏内存或游戏二进制文件；针对游戏目录的唯一文件删除功能是
+   用户发起、预览先行、结构校验的 League `Cross` 缓存清理（不跟随 reparse 点）。其余文件删除只发生在本工具自己的安装目录、
+   `%ProgramData%\GameOptimizer` 数据目录内（由卸载选择、清单卸载、快照/备份管理或日志轮转触发），或写入用户显式选择的目标文件。
 
 ## 范围
 

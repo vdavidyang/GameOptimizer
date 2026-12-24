@@ -1,4 +1,4 @@
-# VM-01 批次6g：决定性观察 —— 静默卸载期间到底有没有弹窗？全程记录 + 自动 IDYES
+# 批次6g：交互式卸载删除数据路径的决定性观察 —— 弹窗出现后自动应答 IDYES（选“是”删除数据），全程记录进程与窗口变化
 $ErrorActionPreference = 'Continue'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $evd  = "$repo\temp\vmevidence"
@@ -44,7 +44,7 @@ Start-Sleep -Milliseconds 800
 Write-Output "games.json 存在：$(Test-Path "$data\games.json")；logs 存在：$(Test-Path "$data\logs")"
 
 Section '2. 交互卸载 —— 120 秒全程观察（记录所有 Un* 进程与 #32770 窗口变化）'
-# 不能带 /S：静默卸载按 /SD IDNO 固化语义直接保留数据（GameOptimizer.nsi:453），
+# 不能带 /S：静默卸载按 /SD IDNO 固化语义直接保留数据（见 GameOptimizer.nsi 中 MB_YESNO /SD IDNO 弹窗段），
 # 「删除数据」路径只在交互模式出现对话框时可达 —— 本批次用观察器自动应答 IDYES（VM-03）。
 Start-Process "$inst\Uninstall.exe" | Out-Null
 $answered = 0

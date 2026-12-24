@@ -15,7 +15,7 @@ The application does not collect FPS, temperatures, latency or performance gains
 
 ## Current shell
 
-The shell uses a left NavigationView and a content frame. The normal desktop baseline is 1180 by 780. The interactive smoke suite also checks 1040 by 720, 800 by 600, 200% text scaling, dark theme and high contrast.
+The shell uses a left NavigationView and a content frame. The app resizes its client area to 1240 by 820 on launch and enforces a window minimum of 820 by 640. The interactive smoke suite uses its own 1040 by 720 baseline and checks 800 by 600 narrow layout, 200% text scaling, dark theme and high contrast.
 
 | Page | Responsibility |
 | --- | --- |
@@ -25,7 +25,7 @@ The shell uses a left NavigationView and a content frame. The normal desktop bas
 | Game Priority | Game and anti-cheat configuration, IFEO priority, presets, local discovery, import/export, signed rule packages and runtime verification. |
 | Tools | Cross cleanup, diagnostics, health repair, WMI and Worker recovery, backups, snapshots, support packages and compatibility explanations. |
 | Logs | GUI and Worker log tails with level and keyword filtering. |
-| About | Product information, license, release link and read-only update check. |
+| About | Product information, license, release link, manual/startup update check and user-confirmed download/install (which verifies SHA-256 and Authenticode signature before running Setup). |
 
 Navigation labels describe user tasks. Implementation terms such as WMI filter, consumer and binding belong in diagnostic details, not primary buttons.
 
