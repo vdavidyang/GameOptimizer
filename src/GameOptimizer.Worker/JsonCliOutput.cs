@@ -50,6 +50,7 @@ internal static class JsonCliOutput
         var warnings = new List<string>();
         if (!status.AntiCheatWmi.QuerySucceeded) warnings.Add("anti-cheat subscription query failed");
         if (!status.GameAffinityWmi.QuerySucceeded) warnings.Add("game-affinity subscription query failed");
+        if (!status.GameExitWmi.QuerySucceeded) warnings.Add("game-exit subscription query failed");
         if (!status.GameLaunchWmi.QuerySucceeded) warnings.Add("game-launch subscription query failed");
         if (!status.PowerPlan.QuerySucceeded) warnings.Add("power-plan query failed");
         if (!status.PowerSupply.QuerySucceeded) warnings.Add("power-supply query failed");
@@ -157,6 +158,7 @@ internal static class JsonCliOutput
         {
             PreviewWmi("anti-cheat", status.AntiCheatWmi),
             PreviewWmi("game-affinity", status.GameAffinityWmi),
+            PreviewWmi("game-exit", status.GameExitWmi),
             PreviewWmi("game-launch", status.GameLaunchWmi),
         },
     };
@@ -190,8 +192,8 @@ internal static class JsonCliOutput
     private static object PreviewWmi(string name, WmiSubscriptionState state) => new
     {
         name,
-        current = state.Completeness.ToString(),
-        action = state.Completeness switch
+        current = (state.ContentCompleteness ?? state.Completeness).ToString(),
+        action = (state.ContentCompleteness ?? state.Completeness) switch
         {
             WmiSubscriptionCompleteness.Partial or WmiSubscriptionCompleteness.Foreign => "would-reconcile",
             WmiSubscriptionCompleteness.Complete or WmiSubscriptionCompleteness.Absent => "no-write",

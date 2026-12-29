@@ -21,6 +21,7 @@ public enum SettingsSaveReasonCode
     BackupFailed,
     LockUnavailable,
     WriteFailed,
+    ConfigurationChanged,
 }
 
 internal static class SettingsResultCodeDefaults

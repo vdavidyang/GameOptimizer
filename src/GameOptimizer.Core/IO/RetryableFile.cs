@@ -1,4 +1,16 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace GameOptimizer.Core.IO;
+
+/// <summary>Revision of observed JSON text, including an explicitly missing file.</summary>
+internal sealed record FileRevision(string? ContentHash)
+{
+    internal static FileRevision? FromRead(string? text, Exception? error) =>
+        text is not null
+            ? new FileRevision(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))))
+            : error is FileNotFoundException ? new FileRevision((string?)null) : null;
+}
 
 /// <summary>
 /// 有界重试读 / 原子替换 / 共享冲突判定 / 自有临时文件清理的共享管道（MAINT-07）。

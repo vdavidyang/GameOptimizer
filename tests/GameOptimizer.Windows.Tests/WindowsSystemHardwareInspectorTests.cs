@@ -106,7 +106,7 @@ public sealed class WindowsSystemHardwareInspectorTests
             () => WindowsSystemHardwareInspector.ParseProcessorCores(buffer));
     }
 
-    /// <summary>组 0 内的 P / E 掩码汇总（FEAT-15）：P = 最低 EfficiencyClass，E = 其余类。</summary>
+    /// <summary>组 0 内的 P / E 掩码汇总（FEAT-15）：P = 最高 EfficiencyClass，E = 其余类。</summary>
     [Fact]
     public void SumCoreGroupMasks_HybridSingleGroup_SplitsByClass()
     {
@@ -118,8 +118,8 @@ public sealed class WindowsSystemHardwareInspectorTests
 
         var (performanceMask, efficiencyMask) = WindowsSystemHardwareInspector.SumCoreGroupMasks([0, 1], cores);
 
-        Assert.Equal(0b1111, performanceMask);
-        Assert.Equal(0b1111_0000, efficiencyMask);
+        Assert.Equal(0b1111_0000, performanceMask);
+        Assert.Equal(0b1111, efficiencyMask);
     }
 
     /// <summary>多组机器只累计组 0 的位：其余组的位绝不并入同一掩码（不构造跨组掩码，SYS-01）。</summary>
@@ -135,8 +135,8 @@ public sealed class WindowsSystemHardwareInspectorTests
 
         var (performanceMask, efficiencyMask) = WindowsSystemHardwareInspector.SumCoreGroupMasks([0, 1], cores);
 
-        Assert.Equal(0b0011, performanceMask);
-        Assert.Equal(0b0100_0000, efficiencyMask);
+        Assert.Equal(0b0100_0000, performanceMask);
+        Assert.Equal(0b0011, efficiencyMask);
     }
 
     [Fact]
@@ -163,11 +163,11 @@ public sealed class WindowsSystemHardwareInspectorTests
 
         Assert.Equal(2, groups.Count);
         Assert.Equal((ushort)0, groups[0].Group);
-        Assert.Equal(0b0011, groups[0].PerformanceMask);
-        Assert.Equal(0b1100, groups[0].EfficiencyMask);
+        Assert.Equal(0b1100, groups[0].PerformanceMask);
+        Assert.Equal(0b0011, groups[0].EfficiencyMask);
         Assert.Equal((ushort)1, groups[1].Group);
-        Assert.Equal(0b0101, groups[1].PerformanceMask);
-        Assert.Equal(0b1010, groups[1].EfficiencyMask);
+        Assert.Equal(0b1010, groups[1].PerformanceMask);
+        Assert.Equal(0b0101, groups[1].EfficiencyMask);
     }
 
     // ---- 尺寸探测守卫与失败折算（MAINT-13） ----

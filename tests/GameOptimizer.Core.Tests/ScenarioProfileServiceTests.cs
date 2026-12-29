@@ -564,6 +564,7 @@ public sealed class ScenarioProfileServiceTests : IDisposable
     [Fact]
     public void SwitchTo_PartialFailure_ReportsHalfSwitchAndRetryConverges()
     {
+        _settings.Current = SettingsWith(("旧状态", "old.exe"));
         _wmi.FailCreate = true;
         _profiles.Catalog = new ScenarioProfileCatalog
         {
@@ -586,6 +587,7 @@ public sealed class ScenarioProfileServiceTests : IDisposable
         Assert.True(_powerPlans.HasGamePlan);
         // 半切换不记录当前档（不能把半成品谎报成"已切到该档"）。
         Assert.Null(_profiles.Catalog.ActiveProfileId);
+        Assert.Equal("old.exe", Assert.Single(_profiles.Catalog.Find(ScenarioProfile.PreviousProfileId)!.Settings.Games).Process);
 
         _wmi.FailCreate = false;
         var retry = service.SwitchTo("p-game");
@@ -593,6 +595,36 @@ public sealed class ScenarioProfileServiceTests : IDisposable
         Assert.True(retry.Succeeded);
         Assert.Equal("p-game", _profiles.Catalog.ActiveProfileId);
         Assert.Single(_wmi.ExistingFilters);
+        Assert.Equal("old.exe", Assert.Single(_profiles.Catalog.Find(ScenarioProfile.PreviousProfileId)!.Settings.Games).Process);
+    }
+
+    [Fact]
+    public void SwitchTo_AutomaticScenarioKeepsExitSubscriptionForParticipants()
+    {
+        var participant = new GameDefinition
+        {
+            Name = "正在运行的游戏",
+            Process = "running.exe",
+            Cpu = CpuPriority.High,
+            Io = IoPriority.High,
+        };
+        _profiles.Catalog = new ScenarioProfileCatalog
+        {
+            Profiles =
+            [
+                Profile("p-game", "游戏模式", new OptimizerSettings(), new ScenarioProfileSwitches()),
+            ],
+        };
+
+        var result = CreateService().SwitchTo("p-game", new ScenarioProfileSwitchOptions
+        {
+            EnsureGameExitSubscription = true,
+            RequiredGameExitTargets = [participant],
+        });
+
+        Assert.True(result.Succeeded, result.Error);
+        var request = Assert.Single(_wmi.Requests, request => request.FilterName == KnownIdentifiers.GameExitWmiFilterName);
+        Assert.Contains("running.exe", request.Query, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

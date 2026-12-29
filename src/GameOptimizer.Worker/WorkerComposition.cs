@@ -97,14 +97,16 @@ internal sealed class WorkerComposition
             new WindowsSystemInformation(),
             CreateAffinityPolicy(),
             CreateHardwareInspector(),
-            new WindowsProcessIdentityVerifier());
+            new WindowsProcessIdentityVerifier(),
+            CreateProcessorGroupAffinityController());
 
     internal GameAffinityService CreateGameAffinityService() =>
         new(
             new WindowsProcessController(),
             CreateAffinityPolicy(),
             CreateHardwareInspector(),
-            new WindowsProcessIdentityVerifier());
+            new WindowsProcessIdentityVerifier(),
+            CreateProcessorGroupAffinityController());
 
     internal ProcessSchedulingHintService CreateProcessSchedulingHintService()
     {

@@ -72,15 +72,20 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         _writeRetryDelay = writeRetryDelay;
     }
 
-    public SettingsLoadResult Load()
+    public SettingsLoadResult Load() => LoadCore(maintainFile: true);
+
+    public SettingsLoadResult LoadReadOnly() => LoadCore(maintainFile: false);
+
+    private SettingsLoadResult LoadCore(bool maintainFile)
     {
         var (raw, readError) = ReadWithRetry();
+        var revision = FileRevision.FromRead(raw, readError);
         if (raw is null)
         {
             // 只有实际打开确认文件缺失才授权默认配置；路径不可达、目录占位及权限错误均不可写。
             if (readError is FileNotFoundException)
             {
-                return Defaults("games.json 不存在（已回退内置默认列表）", SettingsLoadOutcome.Missing, code: SettingsLoadReasonCode.FileMissing);
+                return Defaults("games.json 不存在（已回退内置默认列表）", SettingsLoadOutcome.Missing, code: SettingsLoadReasonCode.FileMissing) with { Revision = revision };
             }
 
             return Unreadable($"读取 games.json 失败：{readError?.Message}");
@@ -98,16 +103,17 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
             result = document.RootElement.ValueKind switch
             {
                 // 旧数组格式：解析并就地迁移（备份原文件后原子写入新格式）。
-                JsonValueKind.Array => LoadLegacyArray(document.RootElement),
+                JsonValueKind.Array => LoadLegacyArray(document.RootElement, revision, maintainFile),
                 // 当前根对象格式。
                 JsonValueKind.Object => ParseRootObject(document.RootElement),
                 // 其它根节点不受支持：如实回退，不进入对象解析（对象读取 API 对非对象节点会抛异常）。
                 _ => Defaults("games.json 根节点不是对象（已回退内置默认列表）", SettingsLoadOutcome.Corrupt, code: SettingsLoadReasonCode.InvalidShape),
             };
+            result = result with { Revision = result.Revision ?? revision };
         }
         catch (JsonException ex)
         {
-            return LoadCorruptFile(ex);
+            return LoadCorruptFile(ex, revision, maintainFile) with { Revision = revision };
         }
 
         if (result.Outcome == SettingsLoadOutcome.Ok)
@@ -268,6 +274,17 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
     /// </summary>
     private SettingsSaveResult WriteUnderLock(OptimizerSettings settings, SettingsWriteOptions options)
     {
+        if (options.ExpectedRevision is { } expected)
+        {
+            var (current, error) = ReadWithRetry();
+            if (expected != FileRevision.FromRead(current, error))
+            {
+                return SettingsSaveResult.Fail(
+                    "games.json 在读取后发生变化或无法复核，请重新读取或预览后重试",
+                    SettingsSaveReasonCode.ConfigurationChanged);
+            }
+        }
+
         string? backupPath = null;
         if (File.Exists(_filePath))
         {
@@ -324,9 +341,9 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         RetryableFile.MoveWithRetry(tempPath, _filePath, ReplaceAttempts, _writeRetryDelay);
 
     /// <summary>旧数组格式的迁移路径：解析 → 无有效条目回退默认；否则备份原文件并原子写入新根对象格式（写入失败仅警告，本次内存生效）。</summary>
-    private SettingsLoadResult LoadLegacyArray(JsonElement root)
+    private SettingsLoadResult LoadLegacyArray(JsonElement root, FileRevision? revision, bool maintainFile)
     {
-        var warnings = new List<string> { "games.json 为旧数组格式，已自动迁移为新格式（原文件已备份）" };
+        var warnings = new List<string> { "games.json 为旧数组格式，已按兼容格式读取" };
         var (games, antiCheat) = GameSettingsJsonCodec.ReadLegacyArrayEntries(root, warnings);
 
         if (games.Count == 0 && antiCheat.Count == 0)
@@ -344,23 +361,28 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
         };
         // Explicit legacy-format migration: the parsed legacy document is the admitted source;
         // this write remains inside the same lock / backup / durable replace unit.
-        var save = SettingsWriteGate.SaveRecovery(
-            this,
-            migrated,
-            new SettingsWriteOptions { BackupReason = LegacyBackupReason });
-        if (save.BackupFailed)
+        if (maintainFile)
         {
-            warnings.Add("迁移前备份 games.json 失败");
-        }
-
-        if (!save.Succeeded)
-        {
-            warnings.Add($"迁移后的 games.json 写入失败（保留原文件，本次仅内存生效）：{save.Error}");
+            var save = Save(migrated, new SettingsWriteOptions
+            {
+                BackupReason = LegacyBackupReason,
+                ExpectedRevision = revision,
+            });
+            if (save.Succeeded)
+            {
+                revision = FileRevision.FromRead(Serialize(migrated), null);
+                warnings[0] = "games.json 为旧数组格式，已自动迁移为新格式（原文件已备份）";
+            }
+            else
+            {
+                warnings.Add($"迁移后的 games.json 写入失败（本次仅内存生效）：{save.Error}");
+            }
         }
 
         return new SettingsLoadResult
         {
             Settings = migrated,
+            Revision = revision,
             Source = SettingsSource.File,
             Outcome = SettingsLoadOutcome.Ok,
             ReasonCode = SettingsLoadReasonCode.None,
@@ -372,16 +394,16 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
     /// 解析失败：备份为 .Invalid 并保持原文件逐字节不动，回退内置默认（不静默覆盖）。
     /// SET-02：备份走"同一份损坏内容只写一次"，Worker 回调以秒级频率反复触发 Load 时不再按秒累积 .bak。
     /// </summary>
-    private SettingsLoadResult LoadCorruptFile(JsonException ex)
+    private SettingsLoadResult LoadCorruptFile(JsonException ex, FileRevision? revision, bool maintainFile)
     {
         var warnings = new List<string>();
-        if (!BackupCorruptFileOnce())
+        if (maintainFile && !BackupCorruptFileOnce(revision))
         {
             warnings.Add("备份损坏的 games.json 失败");
         }
 
         return Defaults(
-            $"games.json 解析失败：{ex.Message}（已备份原文件并回退内置默认列表）",
+            $"games.json 解析失败：{ex.Message}（已回退内置默认列表）",
             SettingsLoadOutcome.Corrupt,
             warnings,
             SettingsLoadReasonCode.ParseFailed);
@@ -392,8 +414,20 @@ public sealed class JsonGameSettingsStore : IGameSettingsStore
     /// 在反复 Load 下不产生新备份；内容不同（新一轮损坏）时清掉旧备份，目录里始终只保留当前这份损坏内容的
     /// 备份。返回 false 表示备份未写成（调用方照旧记警告，不影响主流程）。
     /// </summary>
-    private bool BackupCorruptFileOnce()
+    private bool BackupCorruptFileOnce(FileRevision? revision)
     {
+        using var writeLock = TryAcquireWriteLock(out _);
+        if (writeLock is null)
+        {
+            return false;
+        }
+
+        var (current, error) = ReadWithRetry();
+        if (current is null || revision != FileRevision.FromRead(current, error))
+        {
+            return false;
+        }
+
         try
         {
             var directory = Path.GetDirectoryName(_filePath);

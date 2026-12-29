@@ -69,11 +69,11 @@ public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInsp
             }
 
             var affinityKnown = GetProcessAffinityMask(GetCurrentProcess(), out var processMask, out _);
-            // 性能核 = 最低 EfficiencyClass（升序去重列表首项，SumCoreGroupMasks 同口径）；
+            // 性能核 = 最高 EfficiencyClass（升序去重列表末项，掩码同口径）；
             // 计数复用解析产出的核心列表，不再对原始缓冲做第二次偏移遍历（MAINT-13）。
             var performanceCores = efficiencyClasses.Count == 0
                 ? 0
-                : cores.Count(core => core.EfficiencyClass == efficiencyClasses[0]);
+                : cores.Count(core => core.EfficiencyClass == efficiencyClasses[^1]);
             var (performanceCoreMask, efficiencyCoreMask) = SumCoreGroupMasks(efficiencyClasses, cores);
             var processorGroups = BuildProcessorGroupMasks(efficiencyClasses, cores);
 
@@ -128,7 +128,7 @@ public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInsp
 
     /// <summary>
     /// 解析 <c>SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX</c> 序列：只统计 RelationProcessorCore 记录，
-    /// 返回物理核心数、升序去重的 EfficiencyClass（0 = 最高性能，混合架构下 P 核为 0、E 核大于 0）
+    /// 返回物理核心数、升序去重的 EfficiencyClass（值越高性能越强）
     /// 以及每个核心的 (EfficiencyClass, 处理器组, 组内掩码)（FEAT-15，混合亲和性策略的选核依据）。
     /// 结构非法（记录长度越界 / 核心记录过短）时抛异常，由调用方折算为拓扑查询失败。
     /// </summary>
@@ -181,8 +181,8 @@ public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInsp
     }
 
     /// <summary>
-    /// 汇总第一个处理器组（组 0）内的 P / E 核掩码（FEAT-15）：性能核 = 最低 EfficiencyClass，
-    /// 能效核 = 其余类。只累计组 0 —— 混合亲和性策略只在单组内选核，多组机器整体回退现行规则。
+    /// 汇总第一个处理器组（组 0）内的 P / E 核掩码（FEAT-15）：性能核 = 最高 EfficiencyClass，
+    /// 能效核 = 其余类。此掩码只包含组 0，组感知策略使用各组独立的掩码。
     /// </summary>
     internal static (long PerformanceCoreMask, long EfficiencyCoreMask) SumCoreGroupMasks(
         IReadOnlyList<int> efficiencyClasses, IReadOnlyList<ProcessorCoreInfo> cores)
@@ -192,7 +192,7 @@ public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInsp
             return (0, 0);
         }
 
-        var performanceClass = efficiencyClasses[0];
+        var performanceClass = efficiencyClasses[^1];
         long performanceMask = 0;
         long efficiencyMask = 0;
         foreach (var core in cores)
@@ -228,7 +228,7 @@ public sealed partial class WindowsSystemHardwareInspector : ISystemHardwareInsp
             return [];
         }
 
-        var performanceClass = efficiencyClasses[0];
+        var performanceClass = efficiencyClasses[^1];
         return cores
             .GroupBy(core => core.Group)
             .Select(group => new ProcessorGroupMask

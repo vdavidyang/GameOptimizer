@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.IO;
 
 namespace GameOptimizer.Core.Settings;
 
@@ -36,6 +37,8 @@ public sealed record SettingsWriteOptions
 
     /// <summary>写前备份的命名原因；null = 使用默认原因 <c>Save</c>（替换既有文件时总会备份）。</summary>
     public string? BackupReason { get; init; }
+
+    internal FileRevision? ExpectedRevision { get; init; }
 }
 
 /// <summary>游戏/反作弊配置的读取与保存（实现方负责原子写入与迁移，见计划 §3 P1/P3）。</summary>
@@ -49,6 +52,9 @@ public interface IGameSettingsStore
     /// 旧数组格式在加载时自动迁移（备份原文件后原子写入新格式，P3 落地）。
     /// </summary>
     SettingsLoadResult Load();
+
+    /// <summary>Reads the configuration without migrating it or creating recovery files.</summary>
+    SettingsLoadResult LoadReadOnly() => Load();
 
     /// <summary>原子保存配置（先写临时文件再替换）；调用方负责先校验条目。</summary>
     SettingsSaveResult Save(OptimizerSettings settings);

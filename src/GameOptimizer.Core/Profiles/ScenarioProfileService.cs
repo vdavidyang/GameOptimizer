@@ -110,7 +110,7 @@ public sealed class ScenarioProfileService : IScenarioProfileSwitcher
             Settings = capture.Settings!,
         };
 
-        var save = _store.Save(catalog.With([.. catalog.Profiles, profile], profile.Id));
+        var save = _store.Save(catalog.With([.. catalog.Profiles, profile], profile.Id, catalog.PendingProfileId));
         if (!save.Succeeded)
         {
             return ScenarioProfileOperationResult.Fail(save.Error ?? "保存配置档失败");
@@ -147,7 +147,10 @@ public sealed class ScenarioProfileService : IScenarioProfileSwitcher
             ? null
             : catalog.ActiveProfileId;
 
-        var save = _store.Save(catalog.With(remaining, active));
+        var pending = string.Equals(catalog.PendingProfileId, profileId, StringComparison.Ordinal)
+            ? null
+            : catalog.PendingProfileId;
+        var save = _store.Save(catalog.With(remaining, active, pending));
         return save.Succeeded
             ? ScenarioProfileOperationResult.Ok($"已删除配置档“{profile.Name}”", profile)
             : ScenarioProfileOperationResult.Fail(save.Error ?? "删除配置档失败");
@@ -159,8 +162,13 @@ public sealed class ScenarioProfileService : IScenarioProfileSwitcher
     /// （<see cref="ScenarioProfileSwitchResult.Error"/>）；开始之后某步失败则如实给出半切换结局，
     /// 由调用方呈现并提供重试。
     /// </summary>
-    public ScenarioProfileSwitchResult SwitchTo(string profileId)
+    public ScenarioProfileSwitchResult SwitchTo(string profileId) =>
+        SwitchTo(profileId, ScenarioProfileSwitchOptions.Default);
+
+    public ScenarioProfileSwitchResult SwitchTo(string profileId, ScenarioProfileSwitchOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
+
         var loaded = _store.Load();
         if (!loaded.CanApplyToSystem)
         {
@@ -195,6 +203,10 @@ public sealed class ScenarioProfileService : IScenarioProfileSwitcher
         }
 
         var steps = new List<OperationItemResult>();
+        var exitGames = options.EnsureGameExitSubscription
+            ? MergeExitTargets(target.Settings.Games, options.RequiredGameExitTargets)
+            : target.Settings.Games;
+        var exitSubscriptionEnabled = target.Switches.GameExitSubscription || options.EnsureGameExitSubscription;
 
         // 第一步：保存"上一档"槽（目标就是"上一档"时不能把它自己覆盖成当前状态，否则切回的那一份就丢了）。
         var (catalogAfterPrevious, previous, previousFailure) = SavePreviousSlot(catalog, target, capture, steps);
@@ -229,13 +241,13 @@ public sealed class ScenarioProfileService : IScenarioProfileSwitcher
         // 以下步骤互不阻断：任一步失败都如实计入结局，其余步骤继续按档案收敛（"半切换"由调用方呈现）。
         steps.Add(RunStep(StepAntiCheat, () => ApplyAntiCheatSubscription(target)));
         steps.Add(RunStep(StepGameAffinity, () => ApplyGameAffinitySubscription(target)));
-        steps.Add(RunStep(StepGameExit, () => ApplyGameExitSubscription(target)));
+        steps.Add(RunStep(StepGameExit, () => ApplyGameExitSubscription(target, exitGames, exitSubscriptionEnabled)));
         steps.Add(RunStep(StepGameLaunch, () => ApplyGameLaunchSubscription(target)));
         steps.Add(RunStep(StepPowerPlan, () => ApplyPowerPlan(target)));
 
         if (!steps.Any(step => step.Status.IsFailure()))
         {
-            var savedActive = _store.Save(catalogAfterPrevious.With(catalogAfterPrevious.Profiles, target.Id));
+            var savedActive = _store.Save(catalogAfterPrevious.With(catalogAfterPrevious.Profiles, target.Id, pendingProfileId: null));
             steps.Add(savedActive.Succeeded
                 ? OperationItemResult.Success(StepActiveProfile, $"当前档已记为“{target.Name}”")
                 : OperationItemResult.Failure(StepActiveProfile, $"系统已按配置档切换，但记录当前档失败：{savedActive.Error}"));
@@ -258,7 +270,14 @@ public sealed class ScenarioProfileService : IScenarioProfileSwitcher
         if (target.IsPrevious)
         {
             steps.Add(OperationItemResult.Skipped(StepPrevious, "目标就是上一档，未覆盖它"));
-            return (catalog, null, null);
+            return (catalog.With(catalog.Profiles, catalog.ActiveProfileId, pendingProfileId: null), null, null);
+        }
+
+        if (string.Equals(catalog.PendingProfileId, target.Id, StringComparison.Ordinal)
+            && catalog.Find(ScenarioProfile.PreviousProfileId) is { } retainedPrevious)
+        {
+            steps.Add(OperationItemResult.Skipped(StepPrevious, "按同一档案重试，保留首次切换前的上一档"));
+            return (catalog, retainedPrevious, null);
         }
 
         var previous = new ScenarioProfile
@@ -268,7 +287,7 @@ public sealed class ScenarioProfileService : IScenarioProfileSwitcher
             Switches = capture.Switches!,
             Settings = capture.Settings!,
         };
-        var catalogAfterPrevious = catalog.With(Upsert(catalog.Profiles, previous), catalog.ActiveProfileId);
+        var catalogAfterPrevious = catalog.With(Upsert(catalog.Profiles, previous), catalog.ActiveProfileId, target.Id);
         var savedPrevious = _store.Save(catalogAfterPrevious);
         if (!savedPrevious.Succeeded)
         {
@@ -297,6 +316,25 @@ public sealed class ScenarioProfileService : IScenarioProfileSwitcher
         TargetProfileName = target.Name,
         SettingsBackupPath = settingsBackupPath,
     };
+
+    private static IReadOnlyList<GameDefinition> MergeExitTargets(
+        IReadOnlyList<GameDefinition> profileGames,
+        IReadOnlyList<GameDefinition> requiredGames)
+    {
+        var merged = profileGames.ToList();
+        var seen = merged
+            .Select(game => GameSettingsSemantics.ProcessKey(game.Process))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var game in requiredGames)
+        {
+            if (seen.Add(GameSettingsSemantics.ProcessKey(game.Process)))
+            {
+                merged.Add(game);
+            }
+        }
+
+        return merged;
+    }
 
     /// <summary>档案名校验（唯一实现）：非空、长度上限、不得占用内置"上一档"的保留名称。</summary>
     public static string? ValidateName(string name)
@@ -341,13 +379,16 @@ public sealed class ScenarioProfileService : IScenarioProfileSwitcher
             _gameAffinitySubscriptions.Disable);
 
     /// <summary>游戏退出还原订阅（FEAT-08，默认关）：与其余两条同一份开关语义，但开关互相独立。</summary>
-    private OperationItemResult ApplyGameExitSubscription(ScenarioProfile target) =>
+    private OperationItemResult ApplyGameExitSubscription(
+        ScenarioProfile target,
+        IReadOnlyList<GameDefinition> games,
+        bool enabled) =>
         ApplySubscriptionToggle(
             StepGameExit,
-            target.Switches.GameExitSubscription,
+            enabled,
             "游戏列表",
             KnownIdentifiers.WorkerCommandRestorePowerPlan,
-            callback => _gameExitSubscriptions.Enable(target.Settings.Games, callback),
+            callback => _gameExitSubscriptions.Enable(games, callback),
             _gameExitSubscriptions.Disable);
 
     /// <summary>游戏启动激活订阅（FEAT-13，默认关）：与其余订阅同一份开关语义，开关互相独立。</summary>

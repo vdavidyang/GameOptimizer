@@ -106,6 +106,64 @@ public sealed class JsonGameSettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void LoadReadOnly_LegacyArrayDoesNotMigrateOrCreateBackup()
+    {
+        var legacy = """
+            [
+              { "Name": "只读游戏", "Process": "readonly.exe", "Cpu": 3, "Io": 3 }
+            ]
+            """;
+        File.WriteAllText(_filePath, legacy);
+
+        var result = new JsonGameSettingsStore(_filePath).LoadReadOnly();
+
+        Assert.Equal(SettingsLoadOutcome.Ok, result.Outcome);
+        Assert.Equal("readonly.exe", Assert.Single(result.Settings.Games).Process);
+        Assert.Equal(legacy, File.ReadAllText(_filePath));
+        Assert.Empty(Directory.GetFiles(_directory, "games.json.*.bak"));
+    }
+
+    [Fact]
+    public void SaveAfterLoad_RejectsExternalChangeByRevision()
+    {
+        var firstStore = new JsonGameSettingsStore(_filePath);
+        Assert.True(firstStore.Save(new OptimizerSettings()).Succeeded);
+        var loaded = firstStore.Load();
+        var secondStore = new JsonGameSettingsStore(_filePath);
+        Assert.True(secondStore.Save(new OptimizerSettings
+        {
+            Games = [new GameDefinition { Name = "外部修改", Process = "external.exe", Cpu = CpuPriority.High, Io = IoPriority.High }],
+        }).Succeeded);
+
+        var result = SettingsWriteGate.SaveAfterLoad(
+            firstStore,
+            loaded,
+            new OptimizerSettings
+            {
+                Games = [new GameDefinition { Name = "本次修改", Process = "local.exe", Cpu = CpuPriority.High, Io = IoPriority.High }],
+            });
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(SettingsSaveReasonCode.ConfigurationChanged, result.ReasonCode);
+        Assert.Equal("external.exe", Assert.Single(firstStore.Load().Settings.Games).Process);
+    }
+
+    [Fact]
+    public void SaveAfterLoad_MissingFileRevisionRejectsFileCreatedAfterLoad()
+    {
+        var firstStore = new JsonGameSettingsStore(_filePath);
+        var loaded = firstStore.Load();
+        Assert.Equal(SettingsLoadOutcome.Missing, loaded.Outcome);
+
+        Assert.True(new JsonGameSettingsStore(_filePath).Save(new OptimizerSettings()).Succeeded);
+
+        var result = SettingsWriteGate.SaveAfterLoad(firstStore, loaded, new OptimizerSettings());
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(SettingsSaveReasonCode.ConfigurationChanged, result.ReasonCode);
+    }
+
+    [Fact]
     public void Load_InstallRootConstraint_RoundTripsAndStaysAbsentWhenUnset()
     {
         // FEAT-18：可选字段缺省不落盘（旧文件往返逐字节不变）；带约束的条目往返保留约束。

@@ -184,7 +184,6 @@ public sealed class GameAffinityService
         var hybridMasks = resolution.Applied == AffinityPolicy.HybridAware;
         try
         {
-            var currentMask = _processes.GetAffinityMask(process.Id);
             long newMask;
             string successMessage;
             string emptyMessage;
@@ -241,6 +240,7 @@ public sealed class GameAffinityService
                 return;
             }
 
+            var currentMask = _processes.GetAffinityMask(process.Id);
             if (hybridMasks)
             {
                 // 混合架构感知（FEAT-15）：只保留系统已授予掩码与性能核的交集（严格子集，绝不授予新核心）。

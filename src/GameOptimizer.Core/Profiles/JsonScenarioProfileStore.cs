@@ -151,6 +151,15 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
             writer.WriteNull("activeProfileId");
         }
 
+        if (catalog.PendingProfileId is { } pending)
+        {
+            writer.WriteString("pendingProfileId", pending);
+        }
+        else
+        {
+            writer.WriteNull("pendingProfileId");
+        }
+
         writer.WritePropertyName("profiles");
         writer.WriteStartArray();
         foreach (var profile in catalog.Profiles)
@@ -220,6 +229,10 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
             && activeElement.ValueKind == JsonValueKind.String
                 ? activeElement.GetString()
                 : null;
+        var pendingProfileId = root.TryGetProperty("pendingProfileId", out var pendingElement)
+            && pendingElement.ValueKind == JsonValueKind.String
+                ? pendingElement.GetString()
+                : null;
 
         if (!string.IsNullOrEmpty(activeProfileId)
             && profiles.All(p => !string.Equals(p.Id, activeProfileId, StringComparison.Ordinal)))
@@ -229,12 +242,20 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
             activeProfileId = null;
         }
 
+        if (!string.IsNullOrEmpty(pendingProfileId)
+            && profiles.All(p => !string.Equals(p.Id, pendingProfileId, StringComparison.Ordinal)))
+        {
+            warnings.Add($"未完成切换标记指向不存在的档案（{pendingProfileId}），已忽略该标记");
+            pendingProfileId = null;
+        }
+
         return new ScenarioProfileLoadResult
         {
             Catalog = new ScenarioProfileCatalog
             {
                 SchemaVersion = ScenarioProfileCatalog.CurrentSchemaVersion,
                 ActiveProfileId = activeProfileId,
+                PendingProfileId = pendingProfileId,
                 Profiles = profiles,
             },
             Outcome = SettingsLoadOutcome.Ok,

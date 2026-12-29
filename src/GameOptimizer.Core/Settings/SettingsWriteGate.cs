@@ -16,7 +16,7 @@ internal static class SettingsWriteGate
         OptimizerSettings settings,
         SettingsWriteOptions? options = null) =>
         loaded.CanApplyToSystem
-            ? store.Save(settings, options ?? SettingsWriteOptions.None)
+            ? store.Save(settings, (options ?? SettingsWriteOptions.None) with { ExpectedRevision = loaded.Revision })
             : SettingsSaveResult.Fail(loaded.DescribeUnavailable(), SettingsSaveReasonCode.ConfigurationUnavailable);
 
     /// <summary>Explicit repair-only escape hatch for backup / snapshot restoration.</summary>

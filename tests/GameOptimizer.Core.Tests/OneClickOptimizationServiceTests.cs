@@ -349,6 +349,12 @@ public sealed class OneClickOptimizationServiceTests
         Assert.Equal(OperationStatus.Failed, step.Status);
         // 逐项明细使用游戏显示名与失败原因（与 GamePriorityService 的条目语义一致）。
         Assert.Contains("游戏二：拒绝访问", step.Detail);
+
+        var plan = Assert.IsType<OneClickRevertPlan>(result.RevertPlan);
+        Assert.Contains(OneClickStepIds.GamePriority, plan.StepIds);
+        Assert.Equal(["game1.exe"], plan.Games.Select(game => game.Process));
+        service.Revert(plan);
+        Assert.Equal(["game1.exe"], store.RemoveCalls);
     }
 
     [Fact]

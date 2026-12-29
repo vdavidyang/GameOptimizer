@@ -307,6 +307,79 @@ public sealed class CommandRouterTests
     }
 
     [Fact]
+    public void Run_ReconcileJson_GameExitQueryFailureIsUnavailable()
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            StatusResult = FakeWorkerUseCases.HealthyStatus(
+                gameExitWmi: WmiSubscriptionState.Failed(
+                    KnownIdentifiers.GameExitWmiFilterName,
+                    KnownIdentifiers.GameExitWmiConsumerName,
+                    "注入的查询失败")),
+        };
+        var original = Console.Out;
+        using var stdout = new StringWriter();
+        try
+        {
+            Console.SetOut(stdout);
+
+            var exit = Run(useCases, WorkerCommands.Reconcile, WorkerCommands.FlagDryRun, WorkerCommands.JsonFlag);
+
+            Assert.Equal(WorkerExitCodes.ExternalDependencyUnavailable, exit);
+            using var document = System.Text.Json.JsonDocument.Parse(stdout.ToString());
+            Assert.Equal("unavailable", document.RootElement.GetProperty("outcomeCode").GetString());
+            Assert.Contains(
+                "game-exit subscription query failed",
+                document.RootElement.GetProperty("warnings").EnumerateArray().Select(item => item.GetString()));
+            var gameExit = document.RootElement.GetProperty("details").GetProperty("subscriptions")
+                .EnumerateArray().Single(item => item.GetProperty("name").GetString() == "game-exit");
+            Assert.Equal("Unknown", gameExit.GetProperty("current").GetString());
+            Assert.Equal("unknown", gameExit.GetProperty("action").GetString());
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+    }
+
+    [Fact]
+    public void Run_ReconcileJson_ForeignContentPlansReconciliation()
+    {
+        var useCases = new FakeWorkerUseCases
+        {
+            StatusResult = FakeWorkerUseCases.HealthyStatus(
+                gameExitWmi: new WmiSubscriptionState
+                {
+                    FilterName = KnownIdentifiers.GameExitWmiFilterName,
+                    ConsumerName = KnownIdentifiers.GameExitWmiConsumerName,
+                    FilterExists = true,
+                    ConsumerExists = true,
+                    BindingExists = true,
+                    ContentCompleteness = WmiSubscriptionCompleteness.Foreign,
+                }),
+        };
+        var original = Console.Out;
+        using var stdout = new StringWriter();
+        try
+        {
+            Console.SetOut(stdout);
+
+            var exit = Run(useCases, WorkerCommands.Reconcile, WorkerCommands.FlagDryRun, WorkerCommands.JsonFlag);
+
+            Assert.Equal(WorkerExitCodes.Success, exit);
+            using var document = System.Text.Json.JsonDocument.Parse(stdout.ToString());
+            var gameExit = document.RootElement.GetProperty("details").GetProperty("subscriptions")
+                .EnumerateArray().Single(item => item.GetProperty("name").GetString() == "game-exit");
+            Assert.Equal("Foreign", gameExit.GetProperty("current").GetString());
+            Assert.Equal("would-reconcile", gameExit.GetProperty("action").GetString());
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+    }
+
+    [Fact]
     public void Run_SelfCheck_ProducesReportThroughTheUseCaseSeam()
     {
         // FEAT-04：selfcheck 经 IWorkerUseCases.SelfCheck 取报告并逐节留痕；

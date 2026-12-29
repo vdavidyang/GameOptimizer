@@ -52,6 +52,7 @@ public sealed class JsonScenarioProfileStoreTests : IDisposable
         var catalog = new ScenarioProfileCatalog
         {
             ActiveProfileId = "p-game",
+            PendingProfileId = "p-game",
             Profiles =
             [
                 new ScenarioProfile
@@ -82,6 +83,7 @@ public sealed class JsonScenarioProfileStoreTests : IDisposable
         Assert.Equal(SettingsLoadOutcome.Ok, loaded.Outcome);
         Assert.True(loaded.CanApplyToSystem);
         Assert.Equal("p-game", loaded.Catalog.ActiveProfileId);
+        Assert.Equal("p-game", loaded.Catalog.PendingProfileId);
         Assert.Equal(2, loaded.Catalog.Profiles.Count);
 
         var game = loaded.Catalog.Find("p-game")!;
@@ -341,6 +343,23 @@ public sealed class JsonScenarioProfileStoreTests : IDisposable
         Assert.Contains(result.Warnings, warning => warning.Contains("p-deleted"));
         // 不静默改写文件：警告之外一个字节都不动。
         Assert.Contains("\"p-deleted\"", File.ReadAllText(FilePath));
+    }
+
+    [Fact]
+    public void Load_PendingProfileIdPointingNowhere_IsIgnoredWithWarning()
+    {
+        File.WriteAllText(FilePath, """
+        {
+          "schemaVersion": 1,
+          "pendingProfileId": "p-deleted",
+          "profiles": [ { "id": "p-1", "name": "游戏模式", "settings": { "schemaVersion": 1 } } ]
+        }
+        """);
+
+        var result = Store.Load();
+
+        Assert.Null(result.Catalog.PendingProfileId);
+        Assert.Contains(result.Warnings, warning => warning.Contains("p-deleted"));
     }
 
     [Fact]

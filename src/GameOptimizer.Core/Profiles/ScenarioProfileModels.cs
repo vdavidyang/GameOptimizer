@@ -71,6 +71,9 @@ public sealed class ScenarioProfileCatalog
     /// <summary>当前档（最近一次成功切换 / 保存到的档案）；null 表示尚未记录。</summary>
     public string? ActiveProfileId { get; init; }
 
+    /// <summary>最近一次未完成切换的目标档。用于重试时保留首次切换前的“上一档”恢复槽。</summary>
+    public string? PendingProfileId { get; init; }
+
     public IReadOnlyList<ScenarioProfile> Profiles { get; init; } = [];
 
     public ScenarioProfile? Find(string id) =>
@@ -78,11 +81,15 @@ public sealed class ScenarioProfileCatalog
 
     public ScenarioProfile? Active => ActiveProfileId is { } id ? Find(id) : null;
 
-    /// <summary>以同一 schema 版本生成一份替换了档案列表 / 当前档标记的目录（其余字段不变）。</summary>
-    public ScenarioProfileCatalog With(IReadOnlyList<ScenarioProfile> profiles, string? activeProfileId) => new()
+    /// <summary>以同一 schema 版本生成一份替换了档案列表 / 当前档标记的目录。</summary>
+    public ScenarioProfileCatalog With(
+        IReadOnlyList<ScenarioProfile> profiles,
+        string? activeProfileId,
+        string? pendingProfileId = null) => new()
     {
         SchemaVersion = SchemaVersion,
         ActiveProfileId = activeProfileId,
+        PendingProfileId = pendingProfileId,
         Profiles = profiles,
     };
 

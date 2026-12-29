@@ -50,7 +50,7 @@ internal sealed class JsonCliCommandHandler
             return JsonUsage(WorkerCommands.Status, "expected: status --json");
         }
 
-        var status = _useCases.GetStatus();
+        var status = _useCases.GetStatusReadOnly();
         var warnings = JsonCliOutput.StatusWarnings(status);
         var hasUnavailable = !status.Topology.QuerySucceeded || !status.PowerPlan.QuerySucceeded
             || status.SettingsOutcome is SettingsLoadOutcome.Corrupt or SettingsLoadOutcome.Transient;
@@ -88,7 +88,7 @@ internal sealed class JsonCliCommandHandler
             return JsonUsage(WorkerCommands.Reconcile, "expected: reconcile --dry-run --json");
         }
 
-        var status = _useCases.GetStatus();
+        var status = _useCases.GetStatusReadOnly();
         var warnings = JsonCliOutput.StatusWarnings(status);
         if (status.SettingsOutcome is SettingsLoadOutcome.Corrupt or SettingsLoadOutcome.Transient)
         {
@@ -97,7 +97,7 @@ internal sealed class JsonCliCommandHandler
             return WorkerExitCodes.ExternalDependencyUnavailable;
         }
 
-        var unknown = new[] { status.AntiCheatWmi, status.GameAffinityWmi, status.GameLaunchWmi }
+        var unknown = new[] { status.AntiCheatWmi, status.GameAffinityWmi, status.GameExitWmi, status.GameLaunchWmi }
             .Any(state => !state.QuerySucceeded);
         JsonCliOutput.Write(WorkerCommands.Reconcile,
             unknown ? "unavailable" : "ok",

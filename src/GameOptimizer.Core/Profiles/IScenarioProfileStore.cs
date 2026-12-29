@@ -1,4 +1,16 @@
+using GameOptimizer.Core.Domain;
+
 namespace GameOptimizer.Core.Profiles;
+
+/// <summary>场景切换的调用选项。自动场景可临时保留退出还原订阅，并补足本次参与游戏。</summary>
+public sealed record ScenarioProfileSwitchOptions
+{
+    public static ScenarioProfileSwitchOptions Default { get; } = new();
+
+    public bool EnsureGameExitSubscription { get; init; }
+
+    public IReadOnlyList<GameDefinition> RequiredGameExitTargets { get; init; } = [];
+}
 
 /// <summary>
 /// 场景配置档目录（<c>profiles.json</c>）的读取与保存。实现方负责原子写入与解析容错，
@@ -21,4 +33,7 @@ public interface IScenarioProfileStore
 public interface IScenarioProfileSwitcher
 {
     ScenarioProfileSwitchResult SwitchTo(string profileId);
+
+    /// <summary>带自动场景保护选项的切换；旧实现默认沿用普通切换。</summary>
+    ScenarioProfileSwitchResult SwitchTo(string profileId, ScenarioProfileSwitchOptions options) => SwitchTo(profileId);
 }

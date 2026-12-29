@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
+using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Profiles;
 using GameOptimizer.Core.Settings;
 using Xunit;
@@ -150,6 +151,36 @@ public sealed class GameScenarioAutomationTests
         Assert.Null(state.Value.ActiveProfileId);
     }
 
+    [Fact]
+    public void Launch_PartialSwitch_RetainsStateForRecovery()
+    {
+        var settings = new FakeSettingsStore(SettingsWith(Game("游戏", "game.exe", "p-game")));
+        var profiles = new FakeProfileStore(Profile("p-game"));
+        profiles.Catalog = new ScenarioProfileCatalog
+        {
+            ActiveProfileId = "p-daily",
+            Profiles = [Profile("p-game")],
+        };
+        var processes = new FakeProcessController().Running("game", 101);
+        var state = new FakeStateStore();
+        var switcher = new FakeSwitcher
+        {
+            Result = new ScenarioProfileSwitchResult
+            {
+                Steps = [OperationItemResult.Failure("订阅", "注入失败")],
+            },
+        };
+
+        var result = Create(settings, profiles, processes, state, switcher).HandleLaunch();
+
+        Assert.Equal(GameScenarioAutomationOutcome.Failed, result.Outcome);
+        Assert.Equal(0, state.ClearCalls);
+        Assert.Equal("p-game", state.Value.ActiveProfileId);
+        Assert.Equal("p-daily", state.Value.PreviousProfileId);
+        Assert.True(switcher.LastOptions!.EnsureGameExitSubscription);
+        Assert.Equal(["game.exe"], switcher.LastOptions.RequiredGameExitTargets.Select(game => game.Process));
+    }
+
     private static GameScenarioAutomationService Create(
         FakeSettingsStore settings,
         FakeProfileStore profiles,
@@ -256,12 +287,19 @@ public sealed class GameScenarioAutomationTests
     private sealed class FakeSwitcher : IScenarioProfileSwitcher
     {
         public int Calls { get; private set; }
+        public ScenarioProfileSwitchOptions? LastOptions { get; private set; }
         public ScenarioProfileSwitchResult Result { get; set; } = new() { };
 
         public ScenarioProfileSwitchResult SwitchTo(string profileId)
         {
             Calls++;
             return Result;
+        }
+
+        public ScenarioProfileSwitchResult SwitchTo(string profileId, ScenarioProfileSwitchOptions options)
+        {
+            LastOptions = options;
+            return SwitchTo(profileId);
         }
     }
 }

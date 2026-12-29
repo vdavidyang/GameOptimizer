@@ -176,10 +176,18 @@ public sealed class GameScenarioAutomationService
             return Fail($"无法记录场景切换状态，未写入系统：{ex.Message}");
         }
 
-        var switched = _switcher.SwitchTo(profileId);
+        var switched = _switcher.SwitchTo(profileId, new ScenarioProfileSwitchOptions
+        {
+            EnsureGameExitSubscription = true,
+            RequiredGameExitTargets = candidates,
+        });
         if (!switched.Succeeded)
         {
-            _state.Clear();
+            if (switched.Error is not null)
+            {
+                _state.Clear();
+            }
+
             return Fail($"切换到场景配置档“{target.Name}”失败：{switched.Error ?? "存在未完成步骤"}");
         }
 

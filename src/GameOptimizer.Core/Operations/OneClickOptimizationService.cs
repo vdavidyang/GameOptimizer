@@ -163,7 +163,7 @@ public sealed class OneClickOptimizationService
         progress?.Report(steps[^1]);
 
         var revertableSteps = steps
-            .Where(s => s.Succeeded && s.Change == OneClickStepChange.Changed)
+            .Where(s => s.Change == OneClickStepChange.Changed)
             .Select(s => s.Id)
             .ToList();
         var revertableGames = revertableSteps.Contains(OneClickStepIds.GamePriority)
@@ -184,7 +184,7 @@ public sealed class OneClickOptimizationService
         var result = _antiCheatSubscriptions.Enable(request.AntiCheat, request.AntiCheatCallback);
         return new StepOutcome(
             ToStepItem(OneClickStepIds.AntiCheatSubscription, result),
-            ClassifySubscriptionChange(preState));
+            result.Succeeded && !result.RequiresDisable ? ClassifySubscriptionChange(preState) : OneClickStepChange.None);
     }
 
     /// <summary>步骤二：立即优化运行中的反作弊进程（环境 / 枚举失败 / 空运行集的折算，ERR-01 口径）。</summary>
@@ -227,25 +227,19 @@ public sealed class OneClickOptimizationService
             return new StepOutcome(OperationItemResult.Skipped(OneClickStepIds.GamePriority, "游戏列表为空"));
         }
 
-        var changedGames = new List<GameDefinition>();
-        foreach (var game in request.Games)
-        {
-            if (!IsAlreadyApplied(game))
-            {
-                changedGames.Add(game);
-            }
-        }
-
+        var eligibleForRevert = request.Games.Select(game => !IsAlreadyApplied(game)).ToArray();
         var batch = _gamePriorities.SetAll(request.Games);
-        return !batch.HasFailures
-            ? new StepOutcome(
-                OperationItemResult.Success(OneClickStepIds.GamePriority, $"已写入 {batch.SucceededCount} 项"),
-                changedGames.Count == 0 ? OneClickStepChange.AlreadyApplied : OneClickStepChange.Changed,
-                changedGames)
-            : new StepOutcome(OperationItemResult.Failure(
+        var changedGames = request.Games.Where((_, index) =>
+            eligibleForRevert[index] && batch.Items[index].Status == OperationStatus.Succeeded).ToList();
+        var item = !batch.HasFailures
+            ? OperationItemResult.Success(OneClickStepIds.GamePriority, $"已写入 {batch.SucceededCount} 项")
+            : OperationItemResult.Failure(
                 OneClickStepIds.GamePriority,
                 // 明细与 FailedCount 同一口径（ERR-02）：枚举失败同样计入"失败 N 项"并列出。
-                $"成功 {batch.SucceededCount} 项，失败 {batch.FailedCount} 项：{string.Join("；", batch.Items.Where(i => i.Status.IsFailure()).Select(i => $"{i.Target}：{i.Message}"))}"));
+                $"成功 {batch.SucceededCount} 项，失败 {batch.FailedCount} 项：{string.Join("；", batch.Items.Where(i => i.Status.IsFailure()).Select(i => $"{i.Target}：{i.Message}"))}");
+        var change = changedGames.Count > 0 ? OneClickStepChange.Changed
+            : batch.HasFailures ? OneClickStepChange.None : OneClickStepChange.AlreadyApplied;
+        return new StepOutcome(item, change, changedGames);
     }
 
     /// <summary>
@@ -274,7 +268,7 @@ public sealed class OneClickOptimizationService
         var result = _gameAffinitySubscriptions.Enable(request.Games, request.GameAffinityCallback);
         return new StepOutcome(
             ToStepItem(OneClickStepIds.GameAffinitySubscription, result),
-            ClassifySubscriptionChange(preState));
+            result.Succeeded && !result.RequiresDisable ? ClassifySubscriptionChange(preState) : OneClickStepChange.None);
     }
 
     /// <summary>步骤五：创建 / 激活游戏专用电源计划（一键前已存在归类为已应用，OC-01：不进撤销集）。</summary>

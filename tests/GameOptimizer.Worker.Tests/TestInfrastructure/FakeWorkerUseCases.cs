@@ -155,7 +155,10 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
     public static RuntimeOptimizationResult StructurallyRefused(string reason = "当前逻辑核心数为 128（超过 64 核心需要处理器组支持，暂未支持）。") =>
         new(EnvironmentSupported: false, UnsupportedReason: reason, []);
 
-    public static OptimizerStatus HealthyStatus(PowerPlanStatus? powerPlan = null) => new()
+    public static OptimizerStatus HealthyStatus(
+        PowerPlanStatus? powerPlan = null,
+        WmiSubscriptionState? gameExitWmi = null,
+        WmiSubscriptionState? gameLaunchWmi = null) => new()
     {
         AntiCheatWmi = new WmiSubscriptionState
         {
@@ -170,12 +173,12 @@ internal sealed class FakeWorkerUseCases : IWorkerUseCases
             FilterName = KnownIdentifiers.GameAffinityWmiFilterName,
             ConsumerName = KnownIdentifiers.GameAffinityWmiConsumerName,
         },
-        GameExitWmi = new WmiSubscriptionState
+        GameExitWmi = gameExitWmi ?? new WmiSubscriptionState
         {
             FilterName = KnownIdentifiers.GameExitWmiFilterName,
             ConsumerName = KnownIdentifiers.GameExitWmiConsumerName,
         },
-        GameLaunchWmi = new WmiSubscriptionState
+        GameLaunchWmi = gameLaunchWmi ?? new WmiSubscriptionState
         {
             FilterName = KnownIdentifiers.GameLaunchWmiFilterName,
             ConsumerName = KnownIdentifiers.GameLaunchWmiConsumerName,

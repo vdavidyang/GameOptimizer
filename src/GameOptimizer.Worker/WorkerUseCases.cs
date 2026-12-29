@@ -145,6 +145,13 @@ internal sealed class WorkerUseCases : IWorkerUseCases
             IncludeHeartbeat = true,
         });
 
+    public OptimizerStatus GetStatusReadOnly() =>
+        _composition.CreateStatusService().GetStatus(new StatusRequest
+        {
+            IncludeGamePriorities = true,
+            IncludeHeartbeat = true,
+        }, readOnlySettings: true);
+
     public StateSnapshotExportResult ExportState(string? path) =>
         BuildStateSnapshotService().Export(path);
 

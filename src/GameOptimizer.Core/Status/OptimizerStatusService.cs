@@ -60,9 +60,11 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
         _timeProvider = timeProvider;
     }
 
-    public OptimizerStatus GetStatus(StatusRequest request)
+    public OptimizerStatus GetStatus(StatusRequest request) => GetStatus(request, readOnlySettings: false);
+
+    public OptimizerStatus GetStatus(StatusRequest request, bool readOnlySettings)
     {
-        var settingsResult = _settingsStore.Load();
+        var settingsResult = readOnlySettings ? _settingsStore.LoadReadOnly() : _settingsStore.Load();
 
         var antiCheatWmi = Inspect(KnownIdentifiers.AntiCheatWmiFilterName, KnownIdentifiers.AntiCheatWmiConsumerName);
         var gameAffinityWmi = Inspect(KnownIdentifiers.GameAffinityWmiFilterName, KnownIdentifiers.GameAffinityWmiConsumerName);
@@ -357,4 +359,6 @@ public sealed class OptimizerStatusService : IOptimizerStatusService
 public interface IOptimizerStatusService
 {
     OptimizerStatus GetStatus(StatusRequest request);
+
+    OptimizerStatus GetStatus(StatusRequest request, bool readOnlySettings) => GetStatus(request);
 }

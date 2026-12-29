@@ -54,7 +54,8 @@ function Get-TrackedPaths {
 
 function Get-ByteLength([string]$relativePath) {
     $path = Join-Path $repoRoot $relativePath.Replace('/', [IO.Path]::DirectorySeparatorChar)
-    return [IO.File]::ReadAllBytes($path).Length
+    $content = [IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8).Replace("`r`n", "`n")
+    return [System.Text.Encoding]::UTF8.GetByteCount($content)
 }
 
 function Get-ApproximateTokens([int]$bytes) {
@@ -81,7 +82,7 @@ if ($unknownAgentFiles.Count -gt 0) {
 }
 
 $agentsPath = Join-Path $repoRoot 'AGENTS.md'
-$agentsBytes = if (Test-Path -LiteralPath $agentsPath) { [IO.File]::ReadAllBytes($agentsPath).Length } else { 0 }
+$agentsBytes = if (Test-Path -LiteralPath $agentsPath) { Get-ByteLength 'AGENTS.md' } else { 0 }
 if ($agentsBytes -gt $maxAgentsBytes) {
     Write-Error "AGENTS.md 为 $agentsBytes bytes，超过上下文预算 $maxAgentsBytes bytes。"
 }

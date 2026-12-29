@@ -60,10 +60,10 @@ public sealed record ProcessorTopology
     /// <summary>各物理核心的 EfficiencyClass（升序去重）；非混合架构通常只有 0。</summary>
     public IReadOnlyList<int> EfficiencyClasses { get; init; } = [];
 
-    /// <summary>EfficiencyClass 为 0 的物理核心数（非混合架构即全部核心）。</summary>
+    /// <summary>EfficiencyClass 最高的物理核心数（非混合架构即全部核心）。</summary>
     public int PerformanceCoreCount { get; init; }
 
-    /// <summary>EfficiencyClass 大于 0 的物理核心数（非混合架构为 0）。</summary>
+    /// <summary>EfficiencyClass 低于最高值的物理核心数（非混合架构为 0）。</summary>
     public int EfficiencyCoreCount { get; init; }
 
     /// <summary>多类 EfficiencyClass 并存即混合架构（P/E 核）。</summary>
@@ -81,13 +81,13 @@ public sealed record ProcessorTopology
     public bool CurrentAffinityKnown { get; init; }
 
     /// <summary>
-    /// 性能核（最低 EfficiencyClass）在第一个处理器组内的逻辑处理器掩码（FEAT-15）。
-    /// 多组机器只累计组 0 的位（混合亲和性策略只在单组内选核，多组整体回退现行规则）；
+    /// 性能核（最高 EfficiencyClass）在第一个处理器组内的逻辑处理器掩码（FEAT-15）。
+    /// 多组机器只累计组 0 的位。组感知策略使用 ProcessorGroups；
     /// 拓扑不完整 / 无核心记录时为 0。
     /// </summary>
     public long PerformanceCoreGroupMask { get; init; }
 
-    /// <summary>能效核（高于最低 EfficiencyClass）在第一个处理器组内的逻辑处理器掩码（FEAT-15），口径同上。</summary>
+    /// <summary>能效核（低于最高 EfficiencyClass）在第一个处理器组内的逻辑处理器掩码（FEAT-15），口径同上。</summary>
     public long EfficiencyCoreGroupMask { get; init; }
 
     /// <summary>

@@ -47,6 +47,9 @@ internal interface IWorkerUseCases
     /// <summary>只读状态汇总（FEAT-43 JSON CLI）；不执行任何系统写入。</summary>
     OptimizerStatus GetStatus();
 
+    /// <summary>只读状态汇总，不迁移或备份 games.json（用于 dry-run JSON CLI）。</summary>
+    OptimizerStatus GetStatusReadOnly() => GetStatus();
+
     /// <summary>捕获系统状态快照并写入文件（FEAT-06；path 为空时写入数据目录 snapshots 下的默认路径）。</summary>
     StateSnapshotExportResult ExportState(string? path);
 
