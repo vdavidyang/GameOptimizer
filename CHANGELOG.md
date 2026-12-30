@@ -47,6 +47,7 @@ The Unreleased section describes the current main branch. Release notes and sign
 
 ### Fixed
 
+- Corrected documentation drift after the tools-page split: current UI labels, event-page header wording, test baseline counts, the HybridAware multi-group description and misplaced section headings.
 - Fixed automatic scenario switching so exit restoration remains subscribed to participating games, partial profile switches retain their original recovery slot across retries, and Worker reconcile previews include all four subscriptions and classify content drift as a pending reconciliation.
 - Added revision checks to ordinary games.json writes and made read-only Worker status queries avoid legacy migration or recovery backups.
 - Corrected hybrid processor topology classification to treat the highest EfficiencyClass as the performance-core class, and preserved partial one-click IFEO changes in the generated revert plan.

@@ -4,7 +4,7 @@
 
 本文说明机器级配置、备份行为和从旧 PowerShell / WPF 版本升级的路径。主要实现位于 `GameOptimizer.Core`（`Settings` / `Profiles` / `Snapshot` / `Events` / `Logging` 命名空间）与 `GameOptimizer.Windows` 的 `GameOptimizer.Windows.IO` 命名空间（文件系统适配器）。
 
-> 最后核对：2026-12-25（已对照源码复核数据文件清单、profiles.json 读写方、导出字段、备份原因与快照保留边界）。
+> 最后核对：2026-12-30（已对照源码复核数据文件清单、profiles.json 读写方、导出字段、备份原因与快照保留边界）。
 
 ## 数据位置与所有权
 
@@ -57,7 +57,7 @@
 - 该文件属"配置与日志"目录内容，卸载时随 `%ProgramData%\GameOptimizer` 整体保留或删除（安装器询问用户，默认保留），`UninstallCleanupService` 不逐文件处理。
 - 格式由 `GameOptimizer.Core.Events.JsonOptimizationEventLog` 拥有（与 `JsonGameSettingsStore` 同一形态：Core 掌握格式与文件读写，路径来自 `IGameDataLocations`）。字段名是机器级数据契约，改名即改格式。
 - **读侧会话分组不改文件**：`OptimizationEventSessions` 只对调用方传入的已读尾部事件做纯函数分组，规则版本为 `GroupingRulesVersion = 1`，空闲窗口 120 秒。规则是"时间窗切段 + 会话内目标聚类"：相邻事件间隔超过窗口即新会话，会话内按目标首次出现顺序聚类；回调整体行（目标为空）归入它落入的会话。分组不解析消息文本、不推断"游戏结束"、不回填历史；页头与卡片如实标注"约 N 分钟"空闲窗口，规则版本（`v1`）标在 Markdown 导出文件头。文件格式与写入路径零变化。
-- **读侧时间窗统计不改文件**：`OptimizationEventStatistics.Summarize` 对同一批已读尾部事件做纯函数聚合（近 7 / 30 天按回调命令分列的结局计数 + 复用 `OptimizationEventSessions` 分组取"最近一次会话"），失败计数沿用 `IsFailure` 口径。统计只覆盖传入尾部（不回填历史），窗口边界含端点；呈现层（优化效果摘要卡）只含计数与命令名，PID 与目标明细保留在会话卡片层（最近会话行附覆盖时长——会话模型自身的派生事实，不新增记录字段）。文件格式与写入路径零变化、不新增文件或字段。
+- **读侧时间窗统计不改文件**：`OptimizationEventStatistics.Summarize` 对同一批已读尾部事件做纯函数聚合（近 7 / 30 天按回调命令分列的结局计数 + 复用 `OptimizationEventSessions` 分组取"最近一次会话"），失败计数沿用 `IsFailure` 口径。统计只覆盖传入尾部（不回填历史），窗口边界含端点；呈现层（优化记录统计卡）只含计数与命令名，PID 与目标明细保留在会话卡片层（不新增记录字段）。文件格式与写入路径零变化、不新增文件或字段。
 - **读侧会话摘要与会话报告导出不改文件**：`OptimizationEventSessions.Summarize` 对单个会话做纯函数聚合（结局计数与枚举失败单列、非空目标数、不同非零 PID 的"涉及进程数"、回调整体行数；原因与策略来自可选扩展，历史行显示未采集），不改分组规则（`GroupingRulesVersion` 仍为 1）。导出把当前已读尾部按会话写成 Markdown（UTF-8 无 BOM）或 CSV（UTF-8 带 BOM）的用户自选文件——内容与页面所见同源（PID 脱敏跟随页面开关），写入经共享原子写入单元，零系统写入、尚无事件记录不落盘。导出跟随当前筛选并增补详情列，不新增机器级文件。
 - **读侧回调心跳不改文件**：`OptimizationHeartbeat.Summarize` 对同一批已读尾部事件做纯函数聚合（每个回调命令最近一次成功时刻 / 最近一次事件时刻 / 事件与成功计数，按调用方给定顺序输出），阈值判定为"超过阈值才算长期未触发"（恰好等于仍正常）。状态页一次有界尾读（500 条）；偏好关闭、配置不可用或未请求时零读取。未期望命令（订阅未开启 / 无目标）只呈现为"未启用"，不参与健康提醒；读取失败如实折算不可用，不折算成"从未触发"。文件格式与写入路径零变化、不新增文件或字段。
 
@@ -85,7 +85,7 @@
 
 每次调用最多 256 条，超限后最后一槽替换为省略计数，系统操作继续；单行 UTF-8 至多 4096 字节（操作名至多 128 字符、目标至多 512 字符），超限整批拒写并沿既有日志通道报错。单次尾读最多 10000 行槽、每文件最多 4 MiB（当前 + .1）；超过字节窗口的旧行不保证可见。保留 8 KiB 倒读块、5 MB 轮转、两份备份、ACL 和跨进程追加锁。日志失败不改变优化结果、调用顺序或 Worker 退出码，不重试优化。
 
-页面详情与 Markdown / CSV 共用呈现，筛选按目标、动作、原因、关联标识匹配；隐藏 PID 同时应用于页面与两种导出。缺失信息显示“历史记录未采集”或“未采集或未知”，不声称已经知道跳过原因。默认关闭的 IFEO 自愈仍不读取配置、IFEO 或写事件。
+页面详情与 Markdown / CSV 共用呈现，筛选按目标、动作、原因、关联标识匹配；“隐藏进程 ID”开关同时应用于页面与两种导出。缺失信息显示“历史记录未采集”或“未采集或未知”，不声称已经知道跳过原因。默认关闭的 IFEO 自愈仍不读取配置、IFEO 或写事件。
 
 ## 当前 `games.json` 格式
 
@@ -304,7 +304,7 @@ GUI"游戏优先级"页提供两条路径，把机器级游戏列表带出 / 带
 - `Corrupt` / `Transient` 不仅禁止系统写入，也禁止**配置本身的编辑写入**。页面新增 / 编辑 / 删除、
   批量添加与整包保存全部在用例层检查加载结局，不可用时返回结构化失败（结局描述 + 恢复指引）、零写盘；
   导入与配置档切换沿用同一门禁。内置默认列表在这些结局下只是展示回退，绝不作为"默认 ± 本次编辑"的起点覆盖原文件。
-- **配置急救与备份管理**：工具页的备份卡片只读取数据目录内的 `games.json.<原因>-<yyyyMMdd-HHmmss-fff>-<GUID>.bak`
+- **配置急救与备份管理**：其他工具 → 恢复页的备份卡片只读取数据目录内的 `games.json.<原因>-<yyyyMMdd-HHmmss-fff>-<GUID>.bak`
   备份族（`Save` / `Import` / `Profile` / `Restore` / `Legacy` / `Invalid` / `FirstAid` / `RulePackage`；无法识别命名的文件也列出并标注），
   按文件名时间戳倒序；目录不存在视为空清单，枚举失败如实返回。预览用只读解析器读取备份（当前根对象格式或旧数组
   格式，后者标注"恢复时按当前格式写出"；schemaVersion 不符不猜旧格式），当前配置不可读时不做差异。恢复只接受
@@ -360,7 +360,7 @@ sequenceDiagram
 
 ## 全量状态快照
 
-快照围绕一份**版本化机器基线快照**工作：Worker 的 `export-state` 只读导出，`restore-state` 按快照恢复，`verify-state` 核对现网与快照（命令契约见[系统集成](system-integration.md#worker-命令契约)）；GUI 的“其他工具”页快照卡片通过 Core 的 `StateSnapshotLibraryService` 直接提供同一套创建 / 列表 / 详情 / 核对 / dry-run 预览 / 确认恢复 / 删除，**不调用 Worker 进程**。快照覆盖本工具拥有（或明确标记的外部）系统对象的事实：配置内容、IFEO 值与归属、订阅 WQL 与回调命令行、电源计划状态——不含游戏文件与 PID；配置中的安装目录约束（`InstallRoot`）与回调命令行的 Worker 绝对安装路径会原样保留，可能包含本机用户名，对外分享快照文件前请留意。
+快照围绕一份**版本化机器基线快照**工作：Worker 的 `export-state` 只读导出，`restore-state` 按快照恢复，`verify-state` 核对现网与快照（命令契约见[系统集成](system-integration.md#worker-命令契约)）；GUI 的“其他工具 → 恢复”页快照卡片通过 Core 的 `StateSnapshotLibraryService` 直接提供同一套创建 / 列表 / 详情 / 核对 / dry-run 预览 / 确认恢复 / 删除，**不调用 Worker 进程**。快照覆盖本工具拥有（或明确标记的外部）系统对象的事实：配置内容、IFEO 值与归属、订阅 WQL 与回调命令行、电源计划状态——不含游戏文件与 PID；配置中的安装目录约束（`InstallRoot`）与回调命令行的 Worker 绝对安装路径会原样保留，可能包含本机用户名，对外分享快照文件前请留意。
 
 文件默认写入 `%ProgramData%\GameOptimizer\snapshots\state-<yyyyMMdd-HHmmss>.json`（同一秒内已存在时追加 `-2`、`-3` 序号，避免 GUI / Worker 同秒创建互相覆盖；也可显式给路径），UTF-8 带缩进，原子写（GUID 唯一的临时文件 + 替换，失败时清理自己的临时文件；临时文件以 `WriteThrough` 创建并在替换前显式落盘）。文件名与临时名不含用户名 / PID（快照内容中仅安装目录约束与回调命令行保留本机绝对路径，见上段）；快照文件的唯一写入者是 `StateSnapshotFileStore`（GUI 快照卡片与 Worker `export-state` 都经它落盘）。目录在数据目录之下，继承加固 ACL；读取有与配置导入同口径的结构闸——**大小上限 5 MB**、`schemaVersion` 必须是当前版本（`1`），否则按 `TooLarge` / `UnsupportedVersion` 结构化拒绝，解析失败按 `Corrupt`，都不驱动任何写入。枚举字段（`settings.outcome` / `ifeo.ownership`）在 `Enum.TryParse` 之外再以 `Enum.IsDefined` 闭合（`TryParse` 也接受 `"99"` 这类数字字符串，未闭合会把未定义枚举带进恢复面），未定义值按 `Corrupt` 拒绝。
 

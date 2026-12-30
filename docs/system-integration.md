@@ -4,7 +4,7 @@
 
 本文说明 GameOptimizer 拥有的 Windows 系统状态、Worker 的调用方式，以及卸载时会恢复或删除哪些内容。修改这些行为前，也要执行[测试与 VM 验收](testing-and-vm-acceptance.md)中的隔离虚拟机清单。
 
-> 最后核对：2026-12-25。
+> 最后核对：2026-12-30。
 
 ## 权限与进程模型
 
@@ -80,7 +80,7 @@ Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造�
   - 提示是**建议性写**：能力不支持记结构化跳过（不是失败）、单进程失败只记该项且不传染另一项与其他进程——**都不改变回调既有结局 / 退出码 / 事件记录**（事件仍每目标一行，零写放大），只随 `RuntimeOptimizationResult.SchedulingHints` 逐条留痕（`worker.log` 每进程每项一行：应用 / 已是默认（零写入）/ 不支持（跳过）/ 失败）。提示随进程退出消失，不新增持久化还原对象；本特性不构造任何掩码，处理器组约束无关联面。
 - **IFEO 漂移自愈（机器级 opt-in 默认关）**：App 启动维护的最后一步（导入 → WMI 迁移 → WMI 核对 → 自愈，**在核对之后**保证按收敛后的最终配置重写）按 `HKLM\SOFTWARE\GameOptimizer\IfeoDriftRepair\Enabled`（DWORD，默认关；缺失 / 读取失败 / 非 1 值一律按关折算——关 = 启动维护零查询零写入；随卸载整键删除）决定是否对当前配置逐游戏执行修复：先经共享 `ProcessTargetPolicy` 拒绝受保护 / 无效目标（零查询零写入），再读现网事实 → 按四态归类——`Owned` 不动、`Foreign` 只报告不接管（连写尝试都不发生）、`Drift` / `Missing` 才按既有快照 / 写入路径重写（`IfeoPriorityStore.SetPriority`：首写前快照、已有备份不覆盖首记录）、首个实际写入前确保一次整体基线快照（`BaselineSnapshotGuard`，失败结构化返回并记日志，按既定流程继续原操作；全跳过不创建基线），写入后再读一次复核（复核读取失败不改判"写入已成功"；复核仍不一致记警告说明，不改写不重试）。门禁前置：配置不可读（`Corrupt` / `Transient`）时拒绝 + 零写入并如实报告原因；单项失败逐条报告不传染；Worker 不新增自动修复入口（避免回调写放大）。
   - 保留五基础字段并追加可选 version=2 事实：启用后的每项判断记录稳定原因、动作耗时与 App 来源，同次维护共享随机关联 ID；关闭仍零查询零事件，配置不可用只记录拒绝、不写系统。修复前后值只进 `gui.log`；`IfeoDriftRepairEventQueries.LastRun` 对新行按关联 ID 取最近调用，旧行保留 120 秒近似归组；配置失败不算重写失败。状态页 / 诊断 / selfcheck 共用该读取面。事件写入失败保留 EventAppendError，不改变修复结果。
-- **部署体检向导与受控自检演练**：工具页入口的只读体检复用诊断聚合的四个部署面（Worker 与安装布局 / 数据目录 ACL / 四条订阅完整性含内容归属 / Defender 两项 —— 信息性，只报数量不收集路径），零写入、不自动修复、不修改 Defender；"最近一次自愈"随诊断报告的 `[IFEO 归属]` 分节同面呈现。
+- **部署体检向导与受控自检演练**：其他工具 → 检查页的只读体检复用诊断聚合的四个部署面（Worker 与安装布局 / 数据目录 ACL / 四条订阅完整性含内容归属 / Defender 两项 —— 信息性，只报数量不收集路径），零写入、不自动修复、不修改 Defender；"最近一次自愈"随诊断报告的 `[IFEO 归属]` 分节同面呈现。
   - **受控自检演练的临时订阅**（显式确认后执行）：filter / consumer 用登记专名 `GameOptimizerDeploymentDrillFilter / GameOptimizerDeploymentDrillConsumer`，经既有 `IWmiSubscriptionManager.Create / Remove` 走**事务与全局互斥**（进程内门闩 + `Global\GameOptimizer.SystemState`，一个都不绕过）；WQL 由生产同一构造器生成、目标进程名是登记的**合成名** `GameOptimizerDrillTarget.exe` —— 没有任何真实进程叫这个名字，订阅**永不触发**（演练 = "WMI 接受生产同型内容 + Worker 以只读 `selfcheck` 真实启动退出码 0 + 按精确名清理核实零残留"的受控验收，事件真实触发到回调执行的完整链路属隔离 VM 取证面）；清理步骤保证执行，清理失败单独呈现并给出精确对象名，重跑演练收敛；不写 `games.json`、不写事件记录、不优化任何真实进程。
 - **游戏退出还原电源计划**：`GameExitPowerPlanService` 先逐游戏确认**参与退出还原的游戏**（`ExitRestoreParticipation` 为 Exclude 的条目不参与判定，也不被查询——否则一个被排除但仍在运行的游戏会永久阻止还原）进程全部退出（进程枚举异常视为"无法确认"并零写入，不折算成已退出），再确认当前活动方案是本工具固定 GUID；只有两者都成立才写入：原方案记录可用且该方案仍存在时恢复游戏前方案，记录缺失 / 等于游戏方案 / 已被删除 / 切换失败时回退内置“平衡”（平衡方案回退语义）；活动方案查询或方案枚举失败一律保持现状零写入（宁可留在游戏方案，不把用户切到未知方案）。还原成功不清理原方案记录（记录指向的正是游戏前的方案，下次激活会重新记录）。不做精确会话跟踪：崩溃 / 强杀漏触发的事件由下次进程创建回调或手动关闭收敛。事件记录写一条 `target` 为空串的回调整体行。
 - **游戏启动自动激活电源计划**：订阅 WQL 目标只含**参与启动激活**的游戏（`LaunchActivationParticipation` 为 Exclude 的条目不进 WQL；全部被排除 = "订阅应禁用"的独立文案，绝不生成永不触发的查询）。
@@ -103,12 +103,12 @@ Core 的 `WmiQueryBuilder` 为未带后缀的进程名补上 `.exe`，并构造�
   - 两条优化回调按逐目标写，游戏退出还原与游戏启动激活各按回调整体写一条（`target` 为空串、PID 0）；环境结构性拒绝没有逐目标条目时也记一条目标为空串的回调整体行，区分“回调没跑”与“回调跑了但被环境拒绝”。
   - 基础 JSON 的 `status` 存 `OperationStatus` 成员名，**不含用例返回的中文消息**——呈现文案由 App 侧从结构化字段映射，不把该记录作为 Core 文案的程序化消费接口；`version: 2` 与 `source` / `correlationId` / `explanation` 可选扩展见[数据与迁移 · 可解释时间线扩展](data-and-migrations.md#可解释时间线扩展)。
   - 事件文件只是日志的镜像：追加失败写一条 Warning 后继续，退出码折算不变（`Worker.Tests` 锁定）。
-  - 界面把已读尾部按约 2 分钟空闲窗口归成“一次游戏启动”的近似会话卡片（分组规则 `OptimizationEventSessions.GroupingRulesVersion` = v1）——纯读侧、不写任何东西、不回填历史、不推断“游戏结束”。页头副标题为 `来源：optimize-events.jsonl · 显示 N / M 条事件 · S 个会话`（无事件时为 `尚无事件记录`），不标规则版本；“约 N 分钟空闲窗口”与“规则 v1”写在 Markdown 会话报告导出的头部口径行（CSV 导出只有首行表头，规则版本见 Markdown）。卡片摘要与统计卡的最近会话行附覆盖时长（会话首末事件时间差的派生事实，分钟数向下取整、单事件会话不显示——回调覆盖窗口而非精确游玩时长）。
+  - 界面把已读尾部按约 2 分钟空闲窗口归成“一次游戏启动”的近似会话卡片（分组规则 `OptimizationEventSessions.GroupingRulesVersion` = v1）——纯读侧、不写任何东西、不回填历史、不推断“游戏结束”。页头摘要为 `显示 N / M 条事件，分为 S 个游戏会话`（无事件时为 `尚无事件记录`），不标规则版本；“约 N 分钟空闲窗口”与“规则 v1”写在 Markdown 会话报告导出的头部口径行（CSV 导出只有首行表头，规则版本见 Markdown）。会话卡片摘要附覆盖时长（会话首末事件时间差的派生事实，分钟数向下取整、单事件会话不显示——回调覆盖窗口而非精确游玩时长）；“优化记录统计”卡只展示时间窗与结局计数，不展示覆盖时长。
 
 
 ### 恢复中心
 
-工具页的 WMI / Worker 恢复中心是既有订阅管理面的只读聚合，不直接访问 `System.Management`。它读取四条生产订阅的 filter、consumer、binding 三要素和内容归属，另外通过 Windows 适配器检查精确命名的 staging 对象、悬空 binding，并从 `optimize-events.jsonl` 尾部汇总四条 Worker 回调。事件记录读取失败以结构化不可用状态呈现，不能折算为“没有回调”。
+其他工具 → 恢复页的 WMI / Worker 恢复中心是既有订阅管理面的只读聚合，不直接访问 `System.Management`。它读取四条生产订阅的 filter、consumer、binding 三要素和内容归属，另外通过 Windows 适配器检查精确命名的 staging 对象、悬空 binding，并从 `optimize-events.jsonl` 尾部汇总四条 Worker 回调。事件记录读取失败以结构化不可用状态呈现，不能折算为“没有回调”。
 
 “暂停全部自动化”逐条调用现有四个 `Disable` 入口；“按当前配置重建”逐条调用既有 Refresher，并显式旁路 Foreign 只报告策略。两条路径都经过既有 WMI 事务、`WmiSubscriptionRestoreOutcome` 和 `Global\GameOptimizer.SystemState` 锁，动作完成后再次 Inspect。`Corrupt` / `Transient` 配置只产生 fail-closed 结果，不删除或重建任何对象；空目标仍按空目标禁用规则收敛。恢复中心没有第二个 WMI 写入语义，也不启动常驻监视器。
 
@@ -161,15 +161,15 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<
 - 状态查询（`PowerPlanInspector`）与用例同一口径：存在性按固定 GUID 判定，`Name` / `NameMatches` 说明当前显示名称，同名外部方案记为 `ForeignSameNameGuid`（不接管、不删除）。查询失败（退出码非 0 / 超时 / 进程无法启动）返回 `QuerySucceeded=false` 的结构化结果而不是抛异常，状态页与诊断报告因此与适配器共用同一错误通道；进入 Power API 前先校验 GUID，非法值折算为结构化失败且零写入。
 
 
-### 脱敏支持包
+## 脱敏支持包
 
 支持包是本地只读聚合与用户确认后的文本导出：Core 读取诊断报告、可应用配置的摘要、GUI / Worker 日志尾部和优化事件尾部，不联网、不上传、不修改系统状态。配置为 `Corrupt` / `Transient`、日志或事件尾部不可读时不生成可确认内容。预览文本保存在内存中，确认后由 `AtomicTextFileWriter` 以 UTF-8 无 BOM 原子替换用户选择的目标；取消、空路径和写入失败不会留下半文件。
 
 同一脱敏器处理用户名、机器标识、绝对路径、`InstallRoot` / Worker 路径、PID 与 token / secret / password 字段；稳定的状态、reason / outcome code、时间和计数保留。预览内容与最终文件共用同一字符串，避免确认后内容漂移。支持包只写用户明确选择的文件，不进入系统状态锁，也不改变日志或配置。
 
-### 兼容性与诊断知识库
+## 兼容性与诊断知识库
 
-工具页的兼容性卡片复用 `IDiagnosticsService` 的同一份只读聚合，不新增 WMI、注册表、进程、电源计划或配置查询。Core 的 `CompatibilityReportService` 将系统能力 / >64 边界、处理器组与混合拓扑、供电、四条订阅、电源计划、IFEO 归属、Worker、数据目录 ACL、配置加载结局和系统体检映射到随程序发布的版本化知识条目。查询失败或事实未知统一保留 `Unknown`，不以默认值猜测支持性，也不提供修复入口。App 预览与保存共用一份呈现文本和脱敏上下文；保存仍经 `DiagnosticsReportExporter` 的原子用户文件写入，取消、未预览、上下文失效或写入失败不会改变系统状态。
+其他工具 → 报告页的兼容性卡片复用 `IDiagnosticsService` 的同一份只读聚合，不新增 WMI、注册表、进程、电源计划或配置查询。Core 的 `CompatibilityReportService` 将系统能力 / >64 边界、处理器组与混合拓扑、供电、四条订阅、电源计划、IFEO 归属、Worker、数据目录 ACL、配置加载结局和系统体检映射到随程序发布的版本化知识条目。查询失败或事实未知统一保留 `Unknown`，不以默认值猜测支持性，也不提供修复入口。App 预览与保存共用一份呈现文本和脱敏上下文；保存仍经 `DiagnosticsReportExporter` 的原子用户文件写入，取消、未预览、上下文失效或写入失败不会改变系统状态。
 
 ## 数据目录与 ACL
 
@@ -223,7 +223,7 @@ Worker 每次只接收一个命令：四个回调命令与 `migrate-wmi` / `unin
 | `reconcile --dry-run --json` | 只读 JSON：输出核对预览（`details.writePerformed=false`），不调用任何写接口；配置 `Corrupt` / `Transient` 或参与核对的订阅查询失败时 `unavailable` / `Unavailable` 并退出 `3`，否则 `ok` / `Succeeded` 退出 `0` |
 | `verify-state --json <路径>` | 只读 JSON：快照核对结果信封（一致 `ok` / `Succeeded` 退出 `0`；存在差异或无法核对 `failed` / `Failed` 退出 `1`；快照装载失败 `unavailable` / `Unavailable` 退出 `3`）；与无 `--json` 形态共用同一核对用例 |
 
-GUI 的“其他工具”页快照卡片**不调用 Worker 进程**：App 组合根直接注册并使用 Core 的 `StateSnapshotLibraryService`，与上表三命令共用同一份捕获 / 核对 / 恢复语义和同一个托管快照目录。界面恢复同样是两阶段——“预览恢复”是 `DryRun`，只有“确认恢复”才进入 `StateSnapshotRestorer` 的既有写回路径；切换选中快照或修改“包含外部写入”会使待确认预览作废。界面的创建 / 删除同样受托管目录约束（只列 / 只删该目录的直接子文件），保留策略与 `export-state` 一致，删除最旧快照与删除失败写入 `gui.log`。
+GUI 的“其他工具 → 恢复”页快照卡片**不调用 Worker 进程**：App 组合根直接注册并使用 Core 的 `StateSnapshotLibraryService`，与上表三命令共用同一份捕获 / 核对 / 恢复语义和同一个托管快照目录。界面恢复同样是两阶段——“预览恢复”是 `DryRun`，只有“确认恢复”才进入 `StateSnapshotRestorer` 的既有写回路径；切换选中快照或修改“包含外部写入”会使待确认预览作废。界面的创建 / 删除同样受托管目录约束（只列 / 只删该目录的直接子文件），保留策略与 `export-state` 一致，删除最旧快照与删除失败写入 `gui.log`。
 
 三个快照命令是**维护命令而非回调**：只写 `worker.log`，不写优化事件记录（`optimize-events.jsonl` 只承载四条回调命令的结局）。四个 JSON CLI 入口同样不是回调、不写优化事件记录；`reconcile --dry-run` 明示 `writePerformed=false`，不调用任何写接口。
 

@@ -2,20 +2,20 @@
 
 > 本文维护当前测试基线和长期文档事实来源。架构与运行时行为见 [architecture.md](architecture.md)、[system-integration.md](system-integration.md) 和 [data-and-migrations.md](data-and-migrations.md)。工程约束见 [AGENTS.md](../AGENTS.md)。
 >
-> 最后核对：2026-12-25。当前计数对应仓库确定性测试基线。
+> 最后核对：2026-12-30。当前计数对应仓库确定性测试基线。
 
 ## 当前测试基线
 
-本表维护当前确定性门禁计数。当前基线更新于 2026-12-21，本机 Release x64 构建和解决方案测试通过 **2399** 项，跳过 **14** 项。测试代码或产品代码变更后，应重新运行相关测试并在这里更新计数。
+本表维护当前确定性门禁计数。当前基线更新于 2026-12-30，本机 Release x64 构建和解决方案测试通过 **2407** 项，跳过 **14** 项。测试代码或产品代码变更后，应重新运行相关测试并在这里更新计数。
 
 | 测试项目 | 通过 | 说明 |
 | --- | ---: | --- |
-| GameOptimizer.Core.Tests | 1245 | Core 业务规则、编排和数据格式 |
+| GameOptimizer.Core.Tests | 1251 | Core 业务规则、编排和数据格式 |
 | GameOptimizer.Architecture.Tests | 11 | 依赖方向、项目引用和 x64 平台守卫 |
 | GameOptimizer.App.Tests | 484 | ViewModel、XAML 契约和页面行为 |
 | GameOptimizer.Windows.Tests | 510 | Windows 适配器和系统互操作 |
-| GameOptimizer.Worker.Tests | 149 | Worker 命令、回调和协议 |
-| 合计 | 2399 | 上述确定性项目合计 |
+| GameOptimizer.Worker.Tests | 151 | Worker 命令、回调和协议 |
+| 合计 | 2407 | 上述确定性项目合计 |
 
 测试项目 `GameOptimizer.UiSmoke` 是交互式 UI 冒烟工程，不计入确定性测试合计。真实系统集成检查（13 例 `Integration` 用例）由 `GAMEOPTIMIZER_ITEST=1` 控制，跳过表示当前环境未运行；另有 1 例 Cross 真实符号链接测试按进程提升权限单独门控，默认合计跳过 14 项。
 

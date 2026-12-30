@@ -21,20 +21,20 @@
 | AGENTS.md | 16249 | 2264 | 混合 | 删除源码清单、架构复述和命令重复，保留工作判断与可执行入口 |
 | CONTRIBUTING.md | 10592 | 7743 | 混合 | 删除重复项目表和设计规则，保留贡献流程 |
 | DESIGN.md | 11348 | 11441 | 混合 | 删除仅面向 agent 的 prompt，保留视觉和交互取舍 |
-| README.md | 13766 | 16142 | 保留 | 用户安装、使用和边界说明 |
+| README.md | 13766 | 16288 | 保留 | 用户安装、使用和边界说明 |
 | SECURITY.md | 3547 | 3871 | 保留 | 漏洞披露渠道与威胁模型 |
-| CHANGELOG.md | 7742 | 10241 | 保留 | 历史记录 |
+| CHANGELOG.md | 7742 | 10441 | 保留 | 历史记录 |
 | docs/README.md | 3048 | 3984 | 转换 | 导航保留，删除不存在的 CLAUDE.md 链接并加入审计报告 |
 | docs/agent-text-audit.md | — | 8962 | 保留 | 本报告由脚本校验，字节数以当前脚本输出为准 |
-| docs/architecture.md | 63335 | 33939 | 混合 | 删除逐符号源码清单，保留跨进程流程与边界 |
-| docs/system-integration.md | 72995 | 76314 | 混合 | 稳定标识和行为由测试约束，Windows 对象与失败取舍保留 |
-| docs/data-and-migrations.md | 56620 | 59433 | 混合 | schema 和写入规则有类型/测试，迁移与恢复语义保留 |
-| docs/testing-and-vm-acceptance.md | 31264 | 29355 | 混合 | 删除重复 CI 命令和项目清单，保留 VM 证据矩阵 |
+| docs/architecture.md | 63335 | 33964 | 混合 | 删除逐符号源码清单，保留跨进程流程与边界 |
+| docs/system-integration.md | 72995 | 76406 | 混合 | 稳定标识和行为由测试约束，Windows 对象与失败取舍保留 |
+| docs/data-and-migrations.md | 56620 | 59405 | 混合 | schema 和写入规则有类型/测试，迁移与恢复语义保留 |
+| docs/testing-and-vm-acceptance.md | 31264 | 29403 | 混合 | 删除重复 CI 命令和项目清单，保留 VM 证据矩阵 |
 | docs/dev-spec.md | 3233 | 3766 | 混合 | 测试计数保留为唯一人工摘要，规则由 CI 执行 |
-| docs/development/open-risks.md | 25957 | 24135 | 保留 | 风险证据和接受判断无法由编译器替代 |
+| docs/development/open-risks.md | 25957 | 24214 | 保留 | 风险证据和接受判断无法由编译器替代 |
 | docs/release-checklist.md | 4126 | 5265 | 混合 | CI 已执行的步骤可删除，发布人工结论保留 |
-| docs/troubleshooting.md | 30477 | 33116 | 保留 | 用户症状、恢复路径和诊断判断 |
-| docs/使用指南.md | 42860 | 46642 | 保留 | 用户操作说明 |
+| docs/troubleshooting.md | 30477 | 33176 | 保留 | 用户症状、恢复路径和诊断判断 |
+| docs/使用指南.md | 42860 | 46679 | 保留 | 用户操作说明 |
 | scripts/vm-acceptance/README.md | 5580 | 7684 | 保留 | 真实机器验收步骤与人工证据 |
 
 ## claim 分类与执行映射
@@ -82,8 +82,8 @@
 
 | 指标 | 基线 | 当前 | 变化 |
 | --- | ---: | ---: | ---: |
-| UTF-8 bytes | 304347 | 265663 | -38684 |
-| bytes / 4 近似 tokens | 76087 | 66416 | -9671 |
+| UTF-8 bytes | 304347 | 265539 | -38808 |
+| bytes / 4 近似 tokens | 76087 | 66385 | -9702 |
 
 仅 `AGENTS.md` 从 16249 bytes 降到 2264 bytes，释放约 3497 个近似 tokens。architecture.md 的逐符号清单删除释放 29949 bytes，约 7488 个近似 tokens。剩余文本集中在跨进程顺序、外部 Windows 状态、人工验收和产品取舍，这些内容不能由一个 C# 类型或单个测试完整替代。
 
