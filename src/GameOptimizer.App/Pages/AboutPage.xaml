@@ -11,7 +11,6 @@
             <StackPanel Spacing="4">
                 <TextBlock Text="{x:Bind ViewModel.PageTitle}" Style="{StaticResource AppPageTitleStyle}"
                            AutomationProperties.AutomationId="AboutPageTitle" />
-                <TextBlock Text="{x:Bind ViewModel.PageSubtitle}" Style="{StaticResource AppPageSubtitleStyle}" />
             </StackPanel>
 
             <Grid ColumnSpacing="16">
@@ -27,8 +26,6 @@
                         <TextBlock Text="{x:Bind ViewModel.License}" Style="{StaticResource AppSecondaryTextStyle}" />
                         <TextBlock Text="{x:Bind ViewModel.Version}" Style="{StaticResource AppSecondaryTextStyle}"
                                    AutomationProperties.AutomationId="AboutVersionText" />
-                        <TextBlock Text="{x:Bind ViewModel.SupportNote}" Style="{StaticResource AppPageSubtitleStyle}"
-                                   TextWrapping="Wrap" Margin="0,6,0,0" />
                         <HyperlinkButton Content="{x:Bind ViewModel.ProjectLinkText}" Command="{x:Bind ViewModel.OpenProjectSiteCommand}"
                                          HorizontalAlignment="Left" Padding="0"
                                          AutomationProperties.AutomationId="AboutOpenSiteLink" />

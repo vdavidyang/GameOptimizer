@@ -264,7 +264,7 @@ internal static class Program
         report.Uncovered.Add(
             "开关回填语义：开关与实际系统状态一致由确定性 ViewModel 测试锁定；套件只验证 ToggleState 可读且开关有名称。");
         report.Uncovered.Add(
-            "窄于 800×600 的窗口：应用自 2026-11 起强制 820×640 物理像素最小尺寸，更小的布局不再支持，未纳入冒烟。");
+            "低于 720×600 的窗口：应用当前强制 720×600 物理像素最小客户区，更小的布局不再支持，未纳入冒烟。");
         if (report.Scenarios.Any(scenario => scenario.Name == "dark-theme"))
         {
             report.Uncovered.Add(

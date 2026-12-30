@@ -5,7 +5,7 @@ namespace GameOptimizer.App.ViewModels;
 
 /// <summary>
 /// 运行态核对报告的呈现文本（FEAT-36）：汇总行 + 每个进程条目的结局 / 明细，再逐行列出
-/// 优先级 / 亲和性 / 内存优先级 / 电源节流的期望与实际。PID 只在未勾选“隐藏 PID”时呈现。
+/// 优先级 / 亲和性 / 内存优先级 / 电源节流的期望与实际。进程 ID 只在未勾选“隐藏进程 ID”时呈现。
 /// 只格式化已折算好的报告，不重新查询、不解释系统调用。
 /// </summary>
 internal static class RuntimeVerificationText
@@ -36,7 +36,7 @@ internal static class RuntimeVerificationText
         {
             var kind = item.Kind == RuntimeVerificationKind.Game ? "游戏" : "反作弊";
             var pid = item.ProcessId > 0
-                ? maskPids ? "，PID 已隐藏" : $"，PID {item.ProcessId}"
+                ? maskPids ? "，进程 ID 已隐藏" : $"，进程 ID {item.ProcessId}"
                 : string.Empty;
             var detail = string.IsNullOrEmpty(item.Detail) ? string.Empty : $"：{item.Detail}";
             text.AppendLine($"[{Describe(item.Outcome)}] {kind} {item.Name}（{item.Process}{pid}）{detail}");

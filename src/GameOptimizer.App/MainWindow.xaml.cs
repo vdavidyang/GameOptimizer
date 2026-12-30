@@ -3,6 +3,7 @@ using GameOptimizer.Core.Events;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
 namespace GameOptimizer.App;
@@ -28,7 +29,10 @@ public sealed partial class MainWindow : Window
         AutoOptimizePage autoOptimizePage,
         EventsPage eventsPage,
         GamePriorityPage gamePriorityPage,
-        ToolsPage toolsPage,
+        ToolsChecksPage toolsChecksPage,
+        ToolsReportsPage toolsReportsPage,
+        ToolsRecoveryPage toolsRecoveryPage,
+        ToolsCleanupPage toolsCleanupPage,
         LogPage logPage,
         AboutPage aboutPage,
         UiBusyTracker tracker,
@@ -44,7 +48,11 @@ public sealed partial class MainWindow : Window
             ["auto"] = autoOptimizePage,
             ["events"] = eventsPage,
             ["priority"] = gamePriorityPage,
-            ["tools"] = toolsPage,
+            ["tools"] = toolsChecksPage,
+            ["tools-checks"] = toolsChecksPage,
+            ["tools-reports"] = toolsReportsPage,
+            ["tools-recovery"] = toolsRecoveryPage,
+            ["tools-cleanup"] = toolsCleanupPage,
             ["logs"] = logPage,
             ["about"] = aboutPage,
         };
@@ -52,23 +60,30 @@ public sealed partial class MainWindow : Window
         Title = "GameOptimizer";
         AppWindow.ResizeClient(new global::Windows.Graphics.SizeInt32(1240, 820));
 
-        // 最小尺寸按含边框的物理像素设置，保留 UI 冒烟覆盖的窄窗布局。
+        // 方案 A 拆分工具页面后，工具内容不再需要页内分类栏。重新评估后的最小客户区为 720×600，
+        // 其他页面在该尺寸下通过滚动区和自适应列承载内容。
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
-            presenter.PreferredMinimumWidth = 820;
-            presenter.PreferredMinimumHeight = 640;
+            presenter.PreferredMinimumWidth = 720;
+            presenter.PreferredMinimumHeight = 600;
         }
 
         ApplyWindowIcon(logger);
 
-        // FEAT-24：健康提醒卡"转到健康中心" → 选中工具页导航项（选中变更处理器负责换页）。
+        // FEAT-24：健康提醒卡"转到健康中心" → 选中工具页的检查页面。
         statusPage.HealthCenterNavigationRequested += (_, _) =>
         {
-            var toolsItem = Nav.MenuItems.OfType<NavigationViewItem>()
-                .FirstOrDefault(item => item.Tag as string == "tools");
-            if (toolsItem is not null)
+            var toolsGroup = Nav.MenuItems.OfType<NavigationViewItem>()
+                .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == "NavTools");
+            if (toolsGroup is not null)
             {
-                Nav.SelectedItem = toolsItem;
+                toolsGroup.IsExpanded = true;
+            }
+            var checksItem = toolsGroup?.MenuItems.OfType<NavigationViewItem>()
+                .FirstOrDefault(item => item.Tag as string == "tools-checks");
+            if (checksItem is not null)
+            {
+                Nav.SelectedItem = checksItem;
             }
         };
 

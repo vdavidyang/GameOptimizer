@@ -225,7 +225,7 @@ public sealed partial class GamePriorityPage : AppPageBase
         var confirm = new ContentDialog
         {
             Title = "删除游戏",
-            Content = $"确定从游戏列表中删除“{item.DisplayName}”（{item.Process}）吗？删除仅移除配置条目，不修改已写入的 IFEO 优先级；如需恢复注册表，请使用“全部恢复”。",
+            Content = $"确定从游戏列表中删除“{item.DisplayName}”（{item.Process}）吗？删除只移除游戏配置，不会改变已设置的进程优先级。如需恢复优先级设置，请使用“全部恢复”。",
             PrimaryButtonText = "删除",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Close,

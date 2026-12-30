@@ -62,7 +62,7 @@ internal static class OptimizationExplanationText
         OptimizationAction.MemoryPriority => "提升内存优先级",
         OptimizationAction.RestorePowerPlan => "还原电源计划",
         OptimizationAction.ActivatePowerPlan => "激活电源计划",
-        OptimizationAction.IfeoRepair => "IFEO 自愈",
+        OptimizationAction.IfeoRepair => "游戏优先级自动修复",
         OptimizationAction.Truncated => "事件条数限制",
         _ => "未采集或未知",
     };

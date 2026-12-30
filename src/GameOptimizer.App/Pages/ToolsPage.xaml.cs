@@ -8,16 +8,32 @@ using Windows.ApplicationModel.DataTransfer;
 namespace GameOptimizer.App;
 
 /// <summary>其他工具页：系统操作全部经由 ToolsViewModel → Core 用例。</summary>
-public sealed partial class ToolsPage : AppPageBase
+public partial class ToolsPage : AppPageBase
 {
     public ToolsViewModel ViewModel { get; }
 
     private bool _autoRefreshed;
+    private readonly ToolsPageSection _section;
 
     public ToolsPage(ToolsViewModel viewModel)
+        : this(viewModel, ToolsPageSection.Checks)
     {
+    }
+
+    protected ToolsPage(ToolsViewModel viewModel, ToolsPageSection section)
+    {
+        _section = section;
         InitializeComponent();
         ViewModel = viewModel;
+        ToolsPageTitleText.Text = section switch
+        {
+            ToolsPageSection.Checks => "检查",
+            ToolsPageSection.Reports => "报告",
+            ToolsPageSection.Recovery => "恢复",
+            ToolsPageSection.Cleanup => "清理",
+            _ => "其他工具",
+        };
+        ApplyToolsSection();
 
         // 窗口无 Loaded 事件，挂内容控件：首次加载时读取一次快照与备份列表（均只读），切回本页不重复读。
         ((FrameworkElement)Content).Loaded += async (_, _) =>
@@ -38,6 +54,21 @@ public sealed partial class ToolsPage : AppPageBase
                 await ViewModel.Backups.RefreshCommand.ExecuteAsync(null);
             }
         };
+    }
+
+    private void ApplyToolsSection()
+    {
+        ToolsCompatibilityCard.Visibility = _section == ToolsPageSection.Checks ? Visibility.Visible : Visibility.Collapsed;
+        ToolsHealthCheckCard.Visibility = _section == ToolsPageSection.Checks ? Visibility.Visible : Visibility.Collapsed;
+        ToolsDeploymentCard.Visibility = _section == ToolsPageSection.Checks ? Visibility.Visible : Visibility.Collapsed;
+        ToolsSupportPackageCard.Visibility = _section == ToolsPageSection.Reports ? Visibility.Visible : Visibility.Collapsed;
+        ToolsDiagnosticsCard.Visibility = _section == ToolsPageSection.Reports ? Visibility.Visible : Visibility.Collapsed;
+        ToolsRecoveryCard.Visibility = _section == ToolsPageSection.Recovery ? Visibility.Visible : Visibility.Collapsed;
+        ToolsRepairCard.Visibility = _section == ToolsPageSection.Recovery ? Visibility.Visible : Visibility.Collapsed;
+        ToolsSnapshotCard.Visibility = _section == ToolsPageSection.Recovery ? Visibility.Visible : Visibility.Collapsed;
+        ToolsBackupCard.Visibility = _section == ToolsPageSection.Recovery ? Visibility.Visible : Visibility.Collapsed;
+        ToolsCrossCard.Visibility = _section == ToolsPageSection.Cleanup ? Visibility.Visible : Visibility.Collapsed;
+        ToolsPageScroll.ChangeView(null, 0, null);
     }
 
     /// <summary>列表选择单向转发给区块 ViewModel（列表重建时由 OneWay 绑定回写选中项）。</summary>

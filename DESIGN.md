@@ -15,7 +15,7 @@ The application does not collect FPS, temperatures, latency or performance gains
 
 ## Current shell
 
-The shell uses a left NavigationView and a content frame. The app resizes its client area to 1240 by 820 on launch and enforces a window minimum of 820 by 640. The interactive smoke suite uses its own 1040 by 720 baseline and checks 800 by 600 narrow layout, 200% text scaling, dark theme and high contrast.
+The shell uses a left NavigationView and a content frame. The app resizes its client area to 1240 by 820 on launch and enforces a window minimum of 720 by 600. Other Tools is split into four child pages under one navigation group. The interactive smoke suite uses its own 1040 by 720 baseline and checks the 720 by 600 narrow layout, 200% text scaling, dark theme and high contrast.
 
 | Page | Responsibility |
 | --- | --- |
@@ -50,8 +50,9 @@ Do not put important text inside images. Headings and labels must remain readabl
 
 ### Layout and spacing
 
-- Use a page title, a short purpose statement and grouped cards.
+- Use a page title and grouped content. Add a short purpose statement when it helps users choose or complete an action.
 - Keep one visually primary action per page. Secondary actions belong in the toolbar or within the relevant card.
+- Do not repeat a system fact in both a summary panel and its detail section. Use plain text for routine states and badges only when a state needs attention.
 - Let cards grow vertically. Do not solve narrow layouts by clipping text or hiding primary actions.
 - At narrow widths, wrap action rows, collapse secondary columns and change table rows to stacked cards when needed.
 - Keep technical values aligned and copyable. Provide a detail view when a path or command is elided.

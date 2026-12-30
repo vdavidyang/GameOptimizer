@@ -8,7 +8,8 @@ using FlaUI.UIA3;
 
 namespace GameOptimizer.UiSmoke;
 
-// TEST-06 分类说明：本文件保留的 27 处 Thread.Sleep 全部是交互自动化驱动器的**节奏控制**——
+// UI Smoke 覆盖工具下的四个独立页面和 720px 最小窗口布局。
+// TEST-06 分类说明：本文件保留的 28 处 Thread.Sleep 全部是交互自动化驱动器的**节奏控制**——
 // 在 FlaUI 自带的重试 / 超时原语（UiTimeout 等待条件、WaitUntil* 之外）给真实窗口的出现、
 // 动画收尾与用户感知级的间隔留出物理时间。它们不是"等待测试结果"的固定猜测：结果的判定
 // 都落在 FlaUI 条件等待与显式断言上。本套件不在确定性门禁内（需无人操作的可交互提升会话），
@@ -18,7 +19,7 @@ internal static class SmokeRunner
     private static readonly TimeSpan UiTimeout = TimeSpan.FromSeconds(20);
     private const int DefaultClientWidth = 1040;
     private const int DefaultClientHeight = 720;
-    private const int NarrowClientWidth = 800;
+    private const int NarrowClientWidth = 720;
     private const int NarrowClientHeight = 600;
 
     private static readonly PageDefinition[] Pages =
@@ -73,23 +74,43 @@ internal static class SmokeRunner
             new[] { "PriorityRuntimeRefreshButton", "PriorityRuntimeMaskToggle", "PriorityRuntimeStatus", "PriorityRuntimeReport" },
             null,
             new[] { "PrioritySettingsSummary" }),
-        new("其他工具", "NavTools", "ToolsPageTitle", "ToolsCleanPreviewButton",
+        new("工具检查", "NavToolsChecks", "ToolsPageTitle", "ToolsCompatibilityPreviewButton",
             new[]
             {
-                "ToolsCleanPreviewButton", "ToolsGenerateReportButton", "ToolsDiagnoseButton",
-                "ToolsBackupCardTitle", "ToolsBackupRefreshButton", "ToolsBackupList",
+                "ToolsCompatibilityCardTitle", "ToolsCompatibilityPreviewButton",
+                "ToolsHealthCheckCardTitle", "ToolsHealthCheckButton",
+                "ToolsDeploymentCardTitle", "ToolsDeploymentCheckButton",
             },
-            new[] { "ToolsCleanPreviewButton", "ToolsGenerateReportButton", "ToolsDiagnoseButton", "ToolsBackupRefreshButton" },
+            new[] { "ToolsCompatibilityPreviewButton", "ToolsHealthCheckButton", "ToolsDeploymentCheckButton" },
             Array.Empty<string>(),
             Array.Empty<string>(),
             "ToolsPageScroll",
             new[]
             {
-                // UI-03：工具页手动路径占位文本曾在 200% 窄窗下裁切；工具卡片标题同为本轮探测点。
-                "ToolsCrossCardTitle", "ToolsRecoveryCardTitle", "ToolsCompatibilityCardTitle", "ToolsCompatibilityPreviewButton", "ToolsCompatibilitySaveButton", "ToolsSupportPackageCardTitle",
-                "ToolsDiagnosticsCardTitle", "ToolsRepairCardTitle", "ToolsSnapshotCardTitle",
-                "ToolsBackupCardTitle",
+                // UI-03：工具检查页首屏标题与操作用于检查 200% 文字缩放下的可读性。
+                "ToolsCompatibilityCardTitle", "ToolsHealthCheckCardTitle", "ToolsDeploymentCardTitle",
             }),
+        new("工具报告", "NavToolsReports", "ToolsPageTitle", "ToolsGenerateReportButton",
+            new[] { "ToolsSupportPackageCardTitle", "ToolsSupportPreviewButton", "ToolsDiagnosticsCardTitle", "ToolsGenerateReportButton" },
+            new[] { "ToolsSupportPreviewButton", "ToolsGenerateReportButton" },
+            Array.Empty<string>(),
+            Array.Empty<string>(),
+            "ToolsPageScroll",
+            new[] { "ToolsSupportPackageCardTitle", "ToolsDiagnosticsCardTitle" }),
+        new("工具恢复", "NavToolsRecovery", "ToolsPageTitle", "ToolsRecoveryInspectButton",
+            new[] { "ToolsRecoveryCardTitle", "ToolsRecoveryInspectButton", "ToolsRepairCardTitle", "ToolsSnapshotCardTitle", "ToolsBackupCardTitle", "ToolsSnapshotRefreshButton", "ToolsBackupRefreshButton" },
+            new[] { "ToolsRecoveryInspectButton", "ToolsSnapshotRefreshButton", "ToolsBackupRefreshButton" },
+            Array.Empty<string>(),
+            Array.Empty<string>(),
+            "ToolsPageScroll",
+            new[] { "ToolsRecoveryCardTitle", "ToolsRepairCardTitle", "ToolsSnapshotCardTitle", "ToolsBackupCardTitle" }),
+        new("工具清理", "NavToolsCleanup", "ToolsPageTitle", "ToolsCleanPreviewButton",
+            new[] { "ToolsCrossCardTitle", "ToolsCleanPreviewButton", "ToolsManualPathBox" },
+            new[] { "ToolsCleanPreviewButton" },
+            Array.Empty<string>(),
+            Array.Empty<string>(),
+            "ToolsPageScroll",
+            new[] { "ToolsCrossCardTitle" }),
         new("日志", "NavLogs", "LogPageTitle", "LogRefreshButton",
             new[] { "LogRefreshButton", "LogSourceSelector", "LogContentText" },
             new[] { "LogRefreshButton", "LogSourceSelector" },
@@ -293,6 +314,10 @@ internal static class SmokeRunner
         Thread.Sleep(TimeSpan.FromMilliseconds(200));
 
         var navigation = FindId(window, page.NavId);
+        if (navigation is null && page.NavId.StartsWith("NavTools", StringComparison.Ordinal))
+        {
+            navigation = FindId(window, "NavTools");
+        }
         scenario.Check($"{context} 导航项存在", navigation is not null, navigation is null ? "未找到" : "ok");
         if (navigation is not null)
         {
@@ -643,14 +668,21 @@ internal static class SmokeRunner
         ScenarioResult scenario,
         string scenarioDirectory)
     {
-        var tools = Pages.Single(page => page.Name == "其他工具");
-        if (!Navigate(window, tools))
+        var checks = Pages.Single(page => page.Name == "工具检查");
+        if (!Navigate(window, checks))
         {
-            scenario.Check("交互检查可进入其他工具页", false, "导航失败。");
+            scenario.Check("交互检查可进入工具检查页", false, "导航失败。");
             return;
         }
 
         VerifyCompatibilityPreview(window, scenario);
+
+        var reports = Pages.Single(page => page.Name == "工具报告");
+        if (!Navigate(window, reports))
+        {
+            scenario.Check("交互检查可进入工具报告页", false, "导航失败。");
+            return;
+        }
 
         var sawBusy = false;
         for (var attempt = 0; attempt < 3 && !sawBusy; attempt++)
@@ -664,7 +696,7 @@ internal static class SmokeRunner
             var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(3);
             while (DateTime.UtcNow < deadline)
             {
-                var otherEnabled = FindId(window, "ToolsCleanPreviewButton")?.IsEnabled;
+                var otherEnabled = FindId(window, "ToolsSupportPreviewButton")?.IsEnabled;
                 var selfEnabled = FindId(window, "ToolsGenerateReportButton")?.IsEnabled;
                 if (otherEnabled == false || selfEnabled == false)
                 {
@@ -677,7 +709,7 @@ internal static class SmokeRunner
 
             WaitUntil(
                 () => FindId(window, "ToolsGenerateReportButton")?.IsEnabled == true
-                    && FindId(window, "ToolsCleanPreviewButton")?.IsEnabled == true,
+                    && FindId(window, "ToolsSupportPreviewButton")?.IsEnabled == true,
                 TimeSpan.FromSeconds(30));
         }
 
@@ -687,15 +719,22 @@ internal static class SmokeRunner
             sawBusy ? "观察到 IsEnabled=false" : "未观察到忙碌窗口");
         var recovered = WaitUntil(
             () => FindId(window, "ToolsGenerateReportButton")?.IsEnabled == true
-                && FindId(window, "ToolsCleanPreviewButton")?.IsEnabled == true,
+                && FindId(window, "ToolsSupportPreviewButton")?.IsEnabled == true,
             TimeSpan.FromSeconds(10));
         scenario.Check("忙碌结束后恢复可用", recovered, recovered ? "ok" : "10 秒内未恢复");
+
+        var cleanup = Pages.Single(page => page.Name == "工具清理");
+        if (!Navigate(window, cleanup))
+        {
+            scenario.Check("交互检查可进入工具清理页", false, "导航失败。");
+            return;
+        }
 
         var pathBox = FindId(window, "ToolsManualPathBox");
         if (pathBox?.Patterns.Value.PatternOrDefault is not { } valuePattern)
         {
             scenario.Check("错误 InfoBar", false, "手动路径输入框没有 ValuePattern。");
-            scenario.Pages.Add(new PageEvidence { Page = "其他工具", Mode = "info-bar" });
+            scenario.Pages.Add(new PageEvidence { Page = "工具清理", Mode = "info-bar" });
             return;
         }
 
@@ -705,24 +744,12 @@ internal static class SmokeRunner
             scenario.Check("错误 InfoBar 触发", false, previewReason);
         }
 
-        // InfoBar 位于工具页最下方；先滚到页尾再判断可见性，避免把“在滚动区外”误报成“未显示”。
-        ScrollPageToBottom(window);
+        ScrollPageToTop(window, "ToolsPageScroll");
         var infoBarVisible = WaitUntil(
             () =>
             {
                 var infoBar = FindId(window, "ToolsInfoBar");
-                if (infoBar is null)
-                {
-                    return false;
-                }
-
-                if (!infoBar.IsOffscreen)
-                {
-                    return true;
-                }
-
-                ScrollPageToBottom(window);
-                return false;
+                return IsElementVisible(infoBar);
             },
             TimeSpan.FromSeconds(10));
         var infoBarText = ReadInfoBarText(window);
@@ -734,7 +761,7 @@ internal static class SmokeRunner
 
         var infoBarEvidence = new PageEvidence
         {
-            Page = "其他工具",
+            Page = "工具清理",
             Mode = "info-bar",
             TitleId = "ToolsInfoBar",
             TitleName = infoBarText,
@@ -742,12 +769,121 @@ internal static class SmokeRunner
         TakeScreenshot(window, Path.Combine(scenarioDirectory, "tools-info-bar.png"), infoBarEvidence);
         scenario.Pages.Add(infoBarEvidence);
 
-        scenario.Check("键盘 Tab 焦点移动", TabMovesFocus(window), "焦点从预览按钮移到下一个控件。");
+        scenario.Check("键盘 Tab 焦点移动", TabMovesFocus(window), "焦点从清理预览按钮移到下一个控件。");
+
+        var recovery = Pages.Single(page => page.Name == "工具恢复");
+        if (!Navigate(window, recovery))
+        {
+            scenario.Check("交互检查可进入工具恢复页", false, "导航失败。");
+            return;
+        }
 
         RunSnapshotTwoPhaseChecks(window, scenario);
         RunBackupTwoPhaseChecks(window, scenario);
         RunRuntimeVerificationChecks(window, scenario);
         RunDialogChecks(window, scenario, scenarioDirectory);
+        RunHealthReminderNavigationChecks(window, scenario, scenarioDirectory);
+        RunToolsViewportChecks(window, scenario, scenarioDirectory);
+    }
+
+    private static void RunHealthReminderNavigationChecks(
+        Window window,
+        ScenarioResult scenario,
+        string scenarioDirectory)
+    {
+        var status = Pages.Single(page => page.Name == "状态总览");
+        if (!Navigate(window, status))
+        {
+            scenario.Check("健康提醒导航准备", false, "无法进入状态总览。");
+            return;
+        }
+
+        ScrollPageToTop(window, status.ScrollId);
+        var healthButton = FindId(window, "StatusHealthAttentionGoButton");
+        if (!IsElementVisible(healthButton))
+        {
+            scenario.Check("健康提醒进入检查分类", true, "当前没有待处理提醒，入口按需隐藏。");
+            return;
+        }
+
+        if (!TryInvokeWhenEnabled(window, "StatusHealthAttentionGoButton", TimeSpan.FromSeconds(10), out var reason))
+        {
+            scenario.Check("健康提醒进入检查分类", false, reason);
+            return;
+        }
+
+        var openedChecks = WaitUntil(
+            () => IsElementVisible(FindId(window, "ToolsCompatibilityPreviewButton"))
+                && FindId(window, "ToolsPageTitle")?.Name == "检查",
+            TimeSpan.FromSeconds(10));
+        scenario.Check(
+            "健康提醒进入检查分类",
+            openedChecks,
+            openedChecks ? "点击提醒后显示检查分类" : "工具页没有切换到检查分类");
+    }
+
+    private static void RunToolsViewportChecks(
+        Window window,
+        ScenarioResult scenario,
+        string scenarioDirectory)
+    {
+        var checks = Pages.Single(page => page.Name == "工具检查");
+        if (!Navigate(window, checks))
+        {
+            scenario.Check("工具页尺寸检查准备", false, "无法进入工具检查页。");
+            return;
+        }
+
+        var handle = window.Properties.NativeWindowHandle.ValueOrDefault;
+        foreach (var viewport in new[]
+                 {
+                     (Width: 1440, Height: 900),
+                     (Width: 1280, Height: 800),
+                     (Width: 1024, Height: 768),
+                     (Width: 768, Height: 600),
+                     (Width: 390, Height: 600),
+                 })
+        {
+            NativeMethods.ResizeClient(handle, viewport.Width, viewport.Height);
+            var ready = WaitUntil(
+                () => IsElementVisible(FindId(window, "ToolsPageTitle"))
+                    && IsElementVisible(FindId(window, "ToolsCompatibilityPreviewButton")),
+                TimeSpan.FromSeconds(5));
+            var client = NativeMethods.GetClientRectangle(handle);
+            var primaryAction = FindId(window, "ToolsCompatibilityPreviewButton");
+            var actionBounds = primaryAction?.BoundingRectangle;
+            var actionInsideClient = actionBounds is { } bounds
+                && bounds.Width > 0
+                && bounds.Height > 0
+                && bounds.Left >= client.Left
+                && bounds.Right <= client.Right
+                && bounds.Top >= client.Top
+                && bounds.Bottom <= client.Bottom;
+            var widthApplied = viewport.Width >= 720
+                ? client.Width == viewport.Width
+                : client.Width > viewport.Width;
+            var layoutPassed = ready && widthApplied && IsElementVisible(primaryAction) && actionInsideClient;
+            scenario.Check(
+                $"工具页 {viewport.Width}px 布局",
+                layoutPassed,
+                $"请求 {viewport.Width}x{viewport.Height}，实际客户区 {client.Width}x{client.Height}，主操作在客户区内={actionInsideClient}");
+
+            if (viewport.Width >= 1024
+                && string.Equals(Path.GetFileName(scenarioDirectory), "baseline", StringComparison.OrdinalIgnoreCase))
+            {
+                var evidence = new PageEvidence
+                {
+                    Page = "工具检查",
+                    Mode = $"宽度-{viewport.Width}",
+                    TitleId = "ToolsPageTitle",
+                    TitleName = FindId(window, "ToolsPageTitle")?.Name ?? string.Empty,
+                };
+                TakeScreenshot(window, Path.Combine(scenarioDirectory, $"tools-width-{viewport.Width}.png"), evidence);
+                scenario.Pages.Add(evidence);
+            }
+        }
+
+        NativeMethods.ResizeClient(handle, DefaultClientWidth, DefaultClientHeight);
     }
 
     private static void VerifyCompatibilityPreview(Window window, ScenarioResult scenario)
@@ -858,6 +994,7 @@ internal static class SmokeRunner
     /// </summary>
     private static void RunBackupTwoPhaseChecks(Window window, ScenarioResult scenario)
     {
+        ScrollPageToElement(window, "ToolsPageScroll", "ToolsBackupRefreshButton");
         if (!TryInvokeWhenEnabled(window, "ToolsBackupRefreshButton", TimeSpan.FromSeconds(30), out var refreshReason))
         {
             scenario.Check("配置备份卡：刷新列表可触发", false, refreshReason);
@@ -936,6 +1073,7 @@ internal static class SmokeRunner
     /// </summary>
     private static void RunSnapshotTwoPhaseChecks(Window window, ScenarioResult scenario)
     {
+        ScrollPageToElement(window, "ToolsPageScroll", "ToolsSnapshotRefreshButton");
         if (!TryInvokeWhenEnabled(window, "ToolsSnapshotRefreshButton", TimeSpan.FromSeconds(10), out var refreshReason))
         {
             scenario.Check("快照两阶段：刷新列表可触发", false, refreshReason);
@@ -1529,6 +1667,21 @@ internal static class SmokeRunner
 
     private static bool Navigate(Window window, PageDefinition page)
     {
+        if (page.NavId.StartsWith("NavTools", StringComparison.Ordinal)
+            && FindId(window, "NavTools")?.Patterns.ExpandCollapse.PatternOrDefault is { } toolsExpand)
+        {
+            try
+            {
+                toolsExpand.Expand();
+            }
+            catch (Exception)
+            {
+                // The parent may already be expanded or the compact pane may expose the child directly.
+            }
+
+            Thread.Sleep(TimeSpan.FromMilliseconds(100));
+        }
+
         var item = WaitForId(window, page.NavId, TimeSpan.FromSeconds(10));
         if (item is null)
         {
@@ -1765,6 +1918,24 @@ internal static class SmokeRunner
 
     private static AutomationElement? FindId(Window window, string automationId) =>
         window.FindFirstDescendant(condition => condition.ByAutomationId(automationId));
+
+    private static bool IsElementVisible(AutomationElement? element)
+    {
+        if (element is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            var bounds = element.BoundingRectangle;
+            return !element.IsOffscreen && bounds.Width > 0 && bounds.Height > 0;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     private static AutomationElement? WaitForId(Window window, string automationId, TimeSpan timeout) =>
         WaitFor(() => FindId(window, automationId), timeout);

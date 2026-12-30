@@ -5,11 +5,9 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <data name="About.PageTitle" xml:space="preserve"><value>About</value></data>
-  <data name="About.PageSubtitle" xml:space="preserve"><value>Version, update checks, and product information</value></data>
   <data name="About.Author" xml:space="preserve"><value>Author: Fishy / vdavidyang</value></data>
   <data name="About.License" xml:space="preserve"><value>License: MIT</value></data>
   <data name="About.Version" xml:space="preserve"><value>Version: {0}</value></data>
-  <data name="About.SupportNote" xml:space="preserve"><value>If this tool helps reduce game stutter, please Star or Sponsor the project on GitHub. Thank you!</value></data>
   <data name="About.ProjectLink" xml:space="preserve"><value>GitHub project</value></data>
   <data name="About.UpdateSectionTitle" xml:space="preserve"><value>Update check</value></data>
   <data name="About.UpdateDescription" xml:space="preserve"><value>The check reads public version information only. Download and installation start only after you click the button.</value></data>
@@ -23,7 +21,7 @@
   <data name="About.ProductSectionTitle" xml:space="preserve"><value>Product information</value></data>
   <data name="About.DisclaimerTitle" xml:space="preserve"><value>Disclaimer</value></data>
   <data name="About.ProductName" xml:space="preserve"><value>Fishy Game Optimizer</value></data>
-  <data name="About.Description" xml:space="preserve"><value>This tool changes system scheduling rules only. It does not modify game memory or files. Automatic optimization runs through the headless GameOptimizer.Worker in the system context.</value></data>
+  <data name="About.Description" xml:space="preserve"><value>This tool changes Windows process scheduling settings. It does not modify game memory or files. The background service runs automatic tasks with system privileges.</value></data>
   <data name="About.Disclaimer" xml:space="preserve"><value>This tool is for learning and technical research. Results depend on hardware and the game environment. Use means that you understand and accept the related risks.</value></data>
   <data name="About.NotChecked" xml:space="preserve"><value>Updates have not been checked.</value></data>
   <data name="About.Checking" xml:space="preserve"><value>Checking for updates…</value></data>
@@ -101,13 +99,13 @@
   <data name="Wmi.CompleteMatching" xml:space="preserve"><value>Filter, consumer, and binding exist and match the current configuration.</value></data>
   <data name="Wmi.Complete" xml:space="preserve"><value>Filter, consumer, and binding all exist.</value></data>
   <data name="Wmi.MissingParts" xml:space="preserve"><value>Missing parts: {0}</value></data>
-  <data name="Settings.SourceFile" xml:space="preserve"><value>games.json</value></data>
+  <data name="Settings.SourceFile" xml:space="preserve"><value>saved configuration</value></data>
   <data name="Settings.SourceLastKnownGood" xml:space="preserve"><value>last successfully read configuration</value></data>
-  <data name="Settings.SourceDefaults" xml:space="preserve"><value>built-in defaults</value></data>
-  <data name="Settings.Summary" xml:space="preserve"><value>{0}: {1} item(s)</value></data>
+  <data name="Settings.SourceDefaults" xml:space="preserve"><value>built-in settings</value></data>
+  <data name="Settings.Summary" xml:space="preserve"><value>{0}: {1} ({2} items)</value></data>
   <data name="Settings.PausedSuffix" xml:space="preserve"><value>; configuration is unreadable, automatic optimization is paused</value></data>
   <data name="Settings.FallbackSuffix" xml:space="preserve"><value>; {0}</value></data>
-  <data name="Settings.WarningSuffix" xml:space="preserve"><value>; {0} parse warning(s)</value></data>
+  <data name="Settings.WarningSuffix" xml:space="preserve"><value>; {0} configuration issue(s) found</value></data>
   <data name="Settings.GatePaused" xml:space="preserve"><value>Configuration is unreadable, automatic optimization is paused: {0}</value></data>
   <data name="Settings.FailureItem" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="Settings.ExportBlocked" xml:space="preserve"><value>Export canceled: configuration is unreadable ({0}). The current list is only a built-in fallback. Repair games.json or restore an .Invalid-*.bak backup and try again.</value></data>

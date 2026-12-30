@@ -295,6 +295,10 @@ internal static class AppComposition
         services.AddSingleton<AutoOptimizePage>();
         services.AddSingleton<EventsPage>();
         services.AddSingleton<ToolsPage>();
+        services.AddSingleton<ToolsChecksPage>();
+        services.AddSingleton<ToolsReportsPage>();
+        services.AddSingleton<ToolsRecoveryPage>();
+        services.AddSingleton<ToolsCleanupPage>();
         services.AddSingleton<GamePriorityPage>();
         services.AddSingleton<LogPage>();
         services.AddSingleton<AboutPage>();

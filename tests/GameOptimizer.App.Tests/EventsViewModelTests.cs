@@ -316,7 +316,7 @@ public sealed class EventsViewModelTests
 
         await vm.RefreshCommand.ExecuteAsync(null);
 
-        Assert.Contains("1 个会话", vm.EventSourceText);
+        Assert.Contains("1 个游戏会话", vm.EventSourceText);
         Assert.Contains("显示 1 / 1 条事件", vm.EventSourceText);
         Assert.DoesNotContain("规则 v", vm.EventSourceText);
     }

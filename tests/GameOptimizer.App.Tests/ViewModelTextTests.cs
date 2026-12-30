@@ -113,14 +113,14 @@ public sealed class ViewModelTextTests
     }
 
     [Theory]
-    [InlineData(SettingsSource.File, "来源：games.json · 2 项")]
-    [InlineData(SettingsSource.Defaults, "来源：内置默认 · 2 项")]
+    [InlineData(SettingsSource.File, "来源：已保存配置（2 项）")]
+    [InlineData(SettingsSource.Defaults, "来源：内置默认设置（2 项）")]
     public void SettingsSummary_KeepsEachPageOwnPrefix(SettingsSource source, string expected) =>
         Assert.Equal(expected, ViewModelText.SettingsSummary(Status(source: source), "来源"));
 
     [Fact]
     public void SettingsSummary_AppendsFallbackReasonAndParseWarningCount() =>
-        Assert.Equal("配置来源：内置默认 · 2 项；配置文件缺失；1 条解析警告",
+        Assert.Equal("配置来源：内置默认设置（2 项）；配置文件缺失；检测到 1 条配置问题",
             ViewModelText.SettingsSummary(
                 Status(source: SettingsSource.Defaults, fallbackReason: "配置文件缺失", warnings: ["第 3 项无效，已跳过"]),
                 "配置来源"));
@@ -131,7 +131,7 @@ public sealed class ViewModelTextTests
     /// </summary>
     [Fact]
     public void SettingsSummary_UnreadableConfig_ReportsLastKnownGoodAndPausedAutomation() =>
-        Assert.Equal("来源：上次读取成功的配置 · 2 项；配置不可读，自动优化已暂停；读取 games.json 失败",
+        Assert.Equal("来源：上次读取成功的配置（2 项）；配置不可读，自动优化已暂停；读取 games.json 失败",
             ViewModelText.SettingsSummary(
                 Status(SettingsSource.LastKnownGood, SettingsLoadOutcome.Transient, 2, "读取 games.json 失败", []),
                 "来源"));
@@ -139,7 +139,7 @@ public sealed class ViewModelTextTests
     /// <summary>文件不存在（Missing）仍按既有口径显示"内置默认"，不额外提示暂停；回退原因不重复解释。</summary>
     [Fact]
     public void SettingsSummary_MissingConfig_KeepsDefaultsWording() =>
-        Assert.Equal("来源：内置默认 · 2 项",
+        Assert.Equal("来源：内置默认设置（2 项）",
             ViewModelText.SettingsSummary(
                 Status(SettingsSource.Defaults, SettingsLoadOutcome.Missing, 2, "games.json 不存在（已回退内置默认列表）", []),
                 "来源"));

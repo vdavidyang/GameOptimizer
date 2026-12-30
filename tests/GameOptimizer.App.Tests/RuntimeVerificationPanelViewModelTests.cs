@@ -63,7 +63,7 @@ public sealed class RuntimeVerificationPanelViewModelTests
 
         await panel.RefreshCommand.ExecuteAsync(null);
 
-        Assert.Contains("[已生效] 游戏 游戏一（game1.exe，PID 100）", panel.ReportText);
+        Assert.Contains("[已生效] 游戏 游戏一（game1.exe，进程 ID 100）", panel.ReportText);
         Assert.Contains("优先级：期望", panel.ReportText);
         Assert.Contains("IFEO", panel.ReportText);
         Assert.Contains("亲和性：期望 首核（CPU 0）不在相关性掩码内", panel.ReportText);
@@ -86,12 +86,12 @@ public sealed class RuntimeVerificationPanelViewModelTests
         panel.MaskPids = true;
 
         Assert.DoesNotContain("PID 100", panel.ReportText);
-        Assert.Contains("PID 已隐藏", panel.ReportText);
+        Assert.Contains("进程 ID 已隐藏", panel.ReportText);
         Assert.Equal(calls, harness.RunningProcessInspector.Calls);
 
         panel.MaskPids = false;
 
-        Assert.Contains("PID 100", panel.ReportText);
+        Assert.Contains("进程 ID 100", panel.ReportText);
         Assert.Equal(calls, harness.RunningProcessInspector.Calls);
     }
 

@@ -65,11 +65,7 @@ public partial class AboutViewModel : ObservableObject
 
     public string Disclaimer => LocalizedText.Get("About.Disclaimer");
 
-    public string SupportNote => LocalizedText.Get("About.SupportNote");
-
     public string PageTitle => LocalizedText.Get("About.PageTitle");
-
-    public string PageSubtitle => LocalizedText.Get("About.PageSubtitle");
 
     public string ProjectLinkText => LocalizedText.Get("About.ProjectLink");
 

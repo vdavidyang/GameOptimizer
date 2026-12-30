@@ -71,9 +71,9 @@
                                       AutomationProperties.AutomationId="EventsNotificationToggle"
                                       AutomationProperties.Name="新会话通知" Toggled="OnEventNotificationToggled" />
                         <ToggleSwitch IsOn="{x:Bind ViewModel.MaskSensitiveInfo, Mode=TwoWay}"
-                                      OnContent="隐藏 PID" OffContent="隐藏 PID" FontSize="12"
+                                      OnContent="隐藏进程 ID" OffContent="隐藏进程 ID" FontSize="12"
                                       AutomationProperties.AutomationId="EventsMaskToggle"
-                                      AutomationProperties.Name="隐藏 PID" />
+                                      AutomationProperties.Name="隐藏进程 ID" />
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                         <Button Content="导出 Markdown" Click="OnExportMarkdownClicked"
@@ -92,60 +92,58 @@
             </StackPanel>
         </Border>
 
-        <!-- 优化效果摘要卡（FEAT-22）：与上方会话卡片同源（同一批已读尾部）的时间窗统计，
+        <!-- 优化记录统计（FEAT-22）：与上方会话卡片同源（同一批已读尾部）的时间窗统计，
              只含计数与命令名，PID 与目标明细保留在下方会话卡片层（截图友好）。
              首次成功读取后出现；读取失败不出现（不假装有统计，失败折算在页头消息里）。 -->
-        <Border Grid.Row="2" Style="{StaticResource AppCardSurfaceStyle}" Padding="14,12"
-                AutomationProperties.AutomationId="EventsStatsCard"
-                Visibility="{x:Bind ToVisibility(ViewModel.HasStats), Mode=OneWay}">
-            <StackPanel Spacing="8">
-                <TextBlock Text="优化效果摘要" Style="{StaticResource AppCardTitleStyle}"
-                           AutomationProperties.AutomationId="EventsStatsCardTitle" />
-                <ItemsControl ItemsSource="{x:Bind ViewModel.StatsWindows, Mode=OneWay}"
-                              AutomationProperties.AutomationId="EventsStatsLines"
-                              AutomationProperties.Name="优化效果摘要统计">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <ItemsWrapGrid Orientation="Horizontal" ItemWidth="360" MaximumRowsOrColumns="2" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:OptimizationEventWindowSummary">
-                            <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                                    CornerRadius="10" Padding="12" Margin="0,0,8,0" Width="348">
-                                <StackPanel Spacing="6">
-                                    <TextBlock Text="{x:Bind Period}" Style="{StaticResource AppCardTitleStyle}" />
-                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                        <TextBlock Text="{x:Bind Events}" Style="{StaticResource AppCompactMetricValueStyle}" VerticalAlignment="Center" />
-                                        <TextBlock Text="条事件" Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                    <Grid ColumnSpacing="10">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
-                                            <TextBlock Text="成功" Style="{StaticResource AppSecondaryTextStyle}" />
-                                            <TextBlock Text="{x:Bind Succeeded}" FontWeight="SemiBold" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                                            <TextBlock Text="跳过" Style="{StaticResource AppSecondaryTextStyle}" />
-                                            <TextBlock Text="{x:Bind Skipped}" FontWeight="SemiBold" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
-                                            <TextBlock Text="失败" Style="{StaticResource AppSecondaryTextStyle}" />
-                                            <TextBlock Text="{x:Bind Failed}" FontWeight="SemiBold" />
-                                        </StackPanel>
-                                    </Grid>
+        <StackPanel Grid.Row="2" Spacing="8"
+                    AutomationProperties.AutomationId="EventsStatsCard"
+                    Visibility="{x:Bind ToVisibility(ViewModel.HasStats), Mode=OneWay}">
+            <TextBlock Text="优化记录统计" Style="{StaticResource AppCardTitleStyle}"
+                       AutomationProperties.AutomationId="EventsStatsCardTitle" />
+            <ItemsControl ItemsSource="{x:Bind ViewModel.StatsWindows, Mode=OneWay}"
+                          AutomationProperties.AutomationId="EventsStatsLines"
+                          AutomationProperties.Name="优化记录统计">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <ItemsWrapGrid Orientation="Horizontal" ItemWidth="360" MaximumRowsOrColumns="2" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:OptimizationEventWindowSummary">
+                        <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                CornerRadius="10" Padding="12" Margin="0,0,8,0" Width="348">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="{x:Bind Period}" Style="{StaticResource AppCardTitleStyle}" />
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <TextBlock Text="{x:Bind Events}" Style="{StaticResource AppCompactMetricValueStyle}" VerticalAlignment="Center" />
+                                    <TextBlock Text="条事件" Style="{StaticResource AppSecondaryTextStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
-        </Border>
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
+                                        <TextBlock Text="成功" Style="{StaticResource AppSecondaryTextStyle}" />
+                                        <TextBlock Text="{x:Bind Succeeded}" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                        <TextBlock Text="跳过" Style="{StaticResource AppSecondaryTextStyle}" />
+                                        <TextBlock Text="{x:Bind Skipped}" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                                        <TextBlock Text="失败" Style="{StaticResource AppSecondaryTextStyle}" />
+                                        <TextBlock Text="{x:Bind Failed}" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
 
         <Grid Grid.Row="3" ColumnSpacing="12" Margin="12,0,12,0">
             <Grid.ColumnDefinitions>
@@ -158,7 +156,7 @@
             <TextBlock Grid.Column="0" Text="时间" Style="{StaticResource AppCardTitleStyle}" />
             <TextBlock Grid.Column="1" Text="操作" Style="{StaticResource AppCardTitleStyle}" />
             <TextBlock Grid.Column="2" Text="目标" Style="{StaticResource AppCardTitleStyle}" />
-            <TextBlock Grid.Column="3" Text="PID" Style="{StaticResource AppCardTitleStyle}" />
+            <TextBlock Grid.Column="3" Text="进程 ID" Style="{StaticResource AppCardTitleStyle}" />
             <TextBlock Grid.Column="4" Text="结局" Style="{StaticResource AppCardTitleStyle}" />
         </Grid>
 

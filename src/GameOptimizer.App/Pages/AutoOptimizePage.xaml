@@ -21,10 +21,8 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Spacing="5">
-                    <TextBlock Text="控制中心" Style="{StaticResource AppPageEyebrowStyle}" />
                     <TextBlock Text="自动优化" Style="{StaticResource AppPageTitleStyle}"
                                AutomationProperties.AutomationId="AutoPageTitle" />
-                    <TextBlock Text="把自动化订阅、电源计划和修复策略整理成可读的操作面板。" Style="{StaticResource AppPageSubtitleStyle}" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <Button Command="{x:Bind ViewModel.RefreshStatesCommand}" Content="刷新状态"
@@ -46,9 +44,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="6">
-                        <TextBlock Text="快速部署" Style="{StaticResource AppPageEyebrowStyle}" />
                         <TextBlock Text="按当前配置启动一套完整的游戏优化流程。" Style="{StaticResource AppCardTitleStyle}" />
-                        <TextBlock Text="你可以先查看每个订阅的状态，再决定是否运行一键全开。" Style="{StaticResource AppCardBodyStyle}" />
                     </StackPanel>
                     <Button Grid.Column="1" x:Name="HeroOneClickButton"
                             Command="{x:Bind ViewModel.RunOneClickCommand}" Content="一键全开"
@@ -228,14 +224,16 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="IFEO 漂移自愈（启动维护时按当前配置重写）" Style="{StaticResource AppCardTitleStyle}" TextWrapping="Wrap"
+                        <TextBlock Text="游戏优先级自动修复" Style="{StaticResource AppCardTitleStyle}" TextWrapping="Wrap"
                                    AutomationProperties.AutomationId="IfeoDriftRepairCardTitle" />
+                        <TextBlock Text="启动时按当前设置修复缺失或已变更的优先级。外部设置只报告，不会接管。"
+                                   Style="{StaticResource AppCardBodyStyle}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.IfeoDriftRepairOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.IfeoDriftRepairEnabled, Mode=OneWay}"
                                   OnContent="已开启" OffContent="未开启" Margin="0,-8,0,-8"
                                   AutomationProperties.AutomationId="IfeoDriftRepairToggle"
-                                  AutomationProperties.Name="IFEO 漂移自愈开关"
+                                  AutomationProperties.Name="游戏优先级自动修复开关"
                                   Toggled="OnIfeoDriftRepairToggled" />
                 </Grid>
             </Border>

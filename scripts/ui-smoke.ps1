@@ -6,7 +6,8 @@
 # UI Automation from a medium-integrity process). It is deliberately NOT part of
 # GameOptimizer.slnx, the default deterministic test counts, or no-interactive CI.
 #
-# Coverage: seven-page navigation, default 1040x720 client, narrow 800x600 client,
+# Coverage: all primary pages plus four Other Tools child pages,
+# default 1040x720 client, narrow 720x600 client,
 # 200% text scaling, dark theme, high contrast, dialog interaction paths (edit /
 # preset / export / import / snapshot two-phase gating, all read-only), accessible
 # names, keyboard focus, busy disabling, the error InfoBar, explanation-text

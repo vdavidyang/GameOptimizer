@@ -28,7 +28,7 @@
             <StackPanel Grid.Column="0" Spacing="4">
                 <TextBlock Text="游戏优先级" Style="{StaticResource AppPageTitleStyle}"
                            AutomationProperties.AutomationId="PriorityPageTitle" />
-                <TextBlock Text="维护游戏规则、进程优先级与运行态核对" Style="{StaticResource AppPageSubtitleStyle}" />
+                <TextBlock Text="管理游戏规则、进程优先级和运行中状态" Style="{StaticResource AppPageSubtitleStyle}" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                 <Button Command="{x:Bind ViewModel.ReloadCommand}" Content="刷新"
@@ -108,9 +108,9 @@
                                 Content="{x:Bind ViewModel.RuntimeVerification.RefreshButtonText}"
                                 AutomationProperties.AutomationId="PriorityRuntimeRefreshButton" />
                         <ToggleSwitch IsOn="{x:Bind ViewModel.RuntimeVerification.MaskPids, Mode=TwoWay}"
-                                      OnContent="隐藏 PID" OffContent="隐藏 PID" FontSize="12" VerticalAlignment="Center"
+                                      OnContent="隐藏进程 ID" OffContent="隐藏进程 ID" FontSize="12" VerticalAlignment="Center"
                                       AutomationProperties.AutomationId="PriorityRuntimeMaskToggle"
-                                      AutomationProperties.Name="隐藏 PID" />
+                                      AutomationProperties.Name="隐藏进程 ID" />
                     </StackPanel>
                     <TextBlock Text="{x:Bind ViewModel.RuntimeVerification.StatusMessage, Mode=OneWay}"
                                Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap"

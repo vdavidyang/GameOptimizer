@@ -48,7 +48,7 @@
             <TextBox x:Name="InstallRootBox" PlaceholderText="如：C:\Games\MyGame（留空 = 仅按进程名匹配）"
                      AutomationProperties.AutomationId="GameEditInstallRootBox"
                      AutomationProperties.Name="安装目录约束" />
-            <TextBlock Text="运行时优化前会核对进程映像路径必须位于该目录内，不匹配则跳过。注意：IFEO 优先级写入仍按进程名生效，同名程序仍会读取同一 IFEO 键，此约束无法限制 IFEO。"
+            <TextBlock Text="运行时优化前会核对进程路径；不在此目录下的进程会跳过。进程优先级按进程名设置，同名程序也会使用此设置，安装目录限制无法限制它们。"
                        FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
         </StackPanel>
         <StackPanel Spacing="4">

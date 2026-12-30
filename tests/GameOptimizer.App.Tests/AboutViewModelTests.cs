@@ -295,9 +295,8 @@ public sealed class AboutViewModelTests
         Assert.Equal("许可证：MIT", viewModel.License);
         Assert.StartsWith("版本：", viewModel.Version);
         Assert.Equal(2, viewModel.CurrentVersion.Count(c => c == '.'));
-        Assert.Contains("不修改任何游戏内存或文件", viewModel.Description);
+        Assert.Contains("不修改游戏内存或文件", viewModel.Description);
         Assert.Contains("仅供学习和技术研究使用", viewModel.Disclaimer);
-        Assert.Contains("Star 或 Sponsor", viewModel.SupportNote);
     }
 
     [Fact]

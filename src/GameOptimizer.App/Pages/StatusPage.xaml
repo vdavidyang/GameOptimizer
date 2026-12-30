@@ -15,11 +15,8 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Spacing="5">
-                    <TextBlock Text="概览" Style="{StaticResource AppPageEyebrowStyle}" />
                     <TextBlock Text="系统状态总览" Style="{StaticResource AppPageTitleStyle}"
                                AutomationProperties.AutomationId="StatusPageTitle" />
-                    <TextBlock Text="查看自动化订阅、电源计划、硬件能力和最近的回调健康度。"
-                               Style="{StaticResource AppPageSubtitleStyle}" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <Button Command="{x:Bind ViewModel.RefreshCommand}" Content="刷新状态"
@@ -30,40 +27,11 @@
                 </StackPanel>
             </Grid>
 
-            <Border Style="{StaticResource AppHeroSurfaceStyle}" Padding="20,18">
-                <Grid ColumnSpacing="24">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="1.5*" />
-                        <ColumnDefinition Width="1*" />
-                        <ColumnDefinition Width="1*" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Spacing="8">
-                        <TextBlock Text="当前配置" Style="{StaticResource AppCardTitleStyle}" />
-                        <TextBlock Text="{x:Bind ViewModel.SettingsSummary, Mode=OneWay}"
-                                   Style="{StaticResource AppCardBodyStyle}" />
-                        <TextBlock Text="系统状态来自本机实时读取，未知和失败状态会单独标记。"
-                                   Style="{StaticResource AppSecondaryTextStyle}" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" Spacing="4">
-                        <TextBlock Text="自动化" Style="{StaticResource AppSecondaryTextStyle}" />
-                        <TextBlock Text="{x:Bind ViewModel.Items.Count, Mode=OneWay}" Style="{StaticResource AppMetricValueStyle}" />
-                        <TextBlock Text="项状态" Style="{StaticResource AppSecondaryTextStyle}" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="2" Spacing="4">
-                        <TextBlock Text="心跳" Style="{StaticResource AppSecondaryTextStyle}" />
-                        <TextBlock Text="{x:Bind ViewModel.HeartbeatStateText, Mode=OneWay}"
-                                   Style="{StaticResource AppHeartbeatMetricValueStyle}" />
-                        <TextBlock Text="最近回调状态" Style="{StaticResource AppSecondaryTextStyle}" />
-                    </StackPanel>
-                </Grid>
-            </Border>
-
             <Border Style="{StaticResource AppCardSurfaceStyle}"
                     AutomationProperties.AutomationId="StatusHealthAttentionCard"
                     AutomationProperties.Name="健康提醒"
                     Visibility="{x:Bind ToVisibility(ViewModel.HasHealthAttention), Mode=OneWay}">
                 <StackPanel Spacing="8">
-                    <TextBlock Text="需要关注" Style="{StaticResource AppPageEyebrowStyle}" />
                     <TextBlock Text="健康提醒" Style="{StaticResource AppSectionTitleStyle}"
                                AutomationProperties.AutomationId="StatusHealthAttentionTitle" />
                     <TextBlock Text="{x:Bind ViewModel.HealthAttentionText, Mode=OneWay}"
@@ -103,10 +71,9 @@
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Row="0" Grid.Column="0" Text="{x:Bind Title}"
                                            Style="{StaticResource AppCardTitleStyle}" VerticalAlignment="Center" />
-                                <Border Grid.Row="0" Grid.Column="1" Style="{StaticResource AppStatusBadgeStyle}">
-                                    <TextBlock Text="{x:Bind StateText, Mode=OneWay}" FontSize="13" FontWeight="SemiBold"
-                                               Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                                </Border>
+                                <TextBlock Grid.Row="0" Grid.Column="1" Text="{x:Bind StateText, Mode=OneWay}"
+                                           Style="{StaticResource AppSecondaryTextStyle}" FontWeight="SemiBold"
+                                           VerticalAlignment="Center" />
                                 <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{x:Bind DetailText, Mode=OneWay}"
                                            Style="{StaticResource AppCardBodyStyle}" />
                             </Grid>
@@ -205,9 +172,9 @@
 
             <Border Style="{StaticResource AppCardSurfaceStyle}"
                     AutomationProperties.AutomationId="StatusLastIfeoRepairCard"
-                    AutomationProperties.Name="最近一次 IFEO 漂移自愈">
+                    AutomationProperties.Name="最近一次游戏优先级自动修复">
                 <StackPanel Spacing="6">
-                    <TextBlock Text="IFEO 漂移自愈" Style="{StaticResource AppCardTitleStyle}"
+                    <TextBlock Text="最近一次游戏优先级自动修复" Style="{StaticResource AppCardTitleStyle}"
                                AutomationProperties.AutomationId="StatusLastIfeoRepairCardTitle" />
                     <TextBlock Text="{x:Bind ViewModel.LastIfeoRepairText, Mode=OneWay}"
                                Style="{StaticResource AppCardBodyStyle}"
@@ -230,15 +197,13 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="{x:Bind DisplayName}" Style="{StaticResource AppCardTitleStyle}" TextTrimming="CharacterEllipsis" />
-                                <Border Grid.Column="1" Style="{StaticResource AppStatusBadgeStyle}" MinWidth="112"
-                                        VerticalAlignment="Center" AutomationProperties.Name="{x:Bind DisplayName}">
-                                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
-                                        <FontIcon Glyph="{x:Bind PrioritySwitchGlyph, Mode=OneWay}" FontSize="12"
-                                                  Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                                        <TextBlock Text="{x:Bind PrioritySwitchText, Mode=OneWay}" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                                    </StackPanel>
-                                </Border>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                                            VerticalAlignment="Center" AutomationProperties.Name="{x:Bind DisplayName}">
+                                    <FontIcon Glyph="{x:Bind PrioritySwitchGlyph, Mode=OneWay}" FontSize="12"
+                                              Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                    <TextBlock Text="{x:Bind PrioritySwitchText, Mode=OneWay}" FontSize="13" FontWeight="SemiBold"
+                                               Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                </StackPanel>
                             </Grid>
                         </Border>
                     </DataTemplate>

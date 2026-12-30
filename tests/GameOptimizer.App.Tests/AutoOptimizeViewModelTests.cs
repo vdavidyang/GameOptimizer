@@ -246,7 +246,7 @@ public sealed class AutoOptimizeViewModelTests
         var saved = Assert.Single(harness.IfeoDriftRepairPreferences.Saved);
         Assert.True(saved);
         Assert.True(vm.IfeoDriftRepairOn);
-        Assert.Contains("已开启 IFEO 漂移自愈", vm.LastMessage);
+        Assert.Contains("已开启游戏优先级自动修复", vm.LastMessage);
     }
 
     [Fact]
@@ -261,7 +261,7 @@ public sealed class AutoOptimizeViewModelTests
         await TestWait.UntilAsync(() => !vm.IsBusy, "自愈保存失败收敛");
 
         Assert.False(vm.IfeoDriftRepairOn);
-        Assert.Contains("IFEO 漂移自愈保存失败", vm.LastMessage);
+        Assert.Contains("游戏优先级自动修复设置保存失败", vm.LastMessage);
         Assert.Contains("需要管理员权限", vm.LastMessage);
     }
 

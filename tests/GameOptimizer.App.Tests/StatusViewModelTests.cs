@@ -35,7 +35,6 @@ public sealed class StatusViewModelTests
             Assert.Empty(item.DetailText);
         });
         Assert.Empty(vm.Games);
-        Assert.Equal(string.Empty, vm.SettingsSummary);
         Assert.False(vm.IsBusy);
         Assert.True(vm.RefreshCommand.CanExecute(null));
 
@@ -162,7 +161,6 @@ public sealed class StatusViewModelTests
         Assert.Equal("Caution", vm.Games[1].PriorityLevel);
         Assert.Equal("未写入", vm.Games[1].PriorityText);
 
-        Assert.Equal("来源：games.json · 2 项", vm.SettingsSummary);
     }
 
     /// <summary>
@@ -236,7 +234,6 @@ public sealed class StatusViewModelTests
         Assert.Equal("Error", vm.Games[0].PriorityLevel);
         Assert.Equal("查询失败", vm.Games[0].PriorityText);
         Assert.Equal("Caution", vm.Games[1].PriorityLevel);
-        Assert.Equal("来源：games.json · 2 项", vm.SettingsSummary);
     }
 
     /// <summary>PWR-04：电池供电与混合架构都按 Caution 呈现，并说明当前生效的电源列 / 拓扑不影响冻结行为。</summary>
@@ -332,7 +329,6 @@ public sealed class StatusViewModelTests
 
         await vm.RefreshCommand.ExecuteAsync(null);
 
-        Assert.Equal("来源：内置默认 · 2 项；配置文件缺失；1 条解析警告", vm.SettingsSummary);
     }
 
     // —— 进程调度提示策略卡（FEAT-31）：只读呈现，三种折算 ——

@@ -23,7 +23,7 @@
                 <StackPanel Grid.Column="0" Spacing="4">
                 <TextBlock Text="日志" Style="{StaticResource AppPageTitleStyle}"
                            AutomationProperties.AutomationId="LogPageTitle" />
-                <TextBlock Text="查看界面与后台 Worker 的最近日志记录" Style="{StaticResource AppPageSubtitleStyle}" />
+                <TextBlock Text="查看应用与后台服务日志" Style="{StaticResource AppPageSubtitleStyle}" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <Button Command="{x:Bind ViewModel.LoadSelectedCommand}" Content="刷新"
@@ -37,8 +37,8 @@
             <ComboBox SelectedIndex="{x:Bind ViewModel.SelectedLogIndex, Mode=TwoWay}" MinWidth="160" VerticalAlignment="Center"
                       AutomationProperties.AutomationId="LogSourceSelector"
                       AutomationProperties.Name="日志来源">
-                <ComboBoxItem Content="GUI 日志" />
-                <ComboBoxItem Content="Worker 日志" />
+                <ComboBoxItem Content="应用日志" />
+                <ComboBoxItem Content="后台服务日志" />
             </ComboBox>
             <!-- FEAT-26：级别筛选（0 = 全部级别；1/2/3 = [INFO] / [WARN] / [ERROR] 及以上）。 -->
             <ComboBox SelectedIndex="{x:Bind ViewModel.SelectedLevelIndex, Mode=TwoWay}" MinWidth="150" VerticalAlignment="Center"

@@ -34,14 +34,6 @@
                 </StackPanel>
             </StackPanel>
         </NavigationView.PaneHeader>
-        <NavigationView.Header>
-            <Grid Height="52" Margin="0,0,32,0">
-                <StackPanel VerticalAlignment="Center" Spacing="1">
-                    <TextBlock Text="GameOptimizer" Style="{StaticResource AppShellTitleStyle}" />
-                    <TextBlock Text="系统状态与游戏优化控制台" Style="{StaticResource AppShellSubtitleStyle}" />
-                </StackPanel>
-            </Grid>
-        </NavigationView.Header>
         <NavigationView.MenuItems>
             <!-- 导航图标必须写显式 SymbolIcon/FontIcon：字符串简写 Icon="Xxx" 不做编译期检查，
                  坏值会延迟到运行时才抛 XamlParseException（1.0.0 的 Icon="Info" 即因此启动即崩——
@@ -66,10 +58,16 @@
                     <SymbolIcon Symbol="Library" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
-            <NavigationViewItem Content="其他工具" AutomationProperties.AutomationId="NavTools" Tag="tools">
+            <NavigationViewItem Content="其他工具" AutomationProperties.AutomationId="NavTools" Tag="tools-checks" IsExpanded="True">
                 <NavigationViewItem.Icon>
                     <SymbolIcon Symbol="Folder" />
                 </NavigationViewItem.Icon>
+                <NavigationViewItem.MenuItems>
+                    <NavigationViewItem Content="检查" AutomationProperties.AutomationId="NavToolsChecks" Tag="tools-checks" />
+                    <NavigationViewItem Content="报告" AutomationProperties.AutomationId="NavToolsReports" Tag="tools-reports" />
+                    <NavigationViewItem Content="恢复" AutomationProperties.AutomationId="NavToolsRecovery" Tag="tools-recovery" />
+                    <NavigationViewItem Content="清理" AutomationProperties.AutomationId="NavToolsCleanup" Tag="tools-cleanup" />
+                </NavigationViewItem.MenuItems>
             </NavigationViewItem>
             <NavigationViewItem Content="日志" AutomationProperties.AutomationId="NavLogs" Tag="logs">
                 <NavigationViewItem.Icon>

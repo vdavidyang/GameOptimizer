@@ -5,11 +5,9 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <data name="About.PageTitle" xml:space="preserve"><value>关于</value></data>
-  <data name="About.PageSubtitle" xml:space="preserve"><value>版本信息、更新检查与产品说明</value></data>
   <data name="About.Author" xml:space="preserve"><value>作者：鱼腥味 / vdavidyang</value></data>
   <data name="About.License" xml:space="preserve"><value>许可证：MIT</value></data>
   <data name="About.Version" xml:space="preserve"><value>版本：{0}</value></data>
-  <data name="About.SupportNote" xml:space="preserve"><value>如果这个工具帮你减少了游戏卡顿，欢迎在 GitHub 主页右上角 Star 或 Sponsor 支持作者持续维护，感谢！</value></data>
   <data name="About.ProjectLink" xml:space="preserve"><value>GitHub 主页</value></data>
   <data name="About.UpdateSectionTitle" xml:space="preserve"><value>更新检查</value></data>
   <data name="About.UpdateDescription" xml:space="preserve"><value>检查只读取公开版本信息。发现新版本后，只有点击下载并安装才会开始校验和安装。</value></data>
@@ -23,7 +21,7 @@
   <data name="About.ProductSectionTitle" xml:space="preserve"><value>产品说明</value></data>
   <data name="About.DisclaimerTitle" xml:space="preserve"><value>免责声明</value></data>
   <data name="About.ProductName" xml:space="preserve"><value>鱼腥味的游戏优化工具箱</value></data>
-  <data name="About.Description" xml:space="preserve"><value>本工具仅调整系统调度规则，不修改任何游戏内存或文件；自动优化由无界面的 GameOptimizer.Worker 在系统上下文中完成。</value></data>
+  <data name="About.Description" xml:space="preserve"><value>本工具调整 Windows 的进程调度设置，不修改游戏内存或文件。自动化由拥有系统权限的后台服务执行。</value></data>
   <data name="About.Disclaimer" xml:space="preserve"><value>本工具仅供学习和技术研究使用；优化效果取决于硬件配置与游戏环境，作者不对使用本工具导致的任何后果负责。使用即表示您已了解并接受相关风险。</value></data>
   <data name="About.NotChecked" xml:space="preserve"><value>尚未检查更新。</value></data>
   <data name="About.Checking" xml:space="preserve"><value>正在检查更新…</value></data>
@@ -101,13 +99,13 @@
   <data name="Wmi.CompleteMatching" xml:space="preserve"><value>filter / consumer / binding 三要素齐全，内容与当前配置一致</value></data>
   <data name="Wmi.Complete" xml:space="preserve"><value>filter / consumer / binding 三要素齐全</value></data>
   <data name="Wmi.MissingParts" xml:space="preserve"><value>三要素缺失：{0}</value></data>
-  <data name="Settings.SourceFile" xml:space="preserve"><value>games.json</value></data>
+  <data name="Settings.SourceFile" xml:space="preserve"><value>已保存配置</value></data>
   <data name="Settings.SourceLastKnownGood" xml:space="preserve"><value>上次读取成功的配置</value></data>
-  <data name="Settings.SourceDefaults" xml:space="preserve"><value>内置默认</value></data>
-  <data name="Settings.Summary" xml:space="preserve"><value>{0}：{1} · {2} 项</value></data>
+  <data name="Settings.SourceDefaults" xml:space="preserve"><value>内置默认设置</value></data>
+  <data name="Settings.Summary" xml:space="preserve"><value>{0}：{1}（{2} 项）</value></data>
   <data name="Settings.PausedSuffix" xml:space="preserve"><value>；配置不可读，自动优化已暂停</value></data>
   <data name="Settings.FallbackSuffix" xml:space="preserve"><value>；{0}</value></data>
-  <data name="Settings.WarningSuffix" xml:space="preserve"><value>；{0} 条解析警告</value></data>
+  <data name="Settings.WarningSuffix" xml:space="preserve"><value>；检测到 {0} 条配置问题</value></data>
   <data name="Settings.GatePaused" xml:space="preserve"><value>配置不可读，自动优化已暂停：{0}</value></data>
   <data name="Settings.FailureItem" xml:space="preserve"><value>{0}：{1}</value></data>
   <data name="Settings.ExportBlocked" xml:space="preserve"><value>已取消导出：配置不可读（{0}），当前列表只是内置默认值，不代表本机配置；请修复 games.json（或从 .Invalid-*.bak 备份恢复）后重试</value></data>

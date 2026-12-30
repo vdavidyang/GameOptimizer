@@ -69,9 +69,6 @@ public partial class StatusViewModel : ObservableObject
     public ObservableCollection<GameListItem> Games => _automationPanel.Games;
 
     [ObservableProperty]
-    public partial string SettingsSummary { get; set; } = string.Empty;
-
-    [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RefreshCommand))]
     [NotifyPropertyChangedFor(nameof(AffinityPolicyEnabled))]
     [NotifyPropertyChangedFor(nameof(ForeignPolicyEnabled))]
@@ -241,7 +238,6 @@ public partial class StatusViewModel : ObservableObject
     {
         _automationPanel.Apply(status);
         ApplyAffinityPolicy(status.Topology, storedPolicy);
-        SettingsSummary = ViewModelText.SettingsSummary(status, "来源");
     }
     /// <summary>
     /// 拓扑卡片旁的亲和性策略卡（FEAT-15）：按拓扑事实折算可选用性并回填已存偏好。

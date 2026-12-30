@@ -45,7 +45,7 @@ public sealed class GamePriorityViewModelTests
         Assert.True(vm.Games[0].PriorityOn);
         Assert.Equal("未写入", vm.Games[1].StateText);
         Assert.False(vm.Games[1].PriorityOn);
-        Assert.Equal("配置来源：games.json · 2 项", vm.SettingsSummary);
+        Assert.Equal("配置来源：已保存配置（2 项）", vm.SettingsSummary);
         Assert.False(vm.IsBusy);
         Assert.False(vm.IsLoading);
         Assert.True(vm.CanModify);
@@ -61,7 +61,7 @@ public sealed class GamePriorityViewModelTests
 
         await vm.ReloadCommand.ExecuteAsync(null);
 
-        Assert.Equal("配置来源：内置默认 · 2 项；配置文件缺失", vm.SettingsSummary);
+        Assert.Equal("配置来源：内置默认设置（2 项）；配置文件缺失", vm.SettingsSummary);
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public sealed class GamePriorityViewModelTests
         await TestWait.UntilAsync(() => !vm.IsBusy, "接管开关操作收敛");
 
         Assert.Equal([("game1.exe", CpuPriority.High, IoPriority.High)], harness.PriorityStore.SetCalls);
-        Assert.StartsWith("已接管 游戏一 的 IFEO 优先级（外部原值已备份，可随时恢复）" + BaselineNotePrefix, vm.LastMessage);
+        Assert.StartsWith("已接管 游戏一 的进程优先级（外部原值已备份，可随时恢复）" + BaselineNotePrefix, vm.LastMessage);
         // 操作完成后按系统实况重建：本工具写入且与配置一致 → 已写入。
         Assert.True(vm.Games[0].PriorityOn);
         Assert.Equal("已写入", vm.Games[0].StateText);

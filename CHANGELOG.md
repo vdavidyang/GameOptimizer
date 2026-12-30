@@ -29,9 +29,11 @@ The Unreleased section describes the current main branch. Release notes and sign
 - Extracted rule-package parsing, validation, canonicalization, and signature verification into a Core parser while retaining the public service hash helper.
 - Tightened the shell title bar and aligned the optimization summary metrics. Removed default-state wording from status toggles and simplified the heartbeat not-enabled labels.
 - Refined the WinUI layout for the shared shell header, status overview, optimization events summary, and game priority tool groups. The status page now uses the clearer “外部订阅处理方式” label while keeping the existing behavior and automation IDs.
+- Removed the repeated in-content shell title, duplicate status summary, routine status badges, nested event summary surface and About-page support prompt. Replaced storage and system implementation terms in customer-facing labels with task language.
 - Replaced the root agent contract's repeated source inventory and architecture prose with links to tests, scripts, and a measured audit report.
 - Audited project documentation, clarified navigation in the Chinese user guide, and removed an unused documentation manifest.
 - Reworked the WinUI 3 shell, page hierarchy, card layout, state badges, responsive behavior and resource-backed copy while keeping the Core and Windows boundaries intact.
+- Split Other Tools into four navigable pages: Checks, Reports, Recovery and Cleanup, and set the supported minimum client area to 720×600 after checking the primary actions at the narrow size. Existing commands, confirmations and ViewModel contracts remain unchanged.
 - Split the App composition root into Windows, Core, App service, ViewModel and page registrations. Container resolvability is covered by App.Tests.
 - Made settings readability a system-write gate. Corrupt and transient games.json reads pause automation, while explicit empty games and antiCheat arrays remain valid configurations that disable their subscriptions.
 - Consolidated configuration writes, imports, profile switches and snapshot restores onto a durable write unit with a same-directory lock, reason-specific backup, unique temp file, flush and atomic replace.

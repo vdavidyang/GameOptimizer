@@ -5,7 +5,7 @@ namespace GameOptimizer.App.Tests;
 
 /// <summary>
 /// UI-02：XAML 无障碍契约（确定性，不实例化 XAML、不触碰系统）。
-/// 锁定自动化可读名称 / 稳定 ID、七页导航结构、模式开关的显式名称、行内编辑 / 删除的
+/// 锁定自动化可读名称 / 稳定 ID、七个主导航项与工具子导航结构、模式开关的显式名称、行内编辑 / 删除的
 /// 逐项名称，以及“交互控件默认保持键盘可达”这一前提；
 /// 真实渲染下的窄窗 / 高对比 / 文本缩放由交互式 UI 冒烟套件（tests/GameOptimizer.UiSmoke）覆盖。
 /// </summary>
@@ -46,6 +46,14 @@ public sealed class XamlAccessibilityContractTests
         ("NavTools", "其他工具"),
         ("NavLogs", "日志"),
         ("NavAbout", "关于"),
+    };
+
+    private static readonly (string Id, string Content)[] ExpectedToolsNavigation =
+    {
+        ("NavToolsChecks", "检查"),
+        ("NavToolsReports", "报告"),
+        ("NavToolsRecovery", "恢复"),
+        ("NavToolsCleanup", "清理"),
     };
 
     private static readonly string[] RequiredAutomationIds =
@@ -165,7 +173,7 @@ public sealed class XamlAccessibilityContractTests
     }
 
     [Fact]
-    public void Shell_ExposesSevenNavigationItemsWithStableIdsAndVisibleNames()
+    public void Shell_ExposesNavigationItemsWithStableIdsAndVisibleNames()
     {
         var shell = XamlFiles.Value.Single(f => f.RelativePath == "MainWindow.xaml").Document;
         var navigation = Assert.Single(shell.Descendants(), e => e.Name.LocalName == "NavigationView");
@@ -173,7 +181,8 @@ public sealed class XamlAccessibilityContractTests
         Assert.Equal("AppNavigation", AutomationId(navigation));
         Assert.False(string.IsNullOrWhiteSpace(navigation.Attribute("AutomationProperties.Name")?.Value));
 
-        var items = navigation.Descendants().Where(e => e.Name.LocalName == "NavigationViewItem").ToArray();
+        var menuItems = navigation.Elements().Single(e => e.Name.LocalName == "NavigationView.MenuItems");
+        var items = menuItems.Elements().Where(e => e.Name.LocalName == "NavigationViewItem").ToArray();
         Assert.Equal(ExpectedNavigation.Length, items.Length);
 
         for (var index = 0; index < ExpectedNavigation.Length; index++)
@@ -181,6 +190,20 @@ public sealed class XamlAccessibilityContractTests
             var (id, content) = ExpectedNavigation[index];
             Assert.Equal(id, AutomationId(items[index]));
             Assert.Equal(content, items[index].Attribute("Content")?.Value);
+        }
+
+        var toolsGroup = items.Single(item => AutomationId(item) == "NavTools");
+        var toolsSubmenu = toolsGroup.Elements().Single(e => e.Name.LocalName == "NavigationViewItem.MenuItems");
+        var toolsItems = toolsSubmenu.Elements()
+            .Where(e => e.Name.LocalName == "NavigationViewItem")
+            .ToArray();
+        Assert.Equal(ExpectedToolsNavigation.Length, toolsItems.Length);
+
+        for (var index = 0; index < ExpectedToolsNavigation.Length; index++)
+        {
+            var (id, content) = ExpectedToolsNavigation[index];
+            Assert.Equal(id, AutomationId(toolsItems[index]));
+            Assert.Equal(content, toolsItems[index].Attribute("Content")?.Value);
         }
     }
 

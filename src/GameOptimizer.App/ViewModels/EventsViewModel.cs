@@ -59,7 +59,6 @@ public partial class EventsViewModel : ObservableObject, IOperationHost
     private readonly ExclusiveOperationRunner _runner;
     private readonly ILogger<EventsViewModel> _logger;
     private readonly string _sourcePrefix;
-    private readonly string _sourceLabel;
     private readonly BackfillGuard _eventNotificationBackfillGuard = new();
     private IReadOnlyList<OptimizationEvent> _loaded = [];
     private IReadOnlyList<OptimizationEventSession> _sessions = [];
@@ -80,8 +79,7 @@ public partial class EventsViewModel : ObservableObject, IOperationHost
         _eventNotificationWatcher = eventNotificationWatcher;
         _sessionReportExport = sessionReportExport;
         _sourcePrefix = $"记录文件：{locations.OptimizationEventsPath}";
-        _sourceLabel = $"来源：{Path.GetFileName(locations.OptimizationEventsPath)}";
-        EventSourceText = $"{_sourceLabel} · 等待读取";
+        EventSourceText = "等待读取事件";
         _logger = logger;
         _runner = new ExclusiveOperationRunner(tracker, logger, this);
     }
@@ -389,8 +387,8 @@ public partial class EventsViewModel : ObservableObject, IOperationHost
 
         var visibleEventCount = Sessions.Sum(session => session.Items.Count);
         EventSourceText = _sessions.Count == 0
-            ? $"{_sourceLabel} · 尚无事件记录"
-            : $"{_sourceLabel} · 显示 {visibleEventCount} / {_loaded.Count} 条事件 · {Sessions.Count} 个会话";
+            ? "尚无事件记录"
+            : $"显示 {visibleEventCount} / {_loaded.Count} 条事件，分为 {Sessions.Count} 个游戏会话";
 
         // 统计卡（FEAT-22）：与上方会话卡片同源（同一批已读尾部），只在成功读取后出现；
         // 文件缺失按"尚无事件记录"折算（IOptimizationEventLog 契约），读取失败不动本卡

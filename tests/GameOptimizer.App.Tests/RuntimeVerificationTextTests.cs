@@ -44,7 +44,7 @@ public sealed class RuntimeVerificationTextTests
         var text = RuntimeVerificationText.Build(report, maskPids: false);
 
         Assert.Contains("汇总：已生效 0，未生效 1，未运行 0，读取失败 0，不支持 0，跳过 0", text);
-        Assert.Contains("[未生效] 反作弊 反作弊（sguard.exe，PID 300）：未生效：亲和性", text);
+        Assert.Contains("[未生效] 反作弊 反作弊（sguard.exe，进程 ID 300）：未生效：亲和性", text);
         Assert.Contains("优先级：期望 低（Idle）｜实际 Idle → 已生效", text);
         Assert.Contains("亲和性：期望 末核掩码 0x80｜实际 0x40（主处理器组） → 未生效", text);
     }
@@ -60,9 +60,9 @@ public sealed class RuntimeVerificationTextTests
         var visible = RuntimeVerificationText.Build(report, maskPids: false);
         var masked = RuntimeVerificationText.Build(report, maskPids: true);
 
-        Assert.Contains("PID 100", visible);
-        Assert.DoesNotContain("PID 100", masked);
-        Assert.Contains("PID 已隐藏", masked);
+        Assert.Contains("进程 ID 100", visible);
+        Assert.DoesNotContain("进程 ID 100", masked);
+        Assert.Contains("进程 ID 已隐藏", masked);
         Assert.Contains("game1", masked);
     }
 
@@ -88,7 +88,7 @@ public sealed class RuntimeVerificationTextTests
 
         var text = RuntimeVerificationText.Build(new RuntimeVerificationReport([item]), maskPids: false);
 
-        Assert.Contains("[已生效] 游戏 游戏一（game1.exe，PID 100）", text);
+        Assert.Contains("[已生效] 游戏 游戏一（game1.exe，进程 ID 100）", text);
         Assert.DoesNotContain("）：", text);
     }
 

@@ -223,7 +223,7 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
                 outcome = result.ToOutcome();
                 LastMessage = ViewModelText.WithBaselineNote(result.Succeeded
                     ? takeover
-                        ? $"已接管 {item.DisplayName} 的 IFEO 优先级（外部原值已备份，可随时恢复）"
+                        ? $"已接管 {item.DisplayName} 的进程优先级（外部原值已备份，可随时恢复）"
                         : $"已写入 {item.DisplayName} 的 CPU/I/O 优先级"
                     : $"写入失败：{item.DisplayName} —— {result.Detail ?? "Broker 未能完成请求"}", result.Baseline);
             }

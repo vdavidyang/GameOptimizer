@@ -318,26 +318,26 @@ public partial class AutoOptimizeViewModel : ObservableObject, IOperationHost
             return;
         }
 
-        _ = RunExclusiveAsync($"{(enabled ? "开启" : "关闭")}IFEO 漂移自愈",
+        _ = RunExclusiveAsync($"{(enabled ? "开启" : "关闭")}游戏优先级自动修复",
             () => SaveIfeoDriftRepairCoreAsync(enabled));
     }
 
     /// <summary>FEAT-32：保存自愈偏好（机器级 HKLM 写入，需管理员权限）；失败回读真实偏好回填并如实提示。</summary>
     private async Task SaveIfeoDriftRepairCoreAsync(bool enabled)
     {
-        if (await PreferenceSave.TrySaveAsync(_logger, "保存 IFEO 漂移自愈偏好失败",
+        if (await PreferenceSave.TrySaveAsync(_logger, "保存游戏优先级自动修复设置失败",
                 () => _ifeoDriftRepair.Save(enabled)) is { } error)
         {
             var stored = await Task.Run(_ifeoDriftRepair.GetEnabled);
             ForceIfeoDriftRepairBackfill(stored);
-            LastMessage = $"IFEO 漂移自愈保存失败（写入机器级设置需要管理员权限）：{error.Message}";
+            LastMessage = $"游戏优先级自动修复设置保存失败（需要管理员权限）：{error.Message}";
             return;
         }
 
         ForceIfeoDriftRepairBackfill(enabled);
         LastMessage = enabled
-            ? "已开启 IFEO 漂移自愈：启动维护将把未写入或已漂移的优先级按当前配置重写（外部写入的值只报告、不接管）。"
-            : "已关闭 IFEO 漂移自愈（默认）：启动维护不查询、不改写 IFEO 值。";
+            ? "已开启游戏优先级自动修复。启动时会按当前设置修复缺失或已变更的优先级，外部设置只报告，不会接管。"
+            : "已关闭游戏优先级自动修复。启动时不会检查或修改优先级。";
         _logger.LogInformation("IFEO 漂移自愈偏好已保存：{Enabled}", enabled);
     }
 
