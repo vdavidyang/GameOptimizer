@@ -347,7 +347,51 @@ public sealed class XamlAccessibilityContractTests
         Assert.Contains("x:Bind", repairCheckBox.Attribute("AutomationProperties.Name")!.Value, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void StatusAndDialogDetails_WrapWithoutTrimming()
+    {
+        var status = XamlFiles.Value.Single(file => file.RelativePath == "Pages/StatusPage.xaml").Document;
+        var statusItems = Assert.Single(status.Descendants(), element => AutomationId(element) == "StatusItemsList");
+        var statusCards = statusItems.Descendants().Where(element => element.Name.LocalName == "ContentControl").ToArray();
+        Assert.Equal(6, statusCards.Length);
+        Assert.All(statusCards, element => Assert.Equal("Stretch", element.Attribute("HorizontalContentAlignment")?.Value));
+
+        var statusTemplate = Assert.Single(status.Descendants(), element =>
+            element.Name.LocalName == "DataTemplate"
+            && element.Attribute(XamlNamespace + "Key")?.Value == "StatusItemCardTemplate");
+        AssertTextBlocksWrap(statusTemplate);
+
+        var appRoot = Path.Combine(FindRepositoryRoot(), "src", "GameOptimizer.App");
+        var app = XDocument.Load(Path.Combine(appRoot, "App.xaml"));
+        var candidateTemplate = Assert.Single(app.Descendants(), element =>
+            element.Name.LocalName == "DataTemplate"
+            && element.Attribute(XamlNamespace + "Key")?.Value == "GameCandidateItemTemplate");
+        AssertTextBlocksWrap(candidateTemplate);
+
+        var candidateTemplateUses = XamlFiles.Value
+            .SelectMany(file => file.Document.Descendants())
+            .Count(element => element.Attribute("ItemTemplate")?.Value == "{StaticResource GameCandidateItemTemplate}");
+        Assert.Equal(3, candidateTemplateUses);
+
+        var import = XamlFiles.Value.Single(file => file.RelativePath == "Pages/SettingsImportDialog.xaml").Document;
+        var importTemplate = Assert.Single(import.Descendants(), element =>
+            element.Name.LocalName == "DataTemplate"
+            && element.Attribute(XamlNamespace + "DataType")?.Value == "local:SettingsImportDiffItem");
+        AssertTextBlocksWrap(importTemplate);
+    }
+
     private static bool IsInteractive(XElement element) => InteractiveElementNames.Contains(element.Name.LocalName);
+
+    private static void AssertTextBlocksWrap(XElement template)
+    {
+        var textBlocks = template.Descendants().Where(element => element.Name.LocalName == "TextBlock").ToArray();
+        Assert.NotEmpty(textBlocks);
+        Assert.All(textBlocks, element =>
+        {
+            Assert.Equal("Wrap", element.Attribute("TextWrapping")?.Value);
+            Assert.Null(element.Attribute("TextTrimming"));
+        });
+    }
 
     private static bool IsInsideDataTemplate(XElement element) =>
         element.Ancestors().Any(ancestor => ancestor.Name.LocalName == "DataTemplate");

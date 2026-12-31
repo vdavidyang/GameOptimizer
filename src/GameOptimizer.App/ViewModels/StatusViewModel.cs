@@ -66,6 +66,18 @@ public partial class StatusViewModel : ObservableObject
 
     public ObservableCollection<StatusItem> Items => _automationPanel.Items;
 
+    public StatusItem AntiCheatStatusItem => _automationPanel.Items[0];
+
+    public StatusItem GameAffinityStatusItem => _automationPanel.Items[1];
+
+    public StatusItem GameLaunchStatusItem => _automationPanel.Items[2];
+
+    public StatusItem PowerPlanStatusItem => _automationPanel.Items[3];
+
+    public StatusItem PowerSupplyStatusItem => _automationPanel.Items[4];
+
+    public StatusItem ProcessorTopologyStatusItem => _automationPanel.Items[5];
+
     public ObservableCollection<GameListItem> Games => _automationPanel.Games;
 
     [ObservableProperty]

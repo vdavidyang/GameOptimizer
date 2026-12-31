@@ -9,6 +9,34 @@
                 <!-- 项目级共享样式字典（UI-01）：卡片表面 / 标题层级 / 次要文本，见 Styles/AppStyles.xaml。 -->
                 <ResourceDictionary Source="ms-appx:///Styles/AppStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
+
+            <DataTemplate x:Key="GameCandidateItemTemplate">
+                <Grid ColumnSpacing="10" RowSpacing="2" Padding="0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <CheckBox Grid.RowSpan="2" Grid.Column="0" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                              MinWidth="0" VerticalAlignment="Top"
+                              AutomationProperties.Name="{Binding Name}" />
+                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Name}" FontSize="13"
+                               FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <Grid Grid.Row="1" Grid.Column="1" ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="1.2*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="{Binding Process}"
+                                   Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
+                        <TextBlock Grid.Column="1" Text="{Binding Detail}" FontSize="12"
+                                   Opacity="0.85" TextWrapping="Wrap" />
+                    </Grid>
+                </Grid>
+            </DataTemplate>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

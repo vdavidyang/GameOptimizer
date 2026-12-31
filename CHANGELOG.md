@@ -53,6 +53,7 @@ The Unreleased section describes the current main branch. Release notes and sign
 
 ### Fixed
 
+- Fixed clipped status details by giving hardware cards full-width adaptive rows and the remaining status cards independent grid rows. Game candidates, presets and configuration import differences now wrap their full values in shared two-line layouts.
 - Corrected the remaining Other Tools sub-page drift: the compatibility report and deployment check are documented under Checks, the health center / repair card and snapshots / backups under Recovery, the support package and diagnostics report under Reports, and Cross cleanup under Cleanup; the architecture and README page summaries now group by those four sub-pages, and the registry inventory lists the eleven written keys (IFEO backup, previous power plan and nine machine-level preferences) plus the read-only `RulePackage` trust anchor.
 - Restored a warning-free Release x64 build by using `StringBuilder.Append(char)` for constant separators in Worker diagnostics, and removed the unused privileged-broker constructor dependency and test fake after IFEO writes were unified onto `GamePriorityService`.
 - Fixed permanently disabled scheduling-hints and IFEO-drift toggles on Auto Optimize by raising `PropertyChanged` for `SchedulingHintsEnabled` and `IfeoDriftRepairEnabled` when `IsBusy` or `StatesKnown` changes.

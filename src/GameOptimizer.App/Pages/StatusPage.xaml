@@ -5,6 +5,31 @@
     xmlns:pages="using:GameOptimizer.App"
     xmlns:vm="using:GameOptimizer.App.ViewModels">
 
+    <pages:AppPageBase.Resources>
+        <DataTemplate x:Key="StatusItemCardTemplate">
+            <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,14">
+                <Grid ColumnSpacing="12" RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding Title}"
+                               Style="{StaticResource AppCardTitleStyle}" VerticalAlignment="Center"
+                               TextWrapping="Wrap" />
+                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding StateText, Mode=OneWay}"
+                               Style="{StaticResource AppSecondaryTextStyle}" FontWeight="SemiBold"
+                               VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding DetailText, Mode=OneWay}"
+                               Style="{StaticResource AppCardBodyStyle}" TextWrapping="Wrap" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </pages:AppPageBase.Resources>
+
     <ScrollViewer Style="{StaticResource AppPageScrollViewerStyle}"
                   AutomationProperties.AutomationId="StatusPageScroll"
                   AutomationProperties.Name="系统状态页面滚动区">
@@ -48,39 +73,41 @@
             </Border>
 
             <TextBlock Text="系统能力" Style="{StaticResource AppSectionTitleStyle}" />
-            <ItemsControl ItemsSource="{x:Bind ViewModel.Items}"
-                          AutomationProperties.AutomationId="StatusItemsList"
-                          AutomationProperties.Name="系统状态卡片">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <ItemsWrapGrid Orientation="Horizontal" ItemWidth="400" MaximumRowsOrColumns="2" />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:StatusItem">
-                        <Border Style="{StaticResource AppCardSurfaceStyle}" Margin="0,0,12,12"
-                                Width="388" Padding="16,14">
-                            <Grid ColumnSpacing="12" RowSpacing="8">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="{x:Bind Title}"
-                                           Style="{StaticResource AppCardTitleStyle}" VerticalAlignment="Center" />
-                                <TextBlock Grid.Row="0" Grid.Column="1" Text="{x:Bind StateText, Mode=OneWay}"
-                                           Style="{StaticResource AppSecondaryTextStyle}" FontWeight="SemiBold"
-                                           VerticalAlignment="Center" />
-                                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{x:Bind DetailText, Mode=OneWay}"
-                                           Style="{StaticResource AppCardBodyStyle}" />
-                            </Grid>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <StackPanel Spacing="12" AutomationProperties.AutomationId="StatusItemsList"
+                        AutomationProperties.Name="系统状态卡片">
+                <Grid ColumnSpacing="12" RowSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <ContentControl Grid.Row="0" Grid.Column="0" HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Stretch"
+                                    Content="{x:Bind ViewModel.AntiCheatStatusItem}"
+                                    ContentTemplate="{StaticResource StatusItemCardTemplate}" />
+                    <ContentControl Grid.Row="0" Grid.Column="1" HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Stretch"
+                                    Content="{x:Bind ViewModel.GameAffinityStatusItem}"
+                                    ContentTemplate="{StaticResource StatusItemCardTemplate}" />
+                    <ContentControl Grid.Row="1" Grid.Column="0" HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Stretch"
+                                    Content="{x:Bind ViewModel.GameLaunchStatusItem}"
+                                    ContentTemplate="{StaticResource StatusItemCardTemplate}" />
+                    <ContentControl Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Stretch"
+                                    Content="{x:Bind ViewModel.PowerPlanStatusItem}"
+                                    ContentTemplate="{StaticResource StatusItemCardTemplate}" />
+                </Grid>
+                <ContentControl HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                Content="{x:Bind ViewModel.PowerSupplyStatusItem}"
+                                ContentTemplate="{StaticResource StatusItemCardTemplate}" />
+                <ContentControl HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                Content="{x:Bind ViewModel.ProcessorTopologyStatusItem}"
+                                ContentTemplate="{StaticResource StatusItemCardTemplate}" />
+            </StackPanel>
 
             <TextBlock Text="策略与监控" Style="{StaticResource AppSectionTitleStyle}" />
 

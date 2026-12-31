@@ -28,6 +28,12 @@ public sealed class StatusViewModelTests
         var vm = harness.CreateStatusViewModel();
 
         Assert.Equal(6, vm.Items.Count);
+        Assert.Same(vm.Items[0], vm.AntiCheatStatusItem);
+        Assert.Same(vm.Items[1], vm.GameAffinityStatusItem);
+        Assert.Same(vm.Items[2], vm.GameLaunchStatusItem);
+        Assert.Same(vm.Items[3], vm.PowerPlanStatusItem);
+        Assert.Same(vm.Items[4], vm.PowerSupplyStatusItem);
+        Assert.Same(vm.Items[5], vm.ProcessorTopologyStatusItem);
         Assert.All(vm.Items, item =>
         {
             Assert.Equal("Pending", item.StateLevel);

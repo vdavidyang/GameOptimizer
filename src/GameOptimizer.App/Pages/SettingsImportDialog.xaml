@@ -21,18 +21,21 @@
                   AutomationProperties.Name="导入差异列表">
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="local:SettingsImportDiffItem">
-                    <Grid ColumnSpacing="10" Padding="0,2">
+                    <Grid ColumnSpacing="10" RowSpacing="2" Padding="0,4">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="1.3*" />
-                            <ColumnDefinition Width="2.4*" />
+                            <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
                         <TextBlock Grid.Column="0" Text="{x:Bind Kind}" FontSize="12" MinWidth="56"
-                                   VerticalAlignment="Center" />
-                        <TextBlock Grid.Column="1" Text="{x:Bind Target}" FontSize="13" FontWeight="SemiBold"
-                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Grid.Column="2" Text="{x:Bind Detail}" Style="{StaticResource AppSecondaryTextStyle}"
-                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                   VerticalAlignment="Top" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{x:Bind Target}" FontSize="13"
+                                   FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Bind Detail}"
+                                   Style="{StaticResource AppSecondaryTextStyle}" TextWrapping="Wrap" />
                     </Grid>
                 </DataTemplate>
             </ListView.ItemTemplate>
