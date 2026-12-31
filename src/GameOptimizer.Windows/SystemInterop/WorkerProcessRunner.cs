@@ -268,7 +268,7 @@ public sealed class WorkerProcessRunner : IWorkerProcessRunner
         }
 
         var tail = trimmed.Length <= MaxErrorTailChars ? trimmed : trimmed[^MaxErrorTailChars..];
-        builder.Append("；").Append(label).Append("：").Append(tail);
+        builder.Append('；').Append(label).Append('：').Append(tail);
     }
 
     private static string DescribeTermination(ProcessTerminationOutcome outcome) => outcome switch

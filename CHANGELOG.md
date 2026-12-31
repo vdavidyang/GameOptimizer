@@ -53,6 +53,7 @@ The Unreleased section describes the current main branch. Release notes and sign
 
 ### Fixed
 
+- Restored a warning-free Release x64 build by using `StringBuilder.Append(char)` for constant separators in Worker diagnostics, and removed the unused privileged-broker constructor dependency and test fake after IFEO writes were unified onto `GamePriorityService`.
 - Fixed permanently disabled scheduling-hints and IFEO-drift toggles on Auto Optimize by raising `PropertyChanged` for `SchedulingHintsEnabled` and `IfeoDriftRepairEnabled` when `IsBusy` or `StatesKnown` changes.
 - Fixed unknown-UI-exception recovery: `ExitRequired` is now evaluated before the modal dialog re-entry guard so repeated faults during a MessageBox are not swallowed; `args.Handled` is only set for safe continuation paths; timeout / uncancelled `TaskCanceledException` instances are no longer treated as forever-recoverable; and page reload creates a fresh `Page` instance via DI (updating alias tags) rather than reattaching the same singleton.
 - Fixed About-page explicit update installation passing `CancellationToken.None`: it now registers in `UiBusyTracker`, passes a cancellable token, and cancels in-flight download when the main window close is requested so DI never disposes `HttpClient` mid-download or misreports cancellation as a timeout. Corrected `IsDiskFull` HResult checks (`0x80070070` / `0x80070027` and nested exceptions) so the DiskFull outcome is reachable.

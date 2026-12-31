@@ -377,7 +377,7 @@ public sealed class AuditUiRegressionTests : IDisposable
         var harness = new AppTestHarness();
         var rulePackages = new RulePackageService(harness.SettingsStore, new AlwaysValidRulePackageVerifier());
         var vm = new GamePriorityViewModel(
-            harness.StatusService, harness.SettingsService, harness.Priorities, harness.Broker,
+            harness.StatusService, harness.SettingsService, harness.Priorities,
             harness.Reconciler, harness.Transfer, harness.Discovery, harness.RuntimeVerification,
             harness.Tracker, NullLogger<GamePriorityViewModel>.Instance, rulePackages);
 

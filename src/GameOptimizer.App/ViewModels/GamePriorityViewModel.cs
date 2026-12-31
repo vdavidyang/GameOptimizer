@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using GameOptimizer.Core.Discovery;
-using GameOptimizer.Core.Broker;
 using GameOptimizer.Core.Domain;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.Operations;
@@ -74,7 +73,6 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
         IOptimizerStatusService statusService,
         GameSettingsService settingsService,
         GamePriorityService priorities,
-        IPrivilegedBrokerClient broker,
         SubscriptionReconciliationCoordinator reconciler,
         SettingsTransferService transfer,
         GameDiscoveryService discovery,
