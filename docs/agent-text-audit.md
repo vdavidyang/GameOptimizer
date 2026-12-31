@@ -26,7 +26,7 @@
 | CHANGELOG.md | 7742 | 10441 | 保留 | 历史记录 |
 | docs/README.md | 3048 | 3984 | 转换 | 导航保留，删除不存在的 CLAUDE.md 链接并加入审计报告 |
 | docs/agent-text-audit.md | — | — | 保留 | 本报告为审计时点快照；字节数随编辑变化，以脚本实时输出为准，不做自指核对 |
-| docs/architecture.md | 63335 | 33964 | 混合 | 删除逐符号源码清单，保留跨进程流程与边界 |
+| docs/architecture.md | 63335 | 33964 | 混合 | 删除逐符号源码清单与重复页面细节，保留项目和导航摘要、跨进程流程与边界 |
 | docs/system-integration.md | 72995 | 76406 | 混合 | 稳定标识和行为由测试约束，Windows 对象与失败取舍保留 |
 | docs/data-and-migrations.md | 56620 | 59405 | 混合 | schema 和写入规则有类型/测试，迁移与恢复语义保留 |
 | docs/testing-and-vm-acceptance.md | 31264 | 29403 | 混合 | 删除重复 CI 命令和项目清单，保留 VM 证据矩阵 |
@@ -57,7 +57,7 @@
 
 | 文档/段落 | 分类 | 处理 |
 | --- | --- | --- |
-| architecture.md 的项目表、页面清单、逐符号入口表 | 删除 + 转换 | 项目文件、XAML、代码图谱和测试是更准确的事实来源。已删除 141–227 行的逐符号清单 |
+| architecture.md 的项目职责表、导航摘要和逐符号入口清单 | 摘要保留 + 转换 | 项目职责与导航保留短摘要；精确行为由项目文件、XAML、代码图谱和测试承担。已删除逐符号清单，并将页面行为细节归回 README 与分域文档 |
 | architecture.md 的交互启动、Worker 回调和跨层流程 | 保留 | 这些是跨多个程序集和 Windows 对象的执行顺序，单个类型不能完整表达 |
 | architecture.md 的 Core 设计原则 | 混合 | 接口和结果类型由源码承担，跨用例取舍保留短摘要 |
 | system-integration.md 的稳定名称、命令和对象所有权 | 混合 | KnownIdentifiers、Worker.Tests、Windows.Tests 约束机械部分，保留系统对象的操作语义 |

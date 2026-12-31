@@ -24,7 +24,7 @@
 | [AGENTS](../AGENTS.md) | 工作循环、人工决策原则与可执行检查入口（≤4096 字节） |
 | [DESIGN](../DESIGN.md) | WinUI 视觉与交互规范 |
 | [SECURITY](../SECURITY.md) | 支持版本、漏洞披露渠道与威胁模型摘要 |
-| [架构总览](architecture.md) | 项目职责、依赖方向、App 与 Worker 流程、关键入口 |
+| [架构总览](architecture.md) | 项目职责、技术栈、依赖方向、App 与 Worker 流程、关键入口 |
 | [Windows 系统集成](system-integration.md) | 权限、IFEO、WMI、亲和性、电源计划、Worker 契约、安装与卸载 |
 | [数据与迁移](data-and-migrations.md) | 配置文件、ProgramData、ACL、日志与事件、旧配置导入、状态快照、备份与规则包 |
 | [测试与 VM 验收](testing-and-vm-acceptance.md) | 测试层级、环境门控、CI 测试门禁与隔离 VM 验收矩阵 |

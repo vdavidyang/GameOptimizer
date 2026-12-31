@@ -6,16 +6,16 @@
 
 ## 当前测试基线
 
-下表列出确定性门禁套件及其最近一次本地 Release 实测参考计数（当前快照更新于 2026-12-31（本地 Release x64 通过 2531、跳过 14），日常新增用例不要求逐次改表）。套件集合必须与 `GameOptimizer.slnx` 中确定性测试项目一致且第二列为非负整数，由 `scripts/check-doc-links.ps1` 机控；磁盘 `tests/**/*.Tests.csproj` 与解决方案的双向一致性由 `scripts/test-projects.ps1` 机控。准确通过数以 CI Release / 本地 Release 实跑结果为准。
+下表列出确定性门禁套件及其最近一次本地 Release 实测参考计数（当前快照更新于 2026-12-31（本地 Release x64 通过 2532、跳过 14），日常新增用例不要求逐次改表）。套件集合必须与 `GameOptimizer.slnx` 中确定性测试项目一致且第二列为非负整数，由 `scripts/check-doc-links.ps1` 机控；磁盘 `tests/**/*.Tests.csproj` 与解决方案的双向一致性由 `scripts/test-projects.ps1` 机控。准确通过数以 CI Release / 本地 Release 实跑结果为准。
 
 | 测试项目 | 通过 | 说明 |
 | --- | ---: | --- |
 | GameOptimizer.Core.Tests | 1308 | Core 业务规则、编排和数据格式（2026-12-31 参考快照） |
 | GameOptimizer.Architecture.Tests | 11 | 依赖方向、项目引用和 x64 平台守卫 |
-| GameOptimizer.App.Tests | 501 | ViewModel、XAML 契约和页面行为（2026-12-31 参考快照） |
+| GameOptimizer.App.Tests | 502 | ViewModel、XAML 契约和页面行为（2026-12-31 参考快照） |
 | GameOptimizer.Windows.Tests | 546 | Windows 适配器和系统互操作（另有门控跳过，2026-12-31 参考快照） |
 | GameOptimizer.Worker.Tests | 165 | Worker 命令、回调和协议（2026-12-31 参考快照） |
-| 合计 | 2531 | 上述确定性项目参考快照合计（当次跳过 14 项） |
+| 合计 | 2532 | 上述确定性项目参考快照合计（当次跳过 14 项） |
 
 测试项目 `GameOptimizer.UiSmoke` 是交互式 UI 冒烟工程，不计入确定性测试套件清单。真实系统集成检查（`Integration` 用例）由 `GAMEOPTIMIZER_ITEST=1` 控制，Cross 真实符号链接测试按进程提升权限门控，默认跳过项数以当次运行摘要为准。
 
