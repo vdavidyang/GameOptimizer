@@ -416,6 +416,154 @@ public sealed class JsonScenarioProfileStoreTests : IDisposable
         Assert.Contains("超过上限", result.FallbackReason);
     }
 
+    [Fact]
+    public void Save_WithExpectedRevision_RejectsStaleSnapshotWithoutClobbering()
+    {
+        var storeA = Store;
+        var storeB = Store;
+        Assert.True(storeA.Save(new ScenarioProfileCatalog
+        {
+            Profiles = [new ScenarioProfile { Id = "p-1", Name = "第一版" }],
+        }).Succeeded);
+
+        var observedByB = storeB.Load();
+        Assert.Equal(SettingsLoadOutcome.Ok, observedByB.Outcome);
+        Assert.False(string.IsNullOrEmpty(observedByB.Revision));
+
+        // A 在 B 读取之后又写入一次 → B 拿旧 Revision 保存必须结构化冲突失败且不覆盖 A 的内容。
+        Assert.True(storeA.Save(new ScenarioProfileCatalog
+        {
+            Profiles = [new ScenarioProfile { Id = "p-1", Name = "A 的新版本" }],
+        }, observedByB.Revision).Succeeded);
+
+        var staleSave = storeB.Save(new ScenarioProfileCatalog
+        {
+            Profiles = [new ScenarioProfile { Id = "p-2", Name = "B 的旧快照覆盖" }],
+        }, observedByB.Revision);
+
+        Assert.False(staleSave.Succeeded);
+        Assert.True(staleSave.Conflict);
+        Assert.False(staleSave.Error is null);
+        Assert.Equal("A 的新版本", Assert.Single(storeB.Load().Catalog.Profiles).Name);
+
+        // B 重新读取最新 Revision 后即可正常保存。
+        var fresh = storeB.Load();
+        Assert.True(storeB.Save(new ScenarioProfileCatalog
+        {
+            Profiles = [new ScenarioProfile { Id = "p-2", Name = "B 基于最新版的修改" }],
+        }, fresh.Revision).Succeeded);
+        Assert.Equal("B 基于最新版的修改", Assert.Single(storeA.Load().Catalog.Profiles).Name);
+    }
+
+    [Fact]
+    public void Save_WithExpectedRevision_HandlesMissingFileExpectation()
+    {
+        var initial = Store.Load();
+        Assert.Equal(SettingsLoadOutcome.Missing, initial.Outcome);
+        Assert.False(string.IsNullOrEmpty(initial.Revision));
+
+        // 期望文件仍不存在：当另一个实例已创建文件时不得覆盖。
+        Assert.True(new JsonScenarioProfileStore(FilePath).Save(new ScenarioProfileCatalog
+        {
+            Profiles = [new ScenarioProfile { Id = "p-other", Name = "别的进程先建" }],
+        }).Succeeded);
+
+        var createAfterMissing = Store.Save(new ScenarioProfileCatalog
+        {
+            Profiles = [new ScenarioProfile { Id = "p-1", Name = "不应写入" }],
+        }, initial.Revision);
+        Assert.False(createAfterMissing.Succeeded);
+        Assert.True(createAfterMissing.Conflict);
+        Assert.Equal("p-other", Assert.Single(Store.Load().Catalog.Profiles).Id);
+    }
+
+    [Fact]
+    public void Save_WhenCrossProcessWriteLockHeld_FailsBoundedWithoutTouchingFileAndRecoversAfterRelease()
+    {
+        Assert.True(Store.Save(new ScenarioProfileCatalog
+        {
+            Profiles = [new ScenarioProfile { Id = "p-1", Name = "原版" }],
+        }).Succeeded);
+        var before = File.ReadAllText(FilePath);
+
+        var impatientStore = new JsonScenarioProfileStore(FilePath, TimeSpan.Zero, TimeSpan.FromMilliseconds(80), TimeSpan.FromMilliseconds(10));
+        using (new FileStream(FilePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            var failedSave = impatientStore.Save(new ScenarioProfileCatalog
+            {
+                Profiles = [new ScenarioProfile { Id = "p-2", Name = "被锁阻塞" }],
+            });
+            Assert.False(failedSave.Succeeded);
+            Assert.Contains("锁", failedSave.Error);
+
+            var failedPatch = impatientStore.UpdateCatalog(latest =>
+                latest.With(latest.Profiles, "p-2", null));
+            Assert.False(failedPatch.Succeeded);
+
+            // 短写锁被外部持有时，只读 Load 不依赖写锁且仍可读旧版本。
+            Assert.Equal("原版", Assert.Single(impatientStore.Load().Catalog.Profiles).Name);
+        }
+
+        Assert.Equal(before, File.ReadAllText(FilePath));
+        Assert.True(impatientStore.Save(new ScenarioProfileCatalog
+        {
+            Profiles = [new ScenarioProfile { Id = "p-2", Name = "解锁后正常" }],
+        }).Succeeded);
+    }
+
+    [Fact]
+    public void SwitchLock_SerializesSwitchToAcrossInstances_WithoutBlockingShortSave()
+    {
+        var storeA = new JsonScenarioProfileStore(FilePath, TimeSpan.Zero, TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(10));
+        var storeB = new JsonScenarioProfileStore(FilePath, TimeSpan.Zero, TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(10));
+
+        using (var held = storeA.TryAcquireSwitchLock(TimeSpan.FromMilliseconds(100), out var errorA))
+        {
+            Assert.NotNull(held);
+            Assert.Null(errorA);
+
+            var competing = storeB.TryAcquireSwitchLock(TimeSpan.FromMilliseconds(80), out var errorB);
+            Assert.Null(competing);
+            Assert.NotNull(errorB);
+
+            // 持有 switch.lock 期间调用普通 Save 不会自死锁（Save 只取独立的 profiles.json.lock）。
+            Assert.True(storeA.Save(new ScenarioProfileCatalog
+            {
+                Profiles = [new ScenarioProfile { Id = "p-in-switch", Name = "锁内保存" }],
+            }).Succeeded);
+        }
+
+        using (var acquiredAfterRelease = storeB.TryAcquireSwitchLock(TimeSpan.FromMilliseconds(200), out var errorAfter))
+        {
+            Assert.NotNull(acquiredAfterRelease);
+            Assert.Null(errorAfter);
+        }
+    }
+
+    [Fact]
+    public async Task UpdateCatalog_ConcurrentPatchesFromMultipleInstances_PreserveAllProfiles()
+    {
+        Assert.True(Store.Save(ScenarioProfileCatalog.Empty).Succeeded);
+
+        var tasks = Enumerable.Range(0, 4).Select(worker => Task.Run(() =>
+        {
+            var store = new JsonScenarioProfileStore(FilePath);
+            for (var i = 0; i < 5; i++)
+            {
+                var id = $"w{worker}-{i}";
+                var saved = store.UpdateCatalog(latest =>
+                    latest.With([.. latest.Profiles, new ScenarioProfile { Id = id, Name = id }], latest.ActiveProfileId));
+                Assert.True(saved.Succeeded, saved.Error);
+            }
+        })).ToArray();
+        await Task.WhenAll(tasks);
+
+        var loaded = Store.Load();
+        Assert.Equal(SettingsLoadOutcome.Ok, loaded.Outcome);
+        Assert.Equal(20, loaded.Catalog.Profiles.Count);
+        Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
+    }
+
     private static OptimizerSettings Settings(params (string Name, string Process, CpuPriority Cpu, IoPriority Io)[] games) => new()
     {
         Games = games.Select(g => new GameDefinition { Name = g.Name, Process = g.Process, Cpu = g.Cpu, Io = g.Io }).ToList(),

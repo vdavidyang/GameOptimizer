@@ -70,6 +70,22 @@ public sealed record OneClickResult(IReadOnlyList<OneClickStepResult> Steps)
     public BaselineSnapshotEnsureResult? Baseline { get; init; }
 }
 
+/// <summary>
+/// IFEO 写入补偿契约标识：跨 Windows 适配器（<c>IfeoPriorityStore</c>）与 Core 编排共享的稳定错误标记，
+/// 避免以自然语言文案判断"失败是否可能留下部分写入"。
+/// </summary>
+public static class IfeoCompensation
+{
+    /// <summary>出现在 IFEO 写入失败 Error / Message 中时，表示自动回滚未验证完成或补偿后状态仍不确定（现网可能部分写入）。</summary>
+    public const string IncompleteMarker = "IFEO_COMPENSATION_INCOMPLETE";
+
+    public static bool IsIncomplete(OperationResult? result) =>
+        result is { Succeeded: false } && IsIncompleteMessage(result.Error);
+
+    public static bool IsIncompleteMessage(string? message) =>
+        message is not null && message.Contains(IncompleteMarker, StringComparison.Ordinal);
+}
+
 /// <summary>一键全开的执行输入（游戏与反作弊配置 + 两条订阅各自的 Worker 回调命令）。</summary>
 public sealed record OneClickRequest
 {
@@ -229,14 +245,60 @@ public sealed class OneClickOptimizationService
 
         var eligibleForRevert = request.Games.Select(game => !IsAlreadyApplied(game)).ToArray();
         var batch = _gamePriorities.SetAll(request.Games);
-        var changedGames = request.Games.Where((_, index) =>
-            eligibleForRevert[index] && batch.Items[index].Status == OperationStatus.Succeeded).ToList();
+        var changedGames = new List<GameDefinition>();
+        var compensationNotes = new List<string>();
+        for (var index = 0; index < request.Games.Count; index++)
+        {
+            var game = request.Games[index];
+            var itemResult = batch.Items[index];
+            if (itemResult.Status == OperationStatus.Succeeded)
+            {
+                if (eligibleForRevert[index])
+                {
+                    changedGames.Add(game);
+                }
+
+                continue;
+            }
+
+            // 失败不再一律当作"未改现网"：写入适配器明确报告补偿回滚未完成（部分/未知状态）时立即尝试补偿。
+            if (!IfeoCompensation.IsIncompleteMessage(itemResult.Message))
+            {
+                continue;
+            }
+
+            if (eligibleForRevert[index])
+            {
+                // 一键前非 Owned：按完整持久快照 RemovePriority 可还原到写前原值/原类型并清理本工具空壳与备份。
+                var compensation = _gamePriorities.RemoveSingle(game.Process);
+                if (compensation.Status is PriorityRemovalStatus.Removed or PriorityRemovalStatus.NotOwned)
+                {
+                    compensationNotes.Add($"{game.Name} 的部分写入已按写前快照补偿恢复");
+                }
+                else
+                {
+                    // 补偿也失败：保留进撤销集，让用户后续"撤销"再次按备份收敛，并在步骤详情如实说明。
+                    changedGames.Add(game);
+                    compensationNotes.Add($"{game.Name} 即时补偿恢复未成功（{compensation.Error}），已保留在撤销计划中可重试恢复");
+                }
+            }
+            else
+            {
+                // 一键前已是目标值（或 pre-state 未知）：按 OC-01 不能用 RemoveAll 删掉原有 Owned 值，改为向目标值收敛重试一次。
+                var retry = _gamePriorities.SetSingle(game);
+                compensationNotes.Add(retry.Status == OperationStatus.Succeeded
+                    ? $"{game.Name} 的部分写入已重新写入目标值收敛"
+                    : $"{game.Name} 补偿收敛未成功（{retry.Message}），现网 IFEO 可能处于部分写入状态，请执行快照恢复或状态核对");
+            }
+        }
+
         var item = !batch.HasFailures
             ? OperationItemResult.Success(OneClickStepIds.GamePriority, $"已写入 {batch.SucceededCount} 项")
             : OperationItemResult.Failure(
                 OneClickStepIds.GamePriority,
                 // 明细与 FailedCount 同一口径（ERR-02）：枚举失败同样计入"失败 N 项"并列出。
-                $"成功 {batch.SucceededCount} 项，失败 {batch.FailedCount} 项：{string.Join("；", batch.Items.Where(i => i.Status.IsFailure()).Select(i => $"{i.Target}：{i.Message}"))}");
+                $"成功 {batch.SucceededCount} 项，失败 {batch.FailedCount} 项：{string.Join("；", batch.Items.Where(i => i.Status.IsFailure()).Select(i => $"{i.Target}：{i.Message}"))}"
+                + (compensationNotes.Count > 0 ? $"。补偿处理：{string.Join("；", compensationNotes)}" : string.Empty));
         var change = changedGames.Count > 0 ? OneClickStepChange.Changed
             : batch.HasFailures ? OneClickStepChange.None : OneClickStepChange.AlreadyApplied;
         return new StepOutcome(item, change, changedGames);

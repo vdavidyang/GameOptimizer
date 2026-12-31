@@ -1,4 +1,5 @@
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Windows.SystemInterop;
 using Microsoft.Win32;
@@ -9,7 +10,8 @@ namespace GameOptimizer.Windows.Tests;
 /// <summary>
 /// IfeoPriorityStore 的确定性行为测试（TEST-03）：经 <see cref="IIfeoRegistryRoot"/> 接缝注入
 /// 内存注册表，在不触碰真实注册表的前提下锁定"写入 → 快照 → 还原 → 备份清理"全链路 ——
-/// 冻结的备份格式（9 值）、快照保留最初记录、无备份不动（NotOwned）、只删本工具两值
+/// 冻结的备份字段 + 最后写入的 SnapshotComplete 完成标记（原 5/9 值字段全部保留，新增 1 个标记值）、
+/// 快照保留最初记录、失败补偿回滚与残缺备份 fail-closed、跨进程写入锁、无备份不动（NotOwned）、只删本工具两值
 /// （Debugger 等他人值保留）、原类型精确还原、空壳键清理范围与并发重建结局（IFEO-02）；另锁定提取的
 /// internal static 纯函数。真实系统行为仍由 GAMEOPTIMIZER_ITEST=1 门控的只读集成用例
 /// （SystemIntegrationTests）与隔离 VM 验收覆盖。
@@ -52,8 +54,9 @@ public sealed class IfeoPriorityStoreTests
         using (var backup = Open($@"{BackupRoot}\game.exe"))
         {
             Assert.NotNull(backup);
-            // 冻结备份格式：ProcessName + 两键存在性 + 每目标值的 Exists（原始值不存在时不写 Value/Kind）。
-            Assert.Equal(5, backup!.ValueCount);
+            // 冻结备份字段 + 完成标记：ProcessName + 两键存在性 + 每目标值的 Exists（原始值不存在时不写 Value/Kind）+ SnapshotComplete。
+            Assert.Equal(6, backup!.ValueCount);
+            Assert.Equal(1, (int)backup.GetValue(IfeoPriorityStore.SnapshotCompleteValueName)!);
             Assert.Equal("game.exe", backup.GetValue("ProcessName"));
             Assert.Equal(0, (int)backup.GetValue("ProcessKeyExists")!);
             Assert.Equal(0, (int)backup.GetValue("PerfOptionsKeyExists")!);
@@ -389,7 +392,8 @@ public sealed class IfeoPriorityStoreTests
         using (var backup = Open($@"{BackupRoot}\game.exe"))
         {
             Assert.NotNull(backup);
-            Assert.Equal(9, backup!.ValueCount); // 两原始值都有记录：基础 3 值 + 每值 Exists/Value/Kind
+            Assert.Equal(10, backup!.ValueCount); // 两原始值都有记录：基础 3 值 + 每值 Exists/Value/Kind + SnapshotComplete 完成标记
+            Assert.Equal(1, (int)backup.GetValue(IfeoPriorityStore.SnapshotCompleteValueName)!);
             Assert.Equal(1, (int)backup.GetValue("ProcessKeyExists")!);
             Assert.Equal(1, (int)backup.GetValue("PerfOptionsKeyExists")!);
             Assert.Equal("DWord", backup.GetValue("CpuKind"));
@@ -561,12 +565,13 @@ public sealed class IfeoPriorityStoreTests
         Assert.Equal(expected, IfeoPriorityStore.GetSafeKeyName(name));
     }
 
-    /// <summary>快照对比：已有备份保留最初记录，无备份才允许记录。</summary>
+    /// <summary>快照保存判定：已有完整备份保留最初记录；无备份或仅有未完成备份时需要保存（后者由 SaveSnapshot fail-closed 拒绝盲目覆盖）。</summary>
     [Fact]
-    public void ShouldSaveSnapshot_OnlyWithoutExistingBackup()
+    public void ShouldSaveSnapshot_OnlyWithoutCompleteBackup()
     {
-        Assert.False(IfeoPriorityStore.ShouldSaveSnapshot(backupKeyExists: true));
-        Assert.True(IfeoPriorityStore.ShouldSaveSnapshot(backupKeyExists: false));
+        Assert.False(IfeoPriorityStore.ShouldSaveSnapshot(backupKeyExists: true, backupComplete: true));
+        Assert.True(IfeoPriorityStore.ShouldSaveSnapshot(backupKeyExists: false, backupComplete: false));
+        Assert.True(IfeoPriorityStore.ShouldSaveSnapshot(backupKeyExists: true, backupComplete: false));
     }
 
     [Theory]
@@ -774,6 +779,337 @@ public sealed class IfeoPriorityStoreTests
         Assert.Equal(0, _registry.LiveHandleCount);
     }
 
+    // ---- 写入失败补偿回滚、完成标记与残缺备份 fail-closed ----
+
+    /// <summary>Cpu 已写入、Io 首次 SetValue 抛错：自动回滚到写前（两值原本不存在）并清理空壳键与本次新建备份。</summary>
+    [Fact]
+    public void SetPriority_IoWriteFailsOnce_RollsBackCpuAndOriginalMissingStateWithoutLeftoverBackup()
+    {
+        _registry.InjectSetValueFailure(PerfPath("game.exe"), "IoPriority", failOnNthMatch: 1);
+
+        var result = _store.SetPriority("game.exe", CpuPriority.High, IoPriority.Low);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("已补偿回滚", result.Error);
+        Assert.DoesNotContain(GameOptimizer.Core.Operations.IfeoCompensation.IncompleteMarker, result.Error);
+        Assert.Null(Open(PerfPath("game.exe")));
+        Assert.Null(Open(ProcessPath("game.exe")));
+        Assert.Null(Open($@"{BackupRoot}\game.exe"));
+        var state = _store.GetPriorityState("game.exe");
+        Assert.False(state.OwnedBackup);
+        Assert.False(state.On);
+        Assert.Equal(0, _registry.LiveHandleCount);
+    }
+
+    /// <summary>接管外部值时 Cpu 改写成功、Io 写入失败：外部原值与原注册表类型逐字回滚，Foreign 归属不残留 OwnedBackup。</summary>
+    [Fact]
+    public void SetPriority_IoWriteFailsOnce_RestoresForeignCpuValueAndKindAndRemovesNewBackup()
+    {
+        using (var perf = _registry.CreateSubKey(PerfPath("game.exe"), writable: true))
+        {
+            perf.SetValue("CpuPriorityClass", "foreign-cpu", RegistryValueKind.String);
+            perf.SetValue("Debugger", "windbg.exe", RegistryValueKind.String);
+        }
+
+        _registry.InjectSetValueFailure(PerfPath("game.exe"), "IoPriority", failOnNthMatch: 1);
+
+        var result = _store.SetPriority("game.exe", CpuPriority.Realtime, IoPriority.VeryLow);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("已补偿回滚", result.Error);
+        using (var after = Open(PerfPath("game.exe")))
+        {
+            Assert.NotNull(after);
+            Assert.Equal("foreign-cpu", after!.GetValue("CpuPriorityClass"));
+            Assert.Equal(RegistryValueKind.String, after.GetValueKind("CpuPriorityClass"));
+            Assert.Null(after.GetValue("IoPriority"));
+            Assert.Equal("windbg.exe", after.GetValue("Debugger"));
+            Assert.Equal(2, after.ValueCount);
+        }
+
+        Assert.Null(Open($@"{BackupRoot}\game.exe"));
+        var classified = _store.GetPriorityState("game.exe").Classify(CpuPriority.High, IoPriority.Normal);
+        Assert.Equal(GameOptimizer.Core.Status.IfeoPriorityOwnership.Foreign, classified.Ownership);
+        Assert.Equal(0, _registry.LiveHandleCount);
+    }
+
+    /// <summary>持续写入故障导致 Cpu 也无法补偿回滚：错误显式携带 IncompleteMarker 并如实说明部分状态残留；完整备份保留可再移除收敛。</summary>
+    [Fact]
+    public void SetPriority_RollbackFails_ReportsIncompleteMarkerAndPreservesBackupForRecovery()
+    {
+        using (var perf = _registry.CreateSubKey(PerfPath("game.exe"), writable: true))
+        {
+            perf.SetValue("CpuPriorityClass", 5, RegistryValueKind.DWord); // 原始 Cpu=5，Io 不存在
+        }
+
+        // Io 第 1 次写入失败（触发回滚）；Cpu 第 2 次起持续失败（第 1 次是正向写入 High，第 2 次起是回滚写 5）。
+        _registry.InjectSetValueFailure(PerfPath("game.exe"), "IoPriority", failOnNthMatch: 1);
+        _registry.InjectSetValueFailure(PerfPath("game.exe"), "CpuPriorityClass", failOnNthMatch: 2, repeatAlways: true);
+
+        var result = _store.SetPriority("game.exe", CpuPriority.High, IoPriority.Low);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains(GameOptimizer.Core.Operations.IfeoCompensation.IncompleteMarker, result.Error);
+        Assert.True(GameOptimizer.Core.Operations.IfeoCompensation.IsIncomplete(result));
+        using (var during = Open(PerfPath("game.exe")))
+        {
+            Assert.Equal((int)CpuPriority.High, (int)during!.GetValue("CpuPriorityClass")!); // 部分写入残留如实上报
+        }
+
+        AssertKeyExists($@"{BackupRoot}\game.exe"); // 回滚未成功 → 保留完整备份供 RemovePriority 恢复
+
+        // 补偿失败后按完整持久备份恢复（RemovePriority 的 Io SetValue 不受持续规则影响，Cpu 恢复改用第 N 次之后豁免模拟持久故障解除）
+        _registry.ClearSetValueFailureRulesForTest();
+        var recovery = _store.RemovePriority("game.exe");
+        Assert.Equal(PriorityRemovalStatus.Removed, recovery.Status);
+        using (var after = Open(PerfPath("game.exe")))
+        {
+            Assert.Equal(5, (int)after!.GetValue("CpuPriorityClass")!);
+            Assert.Null(after.GetValue("IoPriority"));
+        }
+
+        Assert.Equal(0, _registry.LiveHandleCount);
+    }
+
+    /// <summary>完成标记最后写入且写入后读回校验：标记 SetValue 失败时不触碰 PerfOptions，并清理本次未完成的备份。</summary>
+    [Fact]
+    public void SetPriority_SnapshotMarkerWriteFails_ZeroIfeoWriteAndPartialBackupCleaned()
+    {
+        using (var perf = _registry.CreateSubKey(PerfPath("game.exe"), writable: true))
+        {
+            perf.SetValue("CpuPriorityClass", 2, RegistryValueKind.DWord);
+        }
+
+        _registry.InjectSetValueFailure($@"{BackupRoot}\game.exe", IfeoPriorityStore.SnapshotCompleteValueName, failOnNthMatch: 1);
+
+        var result = _store.SetPriority("game.exe", CpuPriority.High, IoPriority.Low);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("未写入 IFEO 值", result.Error);
+        Assert.Null(Open($@"{BackupRoot}\game.exe"));
+        using (var perf = Open(PerfPath("game.exe")))
+        {
+            Assert.Equal(2, (int)perf!.GetValue("CpuPriorityClass")!);
+            Assert.Equal(1, perf.ValueCount);
+        }
+
+        Assert.Equal(0, _registry.LiveHandleCount);
+    }
+
+    /// <summary>预先存在无完成标记的残缺备份：SetPriority 拒绝盲目覆盖（零 IFEO 写入），RemovePriority fail-closed 不按默认 false 删原值。</summary>
+    [Fact]
+    public void IncompleteBackupWithoutMarker_BlocksOverwriteAndFailsClosedOnRestore()
+    {
+        using (var perf = _registry.CreateSubKey(PerfPath("game.exe"), writable: true))
+        {
+            perf.SetValue("CpuPriorityClass", "orig-cpu", RegistryValueKind.String);
+            perf.SetValue("IoPriority", 1, RegistryValueKind.DWord);
+        }
+
+        // 新格式字段已写齐但进程在写 SnapshotComplete 前中断（或清理失败）：有 PerfOptionsKeyExists 但无 SnapshotComplete。
+        using (var backup = _registry.CreateSubKey($@"{BackupRoot}\game.exe", writable: true))
+        {
+            backup.SetValue("ProcessName", "game.exe", RegistryValueKind.String);
+            backup.SetValue("ProcessKeyExists", 1, RegistryValueKind.DWord);
+            backup.SetValue("PerfOptionsKeyExists", 1, RegistryValueKind.DWord);
+            backup.SetValue("CpuExists", 0, RegistryValueKind.DWord); // 若被当成完整备份会把 Cpu 原值删掉！
+            backup.SetValue("IoExists", 0, RegistryValueKind.DWord);
+        }
+
+        var set = _store.SetPriority("game.exe", CpuPriority.High, IoPriority.Low);
+        Assert.False(set.Succeeded);
+        Assert.Contains("拒绝覆盖", set.Error);
+
+        var removal = _store.RemovePriority("game.exe");
+        Assert.Equal(PriorityRemovalStatus.Error, removal.Status);
+        Assert.Contains("备份不完整", removal.Error);
+
+        using (var after = Open(PerfPath("game.exe")))
+        {
+            Assert.Equal("orig-cpu", after!.GetValue("CpuPriorityClass")); // 原值未被误删、未被改写
+            Assert.Equal(1, (int)after.GetValue("IoPriority")!);
+        }
+
+        AssertKeyExists($@"{BackupRoot}\game.exe"); // 备份保留供核查
+        var state = _store.GetPriorityState("game.exe");
+        Assert.False(state.OwnedBackup); // 残缺备份不冒充本工具所有权
+        Assert.Equal(GameOptimizer.Core.Status.IfeoPriorityOwnership.Foreign, state.Classify(CpuPriority.High, IoPriority.Low).Ownership);
+        Assert.Contains("game.exe", _store.GetBackedUpProcessNames()); // 卸载枚举仍能看到并由 RemovePriority 报错阻止假成功
+        Assert.Equal(0, _registry.LiveHandleCount);
+    }
+
+    /// <summary>即使被强行写上完成标记，只要字段残缺（Exists=1 缺 Value/Kind）也 fail-closed，绝不按 null 去 DeleteValue。</summary>
+    [Fact]
+    public void RemovePriority_MarkedBackupWithCorruptValueRecord_FailsClosed()
+    {
+        using (var perf = _registry.CreateSubKey(PerfPath("game.exe"), writable: true))
+        {
+            perf.SetValue("CpuPriorityClass", 2, RegistryValueKind.DWord);
+        }
+
+        using (var backup = _registry.CreateSubKey($@"{BackupRoot}\game.exe", writable: true))
+        {
+            backup.SetValue("ProcessName", "game.exe", RegistryValueKind.String);
+            backup.SetValue("ProcessKeyExists", 1, RegistryValueKind.DWord);
+            backup.SetValue("PerfOptionsKeyExists", 1, RegistryValueKind.DWord);
+            backup.SetValue("CpuExists", 1, RegistryValueKind.DWord); // 故意不写 CpuValue / CpuKind
+            backup.SetValue("IoExists", 0, RegistryValueKind.DWord);
+            backup.SetValue(IfeoPriorityStore.SnapshotCompleteValueName, 1, RegistryValueKind.DWord);
+        }
+
+        var removal = _store.RemovePriority("game.exe");
+
+        Assert.Equal(PriorityRemovalStatus.Error, removal.Status);
+        using (var after = Open(PerfPath("game.exe")))
+        {
+            Assert.Equal(2, (int)after!.GetValue("CpuPriorityClass")!);
+        }
+
+        Assert.Equal(0, _registry.LiveHandleCount);
+    }
+
+    /// <summary>兼容旧版 PowerShell 完整备份（PerfOptionsExists、无完成标记、字段齐全）：RemovePriority 仍可精确还原。</summary>
+    [Fact]
+    public void RemovePriority_LegacyCompleteBackupWithoutMarker_RestoresOriginalValues()
+    {
+        using (var perf = _registry.CreateSubKey(PerfPath("game.exe"), writable: true))
+        {
+            perf.SetValue("CpuPriorityClass", 3, RegistryValueKind.DWord); // 本工具后来写入的值
+            perf.SetValue("IoPriority", 2, RegistryValueKind.DWord);
+        }
+
+        using (var legacy = _registry.CreateSubKey($@"{BackupRoot}\game.exe", writable: true))
+        {
+            legacy.SetValue("ProcessKeyExists", 1, RegistryValueKind.DWord);
+            legacy.SetValue("PerfOptionsExists", 1, RegistryValueKind.DWord); // 旧版字段名
+            legacy.SetValue("CpuExists", 1, RegistryValueKind.DWord);
+            legacy.SetValue("CpuValue", 5, RegistryValueKind.DWord);
+            legacy.SetValue("CpuKind", "DWord", RegistryValueKind.String);
+            legacy.SetValue("IoExists", 0, RegistryValueKind.DWord);
+        }
+
+        Assert.True(_store.GetPriorityState("game.exe").OwnedBackup);
+        Assert.Equal(PriorityRemovalStatus.Removed, _store.RemovePriority("game.exe").Status);
+
+        using (var after = Open(PerfPath("game.exe")))
+        {
+            Assert.Equal(5, (int)after!.GetValue("CpuPriorityClass")!);
+            Assert.Null(after.GetValue("IoPriority"));
+        }
+
+        Assert.Null(Open($@"{BackupRoot}\game.exe"));
+        Assert.Equal(0, _registry.LiveHandleCount);
+    }
+
+    // ---- 跨进程写入锁（ISystemStateLock）----
+
+    [Fact]
+    public void SetAndRemove_LockUnavailable_FailWithZeroWrite_WhileReadsStayUnblocked()
+    {
+        var stateLock = new FakeIfeoSystemStateLock();
+        var store = new IfeoPriorityStore(_registry, stateLock);
+        Assert.True(store.SetPriority("game.exe", CpuPriority.High, IoPriority.Normal).Succeeded);
+        Assert.Equal(1, stateLock.Entries);
+        Assert.True(stateLock.Released);
+
+        stateLock.Available = false;
+        var set = store.SetPriority("game.exe", CpuPriority.Realtime, IoPriority.Low);
+        Assert.False(set.Succeeded);
+        Assert.Contains("未获取到跨进程写入锁", set.Error);
+
+        var remove = store.RemovePriority("game.exe");
+        Assert.Equal(PriorityRemovalStatus.Error, remove.Status);
+        Assert.Contains("未获取到跨进程写入锁", remove.Error);
+
+        using (var perf = Open(PerfPath("game.exe")))
+        {
+            Assert.Equal((int)CpuPriority.High, (int)perf!.GetValue("CpuPriorityClass")!); // 锁未拿到绝不写
+        }
+
+        AssertKeyExists($@"{BackupRoot}\game.exe");
+        Assert.Equal(1, stateLock.AcquiredCount);
+        Assert.True(stateLock.Released, "每次获取成功的租约都必须 Dispose，不得泄漏占用");
+        Assert.Equal(3, stateLock.Entries);
+
+        var entriesBeforeReads = stateLock.Entries;
+        Assert.True(store.GetPriorityState("game.exe").CpuPresent);
+        _store.GetBackedUpProcessNames();
+        Assert.Equal(entriesBeforeReads, stateLock.Entries); // 只读接口不抢全局写锁
+    }
+
+    [Fact]
+    public void DefaultLock_TwoStoresShareCrossProcessMutex_ExclusiveWriteWaitsForHolder()
+    {
+        var mutexName = @"Global\GameOptimizer.Tests.IfeoStore." + Guid.NewGuid().ToString("N");
+        var storeA = new IfeoPriorityStore(_registry, new GlobalSystemStateLock(mutexName));
+        var storeB = new IfeoPriorityStore(_registry, new GlobalSystemStateLock(mutexName));
+
+        using var holderLease = new GlobalSystemStateLock(mutexName).TryEnter(TimeSpan.FromSeconds(5));
+        Assert.True(holderLease.IsAcquired, holderLease.Error);
+
+        var started = new ManualResetEventSlim();
+        var finished = false;
+        OperationResult? writeResult = null;
+        var writer = new Thread(() =>
+        {
+            started.Set();
+            writeResult = storeA.SetPriority("game.exe", CpuPriority.High, IoPriority.Normal);
+            Volatile.Write(ref finished, true);
+        });
+        writer.Start();
+        Assert.True(started.Wait(TimeSpan.FromSeconds(2)));
+        Thread.Sleep(150);
+        Assert.False(Volatile.Read(ref finished), "另一持有者未释放跨进程互斥量时，SetPriority 不得并发进入写临界区");
+
+        holderLease.Dispose(); // 在同一线程释放命名 Mutex
+        Assert.True(writer.Join(TimeSpan.FromSeconds(5)), "释放锁后等待方应有界完成写入");
+        Assert.True(writeResult is { Succeeded: true }, writeResult?.Error);
+
+        Assert.True(storeB.RemovePriority("game.exe").Status == PriorityRemovalStatus.Removed);
+        Assert.Equal(0, _registry.LiveHandleCount);
+    }
+
+    // ---- 空壳删除 TOCTOU 复核 ----
+
+    [Fact]
+    public void DeleteKeyIfEmpty_ValueInjectedInDeleteWindow_IsNotWipedWhenAtomicGuardRefuses()
+    {
+        const string root = @"SOFTWARE\GameOptimizer-IFEO-TOCTOU";
+        using (var key = _registry.CreateSubKey(root, writable: true))
+        {
+        }
+
+        // 模拟在 ValueCount 检查之后、DeleteSubKey 执行之前有外部写入值；开启原子非空保护后拒绝删除并保留新值。
+        _registry.RefuseDeleteWhenValuesPresentForTest = true;
+        _registry.BeforeDeleteSubKey = path =>
+        {
+            if (path != root)
+            {
+                return;
+            }
+
+            using var handle = _registry.OpenSubKey(path, writable: true);
+            handle!.SetValue("ForeignValue", "keep-me", RegistryValueKind.String);
+        };
+
+        var outcome = _store.DeleteKeyIfEmpty(root);
+
+        Assert.Equal(EmptyShellCleanupOutcome.RebuiltByOthers, outcome);
+        using (var after = Open(root))
+        {
+            Assert.NotNull(after);
+            Assert.Equal("keep-me", after!.GetValue("ForeignValue"));
+        }
+
+        Assert.Equal(0, _registry.LiveHandleCount);
+    }
+
+    private void AssertKeyExists(string path)
+    {
+        using var key = _registry.OpenSubKey(path, writable: false);
+        Assert.NotNull(key);
+    }
+
     // ---- 现场构造 ----
 
     private void SeedForeignContent(string process)
@@ -785,6 +1121,45 @@ public sealed class IfeoPriorityStoreTests
     }
 }
 
+/// <summary>记录租约是否全部释放的测试跨进程锁（模拟锁被占用 / 可用两种现场）。</summary>
+internal sealed class FakeIfeoSystemStateLock : GameOptimizer.Core.Concurrency.ISystemStateLock
+{
+    public bool Available { get; set; } = true;
+
+    public int Entries { get; private set; }
+
+    public int AcquiredCount { get; private set; }
+
+    public int ReleasedCount { get; private set; }
+
+    public bool Released => ReleasedCount == AcquiredCount;
+
+    public GameOptimizer.Core.Concurrency.SystemStateLockLease TryEnter(TimeSpan timeout)
+    {
+        Entries++;
+        if (!Available)
+        {
+            return GameOptimizer.Core.Concurrency.SystemStateLockLease.Unavailable("测试模拟：跨进程写入锁被另一进程持有");
+        }
+
+        AcquiredCount++;
+        return GameOptimizer.Core.Concurrency.SystemStateLockLease.Acquired(new ActionOnDispose(() => ReleasedCount++));
+    }
+
+    private sealed class ActionOnDispose(Action onDispose) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                onDispose();
+            }
+        }
+    }
+}
+
 /// <summary>
 /// 内存注册表树（TEST-03 测试替身）：镜像 <see cref="IIfeoRegistryRoot"/> / <see cref="IRegistryKeyHandle"/>
 /// 的使用面语义 —— 键名大小写不敏感、缺失值 GetValue 返回 null / GetValueKind 抛出、
@@ -793,14 +1168,49 @@ public sealed class IfeoPriorityStoreTests
 /// </summary>
 internal sealed class InMemoryRegistryRoot : IIfeoRegistryRoot
 {
-    private readonly Node _root = new();
+    private readonly Node _root = new() { Path = string.Empty };
     private int _liveHandles;
+    private readonly List<SetValueFailureRule> _setValueFailureRules = [];
+    private readonly Dictionary<(string Path, string Name), int> _setValueMatchCounts = new();
 
     /// <summary>当前已打开且尚未 Dispose 的键句柄数（真实 RegistryKey 句柄泄漏在此显形）。</summary>
     internal int LiveHandleCount => Volatile.Read(ref _liveHandles);
 
     /// <summary>测试辅助：每次 DeleteSubKey 调用前触发（模拟"检查与删除之间"的并发写入，IFEO-02）。</summary>
     internal Action<string>? BeforeDeleteSubKey { get; set; }
+
+    /// <summary>测试辅助：开启后 DeleteSubKey 在目标仍含值时也拒绝删除（模拟原子"仅空键可删"保护值不被 TOCTOU 抹掉）。</summary>
+    internal bool RefuseDeleteWhenValuesPresentForTest { get; set; }
+
+    private sealed record SetValueFailureRule(string Path, string Name, int FailOnNthMatch, bool RepeatAlways);
+
+    /// <summary>
+    /// Nth-call SetValue 失败注入（自注入规则起计数，不计入预置现场写入）：指定键路径与值名第 <paramref name="failOnNthMatch"/>
+    /// 次写入时抛出（写入前抛，不改值）；<paramref name="repeatAlways"/> 为 true 时其后每次匹配写入也继续失败。
+    /// </summary>
+    internal void InjectSetValueFailure(string path, string valueName, int failOnNthMatch, bool repeatAlways = false)
+    {
+        _setValueMatchCounts[(path, valueName)] = 0;
+        _setValueFailureRules.Add(new SetValueFailureRule(path, valueName, failOnNthMatch, repeatAlways));
+    }
+
+    internal void ClearSetValueFailureRulesForTest() => _setValueFailureRules.Clear();
+
+    internal void OnSetValue(string path, string name)
+    {
+        var key = (path, name);
+        _setValueMatchCounts[key] = _setValueMatchCounts.TryGetValue(key, out var count) ? count + 1 : 1;
+        var current = _setValueMatchCounts[key];
+        foreach (var rule in _setValueFailureRules)
+        {
+            if (string.Equals(rule.Path, path, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(rule.Name, name, StringComparison.OrdinalIgnoreCase)
+                && (current == rule.FailOnNthMatch || (rule.RepeatAlways && current >= rule.FailOnNthMatch)))
+            {
+                throw new InvalidOperationException($"注入的 SetValue 失败：{path} {name}（第 {current} 次匹配写入）");
+            }
+        }
+    }
 
     public IRegistryKeyHandle? OpenSubKey(string path, bool writable)
     {
@@ -828,6 +1238,11 @@ internal sealed class InMemoryRegistryRoot : IIfeoRegistryRoot
         {
             // 镜像 RegistryKey.DeleteSubKey：目标含子键时抛出（与 throwOnMissingSubKey 无关）。
             throw new InvalidOperationException($"键含子键，拒绝删除：{path}");
+        }
+
+        if (RefuseDeleteWhenValuesPresentForTest && node.Values.Count > 0)
+        {
+            throw new InvalidOperationException($"键含值，按原子空键保护拒绝删除：{path}");
         }
 
         parent.Children.Remove(name);
@@ -886,11 +1301,13 @@ internal sealed class InMemoryRegistryRoot : IIfeoRegistryRoot
     private Node NavigateOrCreate(string path)
     {
         var current = _root;
+        var prefix = string.Empty;
         foreach (var segment in SplitSegments(path))
         {
+            prefix = prefix.Length == 0 ? segment : $@"{prefix}\{segment}";
             if (!current.Children.TryGetValue(segment, out var next))
             {
-                next = new Node();
+                next = new Node { Path = prefix };
                 current.Children[segment] = next;
             }
 
@@ -912,6 +1329,8 @@ internal sealed class InMemoryRegistryRoot : IIfeoRegistryRoot
 
     internal sealed class Node
     {
+        public string Path { get; set; } = string.Empty;
+
         public bool Broken { get; set; }
 
         /// <summary>标记为"kind 读取失败"的值名（值本身仍可读；ERR-04 失败注入）。</summary>
@@ -946,8 +1365,11 @@ internal sealed class InMemoryRegistryRoot : IIfeoRegistryRoot
                 ? entry.Kind
                 : throw new InvalidOperationException($"值不存在：{name}");
 
-        public void SetValue(string name, object value, RegistryValueKind kind) =>
+        public void SetValue(string name, object value, RegistryValueKind kind)
+        {
+            _root.OnSetValue(_node.Path, name);
             _node.Values[name] = new ValueEntry(value, kind);
+        }
 
         public void DeleteValue(string name, bool throwOnMissingValue)
         {
@@ -970,7 +1392,7 @@ internal sealed class InMemoryRegistryRoot : IIfeoRegistryRoot
         {
             if (!_node.Children.TryGetValue(name, out var child))
             {
-                child = new Node();
+                child = new Node { Path = _node.Path.Length == 0 ? name : $@"{_node.Path}\{name}" };
                 _node.Children[name] = child;
             }
 

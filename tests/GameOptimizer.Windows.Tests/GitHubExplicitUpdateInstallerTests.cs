@@ -186,6 +186,69 @@ public sealed class GitHubExplicitUpdateInstallerTests
         Assert.Equal(0, fake.Calls);
     }
 
+    [Theory]
+    [InlineData(unchecked((int)0x80070070), true)]  // HRESULT_FROM_WIN32(ERROR_DISK_FULL = 112)
+    [InlineData(unchecked((int)0x80070027), true)]  // HRESULT_FROM_WIN32(ERROR_HANDLE_DISK_FULL = 39)
+    [InlineData(0x70, true)]                        // 直接以 Win32 码构造的 IOException.HResult
+    [InlineData(0x27, true)]
+    [InlineData(unchecked((int)0x80070005), false)] // ERROR_ACCESS_DENIED
+    [InlineData(unchecked((int)0x80070002), false)] // ERROR_FILE_NOT_FOUND
+    [InlineData(unchecked((int)0x80004005), false)] // E_FAIL
+    public void IsDiskFull_RecognizesHResultCodesOnlyForDiskFull(int hresult, bool expected)
+    {
+        var ex = new IOException("io failure", hresult);
+        Assert.Equal(expected, GitHubExplicitUpdateInstaller.IsDiskFull(ex));
+    }
+
+    [Fact]
+    public void IsDiskFull_RecognizesWin32ExceptionAndNestedInnerExceptions()
+    {
+        Assert.True(GitHubExplicitUpdateInstaller.IsDiskFull(new System.ComponentModel.Win32Exception(112)));
+        Assert.True(GitHubExplicitUpdateInstaller.IsDiskFull(new System.ComponentModel.Win32Exception(39)));
+        Assert.True(GitHubExplicitUpdateInstaller.IsDiskFull(
+            new IOException("outer", new InvalidOperationException("mid", new System.ComponentModel.Win32Exception(112)))));
+        Assert.True(GitHubExplicitUpdateInstaller.IsDiskFull(
+            new IOException("outer", new IOException("inner", unchecked((int)0x80070027)))));
+        Assert.False(GitHubExplicitUpdateInstaller.IsDiskFull(
+            new IOException("outer", new System.ComponentModel.Win32Exception(5))));
+    }
+
+    [Fact]
+    public async Task DownloadAndInstallAsync_DiskFullIOException_MapsToDiskFullOutcomeAndCodes()
+    {
+        var handler = CreateHandler(Encoding.UTF8.GetBytes("setup bytes"), includeManifest: true, includeSbom: true);
+        var installerCalls = 0;
+        using var installer = new GitHubExplicitUpdateInstaller(
+            handler, TimeSpan.FromSeconds(5), (_, _) =>
+                throw new IOException("磁盘空间不足（测试注入）", unchecked((int)0x80070070)), (_, _) =>
+            {
+                installerCalls++;
+                return Task.FromResult(0);
+            });
+
+        var result = await installer.DownloadAndInstallAsync(ReleaseUrl, "1.2.3", CancellationToken.None);
+
+        Assert.Equal(ExplicitUpdateOutcome.DiskFull, result.Outcome);
+        Assert.False(result.Succeeded);
+        Assert.Equal("disk-full", result.OutcomeCode);
+        Assert.Equal("disk-full", result.ReasonCode);
+        Assert.Equal("磁盘空间不足，当前版本未替换", result.Message);
+        Assert.Equal(0, installerCalls);
+    }
+
+    [Fact]
+    public async Task DownloadAndInstallAsync_NonDiskFullIOException_StillMapsToDownloadFailed()
+    {
+        var handler = CreateHandler(Encoding.UTF8.GetBytes("setup bytes"), includeManifest: true, includeSbom: true);
+        using var installer = new GitHubExplicitUpdateInstaller(
+            handler, TimeSpan.FromSeconds(5), (_, _) =>
+                throw new IOException("拒绝访问（测试注入）", unchecked((int)0x80070005)), (_, _) => Task.FromResult(0));
+
+        var result = await installer.DownloadAndInstallAsync(ReleaseUrl, "1.2.3", CancellationToken.None);
+
+        Assert.Equal(ExplicitUpdateOutcome.DownloadFailed, result.Outcome);
+    }
+
     private static GitHubExplicitUpdateInstaller CreateInstaller(FakeHandler handler) =>
         new(handler, TimeSpan.FromSeconds(5), ValidSignature, (_, _) => Task.FromResult(0));
 

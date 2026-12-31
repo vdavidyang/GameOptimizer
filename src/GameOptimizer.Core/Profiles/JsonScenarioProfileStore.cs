@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using GameOptimizer.Core.Domain;
@@ -16,7 +19,11 @@ namespace GameOptimizer.Core.Profiles;
 /// <para>容错口径与机器级配置一致：文件不存在按 <see cref="SettingsLoadOutcome.Missing"/>（合法的空目录）；
 /// 读取失败先重试再按 <see cref="SettingsLoadOutcome.Transient"/>、语法损坏 / 根节点不受支持 /
 /// 非当前 schemaVersion 按 <see cref="SettingsLoadOutcome.Corrupt"/> 并如实说明原因，绝不按空目录
-/// 覆盖原文件；逐项无效条目不整份拒绝，跳过并记警告。写入是先写临时文件再原子替换。</para>
+/// 覆盖原文件；逐项无效条目不整份拒绝，跳过并记警告。</para>
+/// <para>写入临界区：同目录跨进程锁文件 <c>profiles.json.lock</c>（<see cref="FileShare.None"/>，有界等待）
+/// → 可选期望版本（CAS）复核 → 唯一临时文件落盘 → 原子替换；锁本身不持有跨调用状态。
+/// 另提供 <c>profiles.json.switch.lock</c> 作为整次 <c>SwitchTo</c> 的跨进程互斥（与目录短写锁不同文件，
+/// 因此在 SwitchTo 内调用 Save / UpdateCatalog 不会自锁；两把锁都从不持有期间再去获取 WMI 的 SystemState 锁）。</para>
 /// </summary>
 public sealed class JsonScenarioProfileStore : IScenarioProfileStore
 {
@@ -29,6 +36,12 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
     /// <summary>原子替换的重试间隔；只等待共享 / 锁定冲突。</summary>
     private static readonly TimeSpan ReplaceRetryDelay = TimeSpan.FromMilliseconds(50);
 
+    /// <summary>profiles.json.lock 短写锁默认等待上限（单次写盘是毫秒级，等不到即结构化失败）。</summary>
+    private static readonly TimeSpan DefaultWriteLockTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>文件不存在时的版本哨兵（非 null，便于把"期望仍不存在"与"不检查版本"区分开）。</summary>
+    private const string MissingRevisionValue = "missing";
+
     private static readonly JsonWriterOptions WriterOptions = new()
     {
         Indented = true,
@@ -37,6 +50,8 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
 
     private readonly string _filePath;
     private readonly TimeSpan _readRetryDelay;
+    private readonly TimeSpan _writeLockTimeout;
+    private readonly TimeSpan _writeRetryDelay;
 
     public JsonScenarioProfileStore(string filePath)
         : this(filePath, TimeSpan.FromMilliseconds(40))
@@ -45,9 +60,17 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
 
     /// <summary>测试接缝：可把重试间隔压到零，避免用例为注入的读取失败等待。</summary>
     internal JsonScenarioProfileStore(string filePath, TimeSpan readRetryDelay)
+        : this(filePath, readRetryDelay, DefaultWriteLockTimeout, ReplaceRetryDelay)
+    {
+    }
+
+    /// <summary>测试接缝：写锁等待与重试间隔可压到毫秒级，用例不必为"有界失败"等满默认窗口。</summary>
+    internal JsonScenarioProfileStore(string filePath, TimeSpan readRetryDelay, TimeSpan writeLockTimeout, TimeSpan writeRetryDelay)
     {
         _filePath = filePath;
         _readRetryDelay = readRetryDelay;
+        _writeLockTimeout = writeLockTimeout;
+        _writeRetryDelay = writeRetryDelay;
     }
 
     public ScenarioProfileLoadResult Load()
@@ -86,7 +109,7 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
             });
 
             return document.RootElement.ValueKind == JsonValueKind.Object
-                ? ParseRootObject(document.RootElement)
+                ? ParseRootObject(document.RootElement, RevisionForText(raw))
                 : Corrupt("profiles.json 根节点不是对象，已拒绝按当前格式解析");
         }
         catch (JsonException ex)
@@ -95,12 +118,123 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
         }
     }
 
-    public ScenarioProfileSaveResult Save(ScenarioProfileCatalog catalog)
+    public ScenarioProfileSaveResult Save(ScenarioProfileCatalog catalog) => Save(catalog, expectedRevision: null);
+
+    public ScenarioProfileSaveResult Save(ScenarioProfileCatalog catalog, string? expectedRevision)
     {
+        ArgumentNullException.ThrowIfNull(catalog);
+
+        using var writeLock = TryAcquireWriteLock(out var lockError);
+        return writeLock is null
+            ? ScenarioProfileSaveResult.Fail(lockError!)
+            : WriteUnderLock(catalog, expectedRevision);
+    }
+
+    /// <summary>
+    /// 短临界区读改写（锁内重新读取最新目录，只提交 <paramref name="update"/> 产生的变更），
+    /// 供 SwitchTo 保存上一档 / 记录当前档与清理标记使用，不覆盖并发 SaveCurrent / Delete 对档案列表的修改。
+    /// </summary>
+    public ScenarioProfileSaveResult UpdateCatalog(Func<ScenarioProfileCatalog, ScenarioProfileCatalog> update)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+
+        using var writeLock = TryAcquireWriteLock(out var lockError);
+        if (writeLock is null)
+        {
+            return ScenarioProfileSaveResult.Fail(lockError!);
+        }
+
+        var loaded = Load();
+        if (!loaded.CanApplyToSystem)
+        {
+            return ScenarioProfileSaveResult.Fail($"配置档文件不可用，未写入：{loaded.FallbackReason ?? loaded.Outcome.Describe()}");
+        }
+
+        var updated = update(loaded.Catalog);
+        ArgumentNullException.ThrowIfNull(updated);
+        return ReferenceEquals(updated, loaded.Catalog)
+            ? ScenarioProfileSaveResult.Ok
+            : WriteUnderLock(updated, loaded.Revision);
+    }
+
+    /// <summary>
+    /// 整次 SwitchTo 的跨进程互斥：独立锁文件 <c>profiles.json.switch.lock</c>（FileShare.None，有界等待），
+    /// 与短写锁 <c>profiles.json.lock</c> 完全分开，SwitchTo 内多次读写目录不会自死锁。
+    /// </summary>
+    public IDisposable? TryAcquireSwitchLock(TimeSpan timeout, out string? error) =>
+        TryAcquireFileLock(_filePath + ".switch.lock", timeout, _writeRetryDelay, "场景切换互斥锁", out error);
+
+    /// <summary>短目录写锁路径（与 profiles.json 同目录；文件长期保留，持有句柄即持有锁）。</summary>
+    private string WriteLockPath => _filePath + ".lock";
+
+    private FileStream? TryAcquireWriteLock(out string? error) =>
+        TryAcquireFileLock(WriteLockPath, _writeLockTimeout, _writeRetryDelay, "配置档写入锁", out error);
+
+    private static FileStream? TryAcquireFileLock(
+        string lockPath,
+        TimeSpan timeout,
+        TimeSpan retryDelay,
+        string displayName,
+        out string? error)
+    {
+        var directory = Path.GetDirectoryName(lockPath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            try
+            {
+                Directory.CreateDirectory(directory);
+            }
+            catch (Exception ex)
+            {
+                error = $"无法创建数据目录 {directory}：{ex.Message}";
+                return null;
+            }
+        }
+
+        var elapsed = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                error = null;
+                return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException ex)
+            {
+                var remaining = timeout - elapsed.Elapsed;
+                if (remaining <= TimeSpan.Zero)
+                {
+                    error = $"等待{displayName}超时（{timeout.TotalSeconds:0.#} 秒）：另一进程正在操作 profiles.json，本次未做任何修改（{ex.Message}）";
+                    return null;
+                }
+
+                Thread.Sleep(retryDelay > TimeSpan.Zero && retryDelay < remaining ? retryDelay : remaining);
+            }
+            catch (Exception ex)
+            {
+                error = $"无法打开{displayName} {lockPath}：{ex.Message}（本次未修改 profiles.json）";
+                return null;
+            }
+        }
+    }
+
+    /// <summary>写锁已持有的前提下的写入本体：可选 CAS 复核 → 落盘临时文件 → 原子替换 → 清理自有临时文件。</summary>
+    private ScenarioProfileSaveResult WriteUnderLock(ScenarioProfileCatalog catalog, string? expectedRevision)
+    {
+        if (expectedRevision is not null)
+        {
+            var (current, currentError) = RetryableFile.ReadTextWithRetry(_filePath, ReadAttempts, _readRetryDelay);
+            var currentRevision = current is not null
+                ? RevisionForText(current)
+                : currentError is FileNotFoundException ? MissingRevisionValue : null;
+            if (currentRevision is null || !string.Equals(currentRevision, expectedRevision, StringComparison.Ordinal))
+            {
+                return ScenarioProfileSaveResult.Fail(
+                    "profiles.json 在读取后已被其他操作修改或暂时无法复核，本次未覆盖；请刷新后重试") with { Conflict = true };
+            }
+        }
+
         var directory = Path.GetDirectoryName(_filePath);
-        // SET-04：临时文件用唯一名（<路径>.<进程 ID>-<GUID>.tmp，与 SET-03 / FILE-01 / 快照存储同一口径），
-        // 不再共用固定名 profiles.json.tmp —— 两个进程并发保存或旧版残留不再互相踩踏，
-        // 固定旧名被独占持有也不影响本次写入；本次自有临时文件无论成败都清理。
         var tempPath = $"{_filePath}.{Environment.ProcessId}-{Guid.NewGuid():N}.tmp";
         try
         {
@@ -122,7 +256,7 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
             }
 
             // SET-03 / MAINT-07：替换只对共享 / 锁定冲突做有界重试；权限、磁盘满等确定性失败立即返回。
-            RetryableFile.MoveWithRetry(tempPath, _filePath, ReplaceAttempts, ReplaceRetryDelay);
+            RetryableFile.MoveWithRetry(tempPath, _filePath, ReplaceAttempts, _writeRetryDelay);
             return ScenarioProfileSaveResult.Ok;
         }
         catch (Exception ex)
@@ -131,10 +265,12 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
         }
         finally
         {
-            // 清理本次写入自己的临时文件（SET-04 / MAINT-07：共享实现，唯一命名不阻塞下一次写入）。
             RetryableFile.DeleteOwnTempFile(tempPath);
         }
     }
+
+    private static string RevisionForText(string raw) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
 
     /// <summary>整份目录的根对象（小驼峰）；内嵌配置快照与 <c>games.json</c> 共用同一份序列化实现。</summary>
     private static void WriteJson(Utf8JsonWriter writer, ScenarioProfileCatalog catalog)
@@ -188,7 +324,7 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
         writer.WriteEndObject();
     }
 
-    private static ScenarioProfileLoadResult ParseRootObject(JsonElement root)
+    private static ScenarioProfileLoadResult ParseRootObject(JsonElement root, string? revision)
     {
         var version = JsonGameSettingsStore.ReadSchemaVersion(root);
         if (version != ScenarioProfileCatalog.CurrentSchemaVersion)
@@ -259,6 +395,7 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
                 Profiles = profiles,
             },
             Outcome = SettingsLoadOutcome.Ok,
+            Revision = revision,
             Warnings = warnings,
         };
     }
@@ -425,6 +562,7 @@ public sealed class JsonScenarioProfileStore : IScenarioProfileStore
         Catalog = ScenarioProfileCatalog.Empty,
         Outcome = SettingsLoadOutcome.Missing,
         FallbackReason = "profiles.json 不存在（尚未保存任何场景配置档）",
+        Revision = MissingRevisionValue,
     };
 
     private static ScenarioProfileLoadResult Corrupt(string reason) => new()

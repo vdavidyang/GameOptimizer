@@ -9,6 +9,11 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $evd  = "$repo\temp\vmevidence"
 Start-Transcript -Path "$evd\batch2-upgrade.log" -Force | Out-Null
 
+$harness = "$PSScriptRoot\AcceptanceHarness\bin\x64\Release\net10.0-windows10.0.19041.0\AcceptanceHarness.exe"
+if (-not (Test-Path -LiteralPath $harness -PathType Leaf)) {
+    throw "AcceptanceHarness x64 Release binary not found: $harness. Run first: dotnet build scripts/vm-acceptance/AcceptanceHarness/AcceptanceHarness.csproj -c Release -p:Platform=x64"
+}
+
 # 注册表视图：INS-01 起安装器写 64 位视图，旧版 32 位安装器写 WOW6432Node —— 两条读取路径都保留
 function Get-Reg64([string]$path) {
     return [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64').OpenSubKey($path)
@@ -160,7 +165,6 @@ Check '机器级 games.json 此时尚不存在（导入未发生）' (-not (Test
 
 Section '4. 安装器执行后的订阅状态（应基于内置默认 WQL + Worker 回调）'
 Dump-Wmi '安装器执行后'
-$harness = "$PSScriptRoot\AcceptanceHarness\bin\Release\net10.0-windows10.0.19041.0\AcceptanceHarness.exe"
 & $harness inspect 2>&1 | Tee-Object -Variable insp | Out-Null
 Write-Output ($insp -join "`n")
 Check '安装后：反作弊 Filter.Query 含内置默认 SGuard64.exe' (($insp -join "`n") -match 'SGuard64\.exe')

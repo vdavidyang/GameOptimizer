@@ -81,18 +81,22 @@ internal sealed class CommandRouter
             return UsageError("缺少命令");
         }
 
-        if (args.Contains(WorkerCommands.JsonFlag, StringComparer.Ordinal))
+        // 只有四个声明支持 JSON CLI 的命令在带 --json 时才进入 JSON 分支；位置无关的 Contains
+        // 不得劫持固定命令或快照导出命令（如 optimize-anticheat --json 仍按普通命令参数约定判用法错误）。
+        var isJsonCommand = args[0] is WorkerCommands.Status or WorkerCommands.Diagnose
+            or WorkerCommands.Reconcile or WorkerCommands.VerifyState;
+        if (isJsonCommand && args.Contains(WorkerCommands.JsonFlag, StringComparer.Ordinal))
         {
             return _json.Run(args);
         }
 
-        if (!_commands.TryGetValue(args[0], out var handler))
-        {
-            return UsageError($"未知命令：{args[0]}");
-        }
-
         try
         {
+            if (!_commands.TryGetValue(args[0], out var handler))
+            {
+                return UsageError($"未知命令：{args[0]}");
+            }
+
             return handler(args);
         }
         catch (Exception ex)

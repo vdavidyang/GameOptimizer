@@ -53,7 +53,7 @@ UI 视觉和交互取舍以 DESIGN.md 为准。交互语义变更更新 App.Test
 
 ## 文档和 CHANGELOG
 
-`README.md` 和 `docs/使用指南.md`、`docs/troubleshooting.md` 面向用户；`architecture.md`、`system-integration.md`、`data-and-migrations.md` 和 `testing-and-vm-acceptance.md` 分别维护对应分域的工程事实；`dev-spec.md` 只维护测试计数基线与事实来源归属。新增长期文档登记到 `docs/README.md`（有明确机器核对归属时同步登记到 `dev-spec.md` 的事实来源表）。行为变更在 `CHANGELOG.md` 的 `Unreleased` 小节记录。
+`README.md` 和 `docs/使用指南.md`、`docs/troubleshooting.md` 面向用户；`architecture.md`、`system-integration.md`、`data-and-migrations.md` 和 `testing-and-vm-acceptance.md` 分别维护对应分域的工程事实；`dev-spec.md` 只维护测试参考基线（套件清单对齐 `slnx`）与事实来源归属；覆盖率基线数值只在 `scripts/coverage-baseline.json` 维护。新增长期文档登记到 `docs/README.md`（有明确机器核对归属时同步登记到 `dev-spec.md` 的事实来源表）。行为变更在 `CHANGELOG.md` 的 `Unreleased` 小节记录。
 
 ## 分支和提交
 

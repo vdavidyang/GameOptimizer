@@ -16,6 +16,11 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $evd  = "$repo\temp\vmevidence"
 Start-Transcript -Path "$evd\batch7-install-uninstall-gate.log" -Force | Out-Null
 
+$harness = "$PSScriptRoot\AcceptanceHarness\bin\x64\Release\net10.0-windows10.0.19041.0\AcceptanceHarness.exe"
+if (-not (Test-Path -LiteralPath $harness -PathType Leaf)) {
+    throw "AcceptanceHarness x64 Release binary not found: $harness. Run first: dotnet build scripts/vm-acceptance/AcceptanceHarness/AcceptanceHarness.csproj -c Release -p:Platform=x64"
+}
+
 # 注册表视图：INS-01 起安装器写 64 位视图，旧版 32 位安装器写 WOW6432Node —— 两条读取路径都保留
 function Get-Reg64([string]$path) {
     return [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64').OpenSubKey($path)
@@ -66,7 +71,6 @@ $uninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GameOptimiz
 $ownedFilterNames = @('SGuardProcessCreated', 'GameProcessCreated', 'GameProcessExited', 'GameProcessLaunched')
 $appShortcut = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\GameOptimizer\GameOptimizer.lnk"
 $setup = Get-ChildItem "$repo\dist\GameOptimizer-*-Setup.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-$harness = "$PSScriptRoot\AcceptanceHarness\bin\Release\net10.0-windows10.0.19041.0\AcceptanceHarness.exe"
 Write-Output "安装目录：$inst"
 Write-Output "安装包：$($setup.FullName)"
 

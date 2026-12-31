@@ -15,6 +15,8 @@
     <RootNamespace>GameOptimizer.Worker</RootNamespace>
     <!-- 无控制台窗口（WinExe），一切输出进日志文件。 -->
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- SEC-04：LibraryImport 源生成封送需要 unsafe（SYSLIB1062）；仅 P/Invoke 桩使用，无自有 unsafe 代码。 -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <!-- 命令路由与退出码矩阵的确定性测试面（WORKER-01）：接缝与路由保持 internal，仅对测试项目开放。 -->

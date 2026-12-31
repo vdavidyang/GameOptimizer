@@ -90,13 +90,6 @@ internal sealed class WorkerUseCases : IWorkerUseCases
     public GameExitPowerPlanResult RestorePowerPlanOnGameExit(IReadOnlyList<GameDefinition> games)
     {
         var scenario = _composition.CreateGameScenarioAutomationService().HandleExit();
-        if (scenario.Outcome == GameScenarioAutomationOutcome.Failed)
-        {
-            return new GameExitPowerPlanResult(
-                GameExitPowerPlanOutcome.Failed,
-                scenario.Message) { Scenario = scenario, FailureReason = OptimizationReason.WriteFailed };
-        }
-
         if (scenario.Outcome == GameScenarioAutomationOutcome.SkippedGameStillRunning)
         {
             return new GameExitPowerPlanResult(
@@ -108,10 +101,32 @@ internal sealed class WorkerUseCases : IWorkerUseCases
         {
             return new GameExitPowerPlanResult(
                 GameExitPowerPlanOutcome.Restored,
-                scenario.Message) { Scenario = scenario };
+                scenario.Message,
+                Warnings: scenario.Warnings.Count > 0 ? scenario.Warnings : null) { Scenario = scenario };
         }
 
-        return _composition.CreateGameExitPowerPlanService().RestoreIfAllGamesExited(games) with { Scenario = scenario };
+        // 场景退出处理失败绝不跳过基础电源计划还原：先照常尝试 RestoreIfAllGamesExited，
+        // 再如实汇总两侧结局——场景未恢复仍是失败（退出码 / Succeeded 不虚报成功），基础还原结果写入消息、警告与 GUID。
+        var power = _composition.CreateGameExitPowerPlanService().RestoreIfAllGamesExited(games);
+        if (scenario.Outcome != GameScenarioAutomationOutcome.Failed)
+        {
+            return power with { Scenario = scenario };
+        }
+
+        var warnings = new List<string>(power.WarningList)
+        {
+            $"自动场景恢复失败：{scenario.Message}",
+        };
+        warnings.AddRange(scenario.Warnings);
+        return new GameExitPowerPlanResult(
+            GameExitPowerPlanOutcome.Failed,
+            $"自动场景恢复失败（基础电源方案还原已执行：{power.Message}）：{scenario.Message}",
+            power.RestoredSchemeGuid,
+            warnings)
+        {
+            Scenario = scenario,
+            FailureReason = power.FailureReason ?? OptimizationReason.WriteFailed,
+        };
     }
 
     public GameLaunchPowerPlanResult ActivatePowerPlanOnGameLaunch() =>

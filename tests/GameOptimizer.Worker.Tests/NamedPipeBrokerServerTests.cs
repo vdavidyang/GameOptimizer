@@ -60,6 +60,8 @@ public sealed class NamedPipeBrokerServerTests
         var serverTask = server.RunAsync();
 
         using var client = await ConnectAsync(pipeName);
+        using var writer = new StreamWriter(client, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+        await writer.WriteLineAsync(JsonSerializer.Serialize(ValidRequest(), Json));
         using var reader = new StreamReader(client, Encoding.UTF8, leaveOpen: true);
         var response = await ReadResponseAsync(reader);
 
@@ -112,13 +114,129 @@ public sealed class NamedPipeBrokerServerTests
         Assert.Equal(0, callCount);
     }
 
+    [Fact]
+    public async Task RunAsync_RejectsMatchingSidClientWhenIntegrityCheckFails()
+    {
+        var pipeName = BrokerProtocol.CreatePipeName();
+        var clientSid = WindowsIdentity.GetCurrent().User!.Value;
+        var callCount = 0;
+        var server = CreateServer(pipeName, clientSid, _ =>
+        {
+            callCount++;
+            return new BrokerResponse(BrokerProtocol.CurrentVersion, Guid.NewGuid(), BrokerOutcomeCode.Applied);
+        }, clientTrustEvaluator: _ => false);
+        var serverTask = server.RunAsync();
+
+        using var client = await ConnectAsync(pipeName);
+        using var writer = new StreamWriter(client, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+        await writer.WriteLineAsync(JsonSerializer.Serialize(ValidRequest(), Json));
+        using var reader = new StreamReader(client, Encoding.UTF8, leaveOpen: true);
+        var response = await ReadResponseAsync(reader);
+
+        Assert.Equal(BrokerOutcomeCode.ClientIdentityMismatch, response!.OutcomeCode);
+        Assert.Equal(WorkerExitCodes.Failure, await serverTask);
+        Assert.Equal(0, callCount);
+    }
+
+    [Fact]
+    public async Task RunAsync_IdentityResolutionTimeout_ReturnsUnavailableWithinBoundedTime()
+    {
+        var pipeName = BrokerProtocol.CreatePipeName();
+        var clientSid = WindowsIdentity.GetCurrent().User!.Value;
+        var callCount = 0;
+        var slowResolverStarted = new ManualResetEventSlim(false);
+        var server = new NamedPipeBrokerServer(
+            pipeName,
+            clientSid,
+            _ =>
+            {
+                callCount++;
+                return new BrokerResponse(BrokerProtocol.CurrentVersion, Guid.NewGuid(), BrokerOutcomeCode.Applied);
+            },
+            NullLogger<NamedPipeBrokerServer>.Instance,
+            connectionTimeout: TimeSpan.FromSeconds(5),
+            identityTimeout: TimeSpan.FromMilliseconds(200),
+            clientSidResolver: _ =>
+            {
+                slowResolverStarted.Set();
+                Thread.Sleep(TimeSpan.FromSeconds(10));
+                return clientSid;
+            });
+        var serverTask = server.RunAsync();
+
+        using var client = await ConnectAsync(pipeName);
+        using var writer = new StreamWriter(client, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+        await writer.WriteLineAsync(JsonSerializer.Serialize(ValidRequest()));
+        using var reader = new StreamReader(client, Encoding.UTF8, leaveOpen: true);
+        var readTask = ReadResponseAsync(reader);
+
+        var completed = await Task.WhenAny(readTask, Task.Delay(TimeSpan.FromSeconds(3)));
+        Assert.Same(readTask, completed);
+        var response = await readTask;
+        Assert.Equal(BrokerOutcomeCode.Unavailable, response!.OutcomeCode);
+        Assert.Equal(WorkerExitCodes.Failure, await serverTask.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.Equal(0, callCount);
+    }
+
+    [Fact]
+    public async Task RunAsync_ProductionDefaultResolvers_RejectMediumIntegritySameUserClientEndToEnd()
+    {
+        // 非提升测试主机上：DACL 允许同用户客户端连接，但生产默认令牌校验必须识别出客户端
+        // 并非 High IL / 已提升，拒绝写请求并给出结构化 ClientIdentityMismatch，用例零调用。
+        var principal = new WindowsPrincipal(WindowsIdentity.GetCurrent());
+        if (principal.IsInRole(WindowsBuiltInRole.Administrator))
+        {
+            // 提升主机上正向路径由 App（提升）→ Broker（提升）覆盖，此处只跑非提升身份边界。
+            return;
+        }
+
+        var pipeName = BrokerProtocol.CreatePipeName();
+        var clientSid = WindowsIdentity.GetCurrent().User!.Value;
+        var callCount = 0;
+        var server = new NamedPipeBrokerServer(
+            pipeName,
+            clientSid,
+            request =>
+            {
+                callCount++;
+                return new BrokerResponse(BrokerProtocol.CurrentVersion, request.RequestId, BrokerOutcomeCode.Applied);
+            },
+            NullLogger<NamedPipeBrokerServer>.Instance,
+            connectionTimeout: TimeSpan.FromSeconds(5));
+        var serverTask = server.RunAsync();
+
+        using var client = await ConnectAsync(pipeName);
+        using var writer = new StreamWriter(client, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+        await writer.WriteLineAsync(JsonSerializer.Serialize(ValidRequest()));
+        using var reader = new StreamReader(client, Encoding.UTF8, leaveOpen: true);
+        var response = await ReadResponseAsync(reader);
+
+        Assert.NotNull(response);
+        Assert.Equal(BrokerOutcomeCode.ClientIdentityMismatch, response!.OutcomeCode);
+        Assert.Equal(WorkerExitCodes.Failure, await serverTask.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(0, callCount);
+    }
+
+    [Fact]
+    public void BuildPipeSecurity_GrantsOnlyExpectedSidWithoutEveryoneOrUsers()
+    {
+        var sid = WindowsIdentity.GetCurrent().User!.Value;
+        var security = NamedPipeBrokerServer.BuildPipeSecurity(sid);
+        var sddl = security.GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access);
+
+        Assert.Contains($"(A;;GA;;;{sid})", sddl, StringComparison.Ordinal);
+        Assert.DoesNotContain(";;;WD", sddl, StringComparison.Ordinal);
+        Assert.DoesNotContain(";;;BU", sddl, StringComparison.Ordinal);
+    }
+
     private static NamedPipeBrokerServer CreateServer(
         string pipeName,
         string clientSid,
         Func<BrokerRequest, BrokerResponse> applyRequest,
         TimeSpan? connectionTimeout = null,
         TimeSpan? requestTimeout = null,
-        string? actualClientSid = null) =>
+        string? actualClientSid = null,
+        Func<NamedPipeServerStream, bool>? clientTrustEvaluator = null) =>
         new(
             pipeName,
             clientSid,
@@ -126,7 +244,8 @@ public sealed class NamedPipeBrokerServerTests
             NullLogger<NamedPipeBrokerServer>.Instance,
             connectionTimeout: connectionTimeout,
             requestTimeout: requestTimeout,
-            clientSidResolver: _ => actualClientSid ?? clientSid);
+            clientSidResolver: _ => actualClientSid ?? clientSid,
+            clientTrustEvaluator: clientTrustEvaluator);
 
     private static async Task<NamedPipeClientStream> ConnectAsync(string pipeName)
     {

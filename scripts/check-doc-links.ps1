@@ -17,10 +17,14 @@
 #      when a sentence counts a subset, e.g. the status page's three
 #      subscription cards). CHANGELOG.md is deliberately NOT scanned: dated
 #      release entries may legitimately use the counts of their time.
-#      AGENTS.md's 4096-byte budget and the byte ledger are enforced separately
-#      by scripts/check-agent-text.ps1.
-#   7. docs/dev-spec.md's current test table matches GameOptimizer.slnx's test
-#      projects (each exactly once), and both totals equal the per-suite sum.
+#      AGENTS.md's 4096-byte budget, allowed headings and the agent rule-file
+#      inventory are enforced separately by scripts/check-agent-text.ps1.
+#   7. docs/dev-spec.md's "## 当前测试基线" table lists GameOptimizer.slnx's test
+#      projects (each exactly once, none extra) with non-negative integer count
+#      cells. Hand-typed pass counts and totals are an informational baseline,
+#      NOT checked against source or summed across rows (running tests inside a
+#      doc check would be circular, and byte-exact count sync on every test
+#      addition was brittle governance).
 #   8. CHANGELOG.md has one [Unreleased] section with unique subsection headings.
 #   9. live-document stamp freshness (NON-fatal hint): a document carrying a
 #      "最后核对 / 更新于" date stamp older than the file's last git commit gets
@@ -46,14 +50,16 @@
 #   pwsh -NoProfile -File scripts/check-doc-links.ps1
 #
 # Exit codes:
-#   0  all links, anchors, code fences, headings, tables, current document facts,
-#      and CHANGELOG / open-risk checks are valid
+#   0  all links, anchors, code fences, headings, tables, dev-spec suite table shape,
+#      and CHANGELOG / open-risk checks are valid (or -SelfTest passed)
 #   1  broken link / broken anchor / unbalanced fence / structure or table problem
-#      / stale count phrase in a live user-facing doc / dev-spec total drift /
+#      / stale count phrase in a live user-facing doc / dev-spec suite row drift /
 #      duplicate open-risk ID / malformed CHANGELOG [Unreleased] section / not a git working tree
 
 [CmdletBinding()]
-param()
+param(
+    [switch]$SelfTest
+)
 
 $ErrorActionPreference = 'Stop'
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -85,6 +91,77 @@ function Get-TableCellCount([string]$line) {
         if ($t[$i] -eq '|' -and ($i -eq 0 -or $t[$i - 1] -ne '\')) { $count++ }
     }
     return $count
+}
+
+function Get-DevSpecBaselineProblems([string]$DevSpecRaw, [string[]]$ExpectedSuites, [string]$SourceLabel = 'docs/dev-spec.md') {
+    $problems = [System.Collections.Generic.List[string]]::new()
+    # Ignore bold markers so formatting cannot silently disable the check.
+    $devSpec = $DevSpecRaw.Replace('**', '')
+    $match = [regex]::Match($devSpec, '(?ms)^## 当前测试基线\r?\n(.*?)(?=^#{1,3} |\z)')
+    if (-not $match.Success) {
+        $problems.Add("$SourceLabel -> 缺少 '## 当前测试基线' 小节")
+        return $problems.ToArray()
+    }
+    $testSection = $match.Groups[1].Value
+    $foundSuites = @()
+    foreach ($line in ($testSection -split "`r?`n")) {
+        if ($line -notmatch '^\|\s*\x60?GameOptimizer\.') { continue }
+        $row = [regex]::Match($line, '^\|\s*\x60?(GameOptimizer\.[^\|\x60]+?\.Tests)\x60?\s*\|\s*(\d+)\s*\|')
+        if (-not $row.Success) {
+            $problems.Add("$SourceLabel -> 测试基线行格式无效（第二列须为非负整数通过数）：$($line.Trim())")
+            continue
+        }
+        $foundSuites += $row.Groups[1].Value
+    }
+    foreach ($suite in $ExpectedSuites) {
+        if (@($foundSuites | Where-Object { $_ -eq $suite }).Count -ne 1) {
+            $problems.Add("$SourceLabel -> 测试项目 $suite 必须恰好出现一次（来源 GameOptimizer.slnx）")
+        }
+    }
+    foreach ($found in $foundSuites) {
+        if ($found -notin $ExpectedSuites) {
+            $problems.Add("$SourceLabel -> 测试表含解决方案外项目 $found")
+        }
+    }
+    return $problems.ToArray()
+}
+
+if ($SelfTest) {
+    $suites = @('GameOptimizer.Core.Tests', 'GameOptimizer.App.Tests')
+    $validDoc = @'
+# Fixture
+
+## 当前测试基线
+
+段落里的人工计数（通过 **9999** 项）故意与表格不等，门禁不再核对实测总数或合计。
+
+| 测试项目 | 通过 | 说明 |
+| --- | ---: | --- |
+| GameOptimizer.Core.Tests | 10 | x |
+| GameOptimizer.App.Tests | 20 | y |
+| 合计 | 1 | 不再核对合计 |
+
+## 下一节
+'@
+    $p0 = @(Get-DevSpecBaselineProblems $validDoc $suites 'fixture.md')
+    if ($p0.Count -ne 0) { throw "SelfTest: valid baseline table rejected: $($p0 -join '; ')" }
+
+    $missing = $validDoc -replace '(?m)^\| GameOptimizer\.App\.Tests \|.*\r?\n', ''
+    if (@(Get-DevSpecBaselineProblems $missing $suites 'fixture.md').Count -eq 0) { throw 'SelfTest: missing suite row was accepted' }
+
+    $duplicate = $validDoc -replace '(?m)^(\| GameOptimizer\.App\.Tests \|.*)$', "`$1`n`$1"
+    if (@(Get-DevSpecBaselineProblems $duplicate $suites 'fixture.md').Count -eq 0) { throw 'SelfTest: duplicate suite row was accepted' }
+
+    $extra = $validDoc -replace '(\| GameOptimizer\.App\.Tests \| 20 \| y \|)', "`$1`n| GameOptimizer.Extra.Tests | 5 | z |"
+    if (@(Get-DevSpecBaselineProblems $extra $suites 'fixture.md').Count -eq 0) { throw 'SelfTest: solution-external suite row was accepted' }
+
+    $nonInt = $validDoc -replace '(\| GameOptimizer\.Core\.Tests \|) 10', '$1 —'
+    if (@(Get-DevSpecBaselineProblems $nonInt $suites 'fixture.md').Count -eq 0) { throw 'SelfTest: non-integer count cell was accepted' }
+
+    if (@(Get-DevSpecBaselineProblems '# No baseline section' $suites 'fixture.md').Count -eq 0) { throw 'SelfTest: missing baseline section was accepted' }
+
+    Write-Host 'check-doc-links self-test passed (pass 5 suite-set parity + integer cells; totals not gated).'
+    exit 0
 }
 
 Push-Location $repoRoot
@@ -298,38 +375,17 @@ foreach ($file in $staleCountFiles) {
     }
 }
 
-# --- pass 5: current dev-spec facts vs machine sources -----------------------
+# --- pass 5: current dev-spec suite table shape vs GameOptimizer.slnx ---------
 $baselineMismatches = [System.Collections.Generic.List[string]]::new()
 $devSpecRel = 'docs/dev-spec.md'
 if ($files -contains $devSpecRel) {
-    # Ignore bold markers so formatting cannot silently disable the check.
-    $devSpec = (Get-Content -LiteralPath (Join-Path $repoRoot $devSpecRel) -Raw).Replace('**', '')
-    $testSection = [regex]::Match($devSpec, '(?ms)^## 当前测试基线\r?\n(.*?)(?=^#{1,3} |\z)').Groups[1].Value
+    $devSpecRaw = Get-Content -LiteralPath (Join-Path $repoRoot $devSpecRel) -Raw
     [xml]$solution = Get-Content -LiteralPath (Join-Path $repoRoot 'GameOptimizer.slnx') -Raw
     $expectedSuites = @($solution.SelectNodes('//Project') | Where-Object { $_.Path -like 'tests/*.csproj' } |
         ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_.Path) })
-    $suiteRows = @([regex]::Matches($testSection, '(?m)^\|\s*\x60?(GameOptimizer\.[^\|]+\.Tests)\x60?\s*\|\s*(\d+)\s*\|'))
-    foreach ($suite in $expectedSuites) {
-        if (@($suiteRows | Where-Object { $_.Groups[1].Value -eq $suite }).Count -ne 1) {
-            $baselineMismatches.Add("$devSpecRel -> 测试项目 $suite 必须恰好出现一次（来源 GameOptimizer.slnx）")
-        }
+    foreach ($problem in @(Get-DevSpecBaselineProblems $devSpecRaw $expectedSuites $devSpecRel)) {
+        $baselineMismatches.Add($problem)
     }
-    $suiteSum = 0
-    foreach ($row in $suiteRows) {
-        $suiteSum += [int]$row.Groups[2].Value
-        if ($row.Groups[1].Value -notin $expectedSuites) {
-            $baselineMismatches.Add("$devSpecRel -> 测试表含解决方案外项目 $($row.Groups[1].Value)")
-        }
-    }
-    $proseTotals = [regex]::Matches($testSection, '通过\s*\**(\d+)\**\s*项')
-    $tableTotals = [regex]::Matches($testSection, '(?m)^\|\s*合计\s*\|\s*(\d+)\s*\|')
-    if ($proseTotals.Count -ne 1 -or $tableTotals.Count -ne 1) {
-        $baselineMismatches.Add("$devSpecRel -> 当前测试基线必须含一个总数段落和一个表格合计")
-    }
-    elseif ([int]$proseTotals[0].Groups[1].Value -ne $suiteSum -or [int]$tableTotals[0].Groups[1].Value -ne $suiteSum) {
-        $baselineMismatches.Add("$devSpecRel -> 当前测试段落 / 表格总数与套件行合计（$suiteSum）不一致")
-    }
-
 }
 
 
@@ -488,5 +544,5 @@ if ($failed) {
     exit 1
 }
 
-Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) + $tableCount table(s) + $scriptPathRefCount fenced scripts-path reference(s) across $($files.Count) Markdown file(s); current document facts, CHANGELOG and open-risk IDs OK" -ForegroundColor Green
+Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) + $tableCount table(s) + $scriptPathRefCount fenced scripts-path reference(s) across $($files.Count) Markdown file(s); dev-spec suite table, CHANGELOG and open-risk IDs OK" -ForegroundColor Green
 exit 0

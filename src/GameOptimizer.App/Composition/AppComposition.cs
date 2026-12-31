@@ -267,8 +267,9 @@ internal static class AppComposition
             () => sp.GetRequiredService<LegacyUserSettingsLocator>().FindCandidates(
                 installDirectory: AppContext.BaseDirectory,
                 includeOtherUserProfiles: true)));
-        // P5：UI 在途操作计数（延迟窗口关闭）。
+        // P5：UI 在途操作计数（延迟窗口关闭）；跨 ViewModel 系统写入串行协调（只读刷新不经此门）。
         services.AddSingleton<UiBusyTracker>();
+        services.AddSingleton<SystemWriteCoordinator>();
         // FEAT-25：监视器为单例，主窗口与事件页开关共用；不注册 UiBusyTracker（NET-01 先例）。
         services.AddSingleton<EventNotificationWatcher>();
         services.AddSingleton<IEventNotificationWatcher>(sp => sp.GetRequiredService<EventNotificationWatcher>());

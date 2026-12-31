@@ -8,6 +8,11 @@ $evd  = "$repo\temp\vmevidence"
 $baselinePlanGuid = 'b3700455-1a40-4754-9352-fc99a63055db'
 Start-Transcript -Path "$evd\batch3-subscriptions-ifeo-powerplan-cross.log" -Force | Out-Null
 
+$harness = "$PSScriptRoot\AcceptanceHarness\bin\x64\Release\net10.0-windows10.0.19041.0\AcceptanceHarness.exe"
+if (-not (Test-Path -LiteralPath $harness -PathType Leaf)) {
+    throw "AcceptanceHarness x64 Release binary not found: $harness. Run first: dotnet build scripts/vm-acceptance/AcceptanceHarness/AcceptanceHarness.csproj -c Release -p:Platform=x64"
+}
+
 # 仅读 32 位视图 InstallDir（兼容旧版 32 位安装器）；现行 64 位视图写入不在此处读取，找不到时回退默认 Program Files 等候选目录
 function Get-Reg32([string]$path) {
     return [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry32').OpenSubKey($path)
@@ -33,7 +38,6 @@ $inst = Get-InstalledDir
 if (-not $inst) { throw "未检测到 GameOptimizer 安装目录（批次前置条件失败）" }
 Write-Output "实际安装目录：$inst"
 $worker = "$inst\Worker\GameOptimizer.Worker.exe"
-$harness = "$PSScriptRoot\AcceptanceHarness\bin\Release\net10.0-windows10.0.19041.0\AcceptanceHarness.exe"
 $ns = 'root/subscription'
 
 Section '0. 清理上一轮残留（若有）：产品电源计划与活动方案复位'

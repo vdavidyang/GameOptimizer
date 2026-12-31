@@ -151,8 +151,9 @@ public sealed class SettingsBackupService
     }
 
     /// <summary>
-    /// 应用已确认的恢复（两阶段：只有通过 <see cref="Preview"/> 的预览对象可恢复）：经 SEC-05 准入过滤 →
-    /// 配置写入工作单元（锁内备份当前文件 + 原子替换）→ 按新配置核对游戏与反作弊两段订阅。
+    /// 应用已确认的恢复（两阶段：只有通过 <see cref="Preview"/> 的预览对象可恢复）：经 SEC-05 准入过滤与
+    /// 条目数值 / 枚举范围复核（非法即整份拒绝、零写入）→ 配置写入工作单元（锁内备份当前文件 + 原子替换）→
+    /// 按新配置核对游戏与反作弊两段订阅。
     /// 恢复成功但订阅核对未完成时，配置已写入且不回滚（下次启动的既有核对继续收敛），失败只进备注。
     /// </summary>
     public SettingsBackupRestoreResult Restore(SettingsBackupPreview preview)
@@ -165,6 +166,13 @@ public sealed class SettingsBackupService
                 preview.Error ?? $"备份不可恢复（{DescribeOutcome(preview.Outcome)}）");
         }
 
+        if (preview.Settings.Games is null || preview.Settings.AntiCheat is null)
+        {
+            return new SettingsBackupRestoreResult(
+                false,
+                "备份配置段不完整（games / antiCheat 为空引用），未恢复（当前配置保持不变）");
+        }
+
         // SEC-05：与快照恢复 / 配置档切换同一份准入过滤 —— 手工编辑过的备份不能经恢复写回受保护进程。
         var (filtered, rejected) = ProcessTargetPolicy.FilterSettings(preview.Settings);
         if (rejected.Count > 0 && filtered.Games.Count == 0 && filtered.AntiCheat.Count == 0)
@@ -172,6 +180,21 @@ public sealed class SettingsBackupService
             return new SettingsBackupRestoreResult(
                 false,
                 $"备份中的条目全部不得写入（{string.Join("、", rejected)}），未恢复（当前配置保持不变）");
+        }
+
+        // 预览属性公开可写，进入写单元前复核过滤后条目的数值 / 枚举 / 字段范围（与 MapGame / MapAntiCheat 同口径）；
+        // 任一剩余条目非法即整份拒绝，零写盘、零订阅写入。
+        var invalidEntry = filtered.Games
+            .Select(SettingsCandidateValidator.DescribeGameValuesRejection)
+            .FirstOrDefault(rejection => rejection is not null)
+            ?? filtered.AntiCheat
+                .Select(SettingsCandidateValidator.DescribeAntiCheatValuesRejection)
+                .FirstOrDefault(rejection => rejection is not null);
+        if (invalidEntry is not null)
+        {
+            return new SettingsBackupRestoreResult(
+                false,
+                $"备份包含无效条目（{invalidEntry}），未恢复（当前配置保持不变）");
         }
 
         // Explicit recovery path: the confirmed backup preview is the repair source even when the

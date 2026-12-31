@@ -5,9 +5,11 @@
 # depend on this classification and always run.
 #
 # "Docs-only" means every changed file is Markdown, lives under docs/, or is the
-# LICENSE file — the exact inverse of the paths-ignore list coverage.yml has
-# always used. Any other file (source, project files, scripts, workflows,
-# global.json, ...) counts as code.
+# LICENSE file. Any other file (source, project files, scripts, workflows,
+# global.json, ...) counts as code. This drives only quality.yml's job-level `if:`
+# on its build job (a skipped job reports conclusion=skipped, which satisfies
+# branch protection); coverage.yml intentionally has NO workflow-level
+# paths-ignore so its required check always runs and reports.
 #
 # Fail-safe direction: the classification must never silently skip the build
 # gate. Anything undecidable — manual dispatch, missing / unreachable base or

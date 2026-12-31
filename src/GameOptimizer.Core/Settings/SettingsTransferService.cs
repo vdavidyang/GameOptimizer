@@ -28,15 +28,16 @@ public sealed record SettingsExportContent(
 /// <c>Failed</c> = 无效条目（校验不通过或文件内重复进程名）。</item>
 /// <item><see cref="Candidate"/> 只含**需要写入的条目**（新增 + 同名但配置不同的）；同名同值的条目
 /// 与无效条目都不在内——确认后写入的正是这份候选，未确认时它不落盘。</item>
-/// <item><see cref="Error"/> 非空表示候选文件本身不可用（不存在 / 不可读 / 超出大小或单段条目上限 /
-/// schemaVersion 非当前版本 / 非当前 schema 的对象格式），此时没有任何可确认的内容。</item>
+/// <item><see cref="Error"/> 非空表示预览不可用（候选文件不存在 / 不可读 / 超出大小或单段条目上限 /
+/// schemaVersion 非当前版本 / 非当前 schema 的对象格式，或当前配置 <c>CanApplyToSystem</c> 为 false），
+/// 此时没有任何可确认的内容。</item>
 /// </list>
 /// </summary>
 public sealed record SettingsImportPreview
 {
     public required string SourcePath { get; init; }
 
-    /// <summary>候选文件不可用的原因；非空表示预览失败（<see cref="Succeeded"/> 为 false）。</summary>
+    /// <summary>预览不可用的原因（候选文件不可用或当前配置不可作为差异基准）；非空表示预览失败（<see cref="Succeeded"/> 为 false）。</summary>
     public string? Error { get; init; }
 
     /// <summary>确认后写入的条目（新增 + 同名覆盖），按导入文件顺序，已按进程名去重。</summary>
@@ -193,7 +194,9 @@ public sealed class SettingsTransferService
     }
 
     /// <summary>
-    /// 读取候选文件并与当前配置计算差异（不写盘）。候选文件必须是当前根对象格式。
+    /// 读取候选文件并与当前配置计算差异（不写盘）。候选文件必须是当前根对象格式；
+    /// 当前配置不可作为写入基准（<c>CanApplyToSystem == false</c>）时直接返回失败预览，
+    /// 不以回退默认列表计算差异（CFG-04）。
     /// </summary>
     public SettingsImportPreview PreviewImport(string sourcePath)
     {
@@ -260,14 +263,19 @@ public sealed class SettingsTransferService
     }
 
     /// <summary>
-    /// 应用已确认的导入：备份现文件 → 按进程名合并写回 → 按新配置核对三类订阅。
-    /// 未确认（未经 <see cref="PreviewImport"/> 的预览对象）不会写入任何数据。
+    /// 应用已确认的导入：复核候选条目准入 / 数值范围 / 单段上限与当前配置可读性 → 备份现文件 →
+    /// 按进程名合并写回 → 按新配置核对三类订阅。预览失败、候选复核不通过或当前配置不可用时均零写入。
     /// </summary>
     public SettingsImportResult ApplyImport(SettingsImportPreview preview)
     {
         if (!preview.Succeeded)
         {
             return SettingsImportResult.Skipped(preview.Error ?? "导入预览不可用，未修改任何数据");
+        }
+
+        if (SettingsCandidateValidator.DescribeImportCandidateRejection(preview.Candidate) is { } candidateRejection)
+        {
+            return SettingsImportResult.Skipped($"{candidateRejection}，未修改任何数据");
         }
 
         if (preview.Candidate.Games.Count == 0 && preview.Candidate.AntiCheat.Count == 0)
@@ -360,7 +368,19 @@ public sealed class SettingsTransferService
 
     private SettingsImportPreview BuildPreview(string sourcePath, JsonElement root)
     {
-        var current = _store.Load().Settings;
+        var loaded = _store.Load();
+        if (!loaded.CanApplyToSystem)
+        {
+            // CFG-04：Transient / Corrupt 下的 Settings 只是展示兜底（内置默认或 last-known-good），
+            // 据此算出的差异会漏掉与默认值同值的导入项，不能把这样的预览交给确认环节。
+            return new SettingsImportPreview
+            {
+                SourcePath = sourcePath,
+                Error = $"当前配置不可作为导入基准，未修改任何数据：{loaded.DescribeUnavailable()}",
+            };
+        }
+
+        var current = loaded.Settings;
         var candidate = new OptimizerSettings();
         var items = new List<OperationItemResult>();
         // SET-02：两段的"文件内重复"各按各的进程名判定——机器级配置本就允许游戏与反作弊同名共存

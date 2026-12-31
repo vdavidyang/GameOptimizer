@@ -4,7 +4,7 @@
 
 GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常规门禁应与真实注册表 / WMI / 电源计划写入隔离；安装及系统行为须在一次性 Windows VM 中验证。
 
-> 最后核对：2026-12-30。
+> 最后核对：2026-12-31（已对照 CI 工作流、`test-projects.ps1`、`test-install-manifest.ps1` 与覆盖率脚本核对各层门控）。
 
 ## 测试层级
 
@@ -54,7 +54,7 @@ CI 直接运行仓库卫生、文档结构、agent 文本预算、零警告构�
 
 `Category=Concurrency` 与上述正交，只用于夜间重复门。项目清单与"每个项目声明了哪些类别"由
 `scripts/test-projects.ps1` 从 `GameOptimizer.slnx` 与测试源码派生（`build-winui.ps1`、`coverage.ps1`、
-`build-release.yml`、`concurrency-repeat.yml`、`quality.yml` 共用；新增测试项目只需加入解决方案）；
+`build-release.yml`、`concurrency-repeat.yml`、`quality.yml` 共用；新增测试项目加入解决方案即可；脚本同时做 slnx 与磁盘 `tests/**/*.Tests.csproj` 双向对账，漏加任一侧立即报错）；
 `build-release.yml` 在跑完全部套件后按每个项目声明的类别各过滤执行一次，作为类别过滤可用的发布链证据。
 
 ```powershell
@@ -64,17 +64,17 @@ dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj
 dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo -p:Platform=x64 --filter "Category!=Process&Category!=Integration"
 ```
 
-文档门禁核对 dev-spec 的当前测试项目清单、段落总数和表格合计，并检查链接、锚点、代码围栏、标题层级、表格形状、CHANGELOG 与开放风险编号。
+文档门禁核对 dev-spec 当前测试基线表的套件清单与 GameOptimizer.slnx 一致且计数单元格为非负整数（不再核对人工段落总数或表格合计），并检查链接、锚点、代码围栏、标题层级、表格形状、CHANGELOG 与开放风险编号。
 
-`scripts/build-winui.ps1` 会构建、运行由 `GameOptimizer.slnx` 派生的全部测试项目（Core / Architecture / App / Windows / Worker）、自包含发布 App 和 Worker 的 `win-x64` 目录，并在未跳过时调用 NSIS。发布门禁使用分离的 stdout / stderr 捕获，验证 Worker `--version` 为单行版本号、`status --json` 为单行有效信封且结构化状态与结局码一致。CI 也会执行构建、测试、发布和安装包打包。门禁规则见 [AGENTS.md](../AGENTS.md)，开发流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
+`scripts/build-winui.ps1` 会构建、运行由 `GameOptimizer.slnx` 派生的全部测试项目（Core / Architecture / App / Windows / Worker）、自包含发布 App 和 Worker 的 `win-x64` 目录，并在未跳过时调用 NSIS（测试含全部套件后的逐项目 Category 过滤复跑，与 CI-05 一致；打包前校验 makensis major.minor，默认 `3.13`，可用 `-ExpectedNsisVersion` / `NSIS_VERSION` 显式覆盖本地非 CI 工具链）。发布门禁使用分离的 stdout / stderr 捕获，验证 Worker `--version` 为单行版本号、`status --json` 为单行有效信封且结构化状态与结局码一致。CI 也会执行构建、测试、发布和安装包打包。门禁规则见 [AGENTS.md](../AGENTS.md)，开发流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 
 零警告由 CI 机控：CI 构建步骤单独带 `-warnaserror` 并检查 `$LASTEXITCODE`（`dotnet build` 仅产生警告时不返回非零退出码，且 PowerShell 步骤中原生命令失败不会自动中断后续语句）。本地 `dotnet build` 与 `build-winui.ps1` 默认不带该开关，警告照常报告、不中断迭代。
 
 - `.github/workflows/quality.yml`：每次 push 到 `main`、PR 与手动 `workflow_dispatch` 都运行仓库卫生、文档链接与 agent 文本门禁；代码变更（由 `scripts/detect-code-changes.ps1` 分类——全部为 Markdown / `docs/**` / `LICENSE` 时判 docs-only，判定不可定一律按代码处理）时额外执行 Release `-warnaserror` 构建和 Architecture.Tests。
-- `.github/workflows/coverage.yml`：独立采集 Core / Windows / App / Worker 四个产品测试项目的覆盖率（不执行架构测试），不受 `quality.yml` 的 docs-only 跳过影响。
+- `.github/workflows/coverage.yml`：独立采集 Core / Windows / App / Worker 四个产品测试项目的覆盖率（不执行架构测试），不受 `quality.yml` 的 docs-only 跳过影响，且自身无 `paths-ignore`，文档 PR 也会运行。
 - `.github/workflows/build-release.yml`（`v*` tag / 手动触发）：执行五段测试（含 Architecture.Tests）并保留 TRX（失败时上传 `test-results` 产物，保留 7 天），NSIS 固定 Chocolatey 版本 `3.13.0`；NuGet 缓存键由 `global.json` 与 `Directory.Packages.props` 内容哈希派生，构建 job 超时 60 分钟。远端 `workflow_dispatch` 的缓存命中与产物上传仍待在可运行的远端复核（见[开放风险登记表条目 34](development/open-risks.md)）。怀疑某分支带警告时，可手动触发 `quality.yml` 的 `workflow_dispatch` 验证。
 
-代码覆盖率由 `pwsh scripts/coverage.ps1` 采集并生成当前摘要。四组产品层使用统一的源文件和行号口径，App 层排除生成代码；运行摘要保存在被忽略的 `artifacts/coverage/`。脚本同时对照仓库内提交的基线文件 `scripts/coverage-baseline.json` 做回退检查（基线数值见[开发规格](dev-spec.md)）。
+代码覆盖率由 `pwsh scripts/coverage.ps1` 采集并生成当前摘要。四组产品层使用统一的源文件和行号口径，App 层排除生成代码；运行摘要保存在被忽略的 `artifacts/coverage/`。脚本同时对照仓库内提交的基线文件 `scripts/coverage-baseline.json` 做回退检查（基线数值以 [scripts/coverage-baseline.json](../scripts/coverage-baseline.json) 为唯一来源，仅 `Release` 配置结果可与基线对账）。
 
 ### 架构守卫执行通道
 

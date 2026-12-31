@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -227,7 +228,35 @@ public sealed class GitHubExplicitUpdateInstaller : IExplicitUpdateInstaller, ID
     private static string? ReadString(JsonElement element, string property) =>
         element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-    private static bool IsDiskFull(IOException exception) => exception.HResult is unchecked((int)0x70) or unchecked((int)0x27);
+    // Win32：ERROR_HANDLE_DISK_FULL = 39 (0x27)，ERROR_DISK_FULL = 112 (0x70)；
+    // .NET IO 异常 HResult 通常为 HRESULT_FROM_WIN32 → 0x80070027 / 0x80070070。
+    private const int ErrorHandleDiskFull = 0x27;
+    private const int ErrorDiskFull = 0x70;
+    private const int HResultHandleDiskFull = unchecked((int)0x80070027);
+    private const int HResultDiskFull = unchecked((int)0x80070070);
+
+    /// <summary>磁盘空间不足判定（测试接缝）：识别标准 HRESULT、Win32 NativeErrorCode 以及嵌套 InnerException（防环上限 16 层）。</summary>
+    internal static bool IsDiskFull(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        var current = (Exception?)exception;
+        for (var depth = 0; current is not null && depth < 16; depth++, current = current.InnerException)
+        {
+            if (current is Win32Exception win32
+                && (win32.NativeErrorCode == ErrorDiskFull || win32.NativeErrorCode == ErrorHandleDiskFull))
+            {
+                return true;
+            }
+
+            if (current.HResult is HResultDiskFull or HResultHandleDiskFull
+                || (current is IOException && (current.HResult == ErrorDiskFull || current.HResult == ErrorHandleDiskFull)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static void TryDeleteDirectory(string directory)
     {

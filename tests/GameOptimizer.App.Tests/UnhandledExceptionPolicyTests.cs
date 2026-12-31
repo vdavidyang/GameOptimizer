@@ -28,11 +28,15 @@ public sealed class UnhandledExceptionPolicyTests
     {
         var policy = new UnhandledExceptionPolicy();
 
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
         foreach (var exception in new Exception[]
                  {
                      new OperationCanceledException("用户取消"),
-                     new TaskCanceledException("等待超时后取消"),
-                     new AggregateException(new TaskCanceledException("包装的取消")),
+                     new OperationCanceledException("用户取消", cts.Token),
+                     new TaskCanceledException("用户取消任务", null, cts.Token),
+                     new AggregateException(new TaskCanceledException("包装的取消", null, cts.Token)),
                  })
         {
             var decision = policy.Classify(exception, mainWindowCreated: true);
@@ -46,6 +50,32 @@ public sealed class UnhandledExceptionPolicyTests
             Assert.Equal(UiExceptionDisposition.Recoverable,
                 policy.Classify(new OperationCanceledException("反复取消"), mainWindowCreated: true).Disposition);
         }
+    }
+
+    [Fact]
+    public void Classify_TimeoutAndUncancelledTaskCancellation_AreNotRecoverable()
+    {
+        var policy = new UnhandledExceptionPolicy();
+
+        Assert.False(UnhandledExceptionPolicy.IsKnownRecoverable(
+            new OperationCanceledException("请求超时", new TimeoutException(), CancellationToken.None)));
+        Assert.False(UnhandledExceptionPolicy.IsKnownRecoverable(new TaskCanceledException("未请求取消的任务")));
+        Assert.False(UnhandledExceptionPolicy.IsKnownRecoverable(new TaskCanceledException("超时任务", new TimeoutException())));
+
+        var decision = policy.Classify(new TaskCanceledException("等待超时后取消"), mainWindowCreated: true);
+        Assert.Equal(UiExceptionDisposition.Unknown, decision.Disposition);
+        Assert.Equal(UiExceptionDisposition.Unknown,
+            policy.Classify(new OperationCanceledException("超时", new TimeoutException(), CancellationToken.None), mainWindowCreated: true).Disposition);
+    }
+
+    [Fact]
+    public void ShouldMarkHandled_OnlyKeepsProcessAliveForSafePaths()
+    {
+        Assert.True(UnhandledExceptionPolicy.ShouldMarkHandled(UiExceptionDisposition.Recoverable, recoveryContinued: false));
+        Assert.True(UnhandledExceptionPolicy.ShouldMarkHandled(UiExceptionDisposition.StartupFatal, recoveryContinued: false));
+        Assert.True(UnhandledExceptionPolicy.ShouldMarkHandled(UiExceptionDisposition.Unknown, recoveryContinued: true));
+        Assert.False(UnhandledExceptionPolicy.ShouldMarkHandled(UiExceptionDisposition.Unknown, recoveryContinued: false));
+        Assert.False(UnhandledExceptionPolicy.ShouldMarkHandled(UiExceptionDisposition.ExitRequired, recoveryContinued: true));
     }
 
     [Fact]

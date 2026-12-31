@@ -3,9 +3,10 @@
 # Keeps agent-facing instructions measurable. The repository has one root agent
 # contract. Mechanical rules belong in source, tests, or CI. This gate reports
 # the Markdown inventory (tracked plus untracked non-ignored files, so new docs
-# are checked before `git add`), enforces the root context budget, verifies the
-# byte ledger in docs/agent-text-audit.md, and rejects unregistered agent-rule
-# files.
+# are checked before `git add`) with live byte sizes (informational only — no
+# byte-ledger equality gate against docs/agent-text-audit.md), enforces the root
+# context budget and AGENTS.md heading allowlist, and rejects unregistered
+# agent-rule files.
 
 [CmdletBinding()]
 param(
@@ -29,7 +30,7 @@ $classification = @{
     'docs/agent-text-audit.md' = '保留：审计结果和可重复预算测量'
     'docs/architecture.md' = '混合：源码清单删除，边界与流程判断保留'
     'docs/data-and-migrations.md' = '混合：格式由类型/测试约束，迁移取舍保留'
-    'docs/dev-spec.md' = '混合：测试计数保留为单一事实，规则由 CI 执行'
+    'docs/dev-spec.md' = '混合：测试计数作参考基线，规则由 CI 执行'
     'docs/development/open-risks.md' = '保留：环境证据与风险判断不可由编译器替代'
     'docs/release-checklist.md' = '混合：CI 项删除，发布人工结论保留'
     'docs/system-integration.md' = '混合：稳定标识与行为由测试约束，系统取舍保留'
@@ -119,38 +120,11 @@ $rows = foreach ($path in $markdown) {
     }
 }
 
-$reportPath = Join-Path $repoRoot 'docs/agent-text-audit.md'
-if (Test-Path -LiteralPath $reportPath) {
-    $reportRows = @{}
-    $reportText = [IO.File]::ReadAllText($reportPath)
-    $inFence = $false
-    foreach ($line in ($reportText -split "`r?`n")) {
-        if ($line -match '^\s*(```|~~~)') { $inFence = -not $inFence; continue }
-        if ($inFence) { continue }
-        $m = [regex]::Match($line, '^\|\s*([^|]+?)\s*\|\s*[^|]+\s*\|\s*(\d+)\s*\|')
-        if (-not $m.Success) { continue }
-        $path = $m.Groups[1].Value.Trim()
-        if ($path -match '(?i)\.md$') {
-            if ($markdown -contains $path) {
-                $reportRows[$path] = [int]$m.Groups[2].Value
-            }
-            else {
-                Write-Error "docs/agent-text-audit.md 含已不在当前 Markdown 清单中的多余文件行：$path"
-            }
-        }
-    }
+# Byte counts in docs/agent-text-audit.md are an audit-time snapshot only. Enforcing exact
+# equality here made every Markdown edit rewrite the ledger (and changed the ledger's own
+# byte count), a brittle circular gate. Live byte counts below remain informational output.
 
-    foreach ($row in $rows) {
-        if (-not $reportRows.ContainsKey($row.Path)) {
-            Write-Error "docs/agent-text-audit.md 缺少文件行：$($row.Path)"
-        }
-        elseif ($reportRows[$row.Path] -ne $row.Bytes) {
-            Write-Error "docs/agent-text-audit.md 的 $($row.Path) 字节数为 $($reportRows[$row.Path])，实际为 $($row.Bytes)"
-        }
-    }
-}
-
-Write-Host "agent text inventory ($($rows.Count) Markdown/rule files in the audit set; byte ledger OK)" -ForegroundColor Cyan
+Write-Host "agent text inventory ($($rows.Count) Markdown/rule files in the audit set; live byte counts informational only)" -ForegroundColor Cyan
 $rows | Sort-Object Path | Format-Table -AutoSize
 Write-Host "AGENTS.md context budget: $agentsBytes / $maxAgentsBytes bytes (approximately $(Get-ApproximateTokens $agentsBytes) tokens)" -ForegroundColor Cyan
 Write-Host "Agent-rule files: $($agentFacing -join ', ')" -ForegroundColor Cyan

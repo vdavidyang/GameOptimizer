@@ -63,7 +63,6 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
     private readonly IOptimizerStatusService _statusService;
     private readonly GameSettingsService _settingsService;
     private readonly GamePriorityService _priorities;
-    private readonly IPrivilegedBrokerClient _broker;
     private readonly SubscriptionReconciliationCoordinator _reconciler;
     private readonly SettingsTransferService _transfer;
     private readonly GameDiscoveryService _discovery;
@@ -82,18 +81,18 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
         RuntimeVerificationService runtimeVerification,
         UiBusyTracker tracker,
         ILogger<GamePriorityViewModel> logger,
-        RulePackageService? rulePackages = null)
+        RulePackageService? rulePackages = null,
+        SystemWriteCoordinator? writeCoordinator = null)
     {
         _statusService = statusService;
         _settingsService = settingsService;
         _priorities = priorities;
-        _broker = broker;
         _reconciler = reconciler;
         _transfer = transfer;
         _discovery = discovery;
         _rulePackages = rulePackages;
         _logger = logger;
-        _runner = new ExclusiveOperationRunner(tracker, logger, this);
+        _runner = new ExclusiveOperationRunner(tracker, logger, this, writeCoordinator);
         // FEAT-36：运行态核对区块与页面共用同一忙碌门与在途登记（只读查询，不进入系统写入路径）。
         RuntimeVerification = new RuntimeVerificationPanelViewModel(
             runtimeVerification,
@@ -214,18 +213,17 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
             OperationOutcome? outcome = null;
             if (enabled)
             {
-                // IFEO-01：覆盖外部写入的值属于"接管"——SetPriority 会先把外部原值记入快照备份，明确告诉用户可恢复。
+                // App 已是 requireAdministrator 提升进程：启用、禁用、批量全部统一走同一个
+                // GamePriorityService（含所有权备份、基线闸与回滚），不再为单开关额外拉起一次 UAC Broker，
+                // 造成"开启弹两次 UAC、关闭/批量不弹"的不一致路径。
                 var takeover = item.Ownership == IfeoPriorityOwnership.Foreign;
-                var result = await Task.Run(() => _broker.ApplyIfeoPriorityAsync(
-                    item.Process,
-                    item.Definition.Cpu,
-                    item.Definition.Io));
-                outcome = result.ToOutcome();
-                LastMessage = ViewModelText.WithBaselineNote(result.Succeeded
+                var result = await Task.Run(() => _priorities.SetSingle(item.Definition));
+                outcome = result.Status.ToOutcome();
+                LastMessage = ViewModelText.WithBaselineNote(result.Status == OperationStatus.Succeeded
                     ? takeover
                         ? $"已接管 {item.DisplayName} 的进程优先级（外部原值已备份，可随时恢复）"
                         : $"已写入 {item.DisplayName} 的 CPU/I/O 优先级"
-                    : $"写入失败：{item.DisplayName} —— {result.Detail ?? "Broker 未能完成请求"}", result.Baseline);
+                    : $"写入失败：{item.DisplayName} —— {result.Message ?? "IFEO 写入未完成"}", result.Baseline);
             }
             else
             {
@@ -242,7 +240,7 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
             _logger.LogInformation("单游戏开关操作完成[{OutcomeStatus}]：{Message}", outcome.Status, LastMessage);
             await ReloadCoreAsync();
             return null;
-        }, NotifyBatchCommands);
+        }, NotifyBatchCommands, isSystemWrite: true);
     }
 
     // ---- 增删改（由页面输入对话框调用；返回错误消息供对话框展示，null = 成功） ----
@@ -331,7 +329,7 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
 
             await ReloadCoreAsync();
             return null;
-        }, NotifyBatchCommands);
+        }, NotifyBatchCommands, isSystemWrite: true);
 
     /// <summary>
     /// 批量添加预设（FEAT-02；SET-01 定案）：一次经 <see cref="GameSettingsService.AddGamesAndAntiCheats"/>
@@ -394,7 +392,7 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
 
             await ReloadCoreAsync();
             return batch.Items.Any(item => item.Status.IsFailure()) ? summary : null;
-        }, NotifyBatchCommands);
+        }, NotifyBatchCommands, isSystemWrite: true);
 
     /// <summary>
     /// 扫描本机已安装游戏（FEAT-16，只读）：经 <see cref="GameDiscoveryService.Discover"/> 折算为准入合规、
@@ -589,7 +587,7 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
             _logger.LogInformation("配置导入结局：{Message}", LastMessage);
             await ReloadCoreAsync();
             return result.Performed ? null : result.Reason;
-        }, NotifyBatchCommands);
+        }, NotifyBatchCommands, isSystemWrite: true);
 
         return error;
     }
@@ -650,7 +648,7 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
             }
 
             return LastMessage;
-        }, NotifyBatchCommands);
+        }, NotifyBatchCommands, isSystemWrite: true);
 
         return error;
     }
@@ -697,7 +695,7 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
             _logger.LogInformation("全部写入完成：{Message}", LastMessage);
             await ReloadCoreAsync();
             return null;
-        }, NotifyBatchCommands);
+        }, NotifyBatchCommands, isSystemWrite: true);
     }
 
     [RelayCommand(CanExecute = nameof(CanModifyAll))]
@@ -713,7 +711,7 @@ public partial class GamePriorityViewModel : ObservableObject, IOperationHost
             _logger.LogInformation("全部恢复完成：{Message}", LastMessage);
             await ReloadCoreAsync();
             return null;
-        }, NotifyBatchCommands);
+        }, NotifyBatchCommands, isSystemWrite: true);
     }
 
     private bool CanModifyAll() => CanModify;

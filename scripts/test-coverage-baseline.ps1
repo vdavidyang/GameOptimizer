@@ -13,8 +13,15 @@ function Write-Fixture([string]$Name, [object]$Value) {
 }
 
 function Invoke-Check([string]$SummaryPath, [string]$BaselinePath) {
-    $output = & $shellPath -NoProfile -File $checker -SummaryPath $SummaryPath -BaselinePath $BaselinePath 2>&1 | Out-String
-    return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = $output }
+    # PS 5.1 treats native stderr under 2>&1 as terminating NativeCommandError when ErrorActionPreference=Stop.
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = & $shellPath -NoProfile -ExecutionPolicy Bypass -File $checker -SummaryPath $SummaryPath -BaselinePath $BaselinePath 2>&1 | Out-String
+        $code = $LASTEXITCODE
+    }
+    finally { $ErrorActionPreference = $previousPreference }
+    return [pscustomobject]@{ ExitCode = $code; Output = $output }
 }
 
 try {
@@ -28,6 +35,7 @@ try {
     }
     $passingSummary = Write-Fixture 'passing-summary.json' @{
         measuredOn = '2026-12-23'
+        configuration = 'Release'
         layers = @{ Core = @{ assembly = 'GameOptimizer.Core'; lineRate = 92.8; linesValid = 100; branchRate = 82.2; branchesValid = 100 } }
     }
     $passing = Invoke-Check $passingSummary $baselinePath
@@ -45,7 +53,15 @@ try {
         throw 'Coverage below either tolerance was not recorded as a failure'
     }
 
-    Write-Host 'Coverage baseline gate checks passed.'
+    $debugSummary = Write-Fixture 'debug-summary.json' @{
+        measuredOn = '2026-12-23'
+        configuration = 'Debug'
+        layers = @{ Core = @{ assembly = 'GameOptimizer.Core'; lineRate = 99.0; linesValid = 100; branchRate = 95.0; branchesValid = 100 } }
+    }
+    $debugRun = Invoke-Check $debugSummary $baselinePath
+    if ($debugRun.ExitCode -eq 0 -or $debugRun.Output -notmatch 'Release') { throw "Debug configuration summary was not rejected: $($debugRun.Output)" }
+
+    Write-Host "Coverage baseline gate checks passed under $($PSVersionTable.PSEdition)."
     exit 0
 }
 finally {

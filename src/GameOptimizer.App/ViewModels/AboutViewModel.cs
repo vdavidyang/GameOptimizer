@@ -22,19 +22,23 @@ public partial class AboutViewModel : ObservableObject
     private readonly BackfillGuard _preferenceWriteGuard = new();
     private bool _startupCheckAttempted;
     private CancellationTokenSource? _checkCancellation;
+    private readonly UiBusyTracker? _busyTracker;
+    private CancellationTokenSource? _installCancellation;
 
     public AboutViewModel(
         UpdateCheckService updates,
         IUpdateCheckPreferences preferences,
         IExternalLinkLauncher externalLinks,
         ILogger<AboutViewModel> logger,
-        ExplicitUpdateService? explicitUpdates = null)
+        ExplicitUpdateService? explicitUpdates = null,
+        UiBusyTracker? busyTracker = null)
     {
         _updates = updates;
         _preferences = preferences;
         _externalLinks = externalLinks;
         _logger = logger;
         _explicitUpdates = explicitUpdates;
+        _busyTracker = busyTracker;
 
         // 偏好读取失败由适配器按默认关处理；构造期赋值不触发写回。
         _preferenceWriteGuard.Run(() => CheckOnStartup = preferences.GetCheckOnStartup());
@@ -189,11 +193,16 @@ public partial class AboutViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanInstallUpdate))]
     private async Task InstallUpdateAsync()
     {
-        if (_explicitUpdates is null || string.IsNullOrEmpty(ReleasePageUrl) || string.IsNullOrEmpty(LatestVersion))
+        if (_explicitUpdates is null || string.IsNullOrEmpty(ReleasePageUrl) || string.IsNullOrEmpty(LatestVersion)
+            || IsInstallingUpdate)
         {
             return;
         }
 
+        // 下载 / 安装期间登记 UiBusyTracker 延迟关窗与容器释放，同时支持关窗时取消下载阶段。
+        using var busyScope = _busyTracker?.Begin();
+        using var cancellation = new CancellationTokenSource();
+        _installCancellation = cancellation;
         IsInstallingUpdate = true;
         try
         {
@@ -201,11 +210,16 @@ public partial class AboutViewModel : ObservableObject
                 ReleasePageUrl,
                 LatestVersion,
                 confirmed: true,
-                CancellationToken.None);
+                cancellation.Token);
             UpdateStatusText = result.Succeeded
                 ? LocalizedText.Get("About.InstallStarted", result.InstalledVersion ?? LatestVersion)
                 : LocalizedText.Get($"About.InstallResult.{result.OutcomeCode}");
             _logger.LogInformation("显式更新结束 [{Outcome}]：{Message}", result.Outcome, result.Message);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            UpdateStatusText = LocalizedText.Get("About.InstallResult.canceled");
+            _logger.LogInformation("显式更新已随取消请求结束");
         }
         catch (Exception ex)
         {
@@ -214,9 +228,13 @@ public partial class AboutViewModel : ObservableObject
         }
         finally
         {
+            _installCancellation = null;
             IsInstallingUpdate = false;
         }
     }
+
+    /// <summary>窗口关闭时请求取消在途下载 / 安装；未在途时零操作。</summary>
+    public void CancelInstallOnWindowClosing() => _installCancellation?.Cancel();
 
     [RelayCommand]
     private void OpenProjectSite()

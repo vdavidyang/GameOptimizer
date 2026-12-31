@@ -4,17 +4,17 @@
 
 本文说明 GameOptimizer 拥有的 Windows 系统状态、Worker 的调用方式，以及卸载时会恢复或删除哪些内容。修改这些行为前，也要执行[测试与 VM 验收](testing-and-vm-acceptance.md)中的隔离虚拟机清单。
 
-> 最后核对：2026-12-30。
+> 最后核对：2026-12-31。
 
 ## 权限与进程模型
 
 - 安装器要求管理员权限，以便安装到 64 位程序目录（NSIS 的 `$PROGRAMFILES64`，即 `C:\Program Files\GameOptimizer`）、写入机器级注册表、设置 ProgramData ACL 并注册 WMI 订阅。
-- App 清单要求管理员权限（`requireAdministrator`）：**整个 App 进程**——WinUI 渲染、ViewModel、JSON 解析、文件选择器——都以高完整性运行，这是当前架构的诚实边界。特权操作的写入面收敛在 Core 用例之后：UI 不直接触碰系统，注册表 / WMI / 电源计划 / 进程 / ACL 访问全部经 Windows 适配器执行并受仓库契约约束（所有权、快照恢复、精确匹配，见根目录 `AGENTS.md` 与本文）。当前调用边界、兼容性假设与保留清单的理由已记录；一次性 `apply-ifeo-priority` Broker 切片验证了固定命令、结构化参数和失败不回退，但尚未覆盖全部写入路径，因此清单仍不变。把 UI 降为中完整性、经 broker / Worker 窄接口提权执行系统写入的改造仍需真实低权限账户验收，见[开放风险登记表条目 27](development/open-risks.md)。
+- App 清单要求管理员权限（`requireAdministrator`）：**整个 App 进程**——WinUI 渲染、ViewModel、JSON 解析、文件选择器——都以高完整性运行，这是当前架构的诚实边界。特权操作的写入面收敛在 Core 用例之后：UI 不直接触碰系统，注册表 / WMI / 电源计划 / 进程 / ACL 访问全部经 Windows 适配器执行并受仓库契约约束（所有权、快照恢复、精确匹配，见根目录 `AGENTS.md` 与本文）。当前调用边界、兼容性假设与保留清单的理由已记录：既然 App 本身已是提升进程，游戏优先级页的单项 IFEO 启用、禁用与批量写入统一走同一个 `GamePriorityService`（不再为单项启用额外拉起 `Verb=runas` 的一次性 Broker，避免开启弹两次 UAC 而关闭/批量不弹的不一致路径）。`broker <管道> <SID>` 命令作为保留的一次性 IPC 切片继续存在并已加固，但尚未覆盖全部写入路径，因此清单仍不变。把 UI 降为中完整性、经 broker / Worker 窄接口提权执行系统写入的改造仍需真实低权限账户验收，见[开放风险登记表条目 27](development/open-risks.md)。
 - 永久 WMI 命令行消费者在非交互式系统上下文（Session 0）启动 `GameOptimizer.Worker.exe`。WMI 回调不依赖 GUI 常驻。
 - Worker 是内部 WinExe；不要为它增加普通用户快捷方式、启动项、交互输入或控制台 UI。
 - Worker 日志位于 `%ProgramData%\GameOptimizer\logs\worker.log`，GUI 日志位于同目录的 `gui.log`；四条回调命令还把结局追加进同目录的 `optimize-events.jsonl`（字段契约与轮转 / 追加口径单点维护在[数据与迁移 · 优化事件记录](data-and-migrations.md#优化事件记录)：两条优化回调逐目标，游戏退出还原 / 游戏启动激活各记一条回调整体行）。
 
-本地构建默认未签名。正式 Release 的签名状态以该 Release 的发布说明和[发布检查单](release-checklist.md)为准；未配置签名证书时，流水线会如实发布未签名产物。所有 tag Release 都由 CI 生成 `SHA256SUMS.txt` 安装包哈希清单并随附件发布（校验方式见 README）；哈希只保证分发完整性、不构成来源保证。
+本地构建默认未签名。正式 Release 的签名状态以该 Release 的发布说明和[发布检查单](release-checklist.md)为准。仓库 secret `SIGNING_CERT_PFX`（与 `SIGNING_CERT_PASSWORD`）未配置时，流水线跳过签名与验签步骤并发布**未签名**产物，但 `build-release.yml` 会强制把该 GitHub Release 标为 **`prerelease: true`**（已配置证书时 `prerelease: false`），并用 `check-release-risk-gate.ps1` 在 Release 说明（UTF-8 无 BOM）追加中文《未签名构建说明》。这样 `GitHubReleaseFeed` 按既有规则跳过 `prerelease` / `draft`，应用内更新检查不会把未签名版本反复推给旧客户端（`GitHubExplicitUpdateInstaller` 强制校验 Authenticode `Valid` 与时间戳，本就拒绝未签名包）。手动下载未签名产物仅限人工核对验证。所有 tag Release 都由 CI 生成 `SHA256SUMS.txt` 安装包哈希清单并随附件发布（校验方式见 README）；哈希只保证分发完整性、不构成来源保证。
 
 ## WMI 永久事件订阅
 
@@ -122,9 +122,11 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<
   IoPriority
 ```
 
-首次写入前，适配器把两个值的原有存在状态、内容、注册表类型，以及相关键的存在状态，保存到 `HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup`。已有快照不会被之后再次写入的值覆盖。注册表访问收敛在内部 `IIfeoRegistryRoot` 接缝之后，归属 / 恢复判定逻辑提取为 internal 静态纯函数，确定性测试直接驱动判定函数而不触真实注册表。
+首次写入前，适配器把两个值的原有存在状态、内容、注册表类型，以及相关键的存在状态，保存到 `HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup`。新建备份在所有固定字段之后最后写入完成标记 `SnapshotComplete`（REG_DWORD = 1）并读回校验全部字段；只有含完整标记且字段齐全的备份（或字段齐全的旧版 PowerShell `PerfOptionsExists` 格式备份）才视为完整备份，已有完整备份不会被之后再次写入的值覆盖。无标记的新格式残缺备份**不覆盖也不用于恢复**：`SetPriority` 在任何 IFEO 值写入前返回失败，`RemovePriority` fail-closed 返回错误并保留残缺备份与原值（绝不把缺失标志默认成 false 去删值），`OwnedBackup` 对残缺备份返回 `false`；`GetBackedUpProcessNames` 仍列出残缺备份键，使卸载清理收到错误并中止卸载而不是误报已恢复。字段格式明细见[数据与迁移 · 数据位置与所有权](data-and-migrations.md#数据位置与所有权)。
 
-还原时只触及本工具拥有的两个值，并精确恢复原类型。不得递归删除进程键；其他工具写入的 `Debugger`、`GlobalFlag` 等内容必须保留。本工具创建的键只有在为空时才删除。没有本工具备份时返回 `NotOwned`，不执行写入。空壳键的"检查"与"删除"之间若被他人写入子键，删除会被注册表拒绝：适配器按"已被他人重建"跳过并保留对方内容，恢复结局仍为成功，不会误报"恢复失败"。写入前还要通过准入策略：受保护系统进程与路径形态的进程名被拒绝并返回具体原因，不写注册表；恢复本工具既有值不受该策略阻断。
+还原时只触及本工具拥有的两个值，并精确恢复原类型。不得递归删除进程键；其他工具写入的 `Debugger`、`GlobalFlag` 等内容必须保留。本工具创建的键只有在为空时才删除（检查与删除保持同一可写句柄打开并在删除后复核，子键存在时注册表拒绝删除；`DeleteSubKey` 对并发写入的值非原子保护，但本工具所有写者已按下述互斥锁串行化）。没有本工具备份时返回 `NotOwned`，不执行写入。写入前还要通过准入策略：受保护系统进程与路径形态的进程名被拒绝并返回具体原因，不写注册表；恢复本工具既有值不受该策略阻断。
+
+`IfeoPriorityStore` 的 `SetPriority` / `RemovePriority` 公共入口在 `ISystemStateLock`（默认 `GlobalSystemStateLock`，互斥量 `Global\GameOptimizer.SystemState`）内执行（同步临界区不跨 `await`，内部调用不加锁私有核避免自锁；只读状态查询不取写锁），拿不到锁即零写入失败。`SetPriority` 写中途失败或写后读回不一致时按写前快照补偿回滚（含删除本次新写的值、写回原类型值）并读回验证，本次新建备份在回滚验证一致时一并清理；回滚验证未通过时返回携带稳定标记 `IFEO_COMPENSATION_INCOMPLETE` 的失败——`OneClickOptimizationService` 对该标记不再当作"未改现网"，会立即按备份 `RemoveSingle` 补偿或重试目标值收敛并把结果写入步骤详情，`StateSnapshotRestorer` 也只在确认回滚/未写入时才输出"现网值保持原样"。另外，`WorkerProcessRunner` 改为分块异步排空并只保留有界尾部（各 ≤64K 字符）：子进程退出后最多等待 3 秒排空宽限即返回（孙进程持有管道句柄不再导致无限阻塞），超时或取消时杀整棵进程树并回填已捕获的 stdout/stderr 尾部。
 
 ### 所有权状态分类（定案）
 
@@ -217,7 +219,7 @@ Worker 每次只接收一个命令：四个回调命令与 `migrate-wmi` / `unin
 | `restore-state <路径> [--dry-run] [--include-foreign]` | 按快照恢复：**只经既有收敛路径**逐项执行——IFEO 走所有权语义的写入 / 还原（外部值默认跳过并逐条说明，`--include-foreign` 才接管）、订阅走 WMI 事务（WQL 取快照，**回调命令行永远按当前 Worker 安装生成**，旧路径不复活）、电源计划走电源计划服务的创建 / 删除、配置写回前必备份 `games.json.Restore-<yyyyMMdd-HHmmss-fff>-<GUID>.bak`（备份失败即取消该分节）；任一项失败不阻断其余项，已与快照一致的项零写入跳过，快照侧未知与现网查询失败一律保守跳过；`--dry-run` 完整逐项判定并输出待执行预览但不调用任何写接口 |
 | `verify-state <路径>` | 现网与快照逐分节核对（只读）：一致退出 `0`；发现差异**或**任一分节无法核对（快照侧未知 / 现网查询失败）退出 `1`——这是给脚本用的"现网是否回到快照状态"判定，不是诊断报告（selfcheck 承担后者） |
 | `--version` | 向标准输出发出一行三段版本号并写入 `worker.log`，退出码 `0`（该输出读取运行时程序集版本——与关于页 / 更新检查 / 诊断报告同源；发布链一致性断言 `scripts/verify-release-version.ps1` 以它比对发布版本） |
-| `broker <一次性管道名> <客户端SID>` | 一次性提升权限命名管道服务：参数必须为管道名与客户端 SID 两项；管道 ACL 只向该指定客户端 SID（`_expectedClientSid`）授予读写权限（不授予泛化的“已认证用户”）。只接受一个 `apply-ifeo-priority` 请求（校验协议版本、请求时效、请求 ID、进程名字符集与优先级枚举），经既有 `IfeoPriorityStore` 所有权 / 快照语义执行后退出（该路径经 `GamePriorityService.SetCustom` 注入 `BaselineSnapshotGuard`）。非提升启动直接失败；App 管理员清单暂不变，低权限 UI 切换待实机验证 |
+| `broker <一次性管道名> <客户端SID>` | 一次性提升权限命名管道服务：参数必须为管道名与客户端 SID 两项；管道 ACL 只向该指定客户端 SID（`_expectedClientSid`）授予访问权限（不授予 Everyone / Users）。先在有界请求超时内读取一个请求行（命名管道在客户端先写出数据后才允许模拟，且身份解析带 5 秒有界超时），再读取模拟令牌的 SID（不经 LSA 名称翻译）并校验 `TokenElevation` 与 `TokenIntegrityLevel`（须已提升且 ≥ High IL）；同用户的中完整性进程即使 SID 相同也会被拒绝（`ClientIdentityMismatch`，零用例调用），身份超时返回 `Unavailable`。通过校验后只执行一个 `apply-ifeo-priority` 请求（校验协议版本、请求时效、请求 ID、进程名字符集与优先级枚举），经 `GamePriorityService.SetCustom` 注入 `BaselineSnapshotGuard` 与 `IfeoPriorityStore` 后退出。非提升启动直接失败；App 页面已统一走本机 `GamePriorityService` 不再拉起该命令，低权限 UI 切换仍待实机验证（条目 27） |
 | `status --json` | 只读 JSON：向标准输出写一个信封（`schemaVersion` / `command` / `outcomeCode` / `outcomeStatus` / `reasonCode` / `warnings` / `details` / `generatedAt`，路径 / 用户名 / PID 脱敏）；拓扑 / 电源 / 配置查询失败时 `outcomeCode=partial`、`outcomeStatus=Degraded` 并退出 `1`，否则 `ok` / `Succeeded` 退出 `0`；不写系统状态 |
 | `diagnose --json` | 只读 JSON：复用 `selfcheck` 的只读诊断聚合输出同一信封；任一分节缺失时 `partial` / `Degraded` 并退出 `1`，否则 `ok` / `Succeeded` 退出 `0` |
 | `reconcile --dry-run --json` | 只读 JSON：输出核对预览（`details.writePerformed=false`），不调用任何写接口；配置 `Corrupt` / `Transient` 或参与核对的订阅查询失败时 `unavailable` / `Unavailable` 并退出 `3`，否则 `ok` / `Succeeded` 退出 `0` |
@@ -227,7 +229,7 @@ GUI 的“其他工具 → 恢复”页快照卡片**不调用 Worker 进程**�
 
 三个快照命令是**维护命令而非回调**：只写 `worker.log`，不写优化事件记录（`optimize-events.jsonl` 只承载四条回调命令的结局）。四个 JSON CLI 入口同样不是回调、不写优化事件记录；`reconcile --dry-run` 明示 `writePerformed=false`，不调用任何写接口。
 
-退出码：`0` 成功、`1` 执行失败、`2` 用法错误（未知命令 / 参数个数或形态错误——回调等无参固定命令只接受命令本身，`broker` 只接受两个参数，三个快照命令与四个 JSON CLI 入口按上表形态）、`3` 外部依赖不可用（JSON CLI：锁 / 权限 / 文件 / 外部依赖不可用）。回调命令与工作目录显式设置；不得改为通过 PATH 查找 Worker。`migrate-wmi` / `uninstall` 的 WMI 写入要取跨进程锁，拿不到锁（30 秒超时）按执行失败退出 `1`：安装器的删除门因此保留旧脚本与旧订阅，而不是在"不知道另一进程在写什么"的情况下继续。快照命令的退出 `1` 另含两类：`restore-state` 存在失败项（含快照读取失败），`verify-state` 有差异或无法核对；用法形态错误一律 `2`。JSON CLI 的 `3` 只表示前置依赖不可用（权限 / IO / 快照不可装载 / 坏配置 / WMI 查询失败），业务差异仍是 `1`。
+退出码：`0` 成功、`1` 执行失败、`2` 用法错误（未知命令 / 参数个数或形态错误——回调等无参固定命令只接受命令本身，`broker` 只接受两个参数，三个快照命令与四个 JSON CLI 入口按上表形态；只有 `status` / `diagnose` / `reconcile` / `verify-state` 带 `--json` 才进入 JSON 分支，其他命令携带 `--json` 不再被位置无关的 `Contains` 劫持，仍走普通命令用法判定且 stdout 不输出 JSON 信封）、`3` 外部依赖不可用（JSON CLI：锁 / 权限 / 文件 / 外部依赖不可用）。回调命令与工作目录显式设置；不得改为通过 PATH 查找 Worker。`migrate-wmi` / `uninstall` 的 WMI 写入要取跨进程锁，拿不到锁（30 秒超时）按执行失败退出 `1`：安装器的删除门因此保留旧脚本与旧订阅，而不是在"不知道另一进程在写什么"的情况下继续。快照命令的退出 `1` 另含两类：`restore-state` 存在失败项（含快照读取失败），`verify-state` 有差异或无法核对；用法形态错误一律 `2`。JSON CLI 的 `3` 只表示前置依赖不可用（权限 / IO / 快照不可装载 / 坏配置 / WMI 查询失败），业务差异仍是 `1`。
 
 未处理异常也折算为 `1`；退出码集合现为 `{0, 1, 2, 3}`，其中 `3` 只由 JSON CLI 的前置依赖不可用分支返回（业务失败与未处理异常仍是 `1`）。命令处理函数抛出的契约外异常（COM / IO / 路径解析等）由 `CommandRouter` 统一捕获，以 Critical 写入 `worker.log`（明确标注"未处理异常 / 非用例失败"）；入口 `Program` 另有顶层兜底，覆盖数据目录供应、日志建立与分发之前的异常，尽力写 `worker.log`，日志设施本身不可用时退回标准错误且不改变退出码。进程级致命异常（栈溢出、CLR 终止）不可捕获，不在此列。
 
@@ -277,7 +279,7 @@ App 启动时，程序在窗口显示前导入旧用户设置（仅当机器级�
 
 ## 场景配置档切换
 
-手动切换只发生在 App 内、且只能由用户点击触发（手动切档没有定时器，也没有专用 Worker 命令）；按游戏自动场景切换则由 Worker 启动 / 退出回调经同一 `ScenarioProfileService.SwitchTo` 触发（见下节），因此 `profiles.json` 会被 App 与 Worker 共同读写（该文件无跨进程写锁，并发修改后写覆盖先写，见[数据与迁移](data-and-migrations.md)）。切换后机器级 `games.json` 仍是优化回调的目标依据。写路径**不新增任何系统写语义**，顺序固定为：
+手动切换只发生在 App 内、且只能由用户点击触发（手动切档没有定时器，也没有专用 Worker 命令）；按游戏自动场景切换则由 Worker 启动 / 退出回调经同一 `ScenarioProfileService.SwitchTo` 触发（见下节），因此 `profiles.json` 会被 App 与 Worker 共同读写（跨进程并发协调见[数据与迁移](data-and-migrations.md#场景配置档-profilesjson)）。切换后机器级 `games.json` 仍是优化回调的目标依据。写路径**不新增任何系统写语义**，顺序固定为：
 
 1. 读取 `profiles.json`（`Corrupt` / `Transient` 即拒绝，零写入）；
 2. **捕获当前状态**（只读）：`games.json` 必须可作为写入依据、四条订阅的 `Inspect` 必须查得清、电源方案必须枚举得出来——任一处"查不到"都拒绝捕获并取消切换；
@@ -288,21 +290,17 @@ App 启动时，程序在窗口显示前导入旧用户设置（仅当机器级�
 5. 四条订阅按档案开关走既有开关路径（`Enable` 内容一致时零写入 / `Disable` 精确移除；空列表按规则改为禁用）；
 6. 电源计划按档案开关走既有创建 / 删除（同名外部方案永不触碰）；
 7. 以上全部无失败才把 `activeProfileId` 改为目标档。
-   `pendingProfileId` 会保留目标档，重试同一档案时沿用首次保存的 `previous`，不会用半切换状态覆盖恢复槽。
+   `pendingProfileId` 保留目标档时，只有显式 `ScenarioProfileSwitchOptions.IsRetry = true` 的重试才沿用首次保存的 `previous`；普通切换（`IsRetry = false`）一律按现网重拍 `previous`，前置写失败中止也会尽力清除本次目标的陈旧 `PendingProfileId`。
 
-各步之间没有事务包裹：切换不是原子操作，中途失败会留下"半切换"状态，界面如实列出失败步骤并提供重试
-（重试 = 再走一次同一档案，第 5 / 6 步幂等），不做静默回滚。每一步的 WMI 写入仍由订阅管理器自己取
-`Global\GameOptimizer.SystemState` 跨进程锁，因此安装器 / Worker 的订阅写入不会被切换打断；切换本身不再加第二把锁
-（它没有跨步骤必须原子化的组合写）。IFEO **不在切换的写入面内**：档案只换游戏列表，IFEO 的写入 / 恢复仍由游戏优先级页的逐项开关驱动。
-档案删除与"保存当前为档案"都只动 `profiles.json`，零系统写入。
+各步之间没有事务包裹：切换不是原子操作，中途失败会留下"半切换"状态（契约上 `Error` 保持 `null`、`HasFailures=true`、`Succeeded=false`、`IsPartialSwitch=true`；前置失败则 `Error != null` 且系统未按档案改动），界面只对半切换显示"重试切换"（重试传 `IsRetry = true` 再走同一档案，第 5 / 6 步幂等），不做静默回滚。并发切换由独立跨进程切换锁文件 `profiles.json.switch.lock`（默认 30 秒有界等待）串行；目录短写锁 `profiles.json.lock`（默认 5 秒）只覆盖读改写短临界区、**绝不跨 WMI / powercfg 慢步骤持有**。切换开始时读取目录，完成时经 `UpdateCatalog` 在锁内重读最新目录**只补丁 `ActiveProfileId` / `PendingProfileId`**，慢步骤期间其他写者新增或删除档案的变更不会被旧目录整表覆盖（目标档案在期间被删时不复活它，按对应步骤失败/半切换如实记录）。每一步的 WMI 写入仍由订阅管理器自己取 `Global\GameOptimizer.SystemState` 跨进程锁。IFEO **不在切换的写入面内**：档案只换游戏列表，IFEO 的写入 / 恢复仍由游戏优先级页的逐项开关驱动。档案删除与"保存当前为档案"都只动 `profiles.json`，零系统写入。
 
 ## 按游戏自动场景切换
 
 游戏条目的可选 ScenarioProfileId 只影响 Worker 的游戏启动 / 退出回调。启动回调读取当前可应用配置，枚举所有带相同场景档引用且正在运行的游戏，确认场景档存在后先记录进入前的 activeProfileId、活动档案 ID 和参与进程名，再调用 ScenarioProfileService.SwitchTo。同一场景已活动时只更新参与进程快照，不重复切换。自动切换会临时确保退出还原订阅覆盖本次参与游戏，即使目标档案本身关闭该开关，避免切档后丢失退出触发条件。多个同时运行的游戏绑定不同档案时拒绝切换并保持系统不变。
 
-退出回调要求 `games.json` 可读，但使用启动时保存的参与进程名（`ParticipatingProcesses`）判断是否仍有参与游戏运行。所有参与进程退出后才调用既有档案切换路径恢复进入前状态；活动状态、恢复档案或进程枚举无法确认时零系统写入。状态文件缺少参与进程字段时仅为旧版本兼容而回读当前配置，新的状态始终保存进程快照，因此目标场景覆盖 `games.json` 后不会丢失退出判定依据。
+退出回调要求 `games.json` 可读，但使用启动时保存的参与进程名（`ParticipatingProcesses`）判断是否仍有参与游戏运行。所有参与进程退出后统一调用 `SwitchTo("previous")` 恢复**切换前捕获的真实配置与开关快照**（不再切回启动时记录的命名档案 `PreviousProfileId`——命名档快照之后可能被用户修改，且 `PreviousProfileId` 为 `null` 时也必须仍能恢复；`IsPrevious` 守卫保证目标为 `"previous"` 时不覆盖该槽自身）。恢复成功或发现 `"previous"` 槽不存在（`TargetMissing`，返回 `SkippedNoPreviousState` 且保持系统现状）都会清理 `scenario-state.json` 的活动记录，避免残留 `ActiveProfileId` 卡死后续不同档启动；`scenario-state.json` 的清理经 `TryClearState` 容错，恢复已成功但清状态失败时不抛异常也不谎报失败，返回 `Restored` 并携带降级 `Warnings`（Worker 结局映射为 `Degraded`）。其它前置失败或半切换保留状态供后续退出回调幂等重试。状态文件缺少参与进程字段时仅为旧版本兼容而回读当前配置，新的状态始终保存进程快照，因此目标场景覆盖 `games.json` 后不会丢失退出判定依据。
 
-自动场景在 Worker 装配层（`WorkerUseCases`）先于基础电源计划服务执行：场景切换 `Failed`（失败原因记为 `WriteFailed`）时直接返回失败结局（退出码 `1`），**不再调用**基础电源计划服务；退出回调的 `SkippedGameStillRunning` 与 `Restored`（场景已自行恢复）也直接返回对应结局而不调用基础服务；其余结局（如 `Switched` / `AlreadyActive` / 无绑定游戏跳过等）才把 `Scenario` 结果附在基础电源计划结果上继续执行，基础服务仍按原有零写入和恢复契约运行。
+自动场景在 Worker 装配层（`WorkerUseCases`）先于基础电源计划服务执行：场景 `Failed` **不再短路跳过基础电源还原**——仍照常执行 `RestoreIfAllGamesExited` 基础电源计划还原，随后汇总返回 `GameExitPowerPlanOutcome.Failed`（`Succeeded=false`、退出码 `1`、操作状态 `Failed`，`FailureReason` 优先取基础失败原因否则 `WriteFailed`），`Message` 明确写明“基础电源方案还原已执行：{基础结果}”并聚合场景失败原因，`WarningList` 同时带基础警告与场景失败警告，`RestoredSchemeGuid` 透传基础结果。`SkippedGameStillRunning` 与 `Restored`（场景已自行恢复，`Restored` 透传 `scenario.Warnings`）直接返回对应结局不重复调用基础服务；其余结局（如 `Switched` / `AlreadyActive` / `SkippedNoPreviousState` 等）才把 `Scenario` 结果附在基础电源计划结果上继续执行。
 
 ## 手动只读检查
 

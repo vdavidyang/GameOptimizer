@@ -56,13 +56,14 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
         WorkerInstallation workerInstallation,
         WmiRecoveryCenterService recovery,
         SupportPackageService supportPackage,
-        ICompatibilityReportService? compatibility = null)
+        ICompatibilityReportService? compatibility = null,
+        SystemWriteCoordinator? writeCoordinator = null)
     {
         _crossCleaner = crossCleaner;
         _logger = logger;
         _diagnosticsPanel = new DiagnosticsPanelCoordinator(
             diagnostics, reportExport, healthRepair, systemHealth, supportPackage, locations, logger);
-        _runner = new ExclusiveOperationRunner(tracker, logger, this);
+        _runner = new ExclusiveOperationRunner(tracker, logger, this, writeCoordinator);
         Recovery = new RecoveryPanelViewModel(
             recovery, _runner, () => IsBusy, NotifyCommands, BuildMask, logger);
         Deployment = new DeploymentPanelViewModel(
@@ -78,7 +79,8 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
                     await operation();
                     return null;
                 },
-                NotifyCommands),
+                NotifyCommands,
+                isSystemWrite: true),
             () => IsBusy,
             logger);
         // FEAT-35：配置急救与备份管理（只读列出 / 预览，确认后才恢复或删除；与上方区块共用页面忙碌门控）。
@@ -91,7 +93,8 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
                     await operation();
                     return null;
                 },
-                NotifyCommands),
+                NotifyCommands,
+                isSystemWrite: true),
             () => IsBusy,
             logger);
         Compatibility = new CompatibilityPanelViewModel(
@@ -272,7 +275,8 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
                 ApplyCrossResult(result, request);
                 return null;
             },
-            NotifyCommands);
+            NotifyCommands,
+            isSystemWrite: true);
 
     /// <summary>生成自检诊断报告（FEAT-04）：只读聚合用例 → 可复制文本；不写盘、不改任何系统状态。</summary>
     [RelayCommand(CanExecute = nameof(CanRun))]
@@ -454,7 +458,8 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
                 return null;
             },
             NotifyCommands,
-            failureMessage: message => $"执行修复失败：{message}");
+            failureMessage: message => $"执行修复失败：{message}",
+            isSystemWrite: true);
 
     private bool CanRun() => !IsBusy;
 
@@ -476,7 +481,8 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
                 ApplyCrossResult(result, request);
                 return null;
             },
-            NotifyCommands);
+            NotifyCommands,
+            isSystemWrite: true);
 
     private void NotifyCommands()
     {

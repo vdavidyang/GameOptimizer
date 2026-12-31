@@ -13,11 +13,16 @@ internal sealed class ExclusiveOperationRunner(
     ILogger logger,
     Func<bool> isBusy,
     Action<bool> setBusy,
-    Action<string> setFailureMessage)
+    Action<string> setFailureMessage,
+    SystemWriteCoordinator? writeCoordinator = null)
 {
     /// <summary>页面宿主形态（MAINT-18）：忙碌标志与提示条都是页面的观察属性，委托由宿主属性直接组成。</summary>
-    public ExclusiveOperationRunner(UiBusyTracker tracker, ILogger logger, IOperationHost host)
-        : this(tracker, logger, () => host.IsBusy, value => host.IsBusy = value, message => host.LastMessage = message)
+    public ExclusiveOperationRunner(
+        UiBusyTracker tracker,
+        ILogger logger,
+        IOperationHost host,
+        SystemWriteCoordinator? writeCoordinator = null)
+        : this(tracker, logger, () => host.IsBusy, value => host.IsBusy = value, message => host.LastMessage = message, writeCoordinator)
     {
     }
 
@@ -31,11 +36,14 @@ internal sealed class ExclusiveOperationRunner(
     /// </summary>
     /// <param name="refreshCommands">命令可用性刷新回调；仅在原先会刷新的调用点传入，避免改变按钮显示时机。</param>
     /// <param name="failureMessage">异常消息的用户文案折算；默认 <c>操作失败：{操作} —— {原因}</c>。</param>
+    /// <param name="isSystemWrite">是否跨页面系统写入：为 true 且注入协调器时进入 App 级串行写门，
+    /// 避免不同 ViewModel 的系统写入并发交错；只读刷新保持 false 不被长写入拖住。等待跨页写门期间仍登记在途。</param>
     public async Task<string?> RunAsync(
         string operationName,
         Func<Task<string?>> operation,
         Action? refreshCommands = null,
-        Func<string, string>? failureMessage = null)
+        Func<string, string>? failureMessage = null,
+        bool isSystemWrite = false)
     {
         if (isBusy())
         {
@@ -46,26 +54,39 @@ internal sealed class ExclusiveOperationRunner(
 
         setBusy(true);
         refreshCommands?.Invoke();
-        using (tracker.Begin())
+        var trackerScope = tracker.Begin();
+        try
         {
-            try
-            {
-                logger.LogInformation("开始执行：{Operation}", operationName);
-                return await operation();
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "操作 {Operation} 异常", operationName);
-                setFailureMessage(failureMessage is null
-                    ? $"操作失败：{operationName} —— {ex.Message}"
-                    : failureMessage(ex.Message));
-                return ex.Message;
-            }
-            finally
-            {
-                setBusy(false);
-                refreshCommands?.Invoke();
-            }
+            return isSystemWrite && writeCoordinator is not null
+                ? await writeCoordinator.RunAsync(() => RunBodyAsync(operationName, operation, failureMessage))
+                : await RunBodyAsync(operationName, operation, failureMessage);
+        }
+        finally
+        {
+            // 先释放在途计数再清页面忙碌标志，保证 !IsBusy 必然蕴含 !tracker.IsBusy。
+            trackerScope.Dispose();
+            setBusy(false);
+            refreshCommands?.Invoke();
+        }
+    }
+
+    private async Task<string?> RunBodyAsync(
+        string operationName,
+        Func<Task<string?>> operation,
+        Func<string, string>? failureMessage)
+    {
+        try
+        {
+            logger.LogInformation("开始执行：{Operation}", operationName);
+            return await operation();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "操作 {Operation} 异常", operationName);
+            setFailureMessage(failureMessage is null
+                ? $"操作失败：{operationName} —— {ex.Message}"
+                : failureMessage(ex.Message));
+            return ex.Message;
         }
     }
 }

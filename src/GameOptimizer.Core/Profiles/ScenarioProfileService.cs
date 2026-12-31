@@ -16,7 +16,7 @@ namespace GameOptimizer.Core.Profiles;
 /// <para>可回退性先于写入：切换前先把当前机器状态（配置 + 各开关）保存为"上一档"，并对
 /// <c>games.json</c> 备份为 <c>games.json.Profile-&lt;yyyyMMdd-HHmmss-fff&gt;-&lt;GUID&gt;.bak</c>；任何一步准备失败都**不开始切换**。
 /// 开始之后各步骤互不阻断，失败如实计入逐步骤结局——界面据此呈现"半切换"并提供重试
-/// （重试即再调一次 <see cref="SwitchTo"/>，各步骤幂等），不做静默回滚。</para>
+/// （显式重试传 <see cref="ScenarioProfileSwitchOptions.IsRetry"/> = true，各步骤幂等且保留首次"上一档"），不做静默回滚。</para>
 /// </summary>
 public sealed class ScenarioProfileService : IScenarioProfileSwitcher
 {
@@ -39,6 +39,9 @@ public sealed class ScenarioProfileService : IScenarioProfileSwitcher
     private readonly GameExitSubscriptionService _gameExitSubscriptions;
     private readonly GameLaunchSubscriptionService _gameLaunchSubscriptions;
     private readonly PowerPlanService _powerPlans;
+    /// <summary>整次 SwitchTo 的跨进程互斥等待上限（与机器级写入锁默认 30 秒一致，超时即放弃且不写系统）。</summary>
+    private static readonly TimeSpan SwitchLockTimeout = TimeSpan.FromSeconds(30);
+
     private readonly WorkerInstallation _worker;
 
     public ScenarioProfileService(
@@ -110,7 +113,7 @@ public sealed class ScenarioProfileService : IScenarioProfileSwitcher
             Settings = capture.Settings!,
         };
 
-        var save = _store.Save(catalog.With([.. catalog.Profiles, profile], profile.Id, catalog.PendingProfileId));
+        var save = _store.Save(catalog.With([.. catalog.Profiles, profile], profile.Id, catalog.PendingProfileId), loaded.Revision);
         if (!save.Succeeded)
         {
             return ScenarioProfileOperationResult.Fail(save.Error ?? "保存配置档失败");
@@ -150,7 +153,7 @@ public sealed class ScenarioProfileService : IScenarioProfileSwitcher
         var pending = string.Equals(catalog.PendingProfileId, profileId, StringComparison.Ordinal)
             ? null
             : catalog.PendingProfileId;
-        var save = _store.Save(catalog.With(remaining, active, pending));
+        var save = _store.Save(catalog.With(remaining, active, pending), loaded.Revision);
         return save.Succeeded
             ? ScenarioProfileOperationResult.Ok($"已删除配置档“{profile.Name}”", profile)
             : ScenarioProfileOperationResult.Fail(save.Error ?? "删除配置档失败");
@@ -169,6 +172,19 @@ public sealed class ScenarioProfileService : IScenarioProfileSwitcher
     {
         ArgumentNullException.ThrowIfNull(options);
 
+        // 只持有 SwitchTo 专用跨进程互斥（.switch.lock）；profiles.json.lock 仅在短读改写临界区内短暂持有，
+        // 且两者都不在与 WMI 的 SystemState 锁相反的顺序上嵌套（SystemState 由订阅管理器内部自取、先放）。
+        using var switchLease = _store.TryAcquireSwitchLock(SwitchLockTimeout, out var switchLockError);
+        if (switchLease is null)
+        {
+            return ScenarioProfileSwitchResult.Fail($"获取场景切换互斥锁失败，未切换：{switchLockError ?? "另一进程正在切换场景"}");
+        }
+
+        return SwitchToCore(profileId, options);
+    }
+
+    private ScenarioProfileSwitchResult SwitchToCore(string profileId, ScenarioProfileSwitchOptions options)
+    {
         var loaded = _store.Load();
         if (!loaded.CanApplyToSystem)
         {
@@ -179,7 +195,7 @@ public sealed class ScenarioProfileService : IScenarioProfileSwitcher
         var target = catalog.Find(profileId);
         if (target is null)
         {
-            return ScenarioProfileSwitchResult.Fail($"未找到配置档：{profileId}");
+            return ScenarioProfileSwitchResult.Fail($"未找到配置档：{profileId}") with { TargetMissing = true };
         }
 
         // SEC-05：档案配置同样经共享准入策略过滤；全部不得写入时拒绝切换（不保存上一档、不写系统）。
@@ -209,9 +225,10 @@ public sealed class ScenarioProfileService : IScenarioProfileSwitcher
         var exitSubscriptionEnabled = target.Switches.GameExitSubscription || options.EnsureGameExitSubscription;
 
         // 第一步：保存"上一档"槽（目标就是"上一档"时不能把它自己覆盖成当前状态，否则切回的那一份就丢了）。
-        var (catalogAfterPrevious, previous, previousFailure) = SavePreviousSlot(catalog, target, capture, steps);
+        var (previous, previousFailure) = SavePreviousSlot(target, capture, options, steps);
         if (previousFailure is not null)
         {
+            ClearPendingOnPreWriteAbort(target.Id);
             return previousFailure;
         }
 
@@ -223,6 +240,7 @@ public sealed class ScenarioProfileService : IScenarioProfileSwitcher
             new SettingsWriteOptions { BackupReason = SwitchBackupReason });
         if (saveSettings.BackupFailed)
         {
+            ClearPendingOnPreWriteAbort(target.Id);
             return SwitchOutcome(steps, previous, target, settingsBackupPath: null,
                 $"切换前备份 games.json 失败，未切换：{saveSettings.Error}");
         }
@@ -230,6 +248,7 @@ public sealed class ScenarioProfileService : IScenarioProfileSwitcher
         if (!saveSettings.Succeeded)
         {
             steps.Add(OperationItemResult.Failure(StepSettings, saveSettings.Error ?? "保存失败"));
+            ClearPendingOnPreWriteAbort(target.Id);
             return SwitchOutcome(steps, previous, target, saveSettings.BackupPath,
                 $"写入机器级配置失败，未应用其余步骤：{saveSettings.Error}");
         }
@@ -247,10 +266,34 @@ public sealed class ScenarioProfileService : IScenarioProfileSwitcher
 
         if (!steps.Any(step => step.Status.IsFailure()))
         {
-            var savedActive = _store.Save(catalogAfterPrevious.With(catalogAfterPrevious.Profiles, target.Id, pendingProfileId: null));
-            steps.Add(savedActive.Succeeded
-                ? OperationItemResult.Success(StepActiveProfile, $"当前档已记为“{target.Name}”")
-                : OperationItemResult.Failure(StepActiveProfile, $"系统已按配置档切换，但记录当前档失败：{savedActive.Error}"));
+            // 短锁内重读最新目录：只改 ActiveProfileId / PendingProfileId，保留慢速系统步骤期间并发增删的档案。
+            var targetStillExists = true;
+            var savedActive = _store.UpdateCatalog(latest =>
+            {
+                if (latest.Find(target.Id) is null)
+                {
+                    targetStillExists = false;
+                    var keepActive = string.Equals(latest.ActiveProfileId, target.Id, StringComparison.Ordinal)
+                        ? null
+                        : latest.ActiveProfileId;
+                    return latest.With(latest.Profiles, keepActive, pendingProfileId: null);
+                }
+
+                return latest.With(latest.Profiles, target.Id, pendingProfileId: null);
+            });
+            if (!targetStillExists)
+            {
+                steps.Add(OperationItemResult.Failure(StepActiveProfile,
+                    savedActive.Succeeded
+                        ? "系统已按配置档切换，但目标档案在切换期间被删除，未记录当前档标记"
+                        : $"系统已按配置档切换，但目标档案已被删除且清理切换标记失败：{savedActive.Error}"));
+            }
+            else
+            {
+                steps.Add(savedActive.Succeeded
+                    ? OperationItemResult.Success(StepActiveProfile, $"当前档已记为“{target.Name}”")
+                    : OperationItemResult.Failure(StepActiveProfile, $"系统已按配置档切换，但记录当前档失败：{savedActive.Error}"));
+            }
         }
 
         return SwitchOutcome(steps, previous, target, saveSettings.BackupPath);
@@ -258,49 +301,98 @@ public sealed class ScenarioProfileService : IScenarioProfileSwitcher
 
     /// <summary>
     /// 上一档槽步骤：目标不是"上一档"时捕获当前状态写入内置槽（写入失败即取消切换，
-    /// 系统未被按档案改动）；目标是"上一档"时跳过不覆盖。返回切换后的目录、构造的上一档
-    /// （未构造为 null）与失败结局（成功为 null）。
+    /// 系统未被按档案改动）；仅显式重试（<see cref="ScenarioProfileSwitchOptions.IsRetry"/>）且
+    /// 目标与 <see cref="ScenarioProfileCatalog.PendingProfileId"/> 一致时才保留首次的上一档；
+    /// 目标是"上一档"时跳过不覆盖并顺带清掉陈旧未完成标记。在目录短写临界区内基于最新目录合并。
     /// </summary>
-    private (ScenarioProfileCatalog CatalogAfterPrevious, ScenarioProfile? Previous, ScenarioProfileSwitchResult? Failure) SavePreviousSlot(
-        ScenarioProfileCatalog catalog,
+    private (ScenarioProfile? Previous, ScenarioProfileSwitchResult? Failure) SavePreviousSlot(
         ScenarioProfile target,
         CaptureResult capture,
+        ScenarioProfileSwitchOptions options,
         List<OperationItemResult> steps)
     {
         if (target.IsPrevious)
         {
+            var cleared = _store.UpdateCatalog(latest => latest.PendingProfileId is null
+                ? latest
+                : latest.With(latest.Profiles, latest.ActiveProfileId, pendingProfileId: null));
+            if (!cleared.Succeeded)
+            {
+                return (null, ScenarioProfileSwitchResult.Fail($"清理未完成切换标记失败，未切换：{cleared.Error}"));
+            }
+
             steps.Add(OperationItemResult.Skipped(StepPrevious, "目标就是上一档，未覆盖它"));
-            return (catalog.With(catalog.Profiles, catalog.ActiveProfileId, pendingProfileId: null), null, null);
+            return (null, null);
         }
 
-        if (string.Equals(catalog.PendingProfileId, target.Id, StringComparison.Ordinal)
-            && catalog.Find(ScenarioProfile.PreviousProfileId) is { } retainedPrevious)
+        ScenarioProfile? retainedPrevious = null;
+        ScenarioProfile? writtenPrevious = null;
+        string? missingTargetId = null;
+        var savedPrevious = _store.UpdateCatalog(latest =>
         {
-            steps.Add(OperationItemResult.Skipped(StepPrevious, "按同一档案重试，保留首次切换前的上一档"));
-            return (catalog, retainedPrevious, null);
-        }
+            if (latest.Find(target.Id) is null)
+            {
+                missingTargetId = target.Id;
+                return latest;
+            }
 
-        var previous = new ScenarioProfile
-        {
-            Id = ScenarioProfile.PreviousProfileId,
-            Name = ScenarioProfile.PreviousProfileName,
-            Switches = capture.Switches!,
-            Settings = capture.Settings!,
-        };
-        var catalogAfterPrevious = catalog.With(Upsert(catalog.Profiles, previous), catalog.ActiveProfileId, target.Id);
-        var savedPrevious = _store.Save(catalogAfterPrevious);
+            if (options.IsRetry
+                && string.Equals(latest.PendingProfileId, target.Id, StringComparison.Ordinal)
+                && latest.Find(ScenarioProfile.PreviousProfileId) is { } retained)
+            {
+                retainedPrevious = retained;
+                return latest;
+            }
+
+            var previous = new ScenarioProfile
+            {
+                Id = ScenarioProfile.PreviousProfileId,
+                Name = ScenarioProfile.PreviousProfileName,
+                Switches = capture.Switches!,
+                Settings = capture.Settings!,
+            };
+            writtenPrevious = previous;
+            return latest.With(Upsert(latest.Profiles, previous), latest.ActiveProfileId, target.Id);
+        });
+
         if (!savedPrevious.Succeeded)
         {
-            return (catalogAfterPrevious, previous, ScenarioProfileSwitchResult.Fail($"保存上一档失败，未切换：{savedPrevious.Error}"));
+            return (null, ScenarioProfileSwitchResult.Fail($"保存上一档失败，未切换：{savedPrevious.Error}"));
+        }
+
+        if (missingTargetId is not null)
+        {
+            return (null, ScenarioProfileSwitchResult.Fail($"配置档在切换准备期间已被删除，未切换：{missingTargetId}") with { TargetMissing = true });
+        }
+
+        if (retainedPrevious is not null)
+        {
+            steps.Add(OperationItemResult.Skipped(StepPrevious, "按同一档案重试，保留首次切换前的上一档"));
+            return (retainedPrevious, null);
         }
 
         steps.Add(OperationItemResult.Success(StepPrevious, "已保存切换前的配置与开关，可随时切回"));
-        return (catalogAfterPrevious, previous, null);
+        return (writtenPrevious, null);
+    }
+
+    /// <summary>前置阶段中止时尽力清理本次目标遗留的 PendingProfileId（系统未按档案改动，不应留下"半切换待重试"假象）。</summary>
+    private void ClearPendingOnPreWriteAbort(string targetId)
+    {
+        try
+        {
+            _store.UpdateCatalog(latest => string.Equals(latest.PendingProfileId, targetId, StringComparison.Ordinal)
+                ? latest.With(latest.Profiles, latest.ActiveProfileId, pendingProfileId: null)
+                : latest);
+        }
+        catch (Exception)
+        {
+            // 清理未完成标记是尽力而为；原中止原因由调用方如实返回。
+        }
     }
 
     /// <summary>
     /// 切换结局的统一构造（MAINT-09 收敛原三处逐行重复的对象初始化器）：
-    /// Error 为 null 表示切换已按档案完成（可能含如实上报的失败步骤，"半切换"由调用方呈现）。
+    /// Error 非空表示未开始系统改动的前置失败；Error 为 null 且含失败步骤表示半切换（IsPartialSwitch）。
     /// </summary>
     private static ScenarioProfileSwitchResult SwitchOutcome(
         List<OperationItemResult> steps,

@@ -14,6 +14,9 @@ if (-not (Test-Path -LiteralPath $baselineFullPath -PathType Leaf)) { throw "Cov
 
 $summary = Get-Content -LiteralPath $summaryFullPath -Raw | ConvertFrom-Json
 $baseline = Get-Content -LiteralPath $baselineFullPath -Raw | ConvertFrom-Json
+if ($null -ne $summary.PSObject.Properties['configuration'] -and $summary.configuration -ne 'Release') {
+    throw "Coverage baseline gate requires Release configuration, but summary configuration is '$($summary.configuration)'"
+}
 if ($baseline.schemaVersion -ne 1) { throw "Unsupported coverage baseline schema: $($baseline.schemaVersion)" }
 if ($baseline.tolerance -lt 0 -or $baseline.branchTolerance -lt 0) { throw 'Coverage tolerances must be non-negative' }
 

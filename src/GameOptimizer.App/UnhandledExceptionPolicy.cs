@@ -43,7 +43,7 @@ internal readonly record struct UiExceptionDecision(
 /// <item>其余一律按未知处理：同一签名在重复窗口内出现达到阈值后升级为
 /// <see cref="UiExceptionDisposition.ExitRequired"/>，避免界面在反复抛错的状态里无限循环。</item>
 /// </list>
-/// 已知可恢复集合刻意保持极窄（目前只有 <see cref="OperationCanceledException"/>）：页面与
+/// 已知可恢复集合刻意保持极窄（只有确认非超时的用户取消）：页面与
 /// ViewModel 已经用自己的 try/catch 折算预期失败，全局处理器是最后一道兜底，不把未知异常
 /// 当成可恢复。新增类型必须先确认它不会留下不一致的页面状态。
 /// 本类按 UI 线程单线程使用，不做跨线程同步。
@@ -95,7 +95,7 @@ internal sealed class UnhandledExceptionPolicy
             return new UiExceptionDecision(UiExceptionDisposition.StartupFatal, signature, 1);
         }
 
-        if (IsKnownRecoverable(exception.GetBaseException()))
+        if (IsKnownRecoverable(exception))
         {
             return new UiExceptionDecision(UiExceptionDisposition.Recoverable, signature, 1);
         }
@@ -108,9 +108,27 @@ internal sealed class UnhandledExceptionPolicy
     }
 
     /// <summary>
-    /// 已知可恢复异常的唯一判定点：目前只有用户主动取消。
+    /// 已知可恢复异常的唯一判定点：用户主动取消（带已取消的令牌、或非 TaskCanceledException 的
+    /// OperationCanceledException）。超时（HttpClient 超时的 InnerException 为 TimeoutException）或
+    /// 未请求取消却抛出的 TaskCanceledException 不视为可恢复，仍走未知异常兜底。
     /// </summary>
-    public static bool IsKnownRecoverable(Exception exception) => exception is OperationCanceledException;
+    public static bool IsKnownRecoverable(Exception exception) => exception switch
+    {
+        AggregateException aggregate => aggregate.Flatten().InnerExceptions is { Count: > 0 } inner
+            && inner.All(IsKnownRecoverable),
+        OperationCanceledException { InnerException: TimeoutException } => false,
+        OperationCanceledException oce => oce.GetType() == typeof(OperationCanceledException)
+            || (oce.CancellationToken.CanBeCanceled && oce.CancellationToken.IsCancellationRequested),
+        _ => false,
+    };
+
+    /// <summary>
+    /// 是否把异常标为 Handled=true 让进程继续运行。只有可恢复异常、启动期（立即退出）、
+    /// 对话框重入忽略，或用户选择重新加载且重载成功时才允许继续运行；退出路径不标 Handled。
+    /// </summary>
+    public static bool ShouldMarkHandled(UiExceptionDisposition disposition, bool recoveryContinued) =>
+        disposition is UiExceptionDisposition.Recoverable or UiExceptionDisposition.StartupFatal
+        || (disposition == UiExceptionDisposition.Unknown && recoveryContinued);
 
     /// <summary>
     /// 异常签名：取最内层异常（<see cref="Exception.GetBaseException"/>）的类型、消息与抛出成员。

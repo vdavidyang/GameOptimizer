@@ -1,5 +1,6 @@
 using GameOptimizer.App.EventNotifications;
 using GameOptimizer.Core.Events;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -16,6 +17,8 @@ public sealed partial class MainWindow : Window
 {
     private readonly ILogger<MainWindow> _logger;
     private readonly UiBusyTracker _tracker;
+    private readonly IServiceProvider _serviceProvider;
+    private readonly AboutPage _aboutPage;
     private readonly Dictionary<string, Page> _pages;
 
     /// <summary>
@@ -37,11 +40,14 @@ public sealed partial class MainWindow : Window
         AboutPage aboutPage,
         UiBusyTracker tracker,
         EventNotificationWatcher eventNotificationWatcher,
-        ILogger<MainWindow> logger)
+        ILogger<MainWindow> logger,
+        IServiceProvider serviceProvider)
     {
         InitializeComponent();
         _tracker = tracker;
         _logger = logger;
+        _serviceProvider = serviceProvider;
+        _aboutPage = aboutPage;
         _pages = new Dictionary<string, Page>(StringComparer.Ordinal)
         {
             ["status"] = statusPage,
@@ -160,9 +166,9 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// 重新加载当前页面（ERR-03）：未知 UI 异常后用户选择“重新加载当前页”时的恢复动作。
-    /// 页面实例仍是组合根的单例（ViewModel 与 Core 用例不变），这里只把页面从可视树摘下再挂回，
-    /// 让受损的控件状态被重新构建；重建失败返回 false，由调用方给出可见提示并退出，
-    /// 不把宿主异常吞成“看似恢复”。
+    /// ViewModel 与 Core 用例仍是组合根单例，但页面控件树必须经 DI 新建一个 <see cref="Page"/>
+    /// 实例（原页面是单例，摘下再挂回同一实例不会重建 XAML 控件与首刷守卫）；同时替换导航映射中
+    /// 所有指向旧实例的标签（含工具分组别名），重建失败返回 false 由调用方给出可见提示并退出。
     /// </summary>
     internal bool TryReloadCurrentPage()
     {
@@ -174,8 +180,13 @@ public sealed partial class MainWindow : Window
 
         try
         {
-            ContentFrame.Content = null;
-            ContentFrame.Content = current;
+            var fresh = (Page)ActivatorUtilities.CreateInstance(_serviceProvider, current.GetType());
+            foreach (var key in PageReloadPlan.FindKeysToReplace(_pages, current))
+            {
+                _pages[key] = fresh;
+            }
+
+            ContentFrame.Content = fresh;
             _logger.LogInformation("已重新加载当前页面：{Page}", current.GetType().Name);
             return true;
         }
@@ -193,6 +204,10 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void OnAppWindowClosing(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs args)
     {
+        // 关窗先请求取消在途的显式更新下载；其登记在 UiBusyTracker，会取消收敛后再真正关闭，
+        // 不会在容器释放 HttpClient 后留下孤儿下载任务。
+        _aboutPage.ViewModel.CancelInstallOnWindowClosing();
+
         if (!_tracker.IsBusy)
         {
             return;

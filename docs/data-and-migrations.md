@@ -4,7 +4,7 @@
 
 本文说明机器级配置、备份行为和从旧 PowerShell / WPF 版本升级的路径。主要实现位于 `GameOptimizer.Core`（`Settings` / `Profiles` / `Snapshot` / `Events` / `Logging` 命名空间）与 `GameOptimizer.Windows` 的 `GameOptimizer.Windows.IO` 命名空间（文件系统适配器）。
 
-> 最后核对：2026-12-30（已对照源码复核数据文件清单、profiles.json 读写方、导出字段、备份原因与快照保留边界）。
+> 最后核对：2026-12-31（已对照源码复核数据文件清单、profiles.json 锁与版本控制、scenario-state.json 耐久写与损坏隔离、导入/备份复核、IFEO 备份完成标记）。
 
 ## 数据位置与所有权
 
@@ -14,7 +14,7 @@
 | 配置写入锁 | `%ProgramData%\GameOptimizer\games.json.lock` | `JsonGameSettingsStore` 写入 `games.json` 时的跨进程锁文件：无配置内容、长期保留、继承数据目录 ACL；持有句柄即持有锁，不要手工删除 |
 | 安装清单 | `%ProgramData%\GameOptimizer\install-manifest.json` | NSIS 在安装 / 升级时合并的 `schemaVersion: 1` 文件登记；由数据目录 ACL 保护，普通 Users 只读；安装目录内的 `install-manifest.ps1` 负责清单的创建 / 合并 / 登记 / 校验 / 修复 / 删除（安装时 NSIS 调用 `Merge` / `Register`，卸载时调用 `Remove`） |
 | 场景配置档 | `%ProgramData%\GameOptimizer\profiles.json` | GUI 管理；Worker 的游戏启动/退出自动场景回调也会读取并在切档时写回（含“上一档”槽与当前档标记）；继承数据目录 ACL，普通 Users 只读 |
-| 自动场景状态 | `%ProgramData%\GameOptimizer\scenario-state.json` | Worker 游戏启动/退出自动场景切换维护（活动档 / 恢复目标 / 参与进程名快照）；继承数据目录 ACL |
+| 自动场景状态 | `%ProgramData%\GameOptimizer\scenario-state.json` | Worker 游戏启动/退出自动场景切换维护（活动档 / 记录的进入前活动档 ID / 参与进程名快照）；写入经同目录 `scenario-state.json.lock` 短锁 + `DurableFile` 落盘原子替换，`Clear` 在锁内删除且幂等；空文件 / 0 字节 / 损坏 JSON 隔离重命名为 `.corrupt-<时间>-<GUID>` 后按安全空状态返回（不抛异常），共享占用 / ACL 拒绝等 IO 失败重试后仍报错由上层折算零写入；继承数据目录 ACL |
 | Broker 请求去重标记 | `%ProgramData%\GameOptimizer\broker-replay\<requestId>.request` | Worker `broker` 命令的一次性请求去重标记；过期标记自动清理 |
 | GUI 日志 | `%ProgramData%\GameOptimizer\logs\gui.log` | GUI 进程 |
 | Worker 日志 | `%ProgramData%\GameOptimizer\logs\worker.log` | WMI Worker 与维护命令 |
@@ -203,7 +203,12 @@
   `games.json` / 导出 / 快照同一口径，固定名 `profiles.json.tmp` 已废弃——被独占持有也不影响本次写入，
   本次自有临时文件无论成败都清理；临时文件以 `WriteThrough` 创建并在替换前显式落盘）。
   档案文件本身不做 `.bak`：可回退性由"上一档"槽与 `games.json` 的写前备份承担。
-  删除档案只动本文件，零系统写入；`profiles.json` 无跨进程锁仍是既定口径（不引入锁）：写入方可为 GUI 或 Worker 自动场景切档，并发写时后写者覆盖先写者（不做字段合并）。
+  删除档案只动本文件，零系统写入。并发写协调：普通写入在短临界区持同目录跨进程锁 `profiles.json.lock`
+  （独占句柄，默认 5 秒有界等待，超时返回结构化失败零覆盖），读取结果携带 `Revision`（内容 SHA-256，缺失文件为 `"missing"`），
+  写入口支持 `expectedRevision` CAS 比对（不一致返回 `Conflict=true` 不覆盖）；`SaveCurrent` / `Delete` 走 CAS，
+  `UpdateCatalog` 在 `profiles.json.lock` 内重读最新目录后合并提交，避免读-改-写窗口丢档案。
+  整个 `SwitchTo` 另由独立 `profiles.json.switch.lock`（默认 30 秒等待）串行化并发切换，完成时经 `UpdateCatalog` 重读最新目录
+  只补丁 `ActiveProfileId` / `PendingProfileId`（目标档案期间被删不复活）。`profiles.json.lock` 从不跨慢系统步骤持有。
 - 该文件由目录 ACL 继承（`(OI)(CI)`，与 `optimize-events.jsonl` 同口径）；供应器不为它单列修复步骤，真机取证点同在
   [开放风险登记表条目 11](development/open-risks.md)。切换的写路径见[系统集成 · 场景配置档切换](system-integration.md#场景配置档切换)。
 
@@ -253,6 +258,14 @@ GUI"游戏优先级"页提供两条路径，把机器级游戏列表带出 / 带
 
 导入文件必须是**当前根对象格式**；旧数组格式会被明确拒绝并提示交由升级导入路径处理
 （本路径不重复实现一套旧格式迁移）。候选文件不存在 / 不可读 / 解析失败时，预览如实报错且**无可确认内容**。
+
+**基准门禁与写前复核**：预览计算差异前要求当前 `games.json` 加载结果 `CanApplyToSystem == true`；
+`Corrupt` / `Transient`（`CanApplyToSystem=false`）时预览直接失败（`Succeeded=false`），不再按回退默认列表计算差异，
+`ApplyImport` 在写前也复查当前配置 `CanApplyToSystem`。`ApplyImport` 不无条件信任已确认的公开可构造 `preview.Candidate`：
+在任何读配置 / 写前备份 / 写盘之前重新校验 `Candidate`（列表非空引用；每段条数 ≤ `MaxImportEntriesPerSegment`（1000）；
+`ProcessTargetPolicy` 准入；游戏 `Cpu` 1..6、`Io` 0..3、反作弊 `Priority` 0..4，枚举 `Enum.IsDefined`，
+`ScenarioProfileId` 与 `InstallRoot` 校验与 `MapGame` 一致），任一条目非法即**整份拒绝**（`Performed=false`、零写盘、零备份、零订阅写入）。
+`GameSettingsService.SaveSettings` 已收窄为 `internal`（仅 `Core.Tests` 使用的测试接缝），不再是对外公开的无校验入口。
 
 导入还有三道**结构闸**，任一不满足即**整份拒绝**、不做逐条预览：大小上限 5 MB
 （预览要把整个文件读进内存，超限文件在读取前就拒绝）；`schemaVersion` 必须是当前版本（缺失或非整数同样
@@ -308,7 +321,8 @@ GUI"游戏优先级"页提供两条路径，把机器级游戏列表带出 / 带
   备份族（`Save` / `Import` / `Profile` / `Restore` / `Legacy` / `Invalid` / `FirstAid` / `RulePackage`；无法识别命名的文件也列出并标注），
   按文件名时间戳倒序；目录不存在视为空清单，枚举失败如实返回。预览用只读解析器读取备份（当前根对象格式或旧数组
   格式，后者标注"恢复时按当前格式写出"；schemaVersion 不符不猜旧格式），当前配置不可读时不做差异。恢复只接受
-  通过预览的对象：`ProcessTargetPolicy` 准入过滤 → 配置写入工作单元（锁内先备份当前文件为
+  通过预览的对象：`ProcessTargetPolicy` 准入过滤 → 对过滤后剩余条目复核优先级数值 / 枚举定义域 / `ScenarioProfileId` / `InstallRoot`
+  （任一非法则整份拒绝恢复、零写入，不破坏当前 `Corrupt` / `Transient` 时的急救恢复能力）→ 配置写入工作单元（锁内先备份当前文件为
   `games.json.FirstAid-<yyyyMMdd-HHmmss-fff>-<GUID>.bak`，失败即取消）→ 原子替换 → 把游戏与反作弊两段交给订阅协调器（空列表禁用）。
   删除与"按原因保留最近 10 份"只接受本目录 `<live>.*.bak` 文件，现网 `games.json` 与任何非备份文件一律拒绝；
   `profiles.json` 按设计不产生 `.bak`（见上文），因此不在清单内。旧的秒级命名仍可读取；新备份使用毫秒时间戳与 GUID，复制始终不覆盖既有文件。
@@ -399,7 +413,7 @@ sequenceDiagram
 
 - 需要"把整个机器状态回到某一刻"时，用 GUI 快照卡片的“创建快照 → 预览恢复 → 确认恢复”或 `export-state` / `restore-state`（见上一节）：这是显式的整基线恢复，与下面按对象所有权的逐项还原、一键撤销（只回滚本次创建）并存、互不替代。
 
-- IFEO 快照保存 `CpuPriorityClass`、`IoPriority` 的原始存在状态、值和注册表类型。还原只改这两个值；没有本工具备份时不视为本工具拥有。
+- IFEO 快照（`HKLM\SOFTWARE\GameOptimizer\PerfOptionsBackup\<清洗后进程名>`，64 位视图）保存 `CpuPriorityClass`、`IoPriority` 的原始存在状态、值和注册表类型（固定字段 `ProcessName` / `ProcessKeyExists` / `PerfOptionsKeyExists` / `CpuExists` / `CpuValue` / `CpuKind` / `IoExists` / `IoValue` / `IoKind` 等，兼容旧字段），新建备份最后写入 **`SnapshotComplete`（DWord = 1）** 完成标记并读回校验（无目标值备份共 6 个值、两值均有快照共 10 个值）。恢复只读固定 Cpu/Io 字段、忽略标记；有标记但字段残缺或新格式缺标记的残缺备份 fail-closed（拒绝覆盖、恢复报错、不计 `OwnedBackup`、保留备份与原值，卸载清理遇其报错中止卸载），字段齐全的旧版 `PerfOptionsExists` 备份仍兼容恢复。详见[系统集成 · IFEO 优先级](system-integration.md)（含补偿回滚与 `IFEO_COMPENSATION_INCOMPLETE` 标记）。
 - 电源计划服务在激活本工具方案前保存当前活动方案；移除时优先恢复仍然存在的原方案，否则按实现规则回退“平衡”。若无法读取当前活动方案，则取消删除。
 - 删除二进制前的系统清理序列（四条订阅 + IFEO 快照 + 电源方案 + 独立复核；失败时安装器保留全部程序文件与 Worker、以退出码 `1` 中止，只有显式 `/FORCE` 才强行删除。该规则已定案）由[系统集成 · 升级与卸载的系统影响](system-integration.md#升级与卸载的系统影响)单点维护，此处不复述。
 - 清理成功后，安装器按 `%ProgramData%\GameOptimizer\install-manifest.json` 逐项删除登记的安装文件；卸载启动器自身在核心退出后只做非递归延迟清理。外来文件、外来目录和登记文件缺失项不会被目录递归删除，清单校验 / 占用 / 重解析点 / 部分复制失败会以退出码 `6` 保留安装文件、注册信息和快捷方式，供修复后重试。成功的程序卸载会同时删除外置安装清单，随后安装器删除 32 / 64 位两个注册表视图中的本工具键，并询问是否删除 ProgramData 配置和日志（`games.json` / `profiles.json`、`logs\`、`snapshots\` 与 `.bak` 备份、`games.json.lock` 随目录整体保留或删除）。选择“否”会保留用户数据，以便重装沿用配置。

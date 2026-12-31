@@ -154,8 +154,10 @@ public sealed class GamePriorityViewModelTests
     }
 
     [Fact]
-    public async Task ApplyItemToggle_BrokerUnavailable_DoesNotFallBackToAppPriorityStore()
+    public async Task ApplyItemToggle_UsesSameGamePriorityServiceAsDisable_WithoutSpawningBroker()
     {
+        // App 本身 requireAdministrator：启用与禁用统一走 GamePriorityService，不再拉起一次性 Broker，
+        // 即使注入的 Broker 客户端不可用也仍走同一条本机用例路径（启用、禁用、批量一致）。
         var harness = new AppTestHarness();
         harness.Broker.ResponseOverride = new GameOptimizer.Core.Broker.BrokerResponse(
             GameOptimizer.Core.Broker.BrokerProtocol.CurrentVersion,
@@ -166,12 +168,18 @@ public sealed class GamePriorityViewModelTests
         await vm.ReloadCommand.ExecuteAsync(null);
 
         vm.ApplyItemToggle(vm.Games[0], true);
-        await TestWait.UntilAsync(() => !vm.IsBusy, "Broker 不可用结局收敛");
+        await TestWait.UntilAsync(() => !vm.IsBusy, "启用写入收敛");
 
-        Assert.Single(harness.Broker.Requests);
-        Assert.Empty(harness.PriorityStore.SetCalls);
-        Assert.Contains("broker unavailable", vm.LastMessage);
+        Assert.Single(harness.PriorityStore.SetCalls);
+        Assert.True(vm.Games[0].PriorityOn);
+        Assert.Contains("已写入 游戏一 的 CPU/I/O 优先级", vm.LastMessage);
+
+        vm.ApplyItemToggle(vm.Games[0], false);
+        await TestWait.UntilAsync(() => !vm.IsBusy, "禁用恢复收敛");
+
+        Assert.Equal(["game1.exe"], harness.PriorityStore.RemoveCalls);
         Assert.False(vm.Games[0].PriorityOn);
+        Assert.Empty(harness.Broker.Requests);
     }
 
     [Fact]

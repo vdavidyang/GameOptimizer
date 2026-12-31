@@ -230,6 +230,76 @@ public sealed class CommandRouterTests
         }
     }
 
+    [Theory]
+    [InlineData("optimize-anticheat", "--json")]
+    [InlineData("optimize-game-affinity", "--json")]
+    [InlineData("selfcheck", "--json")]
+    [InlineData("migrate-wmi", "--json")]
+    public void Run_FixedCommandWithJsonFlag_IsNotHijackedByJsonRouter(string command, string flag)
+    {
+        var logger = new CollectingLogger();
+        var useCases = new FakeWorkerUseCases();
+        var original = Console.Out;
+        using var stdout = new StringWriter();
+        try
+        {
+            Console.SetOut(stdout);
+
+            var exit = Run(logger, useCases, command, flag);
+
+            Assert.Equal(WorkerExitCodes.Usage, exit);
+            Assert.Equal(string.Empty, stdout.ToString());
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+    }
+
+    [Fact]
+    public void Run_UnknownCommandWithJsonFlag_ReturnsPlainUsageErrorWithoutJsonEnvelope()
+    {
+        var logger = new CollectingLogger();
+        var useCases = new FakeWorkerUseCases();
+        var original = Console.Out;
+        using var stdout = new StringWriter();
+        try
+        {
+            Console.SetOut(stdout);
+
+            var exit = Run(logger, useCases, "not-a-command", "--json");
+
+            Assert.Equal(WorkerExitCodes.Usage, exit);
+            Assert.Equal(string.Empty, stdout.ToString());
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+    }
+
+    [Fact]
+    public void Run_KnownJsonCommandWithMalformedJsonArguments_StillEmitsJsonUsageEnvelope()
+    {
+        var useCases = new FakeWorkerUseCases();
+        var original = Console.Out;
+        using var stdout = new StringWriter();
+        try
+        {
+            Console.SetOut(stdout);
+
+            var exit = Run(useCases, WorkerCommands.Status, WorkerCommands.JsonFlag, "extra");
+
+            Assert.Equal(WorkerExitCodes.Usage, exit);
+            using var document = System.Text.Json.JsonDocument.Parse(stdout.ToString());
+            Assert.Equal("invalid-arguments", document.RootElement.GetProperty("outcomeCode").GetString());
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+    }
+
     [Fact]
     public void Run_StatusJson_EmitsSingleStableJsonEnvelope()
     {

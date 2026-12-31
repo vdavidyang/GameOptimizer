@@ -251,8 +251,8 @@ public sealed class GameSettingsService
         });
     }
 
-    /// <summary>整体保存（含反作弊段；调用方自行校验后传入）。配置不可用时拒绝整体覆盖（CFG-04）。</summary>
-    public SettingsSaveResult SaveSettings(OptimizerSettings settings)
+    /// <summary>整体保存的内部测试接缝（生产代码无调用方；Core.Tests 经 InternalsVisibleTo 调用）。配置不可用时拒绝整体覆盖（CFG-04）。</summary>
+    internal SettingsSaveResult SaveSettings(OptimizerSettings settings)
     {
         var loaded = _store.Load();
         return SettingsWriteGate.SaveAfterLoad(_store, loaded, settings);

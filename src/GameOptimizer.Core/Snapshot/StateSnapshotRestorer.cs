@@ -1,5 +1,6 @@
 using GameOptimizer.Core.Backup;
 using GameOptimizer.Core.Domain;
+using GameOptimizer.Core.Operations;
 using GameOptimizer.Core.Optimization;
 using GameOptimizer.Core.PowerPlan;
 using GameOptimizer.Core.Settings;
@@ -187,7 +188,13 @@ internal sealed class StateSnapshotRestorer
                 var written = _ifeo.SetPriority(entry.Process, (CpuPriority)entry.CpuValue!, (IoPriority)entry.IoValue!);
                 items.Add(written.Succeeded
                     ? StateRestoreItemResult.Executed(entry.Process, "已按快照写入 IFEO 优先级")
-                    : StateRestoreItemResult.Fail(entry.Process, $"按快照写入 IFEO 优先级失败（现网值保持原样）：{written.Error}"));
+                    : IfeoCompensation.IsIncomplete(written)
+                        ? StateRestoreItemResult.Fail(
+                            entry.Process,
+                            $"按快照写入 IFEO 优先级失败，且自动补偿回滚未验证完成：现网 IFEO 可能处于部分写入或未知状态（非保持原样），请重新执行快照恢复或用 verify-state 核对：{written.Error}")
+                        : StateRestoreItemResult.Fail(
+                            entry.Process,
+                            $"按快照写入 IFEO 优先级失败（已回滚验证或未写入，现网值保持原样）：{written.Error}"));
                 return;
             }
 

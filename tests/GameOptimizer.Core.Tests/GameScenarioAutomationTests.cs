@@ -181,6 +181,186 @@ public sealed class GameScenarioAutomationTests
         Assert.Equal(["game.exe"], switcher.LastOptions.RequiredGameExitTargets.Select(game => game.Process));
     }
 
+    [Fact]
+    public void Exit_RestoresBuiltinPreviousSlot_EvenWhenStatePreviousProfileIdIsNull()
+    {
+        var settings = new FakeSettingsStore(SettingsWith(Game("游戏", "game.exe", "p-game")));
+        var profiles = new FakeProfileStore(Profile("p-game"));
+        var processes = new FakeProcessController();
+        var state = new FakeStateStore
+        {
+            Value = new GameScenarioState
+            {
+                ActiveProfileId = "p-game",
+                PreviousProfileId = null,
+                ActiveGameCount = 1,
+                ParticipatingProcesses = ["game"],
+            },
+        };
+        var switcher = new FakeSwitcher();
+
+        var result = Create(settings, profiles, processes, state, switcher).HandleExit();
+
+        Assert.Equal(GameScenarioAutomationOutcome.Restored, result.Outcome);
+        Assert.True(result.Succeeded);
+        Assert.Equal(ScenarioProfile.PreviousProfileId, switcher.LastProfileId);
+        Assert.Equal(1, switcher.Calls);
+        Assert.Equal(1, state.ClearCalls);
+        Assert.Null(state.Value.ActiveProfileId);
+    }
+
+    [Fact]
+    public void Exit_RestoresBuiltinPreviousSlot_NotStaleNamedPreviousProfile()
+    {
+        var settings = new FakeSettingsStore(SettingsWith(Game("游戏", "game.exe", "p-game")));
+        var profiles = new FakeProfileStore(Profile("p-game"));
+        var state = new FakeStateStore
+        {
+            Value = new GameScenarioState
+            {
+                ActiveProfileId = "p-game",
+                PreviousProfileId = "p-daily",
+                ParticipatingProcesses = ["game"],
+            },
+        };
+        var switcher = new FakeSwitcher();
+
+        var result = Create(settings, profiles, new FakeProcessController(), state, switcher).HandleExit();
+
+        Assert.Equal(GameScenarioAutomationOutcome.Restored, result.Outcome);
+        Assert.Equal(ScenarioProfile.PreviousProfileId, switcher.LastProfileId);
+        Assert.NotEqual("p-daily", switcher.LastProfileId);
+        Assert.Null(state.Value.ActiveProfileId);
+    }
+
+    [Fact]
+    public void Exit_PreviousSlotMissing_ClearsStaleStateAndReturnsSkippedNoPreviousState()
+    {
+        var settings = new FakeSettingsStore(SettingsWith(Game("游戏", "game.exe", "p-game")));
+        var profiles = new FakeProfileStore(Profile("p-game"));
+        var state = new FakeStateStore
+        {
+            Value = new GameScenarioState { ActiveProfileId = "p-game", ParticipatingProcesses = ["game"] },
+        };
+        var switcher = new FakeSwitcher
+        {
+            Result = ScenarioProfileSwitchResult.Fail("未找到配置档：previous") with { TargetMissing = true },
+        };
+
+        var result = Create(settings, profiles, new FakeProcessController(), state, switcher).HandleExit();
+
+        Assert.Equal(GameScenarioAutomationOutcome.SkippedNoPreviousState, result.Outcome);
+        Assert.True(result.Succeeded);
+        Assert.Null(result.Error);
+        Assert.Equal(1, state.ClearCalls);
+        Assert.Null(state.Value.ActiveProfileId);
+    }
+
+    [Fact]
+    public void Exit_RestoredButStateClearFails_ReturnsDegradedWarningWithoutThrowing()
+    {
+        var settings = new FakeSettingsStore(SettingsWith(Game("游戏", "game.exe", "p-game")));
+        var profiles = new FakeProfileStore(Profile("p-game"));
+        var state = new FakeStateStore
+        {
+            Value = new GameScenarioState { ActiveProfileId = "p-game", ParticipatingProcesses = ["game"] },
+            ClearError = new IOException("状态文件被外部句柄占用"),
+        };
+        var switcher = new FakeSwitcher();
+
+        var result = Create(settings, profiles, new FakeProcessController(), state, switcher).HandleExit();
+
+        Assert.Equal(GameScenarioAutomationOutcome.Restored, result.Outcome);
+        Assert.True(result.Succeeded);
+        Assert.True(result.ChangedSystem);
+        Assert.False(result.BlocksBasePowerPlanAction);
+        Assert.Null(result.Error);
+        Assert.Single(result.Warnings);
+        Assert.Contains("清理自动场景状态文件失败", result.Message);
+        Assert.Contains("状态文件被外部句柄占用", result.Message);
+    }
+
+    [Fact]
+    public void Exit_PreviousSlotMissingAndClearFails_ReturnsFailureWithoutThrowing()
+    {
+        var settings = new FakeSettingsStore(SettingsWith(Game("游戏", "game.exe", "p-game")));
+        var profiles = new FakeProfileStore(Profile("p-game"));
+        var state = new FakeStateStore
+        {
+            Value = new GameScenarioState { ActiveProfileId = "p-game", ParticipatingProcesses = ["game"] },
+            ClearError = new IOException("删除被拒绝"),
+        };
+        var switcher = new FakeSwitcher
+        {
+            Result = ScenarioProfileSwitchResult.Fail("未找到配置档：previous") with { TargetMissing = true },
+        };
+
+        var result = Create(settings, profiles, new FakeProcessController(), state, switcher).HandleExit();
+
+        Assert.Equal(GameScenarioAutomationOutcome.Failed, result.Outcome);
+        Assert.False(result.Succeeded);
+        Assert.Contains("删除被拒绝", result.Message);
+    }
+
+    [Fact]
+    public void Exit_PartialRestoreFailure_RetainsStateForNextExitRetry()
+    {
+        var settings = new FakeSettingsStore(SettingsWith(Game("游戏", "game.exe", "p-game")));
+        var profiles = new FakeProfileStore(Profile("p-game"));
+        var state = new FakeStateStore
+        {
+            Value = new GameScenarioState { ActiveProfileId = "p-game", ParticipatingProcesses = ["game"] },
+        };
+        var switcher = new FakeSwitcher
+        {
+            Result = new ScenarioProfileSwitchResult { Steps = [OperationItemResult.Failure("订阅", "失败")] },
+        };
+
+        var result = Create(settings, profiles, new FakeProcessController(), state, switcher).HandleExit();
+
+        Assert.Equal(GameScenarioAutomationOutcome.Failed, result.Outcome);
+        Assert.Equal(0, state.ClearCalls);
+        Assert.Equal("p-game", state.Value.ActiveProfileId);
+    }
+
+    [Fact]
+    public void Launch_PreWriteFailureAndStateClearThrows_StillReturnsStructuredFailure()
+    {
+        var settings = new FakeSettingsStore(SettingsWith(Game("游戏", "game.exe", "p-game")));
+        var profiles = new FakeProfileStore(Profile("p-game"));
+        var state = new FakeStateStore { ClearError = new IOException("状态文件锁定") };
+        var switcher = new FakeSwitcher { Result = ScenarioProfileSwitchResult.Fail("备份失败") };
+
+        var result = Create(settings, profiles, new FakeProcessController().Running("game", 1), state, switcher).HandleLaunch();
+
+        Assert.Equal(GameScenarioAutomationOutcome.Failed, result.Outcome);
+        Assert.Contains("备份失败", result.Message);
+        Assert.Contains("状态文件锁定", result.Message);
+        Assert.Single(result.Warnings);
+    }
+
+    [Fact]
+    public void SwitcherThrows_LaunchAndExitReturnStructuredFailureWithoutThrowing()
+    {
+        var settings = new FakeSettingsStore(SettingsWith(Game("游戏", "game.exe", "p-game")));
+        var profiles = new FakeProfileStore(Profile("p-game"));
+        var state = new FakeStateStore();
+        var switcher = new FakeSwitcher { ThrowError = new InvalidOperationException("WMI 管道崩溃") };
+        var processes = new FakeProcessController().Running("game", 1);
+        var service = Create(settings, profiles, processes, state, switcher);
+
+        var launch = service.HandleLaunch();
+        Assert.Equal(GameScenarioAutomationOutcome.Failed, launch.Outcome);
+        Assert.Contains("WMI 管道崩溃", launch.Message);
+        Assert.Equal("p-game", state.Value.ActiveProfileId);
+
+        processes.Stop("game");
+        var exit = service.HandleExit();
+        Assert.Equal(GameScenarioAutomationOutcome.Failed, exit.Outcome);
+        Assert.Contains("WMI 管道崩溃", exit.Message);
+        Assert.Equal(0, state.ClearCalls);
+    }
+
     private static GameScenarioAutomationService Create(
         FakeSettingsStore settings,
         FakeProfileStore profiles,
@@ -263,6 +443,7 @@ public sealed class GameScenarioAutomationTests
         public int SaveCalls { get; private set; }
         public int ClearCalls { get; private set; }
         public Exception? SaveError { get; set; }
+        public Exception? ClearError { get; set; }
 
         public GameScenarioState Load() => Value;
 
@@ -280,6 +461,11 @@ public sealed class GameScenarioAutomationTests
         public void Clear()
         {
             ClearCalls++;
+            if (ClearError is not null)
+            {
+                throw ClearError;
+            }
+
             Value = new();
         }
     }
@@ -287,12 +473,20 @@ public sealed class GameScenarioAutomationTests
     private sealed class FakeSwitcher : IScenarioProfileSwitcher
     {
         public int Calls { get; private set; }
+        public string? LastProfileId { get; private set; }
         public ScenarioProfileSwitchOptions? LastOptions { get; private set; }
         public ScenarioProfileSwitchResult Result { get; set; } = new() { };
+        public Exception? ThrowError { get; set; }
 
         public ScenarioProfileSwitchResult SwitchTo(string profileId)
         {
             Calls++;
+            LastProfileId = profileId;
+            if (ThrowError is not null)
+            {
+                throw ThrowError;
+            }
+
             return Result;
         }
 

@@ -14,7 +14,7 @@
 
 ## 现行文档
 
-本表收录除本文自身外的全部现行维护 Markdown 文档（全仓库共 18 个 Markdown 文件；链接与锚点由 `check-doc-links.ps1` 校验，字节预算由 `check-agent-text.ps1` 校验）。
+本表收录除本文自身外的全部现行维护 Markdown 文档（全仓库共 18 个 Markdown 文件；链接与锚点由 `check-doc-links.ps1` 校验，`AGENTS.md` 4096 字节预算与规则文件清单由 `check-agent-text.ps1` 校验）。
 
 | 文档 | 内容 |
 | --- | --- |
@@ -31,14 +31,14 @@
 | [VM 验收工具说明](../scripts/vm-acceptance/README.md) | 隔离 VM 验收批次脚本、驱动 CLI 和运行前提（工具目录说明） |
 | [发布检查单](release-checklist.md) | 发布前置核对清单（S1 风险门禁、UI 冒烟结论、签名与 SBOM） |
 | [故障排查](troubleshooting.md) | 症状索引、日志位置、只读诊断命令和恢复提示 |
-| [开发规格](dev-spec.md) | 当前测试计数、覆盖率基线摘要和文档事实来源归属 |
+| [开发规格](dev-spec.md) | 确定性测试参考基线和文档事实来源归属（覆盖率基线数值以 scripts/coverage-baseline.json 为唯一来源） |
 | [开放风险登记表](development/open-risks.md) | 开放与已闭环风险、触发条件和关联文档检索表 |
 | [CHANGELOG](../CHANGELOG.md) | 版本变更记录（`[Unreleased]` 结构受 `check-doc-links.ps1` 校验） |
-| [agent-text-audit](agent-text-audit.md) | agent-facing 文本字节台账与上下文预算（字节列由 `check-agent-text.ps1` 精确核对） |
+| [agent-text-audit](agent-text-audit.md) | agent-facing 文本审计快照与上下文预算（当前字节数由 `check-agent-text.ps1` 实时打印，不对账快照） |
 
 ## 文档维护约定
 
 - 当前实现以源码、类型、测试和 CI 为准；文档与实现冲突时先核对源码，再修正文档，不为迁就过时文档改动产品行为。
 - 每个事实域只设一个详细来源，其他文档写结论摘要并链接过去；事实域归属见 [开发规格 · 文档事实来源](dev-spec.md#文档事实来源)。
-- 测试计数与覆盖率基线表只在 [开发规格](dev-spec.md) 维护；agent 文本字节数只在 `agent-text-audit.md` 的表格列维护（改完其他 Markdown 后最后更新它）。
-- 新增长期维护的文档时，在本文索引表中添加一行并纳入 `agent-text-audit.md` 字节台账；不要为一次性过程记录新建长期文档（用提交说明、PR 描述或对应 `CHANGELOG` 条目承载）。
+- 确定性测试参考快照在 [开发规格](dev-spec.md) 维护（套件集合与 slnx 对齐，日常增删用例无需逐次改计数）；覆盖率基线数值只在 [scripts/coverage-baseline.json](../scripts/coverage-baseline.json) 维护。agent 文本字节数以 `check-agent-text.ps1` 实时输出为准，`agent-text-audit.md` 表格只记录审计时点快照、无需随每次编辑同步字节数。
+- 新增长期维护的文档时，在本文索引表中添加一行并确认通过 `check-agent-text.ps1`（无未登记 agent 规则文件）；不要为一次性过程记录新建长期文档（用提交说明、PR 描述或对应 `CHANGELOG` 条目承载）。

@@ -1,8 +1,8 @@
 name: Quality
 
-# 常规 push / PR 质量门禁（CI-04）：仓库卫生与文档检查在每次 push main / PR 上无条件运行
-# （文档-only 变更不再因 coverage.yml 的 paths-ignore 绕过一切门禁）；变更触及代码时
-# 额外执行 Release -warnaserror 构建，把"零警告"政策的机控点从 tag 发布流水线前移到常规提交。
+# 常规 push / PR 质量门禁（CI-04）：仓库卫生、脚本自测与文档检查在每次 push main / PR 上无条件运行
+# （coverage.yml 也已移除 paths-ignore，对所有 push main / PR 运行，必需状态不会因文档-only 变更缺席）；
+# 变更触及代码时额外执行 Release -warnaserror 构建，把"零警告"政策的机控点从 tag 发布流水线前移到常规提交。
 # 分工不变：四组测试与覆盖率仍由 coverage.yml 独占（不重复测试耗时）；tag 发布的最终完整
 # 门禁仍由 build-release.yml 独占——两者与本工作流互不改动。
 on:
@@ -33,9 +33,33 @@ jobs:
         shell: pwsh
         run: ./scripts/check-repo-hygiene.ps1
 
-      - name: UI 冒烟选择器回归矩阵
+      - name: 仓库卫生规则自测
+        shell: pwsh
+        run: ./scripts/check-repo-hygiene.ps1 -SelfTest
+
+      # INS-07：NSIS 在真实安装 / 卸载中通过 Windows PowerShell 5.1 调用 Merge / Register / Remove，
+      # 因此测试必须在 powershell.exe 5.1 与 pwsh 两种宿主下各跑一遍（含 New / Merge / Register / Verify / Repair / Remove）。
+      - name: 安装清单脚本回归（Windows PowerShell 5.1，NSIS 实际宿主）
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/test-install-manifest.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: 安装清单脚本回归（pwsh）
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -ExecutionPolicy Bypass -File ./scripts/test-install-manifest.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: UI 冒烟选择器回归矩阵（pwsh）
         shell: pwsh
         run: ./scripts/test-ui-change-selector.ps1
+
+      - name: UI 冒烟选择器回归矩阵（Windows PowerShell 5.1）
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/test-ui-change-selector.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: 覆盖率基线门禁自测
         shell: pwsh
@@ -44,6 +68,22 @@ jobs:
       - name: 发布 S1 风险门禁自测
         shell: pwsh
         run: ./scripts/test-release-risk-gate.ps1
+
+      - name: 测试项目 slnx / 磁盘双向对账自测
+        shell: pwsh
+        run: ./scripts/test-projects.ps1 -SelfTest
+
+      - name: 发布契约读取（GITHUB_OUTPUT 直写）自测
+        shell: pwsh
+        run: ./scripts/read-release-contract.ps1 -SelfTest
+
+      - name: 发布证据（TRX XML 解析 / UI 冒烟状态）自测
+        shell: pwsh
+        run: ./scripts/write-release-evidence.ps1 -SelfTest
+
+      - name: 文档门禁测试基线表结构自测
+        shell: pwsh
+        run: ./scripts/check-doc-links.ps1 -SelfTest
 
       - name: 文档检查（相对链接 / 锚点 / 代码围栏）
         shell: pwsh

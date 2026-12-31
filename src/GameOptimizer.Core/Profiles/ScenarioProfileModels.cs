@@ -113,6 +113,9 @@ public sealed record ScenarioProfileLoadResult
     /// <summary>逐项跳过 / 忽略的警告（无效条目、重复标识、非当前内嵌 schema 等）。</summary>
     public IReadOnlyList<string> Warnings { get; init; } = [];
 
+    /// <summary>本次读取观察到的文件版本标识（供 CAS 写入比对）；非 <see cref="SettingsLoadOutcome.Ok"/> / <see cref="SettingsLoadOutcome.Missing"/> 结局时可能为 null。</summary>
+    public string? Revision { get; init; }
+
     public bool CanApplyToSystem => Outcome.CanApplyToSystem();
 }
 
@@ -122,6 +125,9 @@ public sealed record ScenarioProfileSaveResult(bool Succeeded, string? Error = n
     public static ScenarioProfileSaveResult Ok { get; } = new(true);
 
     public static ScenarioProfileSaveResult Fail(string error) => new(false, error);
+
+    /// <summary>因期望版本（CAS）不匹配或无法复核而未写入（原文件保持不变），调用方可刷新后重试。</summary>
+    public bool Conflict { get; init; }
 }
 
 /// <summary>档案的保存 / 删除结果（消息与失败原因分开，避免把失败文案当成功消息展示）。</summary>
@@ -143,14 +149,19 @@ public sealed record ScenarioProfileOperationResult
 }
 
 /// <summary>
-/// 一次档案切换的结果。两种"没成功"必须分开：<see cref="Error"/> 是**前置条件**失败（档案不可用、
-/// 读不到当前状态、上一档保存失败、写前备份失败、配置写入失败）——系统没有被按档案改动；
-/// 有 <see cref="Steps"/> 且 <see cref="HasFailures"/> 为真则是**半切换**（部分步骤已写进系统），
-/// 界面要如实呈现并提供重试（重试 = 再调一次 <see cref="ScenarioProfileService.SwitchTo"/>，各步骤幂等）。
+/// 一次档案切换的结果。三种结局必须分开（刻意不全套两要素信封约定，原因见下）：
+/// <list type="number">
+/// <item><see cref="Succeeded"/> 为 true（<see cref="Error"/> 为 null 且无失败步骤）：完整切换成功。</item>
+/// <item><see cref="Error"/> 非空：前置条件失败（档案不可用、读不到当前状态、上一档保存失败、写前备份失败、配置写入失败）——本次没有按档案改动系统。
+/// 即便 <see cref="Steps"/> 中记录了失败的配置写入步骤使 <see cref="HasFailures"/> 为 true，只要 <see cref="Error"/> 非空就不是半切换。</item>
+/// <item>半切换（<see cref="IsPartialSwitch"/> 为 true，即 <see cref="Error"/> 为 null 且 <see cref="HasFailures"/> 为 true）：
+/// 部分步骤已写进系统。<see cref="Error"/> 在这里**刻意保持 null**，供自动场景与界面据此区分"清掉临时记录即可"与"保留恢复依据、提供重试或切回上一档"；
+/// 半切换信息由 <see cref="HasFailures"/> / <see cref="IsPartialSwitch"/> 与 <see cref="Steps"/> 结构化承载。</item>
+/// </list>
 /// </summary>
 public sealed record ScenarioProfileSwitchResult
 {
-    /// <summary>前置条件失败的原因；非空表示切换没有开始（系统未按档案改动）。</summary>
+    /// <summary>前置条件失败的原因；非空表示本次切换未开始系统改动（系统未按档案改动）。半切换时该值为 null。</summary>
     public string? Error { get; init; }
 
     /// <summary>逐步骤结局（机器级配置写入、三条订阅、电源计划、当前档标记），顺序即执行顺序。</summary>
@@ -167,6 +178,12 @@ public sealed record ScenarioProfileSwitchResult
     public string? SettingsBackupPath { get; init; }
 
     public bool HasFailures => Steps.Any(step => step.Status.IsFailure());
+
+    /// <summary>是否为半切换：<see cref="Error"/> 为 null 且至少一个执行步骤失败（系统已部分按档案改动）。</summary>
+    public bool IsPartialSwitch => Error is null && HasFailures;
+
+    /// <summary>目标档案不存在（或准备期间被并发删除）导致未执行；与读取失败 / 备份失败等其它前置失败区分。</summary>
+    public bool TargetMissing { get; init; }
 
     /// <summary>切换完整成功：没有前置条件失败，且每个步骤都没有失败。</summary>
     public bool Succeeded => Error is null && !HasFailures;

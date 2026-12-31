@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using GameOptimizer.Core.IO;
@@ -20,13 +21,20 @@ public partial class LogViewModel : ObservableObject
     private readonly IGameDataLocations _locations;
     private readonly ILogger<LogViewModel> _logger;
     private readonly ExclusiveOperationRunner _runner;
+    private readonly Func<string, int, IReadOnlyList<string>> _tailReader;
     private IReadOnlyList<string> _rawLines = [];
+    private int _requestedVersion;
 
-    public LogViewModel(IGameDataLocations locations, UiBusyTracker tracker, ILogger<LogViewModel> logger)
+    public LogViewModel(
+        IGameDataLocations locations,
+        UiBusyTracker tracker,
+        ILogger<LogViewModel> logger,
+        Func<string, int, IReadOnlyList<string>>? tailReader = null)
     {
         _locations = locations;
         _logger = logger;
-        _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, message => LogContent = message);
+        _tailReader = tailReader ?? ReadTail;
+        _runner = new ExclusiveOperationRunner(tracker, logger, () => IsBusy, value => IsBusy = value, _ => { });
     }
 
     [ObservableProperty]
@@ -68,20 +76,45 @@ public partial class LogViewModel : ObservableObject
             return;
         }
 
-        var path = SelectedLogIndex == 1 ? _locations.WorkerLogPath : _locations.GuiLogPath;
-        LogPathText = path;
+        var index = SelectedLogIndex;
+        var version = ++_requestedVersion;
+        var path = index == 1 ? _locations.WorkerLogPath : _locations.GuiLogPath;
 
+        // 请求序号 + 最新选中源双重核对：快速切换 A→B 时，A 晚到的读取结果或失败文案不得覆盖 B 的
+        // 路径与内容；若 B 因 A 在途被忙碌门拒绝，A 结束后由下方尾调用补读最新选中源。
         await _runner.RunAsync($"读取日志（{path}）", async () =>
         {
-            _rawLines = await Task.Run(() => ReadTail(path, MaxLines));
-            ApplyFilters();
+            try
+            {
+                var lines = await Task.Run(() => _tailReader(path, MaxLines));
+                if (version != Volatile.Read(ref _requestedVersion) || SelectedLogIndex != index)
+                {
+                    return null;
+                }
+
+                LogPathText = path;
+                _rawLines = lines;
+                ApplyFilters();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "读取日志失败：{Path}", path);
+                if (version == Volatile.Read(ref _requestedVersion) && SelectedLogIndex == index)
+                {
+                    _rawLines = [];
+                    FilterSummaryText = string.Empty;
+                    LogPathText = path;
+                    LogContent = $"读取日志失败：{ex.Message}";
+                }
+            }
+
             return null;
-        }, failureMessage: message =>
-        {
-            _rawLines = [];
-            FilterSummaryText = string.Empty;
-            return $"读取日志失败：{message}";
         });
+
+        if (version != Volatile.Read(ref _requestedVersion))
+        {
+            await LoadSelectedAsync();
+        }
     }
 
     /// <summary>打开日志所在目录（资源管理器）。</summary>
@@ -156,7 +189,10 @@ public partial class LogViewModel : ObservableObject
             : $"已显示 {shownCount} / {_rawLines.Count} 行（{condition}）";
     }
 
-    /// <summary>读取日志尾部（FileShare.ReadWrite 允许与文件日志的并发写入）。</summary>
+    /// <summary>
+    /// 从文件末尾分块回溯读取尾部（FileShare.ReadWrite 允许与文件日志的并发写入），
+    /// 不把大日志从字节 0 全量扫一遍；跨块边界截断的首个不完整行丢弃，避免中文多字节字符乱码。
+    /// </summary>
     private static IReadOnlyList<string> ReadTail(string path, int maxLines)
     {
         if (!File.Exists(path))
@@ -164,19 +200,64 @@ public partial class LogViewModel : ObservableObject
             return ["日志文件尚不存在"];
         }
 
+        const long initialWindow = 256 * 1024;
+        const long maxWindow = 8 * 1024 * 1024;
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var reader = new StreamReader(stream);
-        var lines = new Queue<string>(maxLines + 1);
-        while (reader.ReadLine() is { } line)
+        var length = stream.Length;
+        if (length == 0)
         {
-            if (lines.Count >= maxLines)
-            {
-                lines.Dequeue();
-            }
-
-            lines.Enqueue(line);
+            return ["日志文件为空"];
         }
 
-        return lines.Count == 0 ? ["日志文件为空"] : lines.ToArray();
+        var window = Math.Min(length, initialWindow);
+        string tailText;
+        while (true)
+        {
+            var start = length - window;
+            var toRead = (int)window;
+            stream.Seek(start, SeekOrigin.Begin);
+            var buffer = new byte[toRead];
+            var read = 0;
+            while (read < toRead)
+            {
+                var n = stream.Read(buffer, read, toRead - read);
+                if (n == 0)
+                {
+                    break;
+                }
+
+                read += n;
+            }
+
+            tailText = Encoding.UTF8.GetString(buffer, 0, read);
+            if (start > 0)
+            {
+                var firstNewline = tailText.IndexOf('\n');
+                tailText = firstNewline >= 0 ? tailText[(firstNewline + 1)..] : string.Empty;
+            }
+            else if (tailText.Length > 0 && tailText[0] == '\uFEFF')
+            {
+                tailText = tailText[1..];
+            }
+
+            var newlineCount = tailText.Count(ch => ch == '\n');
+            if (start == 0 || window >= maxWindow || newlineCount > maxLines)
+            {
+                break;
+            }
+
+            window = Math.Min(length, window * 2);
+        }
+
+        var allLines = tailText.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        var lineCount = allLines.Length > 0 && allLines[^1].Length == 0 ? allLines.Length - 1 : allLines.Length;
+        var skip = Math.Max(0, lineCount - maxLines);
+        var tail = new List<string>(Math.Max(0, lineCount - skip));
+        for (var i = skip; i < lineCount; i++)
+        {
+            tail.Add(allLines[i]);
+        }
+
+        return tail.Count == 0 ? ["日志文件为空"] : tail;
     }
 }

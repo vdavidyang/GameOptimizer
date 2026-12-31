@@ -79,7 +79,8 @@ public partial class AutoOptimizeViewModel : ObservableObject, IOperationHost
         IProcessSchedulingPolicyPreferences schedulingPolicy,
         IIfeoDriftRepairPreferences ifeoDriftRepair,
         UiBusyTracker tracker,
-        ILogger<AutoOptimizeViewModel> logger)
+        ILogger<AutoOptimizeViewModel> logger,
+        SystemWriteCoordinator? writeCoordinator = null)
     {
         _statusService = statusService;
         _settingsService = settingsService;
@@ -96,7 +97,7 @@ public partial class AutoOptimizeViewModel : ObservableObject, IOperationHost
         _schedulingPolicy = schedulingPolicy;
         _ifeoDriftRepair = ifeoDriftRepair;
         _logger = logger;
-        _runner = new ExclusiveOperationRunner(tracker, logger, this);
+        _runner = new ExclusiveOperationRunner(tracker, logger, this, writeCoordinator);
 
         // FEAT-11：档位区块与页面共用同一个独占执行器（切换与开关 / 一键全开互斥）。
         Profiles = new ScenarioProfileViewModel(
@@ -113,10 +114,14 @@ public partial class AutoOptimizeViewModel : ObservableObject, IOperationHost
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanToggle))]
+    [NotifyPropertyChangedFor(nameof(SchedulingHintsEnabled))]
+    [NotifyPropertyChangedFor(nameof(IfeoDriftRepairEnabled))]
     public partial bool IsBusy { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanToggle))]
+    [NotifyPropertyChangedFor(nameof(SchedulingHintsEnabled))]
+    [NotifyPropertyChangedFor(nameof(IfeoDriftRepairEnabled))]
     public partial bool StatesKnown { get; set; }
 
     /// <summary>
@@ -586,7 +591,7 @@ public partial class AutoOptimizeViewModel : ObservableObject, IOperationHost
                 _lastOneClick = result;
                 RenderOneClickOutcome(result);
                 return null;
-            }, NotifyOperationCommands, failureMessage: message => $"一键全开执行异常：{message}");
+            }, NotifyOperationCommands, failureMessage: message => $"一键全开执行异常：{message}", isSystemWrite: true);
         }
         finally
         {
@@ -814,7 +819,7 @@ public partial class AutoOptimizeViewModel : ObservableObject, IOperationHost
             }
 
             return null;
-        }, NotifyOperationCommands);
+        }, NotifyOperationCommands, isSystemWrite: true);
 
     /// <summary>读取完整加载结果（CFG-02）：系统写入消费方必须先过 <see cref="CheckConfigGate"/>，不得直接取 <see cref="SettingsLoadResult.Settings"/>。</summary>
     private SettingsLoadResult LoadSettings() => _settingsService.Load();

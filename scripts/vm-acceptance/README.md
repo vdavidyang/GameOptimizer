@@ -30,14 +30,15 @@ scripts/vm-acceptance/
 ## 使用
 
 ```powershell
-# 1. 构建安装包（dist\GameOptimizer-<version>-Setup.exe）并构建 harness
+# 1. 构建安装包（dist\GameOptimizer-<version>-Setup.exe）并以显式 x64 平台构建 harness
 pwsh scripts/build-winui.ps1
-dotnet build scripts/vm-acceptance/AcceptanceHarness/AcceptanceHarness.csproj -c Release
+dotnet build scripts/vm-acceptance/AcceptanceHarness/AcceptanceHarness.csproj -c Release -p:Platform=x64
 
 # 2. 提权运行批次（会写 WMI / 注册表 / powercfg / 安装卸载；务必先做 VM 快照！）
 pwsh scripts/vm-acceptance/batch1-install-uninstall.ps1
 ```
 
+- harness 固定输出在 `AcceptanceHarness\bin\x64\Release\net10.0-windows10.0.19041.0\`（`AcceptanceHarness.csproj` 声明 `<Platforms>x64</Platforms>`，批次脚本也已固定到该路径；不带 `bin\Release\...` 的平台无关旧产物不会被使用）。`batch2` / `batch3` / `batch4` / `batch5` / `batch7` 在任何安装或系统写入前先做 `Test-Path` 前置检查：找不到 `bin\x64\Release` 下的 `AcceptanceHarness.exe` 立即报错并提示先运行上面的 `dotnet build ... -c Release -p:Platform=x64`，不会静默运行旧二进制。源码更新后请重新执行该构建命令刷新 harness。
 - 批次脚本把 transcript 写到仓库根下的 `temp/vmevidence/batch*.log`（本地未跟踪目录，需确保目录已存在），以
   `FAILURES=<n>` 收尾、退出码 = 失败数；仓库根与 harness 路径均由脚本位置推导，无需改路径。
   各批次**不能简单按 1 → 7 无间断连跑**：`batch1` §7 结束时会执行 `Uninstall.exe /S` 把工具卸载掉；`batch3`、`batch4` 启动时若找不到已安装目录会直接抛“批次前置条件失败”，需先重新静默安装（`Setup.exe /S`）或先跑自带安装步骤的 `batch2`；`batch5` / `batch7` 围绕门禁做安装卸载（`batch7` 自身也先探测已安装路径，建议在已安装状态下启动）；`batch6g` 会先 `/S` 重装，再做交互式卸载并自动选“是”删除数据。按目标矩阵挑选批次并在必要时在批次间恢复快照或重装。

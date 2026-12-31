@@ -41,6 +41,9 @@ public sealed record GameScenarioAutomationResult(
     int ActiveGameCount = 0,
     string? Error = null)
 {
+    /// <summary>非阻断成功的降级警告（如系统已恢复但状态文件清理失败）；列表式携带且不翻转 Succeeded。</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
     public bool Succeeded => Outcome is not GameScenarioAutomationOutcome.Failed;
     public bool ChangedSystem => Outcome is GameScenarioAutomationOutcome.Switched or GameScenarioAutomationOutcome.Restored;
     public bool BlocksBasePowerPlanAction => Outcome == GameScenarioAutomationOutcome.Failed;
@@ -176,19 +179,36 @@ public sealed class GameScenarioAutomationService
             return Fail($"无法记录场景切换状态，未写入系统：{ex.Message}");
         }
 
-        var switched = _switcher.SwitchTo(profileId, new ScenarioProfileSwitchOptions
+        ScenarioProfileSwitchResult switched;
+        try
         {
-            EnsureGameExitSubscription = true,
-            RequiredGameExitTargets = candidates,
-        });
+            switched = _switcher.SwitchTo(profileId, new ScenarioProfileSwitchOptions
+            {
+                EnsureGameExitSubscription = true,
+                RequiredGameExitTargets = candidates,
+            });
+        }
+        catch (Exception ex)
+        {
+            // 异常时系统是否已部分写入不可确定：保留恢复状态，后续退出回调仍可按“上一档”收敛。
+            return Fail($"切换到场景配置档“{target.Name}”异常（系统状态可能部分变更，已保留恢复记录）：{ex.Message}");
+        }
+
         if (!switched.Succeeded)
         {
-            if (switched.Error is not null)
+            // Error 非空 = 未写入系统的前置失败，可清掉刚记的临时状态；半切换（Error 为 null）必须保留状态供退出恢复。
+            var clearWarning = switched.Error is not null ? TryClearState() : null;
+            var message = $"切换到场景配置档“{target.Name}”失败：{switched.Error ?? "存在未完成步骤"}";
+            if (clearWarning is not null)
             {
-                _state.Clear();
+                var combined = $"{message}；{clearWarning}";
+                return new GameScenarioAutomationResult(GameScenarioAutomationOutcome.Failed, combined, Error: combined)
+                {
+                    Warnings = [clearWarning],
+                };
             }
 
-            return Fail($"切换到场景配置档“{target.Name}”失败：{switched.Error ?? "存在未完成步骤"}");
+            return Fail(message);
         }
 
         return new(GameScenarioAutomationOutcome.Switched,
@@ -281,21 +301,63 @@ public sealed class GameScenarioAutomationService
                 $"仍有 {runningCount} 个参与游戏进程运行，暂不恢复场景", existing.ActiveProfileId, runningCount);
         }
 
-        if (string.IsNullOrWhiteSpace(existing.PreviousProfileId))
+        // 恢复目标是 SwitchTo 在切换前捕获的内置“上一档”快照（配置 + 开关的真实快照），
+        // 而不是 state.PreviousProfileId 指向的旧命名档案（旧命名快照之后可能已被用户修改，且可能为 null）。
+        // SwitchTo 的 IsPrevious 守卫保证目标为“上一档”时不会用当前半场景状态覆盖它。
+        ScenarioProfileSwitchResult restored;
+        try
         {
+            restored = _switcher.SwitchTo(ScenarioProfile.PreviousProfileId);
+        }
+        catch (Exception ex)
+        {
+            return Fail($"恢复进入前场景异常：{ex.Message}");
+        }
+
+        if (restored.Succeeded)
+        {
+            // 系统已恢复成功，清理状态失败不能抛出或谎报恢复失败：以带警告的 Restored（降级）如实呈现。
+            var clearWarning = TryClearState();
+            var message = $"已恢复进入自动场景前的配置与开关（{ScenarioProfile.PreviousProfileName}）";
+            if (clearWarning is not null)
+            {
+                return new(GameScenarioAutomationOutcome.Restored, $"{message}；{clearWarning}", ScenarioProfile.PreviousProfileId)
+                {
+                    Warnings = [clearWarning],
+                };
+            }
+
+            return new(GameScenarioAutomationOutcome.Restored, message, ScenarioProfile.PreviousProfileId);
+        }
+
+        if (restored.TargetMissing)
+        {
+            // “上一档”快照不存在：无可恢复目标，保持系统现状但必须清掉活动场景记录，避免残留 ActiveProfileId 卡死后续不同档启动。
+            var clearWarning = TryClearState();
+            if (clearWarning is not null)
+            {
+                return Fail($"缺少进入前的“上一档”恢复快照，未恢复系统；{clearWarning}");
+            }
+
             return new(GameScenarioAutomationOutcome.SkippedNoPreviousState,
-                "缺少进入前的场景配置档记录，保持现状且未写入系统", existing.ActiveProfileId);
+                "缺少进入前的“上一档”恢复快照，保持现状且已结束自动场景记录", existing.ActiveProfileId);
         }
 
-        var restored = _switcher.SwitchTo(existing.PreviousProfileId);
-        if (!restored.Succeeded)
+        // 其它前置失败或半切换：系统仍部分/全部处于场景状态，保留状态供后续退出回调重试恢复。
+        return Fail($"恢复进入前场景失败：{restored.Error ?? "存在未完成步骤"}");
+    }
+
+    private string? TryClearState()
+    {
+        try
         {
-            return Fail($"恢复进入前场景失败：{restored.Error ?? "存在未完成步骤"}");
+            _state.Clear();
+            return null;
         }
-
-        _state.Clear();
-        return new(GameScenarioAutomationOutcome.Restored,
-            $"已恢复进入自动场景前的配置档：{existing.PreviousProfileId}", existing.PreviousProfileId);
+        catch (Exception ex)
+        {
+            return $"清理自动场景状态文件失败：{ex.Message}";
+        }
     }
 
     private static IReadOnlyList<string> GetParticipatingProcesses(IReadOnlyList<GameDefinition> candidates) =>

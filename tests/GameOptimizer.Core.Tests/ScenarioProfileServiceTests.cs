@@ -589,14 +589,222 @@ public sealed class ScenarioProfileServiceTests : IDisposable
         Assert.Null(_profiles.Catalog.ActiveProfileId);
         Assert.Equal("old.exe", Assert.Single(_profiles.Catalog.Find(ScenarioProfile.PreviousProfileId)!.Settings.Games).Process);
 
+        Assert.True(first.IsPartialSwitch);
+        Assert.True(first.HasFailures);
+        Assert.Equal("p-game", _profiles.Catalog.PendingProfileId);
+
         _wmi.FailCreate = false;
-        var retry = service.SwitchTo("p-game");
+        var retry = service.SwitchTo("p-game", new ScenarioProfileSwitchOptions { IsRetry = true });
 
         Assert.True(retry.Succeeded);
+        Assert.False(retry.IsPartialSwitch);
         Assert.Equal("p-game", _profiles.Catalog.ActiveProfileId);
+        Assert.Null(_profiles.Catalog.PendingProfileId);
         Assert.Single(_wmi.ExistingFilters);
         Assert.Equal("old.exe", Assert.Single(_profiles.Catalog.Find(ScenarioProfile.PreviousProfileId)!.Settings.Games).Process);
     }
+
+    [Fact]
+    public void OrdinarySwitchTo_SameTargetAfterHalfSwitch_DoesNotReuseStalePreviousSlot()
+    {
+        _settings.Current = SettingsWith(("首次前状态", "old.exe"));
+        _wmi.FailCreate = true;
+        _profiles.Catalog = new ScenarioProfileCatalog
+        {
+            Profiles =
+            [
+                Profile("p-game", "游戏模式", SettingsWith(("CS2", "cs2")),
+                    new ScenarioProfileSwitches { AntiCheatSubscription = true }),
+            ],
+        };
+        var service = CreateService();
+
+        var first = service.SwitchTo("p-game");
+        Assert.True(first.IsPartialSwitch);
+        Assert.Equal("p-game", _profiles.Catalog.PendingProfileId);
+
+        // 半切换期间用户在现网做了配置修改：普通（非重试）切换必须按当前现网重拍上一档，不能复用陈旧上一档。
+        _settings.Current = SettingsWith(("中途编辑", "interim.exe"));
+        _wmi.FailCreate = false;
+        var ordinary = service.SwitchTo("p-game");
+
+        Assert.True(ordinary.Succeeded, ordinary.Error);
+        Assert.False(ordinary.IsPartialSwitch);
+        Assert.Null(_profiles.Catalog.PendingProfileId);
+        Assert.Equal("interim.exe", Assert.Single(_profiles.Catalog.Find(ScenarioProfile.PreviousProfileId)!.Settings.Games).Process);
+    }
+
+    [Fact]
+    public void Retry_WithIsRetryTrue_RetainsPreviousEvenAfterInterimEdits()
+    {
+        _settings.Current = SettingsWith(("首次前状态", "old.exe"));
+        _wmi.FailCreate = true;
+        _profiles.Catalog = new ScenarioProfileCatalog
+        {
+            Profiles =
+            [
+                Profile("p-game", "游戏模式", SettingsWith(("CS2", "cs2")),
+                    new ScenarioProfileSwitches { AntiCheatSubscription = true }),
+            ],
+        };
+        var service = CreateService();
+        Assert.True(service.SwitchTo("p-game").IsPartialSwitch);
+
+        _settings.Current = SettingsWith(("中途编辑", "interim.exe"));
+        _wmi.FailCreate = false;
+        var retry = service.SwitchTo("p-game", new ScenarioProfileSwitchOptions { IsRetry = true });
+
+        Assert.True(retry.Succeeded, retry.Error);
+        Assert.Equal("old.exe", Assert.Single(_profiles.Catalog.Find(ScenarioProfile.PreviousProfileId)!.Settings.Games).Process);
+    }
+
+    [Fact]
+    public void Retry_IsRetryTrueWithoutMatchingPendingProfile_RefreshesPreviousSlot()
+    {
+        _settings.Current = SettingsWith(("现网状态", "live.exe"));
+        _profiles.Catalog = new ScenarioProfileCatalog
+        {
+            PendingProfileId = "p-other",
+            Profiles =
+            [
+                Profile(ScenarioProfile.PreviousProfileId, ScenarioProfile.PreviousProfileName, SettingsWith(("陈旧上一档", "stale.exe"))),
+                Profile("p-game", "游戏模式", SettingsWith(("CS2", "cs2"))),
+            ],
+        };
+
+        var result = CreateService().SwitchTo("p-game", new ScenarioProfileSwitchOptions { IsRetry = true });
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal("live.exe", Assert.Single(_profiles.Catalog.Find(ScenarioProfile.PreviousProfileId)!.Settings.Games).Process);
+    }
+
+    [Fact]
+    public void SwitchTo_PreWriteAbort_ClearsStalePendingProfileMarker()
+    {
+        _settings.Current = SettingsWith(("原配置", "orig.exe"));
+        _settings.FailSave = true;
+        _profiles.Catalog = new ScenarioProfileCatalog
+        {
+            PendingProfileId = "p-game",
+            Profiles = [Profile("p-game", "游戏模式", SettingsWith(("CS2", "cs2")))],
+        };
+
+        var result = CreateService().SwitchTo("p-game");
+
+        Assert.False(result.Succeeded);
+        Assert.NotNull(result.Error);
+        Assert.False(result.IsPartialSwitch);
+        Assert.Null(_profiles.Catalog.PendingProfileId);
+        Assert.NotNull(_profiles.Catalog.Find(ScenarioProfile.PreviousProfileId));
+        Assert.Equal("orig.exe", Assert.Single(_settings.Current.Games).Process);
+        Assert.Empty(_wmi.Requests);
+    }
+
+    [Fact]
+    public void SwitchTo_UnknownProfile_ReportsTargetMissingFlag()
+    {
+        var result = CreateService().SwitchTo("p-missing");
+
+        Assert.False(result.Succeeded);
+        Assert.True(result.TargetMissing);
+        Assert.False(result.IsPartialSwitch);
+        Assert.Equal(0, _profiles.SaveCalls);
+    }
+
+    [Fact]
+    public void SwitchTo_SwitchLockUnavailable_RefusesWithoutAnyWrite()
+    {
+        _profiles.FailSwitchLock = true;
+        _profiles.Catalog = new ScenarioProfileCatalog
+        {
+            Profiles = [Profile("p-game", "游戏模式", SettingsWith(("CS2", "cs2")))],
+        };
+
+        var result = CreateService().SwitchTo("p-game");
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("互斥锁", result.Error);
+        Assert.Equal(0, _profiles.SaveCalls);
+        Assert.Equal(0, _settings.SaveCalls);
+        Assert.Empty(_wmi.Requests);
+        Assert.Empty(_wmi.Removed);
+    }
+
+    [Fact]
+    public void SwitchTo_ConcurrentProfileAddedDuringSlowSteps_IsPreservedByCompletionMerge()
+    {
+        var profilesPath = Path.Combine(_directory, "profiles-real.json");
+        var store = new JsonScenarioProfileStore(profilesPath);
+        Assert.True(store.Save(new ScenarioProfileCatalog
+        {
+            Profiles = [Profile("p-game", "游戏模式", SettingsWith(("CS2", "cs2")), new ScenarioProfileSwitches { AntiCheatSubscription = true })],
+        }).Succeeded);
+
+        var fired = 0;
+        _wmi.OnCreate = () =>
+        {
+            if (Interlocked.Exchange(ref fired, 1) != 0)
+            {
+                return;
+            }
+
+            // 模拟慢速订阅步骤期间另一个进程保存了新档案。
+            new JsonScenarioProfileStore(profilesPath).UpdateCatalog(latest =>
+                latest.With([.. latest.Profiles, Profile("p-concurrent", "并发新增", SettingsWith(("新增游戏", "added.exe")))], latest.ActiveProfileId));
+        };
+
+        var result = CreateServiceWithStore(store).SwitchTo("p-game");
+
+        Assert.True(result.Succeeded, result.Error);
+        var reloaded = store.Load().Catalog;
+        Assert.Equal("p-game", reloaded.ActiveProfileId);
+        Assert.Null(reloaded.PendingProfileId);
+        Assert.NotNull(reloaded.Find("p-concurrent"));
+        Assert.NotNull(reloaded.Find(ScenarioProfile.PreviousProfileId));
+    }
+
+    [Fact]
+    public void SwitchTo_TargetDeletedDuringSlowSteps_DoesNotResurrectTargetOrReportCleanSuccess()
+    {
+        var profilesPath = Path.Combine(_directory, "profiles-real-del.json");
+        var store = new JsonScenarioProfileStore(profilesPath);
+        Assert.True(store.Save(new ScenarioProfileCatalog
+        {
+            Profiles = [Profile("p-game", "游戏模式", SettingsWith(("CS2", "cs2")), new ScenarioProfileSwitches { AntiCheatSubscription = true })],
+        }).Succeeded);
+
+        var fired = 0;
+        _wmi.OnCreate = () =>
+        {
+            if (Interlocked.Exchange(ref fired, 1) != 0)
+            {
+                return;
+            }
+
+            new JsonScenarioProfileStore(profilesPath).UpdateCatalog(latest =>
+                latest.With(latest.Profiles.Where(p => p.Id != "p-game").ToList(), latest.ActiveProfileId, latest.PendingProfileId));
+        };
+
+        var result = CreateServiceWithStore(store).SwitchTo("p-game");
+
+        Assert.False(result.Succeeded);
+        Assert.Null(result.Error);
+        Assert.True(result.IsPartialSwitch);
+        var reloaded = store.Load().Catalog;
+        Assert.Null(reloaded.Find("p-game"));
+        Assert.Null(reloaded.ActiveProfileId);
+        Assert.Null(reloaded.PendingProfileId);
+    }
+
+    private ScenarioProfileService CreateServiceWithStore(IScenarioProfileStore store) => new(
+        store,
+        _settings,
+        new AntiCheatSubscriptionService(_wmi),
+        new GameAffinitySubscriptionService(_wmi),
+        new GameExitSubscriptionService(_wmi),
+        new GameLaunchSubscriptionService(_wmi),
+        new PowerPlanService(_powerPlans, new FakeStateStore()),
+        new WorkerInstallation(@"C:\Program Files\GameOptimizer\Worker\GameOptimizer.Worker.exe"));
 
     [Fact]
     public void SwitchTo_AutomaticScenarioKeepsExitSubscriptionForParticipants()
@@ -712,7 +920,20 @@ public sealed class ScenarioProfileServiceTests : IDisposable
         public SettingsLoadOutcome Outcome { get; set; } = SettingsLoadOutcome.Ok;
         public string? FallbackReason { get; set; }
         public string? FailSave { get; set; }
+        public bool FailSwitchLock { get; set; }
         public int SaveCalls { get; private set; }
+
+        public IDisposable? TryAcquireSwitchLock(TimeSpan timeout, out string? error)
+        {
+            if (FailSwitchLock)
+            {
+                error = "注入的切换锁占用";
+                return null;
+            }
+
+            error = null;
+            return ScenarioProfileNoopLease.Instance;
+        }
 
         public ScenarioProfileLoadResult Load() => new()
         {
@@ -797,6 +1018,7 @@ public sealed class ScenarioProfileServiceTests : IDisposable
         public bool FailInspect { get; set; }
         public bool FailCreate { get; set; }
         public bool FailRemove { get; set; }
+        public Action? OnCreate { get; set; }
 
         public IReadOnlyCollection<string> ExistingFilters => _existing;
 
@@ -838,6 +1060,7 @@ public sealed class ScenarioProfileServiceTests : IDisposable
 
             Requests.Add(request);
             _existing.Add(request.FilterName);
+            OnCreate?.Invoke();
             return WmiOperationResult.Ok;
         }
 

@@ -1,10 +1,14 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory)]
     [string]$Version,
     [string]$RiskPath = (Join-Path $PSScriptRoot '..\docs\development\open-risks.md'),
     [string]$WaiverDirectory = (Join-Path $PSScriptRoot '..\docs\release-waivers'),
     [string]$OutputPath = (Join-Path $PSScriptRoot '..\artifacts\release-notes\release-risk-notes.md'),
+    # Fail-safe default is 'unsigned' so a caller that omits signing state never publishes
+    # an unsigned build with notes implying a normal signed release.
+    [ValidateSet('signed', 'unsigned')]
+    [string]$SigningStatus = 'unsigned',
     [switch]$GitHubOutput
 )
 
@@ -72,6 +76,16 @@ else {
     }
 }
 
+if ($SigningStatus -eq 'unsigned') {
+    $notes.Add('')
+    $notes.Add('## 未签名构建说明（Unsigned prerelease）')
+    $notes.Add('')
+    $notes.Add('- 本构建未配置 `SIGNING_CERT_PFX` 签名证书，App / Worker / Uninstall.exe / Setup.exe **均未做 Authenticode 签名与 RFC3161 时间戳**。')
+    $notes.Add('- 因此本 Release 仅以**预发布（prerelease）**形式提供，仅供人工核对与测试验证，不作为正式稳定版分发。')
+    $notes.Add('- **不提供应用内自动更新**：应用内更新源（`GitHubReleaseFeed`）会跳过 prerelease 版本，且应用内“下载并安装”强制校验 Authenticode `Valid` 签名与有效时间戳。旧客户端不会被推送本版本，也不会反复提示一个无法通过签名校验安装的包。')
+    $notes.Add('- **手动安装与 SHA-256 校验边界**：如确需手动测试，请先用 `Get-FileHash -Algorithm SHA256 <Setup.exe>` 对照附件 `SHA256SUMS.txt` 核对哈希。SHA-256 只证明下载字节与本次发布清单一致，**不能替代签名提供的来源认证**；未签名安装包可能触发 SmartScreen 警告，请仅在确认 CI 构建来源可信时手动安装。')
+}
+
 $outputDirectory = Split-Path -Parent $outputFullPath
 if ($outputDirectory -and -not (Test-Path -LiteralPath $outputDirectory -PathType Container)) {
     New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
@@ -80,7 +94,14 @@ if ($outputDirectory -and -not (Test-Path -LiteralPath $outputDirectory -PathTyp
 
 if ($GitHubOutput) {
     if ([string]::IsNullOrWhiteSpace($env:GITHUB_OUTPUT)) { throw 'GITHUB_OUTPUT is required when -GitHubOutput is set' }
-    $relativeOutputPath = [IO.Path]::GetRelativePath((Resolve-Path (Join-Path $PSScriptRoot '..')).Path, $outputFullPath).Replace('\', '/')
+    $repoRootFull = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path.TrimEnd('\', '/')
+    $prefix = $repoRootFull + [IO.Path]::DirectorySeparatorChar
+    # Portable relative path: [IO.Path]::GetRelativePath is unavailable on .NET Framework (PS 5.1).
+    $relativeOutputPath = if ($outputFullPath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+        $outputFullPath.Substring($prefix.Length).Replace('\', '/')
+    } else {
+        $outputFullPath.Replace('\', '/')
+    }
     [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "notes_path=$relativeOutputPath$([Environment]::NewLine)", [System.Text.UTF8Encoding]::new($false))
 }
 
@@ -89,4 +110,7 @@ if ($openRiskIds.Count -eq 0) {
 }
 else {
     Write-Host "Release S1 risk gate passed with waiver(s): $($openRiskIds -join ', ')."
+}
+if ($SigningStatus -eq 'unsigned') {
+    Write-Host 'Signing status: unsigned — release notes carry the unsigned prerelease notice; publish as prerelease (no in-app update offered).'
 }

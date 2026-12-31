@@ -3,9 +3,11 @@
   Build, test and package the .NET 10 / WinUI 3 refactor solution (P2+).
 .DESCRIPTION
   1. Resolve the release version once (REL-01 single entry, scripts/resolve-release-version.ps1).
-  2. dotnet build (Release) - zero warnings/errors expected; -p:Version carries the
-     resolved version into every assembly.
-  3. dotnet test (Core / Architecture / App / Windows / Worker; only real-system Windows cases require GAMEOPTIMIZER_ITEST=1).
+  2. dotnet build (Release); -p:Version carries the resolved version into every assembly.
+     Zero warnings are enforced by CI (-warnaserror in quality.yml / build-release.yml);
+     local builds intentionally omit -warnaserror so warnings report without failing iteration.
+  3. dotnet test (Core / Architecture / App / Windows / Worker; only real-system Windows cases require GAMEOPTIMIZER_ITEST=1),
+     followed by the same per-project Category filter loop CI runs (CI-05).
   4. dotnet publish App + Worker (self-contained, win-x64) with -p:Version, so the
      assembly / file versions match the installer version.
   5. Generate and self-check the versioned install manifest, then build the NSIS installer
@@ -25,11 +27,27 @@ param(
     # an explicit version (CI passes the tag name / the manual-dispatch input).
     [string]$Version = "",
     # Skip installer packaging (build + test + publish only).
-    [switch]$SkipInstaller
+    [switch]$SkipInstaller,
+    # Expected NSIS major.minor (CI pins 3.13.0). Defaults to NSIS_VERSION env or '3.13'.
+    # Pass e.g. -ExpectedNsisVersion 3.11 explicitly for a deliberate local build with a
+    # different NSIS; the script warns loudly that this is not the CI-identical toolchain.
+    [string]$ExpectedNsisVersion = ""
 )
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
+
+# Use the current PowerShell host executable (works on Windows PowerShell 5.1-only machines
+# where pwsh.exe is not installed, and on pwsh 7+).
+$hostExe = (Get-Process -Id $PID -ErrorAction SilentlyContinue).Path
+if ([string]::IsNullOrWhiteSpace($hostExe)) {
+    $hostExe = if ($PSVersionTable.PSEdition -eq 'Desktop') { Join-Path $PSHOME 'powershell.exe' } else { Join-Path $PSHOME 'pwsh.exe' }
+}
+
+$nsisVersionExpected = $ExpectedNsisVersion
+if ([string]::IsNullOrWhiteSpace($nsisVersionExpected)) { $nsisVersionExpected = $env:NSIS_VERSION }
+if ([string]::IsNullOrWhiteSpace($nsisVersionExpected)) { $nsisVersionExpected = '3.13' }
+
 Push-Location $repoRoot
 try {
     $contract = & (Join-Path $PSScriptRoot 'read-release-contract.ps1') | ConvertFrom-Json
@@ -49,6 +67,35 @@ try {
     $resolver = Join-Path $PSScriptRoot "resolve-release-version.ps1"
     if ($Version) { $Version = & $resolver -Candidate $Version } else { $Version = & $resolver }
 
+    # Early NSIS toolchain gate (CI-02 / CI-05): fail before the multi-minute build if makensis
+    # is missing or differs from the CI-pinned major.minor.
+    $makensis = $null
+    if (-not $SkipInstaller) {
+        $makensisCommand = Get-Command "makensis.exe" -ErrorAction SilentlyContinue
+        if ($makensisCommand) { $makensis = $makensisCommand.Source }
+        if (-not $makensis -and (Test-Path "D:\NSIS\makensis.exe")) { $makensis = "D:\NSIS\makensis.exe" }
+        if (-not $makensis -and (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) { $makensis = "C:\Program Files (x86)\NSIS\makensis.exe" }
+        if (-not $makensis) {
+            throw "makensis.exe not found on PATH (checked D:\NSIS and C:\Program Files (x86)\NSIS too). Install NSIS 3.13.0 (CI contract) or pass -SkipInstaller."
+        }
+        $versionOutput = (& $makensis /VERSION 2>&1 | Out-String)
+        if ($LASTEXITCODE -ne 0 -or $versionOutput -notmatch '(\d+)\.(\d+)') {
+            throw "Could not determine makensis version from '$makensis' (/VERSION output: $versionOutput)"
+        }
+        $detectedMajorMinor = "$($Matches[1]).$($Matches[2])"
+        if ($nsisVersionExpected -notmatch '^(\d+)\.(\d+)') {
+            throw "Invalid -ExpectedNsisVersion '$nsisVersionExpected' (expected major.minor, e.g. 3.13)"
+        }
+        $expectedMajorMinor = "$($Matches[1]).$($Matches[2])"
+        if ($detectedMajorMinor -ne $expectedMajorMinor) {
+            throw "NSIS version mismatch: $makensis reports $detectedMajorMinor, expected $expectedMajorMinor (CI pins 3.13.0). For a deliberate local non-CI build pass -ExpectedNsisVersion $detectedMajorMinor or set NSIS_VERSION=$detectedMajorMinor."
+        }
+        if ($expectedMajorMinor -ne '3.13') {
+            Write-Host "WARNING: using non-CI NSIS major.minor $expectedMajorMinor (CI pins 3.13.0); installer is NOT built with the CI-identical NSIS toolchain." -ForegroundColor Yellow
+        }
+        Write-Host "NSIS toolchain check OK: $makensis ($detectedMajorMinor)" -ForegroundColor DarkCyan
+    }
+
     Write-Host "==> [1/5] Build (Release, x64, version $Version)" -ForegroundColor Cyan
     # CI-11：统一构建口径 —— 每次 build / test 都显式 -p:Platform=x64，产物恒在 bin\x64\...
     dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=$platform -p:Version=$Version
@@ -62,6 +109,15 @@ try {
         $label = ($project.Suite -replace '^GameOptimizer\.', '' -replace '\.Tests$', '').ToLowerInvariant()
         dotnet test $project.Path -c Release --nologo -p:Platform=$platform --logger "trx;LogFileName=$label-tests.trx" --results-directory $testResultsDirectory
         if ($LASTEXITCODE -ne 0) { throw "$($project.Suite) failed" }
+    }
+    # CI-05 sync: same per-category filter verification as build-release.yml (assemblies already built above).
+    foreach ($project in $testProjects) {
+        $label = ($project.Suite -replace '^GameOptimizer\.', '' -replace '\.Tests$', '').ToLowerInvariant()
+        foreach ($category in $project.Categories) {
+            $slug = $category.ToLowerInvariant()
+            dotnet test $project.Path -c Release --nologo -p:Platform=$platform --no-build --filter "Category=$category" --logger "trx;LogFileName=$label-$slug-tests.trx" --results-directory $testResultsDirectory
+            if ($LASTEXITCODE -ne 0) { throw "$($project.Suite) Category=$category filter run failed" }
+        }
     }
 
     Write-Host "==> [3/5] Publish (self-contained win-x64, version $Version)" -ForegroundColor Cyan
@@ -79,10 +135,6 @@ try {
     $verify = Join-Path $PSScriptRoot "verify-release-version.ps1"
     if (-not $SkipInstaller) {
         Write-Host "==> [4/5] NSIS installer ($Version)" -ForegroundColor Cyan
-        $makensis = "makensis.exe"
-        if (-not (Get-Command $makensis -ErrorAction SilentlyContinue)) {
-            if (Test-Path "D:\NSIS\makensis.exe") { $makensis = "D:\NSIS\makensis.exe" }
-        }
         # INS-04：先编译卸载启动器（可传播退出码的 Uninstall.exe 包装进程），
         # 主安装器在安装段把它复制到 $INSTDIR，卸载逻辑仍写入 UninstallCore.exe。
         $launcherDir = "artifacts/publish/uninstaller"
@@ -97,7 +149,7 @@ try {
         # time; a build manifest is never treated as the installed manifest itself.
         $manifestScript = Join-Path $repoRoot 'scripts\install-manifest.ps1'
         $manifestPath = Join-Path $repoRoot 'artifacts\publish\install-manifest.json'
-        & pwsh -NoProfile -File $manifestScript -Action New `
+        & $hostExe -NoProfile -File $manifestScript -Action New `
             -Root $appPublishDirectory `
             -ManifestPath $manifestPath `
             -AppRoot $appPublishDirectory `

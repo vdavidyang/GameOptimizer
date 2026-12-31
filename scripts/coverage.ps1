@@ -221,7 +221,7 @@ try {
             foreach ($class in @($package.classes.class)) {
                 if ($null -eq $class.lines) { continue }
                 # 与合并口径一致：App 组的 obj/ 生成代码不进本表分母（TEST-07）。
-                if ($run.Assembly -eq 'GameOptimizer.App' -and ([string]$class.filename).Contains('/obj/')) { continue }
+                if ($run.Assembly -eq 'GameOptimizer.App' -and ([string]$class.filename).Replace('\', '/').Contains('/obj/')) { continue }
                 foreach ($line in @($class.lines.line)) {
                     $suiteValid++
                     if (([int]$line.hits) -gt 0) { $suiteCovered++ }

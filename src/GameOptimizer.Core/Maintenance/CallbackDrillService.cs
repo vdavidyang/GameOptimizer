@@ -38,6 +38,13 @@ public interface IWorkerProcessRunner
 {
     /// <summary>启动 <paramref name="exePath"/>（携带 <paramref name="arguments"/>，不重定向输入），等待退出并返回退出码；超时按整棵进程树终止并折算为结构化失败。</summary>
     WorkerProcessRunResult Run(string exePath, string arguments);
+
+    /// <summary>
+    /// 带取消令牌的运行重载：取消时按整棵进程树终止并返回结构化失败（不抛取消异常）。
+    /// 默认接口实现转发到无令牌版本，既有 fake / 实现无需改动即可继续编译。
+    /// </summary>
+    WorkerProcessRunResult Run(string exePath, string arguments, CancellationToken cancellationToken) =>
+        Run(exePath, arguments);
 }
 
 /// <summary>一次进程启动的结局：退出码，或超时 / 启动失败的结构化原因。</summary>
@@ -48,6 +55,12 @@ public sealed record WorkerProcessRunResult(
     ProcessTerminationOutcome? TerminationOutcome = null,
     int? ProcessId = null)
 {
+    /// <summary>已捕获的 stdout 尾部（有界保留；超时 / 取消杀树后同样回填）。</summary>
+    public string? StandardOutput { get; init; }
+
+    /// <summary>已捕获的 stderr 尾部（有界保留；超时 / 取消杀树后同样回填）。</summary>
+    public string? StandardError { get; init; }
+
     public static WorkerProcessRunResult Ok(int exitCode) => new(true, exitCode);
     public static WorkerProcessRunResult Fail(
         string error,

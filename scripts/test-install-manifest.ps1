@@ -3,10 +3,13 @@
     Deterministic INS-07 checks for scripts/install-manifest.ps1.
 
 .DESCRIPTION
-    The test uses a temporary installation tree. It checks manifest creation, upgrade merge,
-    foreign-file retention, hash verification, repair, path traversal, reparse-point rejection,
-    and occupied-file fail-closed removal. A junction test is reported as skipped only when the
-    current Windows account cannot create one; all other checks must pass.
+    The test uses temporary installation/manifest trees (never real HKLM uninstall keys).
+    It checks manifest creation (New), NSIS lifecycle actions (Merge, Register, Remove),
+    foreign-file retention, hash verification, repair, path traversal, reparse-point
+    rejection, and occupied-file fail-closed removal. Child scripts run with the same
+    flags NSIS uses (-NoProfile -ExecutionPolicy Bypass -File). A junction test is
+    reported as skipped only when the current Windows account cannot create one;
+    all other checks must pass.
 ##>
 [CmdletBinding()]
 param()
@@ -26,7 +29,7 @@ $shellPath = if ($PSVersionTable.PSEdition -eq 'Desktop') { Join-Path $PSHOME 'p
 function Invoke-Manifest([string] $Action, [hashtable] $Arguments) {
     $all = @{ Action = $Action; Root = $installRoot; ManifestPath = $manifestPath }
     foreach ($key in $Arguments.Keys) { $all[$key] = $Arguments[$key] }
-    $output = & $shellPath -NoProfile -File $scriptPath @all 2>&1 | Out-String
+    $output = & $shellPath -NoProfile -ExecutionPolicy Bypass -File $scriptPath @all 2>&1 | Out-String
     [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = $output.Trim() }
 }
 
@@ -99,7 +102,7 @@ try {
     @{
         schemaVersion = 1; version = 'bad'; generatedAt = ''; files = @(@{ relativePath = '../outside.txt'; sizeBytes = 1; sha256 = ('0' * 64); component = 'test' })
     } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $traversalPath -Encoding UTF8
-    $traversal = & $shellPath -NoProfile -File $scriptPath -Action Verify -Root $installRoot -ManifestPath $traversalPath 2>&1 | Out-String
+    $traversal = & $shellPath -NoProfile -ExecutionPolicy Bypass -File $scriptPath -Action Verify -Root $installRoot -ManifestPath $traversalPath 2>&1 | Out-String
     Assert-True ($LASTEXITCODE -eq 1) 'path traversal manifest was accepted'
 
     $junction = Join-Path $installRoot 'junction'
@@ -113,6 +116,41 @@ try {
     else {
         Write-Host "SKIPPED reparse-point test: $($junctionOutput.Trim())" -ForegroundColor Yellow
     }
+
+    # NSIS lifecycle: Merge (install) -> Register (UninstallCore.exe) -> Verify -> Remove (uninstall).
+    # Run on an isolated root + external ProgramData-shaped manifest path so $installRoot tests stay independent.
+    $mergeRoot = Join-Path $tempRoot 'merge-install'
+    $mergeDataDir = Join-Path $tempRoot 'merge-programdata\GameOptimizer'
+    $mergeManifest = Join-Path $mergeDataDir 'install-manifest.json'
+    New-Item -ItemType Directory -Force -Path $mergeRoot, (Join-Path $mergeRoot 'Worker\sub'), $mergeDataDir | Out-Null
+    Copy-Item (Join-Path $sourceRoot 'app\GameOptimizer.App.exe') (Join-Path $mergeRoot 'GameOptimizer.App.exe')
+    Copy-Item (Join-Path $sourceRoot 'worker\sub\GameOptimizer.Worker.exe') (Join-Path $mergeRoot 'Worker\sub\GameOptimizer.Worker.exe')
+    Copy-Item (Join-Path $sourceRoot 'Uninstall.exe') (Join-Path $mergeRoot 'Uninstall.exe')
+    Copy-Item $scriptPath (Join-Path $mergeRoot 'install-manifest.ps1')
+
+    $merge = Invoke-Manifest Merge @{ Root = $mergeRoot; ManifestPath = $mergeManifest; SourceManifestPath = $buildManifest }
+    Assert-True ($merge.ExitCode -eq 0) "Merge failed: $($merge.Output)"
+    $mergeJson = Read-Json $merge.Output
+    Assert-True ($mergeJson.action -eq 'merge' -and $mergeJson.outcomeStatus -eq 'Succeeded' -and $mergeJson.fileCount -eq 4) 'Merge returned unexpected result'
+    Assert-True (Test-Path -LiteralPath $mergeManifest -PathType Leaf) 'Merge did not write external manifest'
+
+    $coreExe = Join-Path $mergeRoot 'UninstallCore.exe'
+    Set-Content -LiteralPath $coreExe -Value 'uninstall-core' -NoNewline
+    $register = Invoke-Manifest Register @{ Root = $mergeRoot; ManifestPath = $mergeManifest; RegisterPath = $coreExe; Component = 'generated' }
+    Assert-True ($register.ExitCode -eq 0) "Register failed: $($register.Output)"
+    $registerJson = Read-Json $register.Output
+    Assert-True ($registerJson.action -eq 'register' -and $registerJson.outcomeStatus -eq 'Succeeded' -and $registerJson.relativePath -eq 'UninstallCore.exe') 'Register returned unexpected result'
+
+    $verifyMerged = Invoke-Manifest Verify @{ Root = $mergeRoot; ManifestPath = $mergeManifest }
+    Assert-True ($verifyMerged.ExitCode -eq 0) "Verify after Register failed: $($verifyMerged.Output)"
+    $verifyMergedJson = Read-Json $verifyMerged.Output
+    Assert-True ($verifyMergedJson.passed -eq $true -and $verifyMergedJson.fileCount -eq 5 -and @($verifyMergedJson.foreign).Count -eq 0) 'Registered manifest verification was not clean'
+
+    $removeMerged = Invoke-Manifest Remove @{ Root = $mergeRoot; ManifestPath = $mergeManifest; SkipRelativePath = 'Uninstall.exe' }
+    Assert-True ($removeMerged.ExitCode -eq 0) "Remove after Merge/Register failed: $($removeMerged.Output)"
+    Assert-True ((Read-Json $removeMerged.Output).outcomeStatus -eq 'Succeeded') 'Clean Remove after Merge/Register did not report Succeeded'
+    Assert-True (-not (Test-Path -LiteralPath $coreExe) -and -not (Test-Path -LiteralPath $mergeManifest)) 'Remove left registered files or manifest behind'
+    Assert-True (Test-Path -LiteralPath (Join-Path $mergeRoot 'Uninstall.exe') -PathType Leaf) 'Remove deleted SkipRelativePath launcher'
 
     $lockPath = Join-Path $installRoot 'Worker\sub\GameOptimizer.Worker.exe'
     $lock = [IO.File]::Open($lockPath, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
@@ -142,7 +180,7 @@ try {
     Assert-True (Test-Path -LiteralPath (Join-Path $installRoot 'Uninstall.exe') -PathType Leaf) 'skip path was removed'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $installRoot 'GameOptimizer.App.exe'))) 'registered app file remains after Remove'
 
-    Write-Host "PASS install manifest checks (junction test: $(if ($skipJunction) { 'passed' } else { 'skipped' }))" -ForegroundColor Green
+    Write-Host "PASS install manifest checks under $($PSVersionTable.PSEdition) $($PSVersionTable.PSVersion) (New/Merge/Register/Verify/Repair/Remove; junction test: $(if ($skipJunction) { 'passed' } else { 'skipped' }))" -ForegroundColor Green
     exit 0
 }
 catch {

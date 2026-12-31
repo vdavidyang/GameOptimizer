@@ -2,19 +2,13 @@ name: Coverage
 
 # 代码覆盖率采集：四组确定性测试各自产出 cobertura，合并成分层摘要。
 # 与 build-release.yml 完全独立：发布流水线的步骤、缓存键与产物零修改。
+# 不设 workflow 级 paths-ignore：若 coverage 是分支保护必需检查，文档-only PR 跳过工作流
+# 会让必需状态永远不出现而卡死合并；所有 push main / PR 与手动触发一律运行同一检查。
 on:
   push:
     branches:
       - main
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
-      - "LICENSE"
   pull_request:
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
-      - "LICENSE"
   workflow_dispatch:
 
 permissions:

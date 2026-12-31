@@ -207,6 +207,8 @@ public sealed class ScenarioProfileViewModelTests
         await vm.Profiles.SwitchCommand.ExecuteAsync(null);
 
         Assert.Contains("切换未执行", vm.Profiles.StatusMessage);
+        Assert.False(vm.Profiles.HasFailedSwitch);
+        Assert.False(vm.Profiles.RetryCommand.CanExecute(null));
         Assert.Equal(0, harness.SettingsStore.SaveCalls);
         Assert.Empty(harness.WmiManager.CreateCalls);
     }

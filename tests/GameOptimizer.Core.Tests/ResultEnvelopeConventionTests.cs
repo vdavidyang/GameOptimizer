@@ -118,6 +118,67 @@ public sealed class ResultEnvelopeConventionTests
         Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => probe.ShouldBeFailure());
     }
 
+    /// <summary>场景切换结果三态契约：Ok 走两要素；Fail 前置失败走两要素；半切换刻意 Error 为 null 且以 HasFailures / IsPartialSwitch 标识。</summary>
+    [Fact]
+    public void ScenarioProfileSwitchResult_ExplicitThreeOutcomeContract()
+    {
+        var ok = new ScenarioProfileSwitchResult
+        {
+            Steps = [OperationItemResult.Success("当前档", "已切换"), OperationItemResult.Skipped("上一档", "未覆盖")],
+        };
+        ok.ShouldBeSuccess();
+        Assert.True(ok.Succeeded);
+        Assert.False(ok.HasFailures);
+        Assert.False(ok.IsPartialSwitch);
+
+        // Fail 工厂及带失败步骤的前置失败：Error 非空即表示“未开始系统改动”，不是半切换。
+        ScenarioProfileSwitchResult.Fail("配置档不可用").ShouldBeFailure("配置档不可用");
+        var preWriteWithStep = new ScenarioProfileSwitchResult
+        {
+            Error = "写入机器级配置失败，未应用其余步骤：磁盘只读",
+            Steps =
+            [
+                OperationItemResult.Success("上一档", "已保存"),
+                OperationItemResult.Failure("机器级配置（games.json）", "磁盘只读"),
+            ],
+        };
+        preWriteWithStep.ShouldBeFailure("未应用其余步骤");
+        Assert.True(preWriteWithStep.HasFailures);
+        Assert.False(preWriteWithStep.IsPartialSwitch);
+
+        var targetMissing = ScenarioProfileSwitchResult.Fail("未找到配置档：p-x") with { TargetMissing = true };
+        targetMissing.ShouldBeFailure("p-x");
+        Assert.True(targetMissing.TargetMissing);
+
+        // 半切换：Succeeded=false 且 Error=null（不调 ShouldBeFailure，因为 Error 刻意留给“未改动系统”的前置失败），
+        // 由 HasFailures / IsPartialSwitch 显式承载，调用方据此保留恢复依据并允许重试。
+        var partial = new ScenarioProfileSwitchResult
+        {
+            Steps =
+            [
+                OperationItemResult.Success("机器级配置（games.json）", "已写入"),
+                OperationItemResult.Failure("反作弊自动优化订阅", "WMI 创建失败"),
+            ],
+        };
+        Assert.False(partial.Succeeded);
+        Assert.Null(partial.Error);
+        Assert.True(partial.HasFailures);
+        Assert.True(partial.IsPartialSwitch);
+        Assert.False(partial.TargetMissing);
+    }
+
+    /// <summary>ScenarioProfileSaveResult 的 Fail / CAS 冲突形态：失败原因非空，冲突标记不翻转成功语义。</summary>
+    [Fact]
+    public void ScenarioProfileSaveResult_ConflictIsExplicitFailure()
+    {
+        ScenarioProfileSaveResult.Ok.ShouldBeSuccess();
+        Assert.False(ScenarioProfileSaveResult.Ok.Conflict);
+
+        var conflict = ScenarioProfileSaveResult.Fail("profiles.json 在读取后已被其他操作修改") with { Conflict = true };
+        conflict.ShouldBeFailure("已被其他操作修改");
+        Assert.True(conflict.Conflict);
+    }
+
     private sealed record NotAnEnvelope(string Error);
 
     private sealed record SilentFailure(bool Succeeded, string? Error);

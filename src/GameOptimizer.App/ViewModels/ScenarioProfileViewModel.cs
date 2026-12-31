@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace GameOptimizer.App.ViewModels;
 
 /// <summary>
-/// 档位列表条目（UI 模型）：名称 + 该档记住的四个开关与配置规模的只读摘要。
+/// 档位列表条目（UI 模型）：名称 + 该档记住的五个开关与配置规模的只读摘要。
 /// 列表在每次操作后整表重建，条目本身不需要变更通知。
 /// </summary>
 public sealed record ScenarioProfileItem
@@ -135,7 +135,7 @@ public partial class ScenarioProfileViewModel : ObservableObject
     /// <summary>按同一档案重走一次切换（幂等）：半切换状态下用来把剩余步骤收敛到位。</summary>
     [RelayCommand(CanExecute = nameof(CanRetry))]
     private Task RetryAsync() => _failedTargetId is { } id
-        ? SwitchToAsync(id, _failedTargetName ?? id)
+        ? SwitchToAsync(id, _failedTargetName ?? id, isRetry: true)
         : Task.CompletedTask;
 
     /// <summary>删除选中档案（只动 <c>profiles.json</c>，零系统写入）；页面在确认对话框之后调用。</summary>
@@ -169,16 +169,18 @@ public partial class ScenarioProfileViewModel : ObservableObject
     /// 切换：Core 负责"上一档 + 写前备份 + 逐步骤应用"。这里只把结构化结局翻译成用户可读的
     /// 三种口径——未执行（前置条件失败，系统未按档案改动）/ 完整成功 / 半切换（部分步骤失败，可重试）。
     /// </summary>
-    private async Task SwitchToAsync(string profileId, string profileName)
+    private async Task SwitchToAsync(string profileId, string profileName, bool isRetry = false)
     {
         await _runExclusive($"切换到配置档“{profileName}”", async () =>
         {
-            var result = await Task.Run(() => _service.SwitchTo(profileId));
+            // 只有显式重试才复用首次 previous 槽；普通切换按现网重拍 previous，避免覆盖中途配置修改。
+            var result = await Task.Run(() => _service.SwitchTo(profileId, new ScenarioProfileSwitchOptions { IsRetry = isRetry }));
             await LoadCoreAsync();
 
-            HasFailedSwitch = !result.Succeeded;
-            _failedTargetId = result.Succeeded ? null : profileId;
-            _failedTargetName = result.Succeeded ? null : profileName;
+            // 仅半切换（部分执行）提供重试；前置失败系统未改动，不显示重试按钮。
+            HasFailedSwitch = result.IsPartialSwitch;
+            _failedTargetId = result.IsPartialSwitch ? profileId : null;
+            _failedTargetName = result.IsPartialSwitch ? profileName : null;
             StatusMessage = DescribeSwitch(result, profileName);
             _logger.LogInformation("场景配置档切换：{Message}", StatusMessage);
         });
@@ -228,6 +230,7 @@ public partial class ScenarioProfileViewModel : ObservableObject
         $"反作弊 {(profile.Switches.AntiCheatSubscription ? "开" : "关")} · "
         + $"相关性 {(profile.Switches.GameAffinitySubscription ? "开" : "关")} · "
         + $"退出还原 {(profile.Switches.GameExitSubscription ? "开" : "关")} · "
+        + $"启动激活 {(profile.Switches.GameLaunchSubscription ? "开" : "关")} · "
         + $"电源计划 {(profile.Switches.PowerPlan ? "开" : "关")} · "
         + $"{profile.Settings.Games.Count} 个游戏 / {profile.Settings.AntiCheat.Count} 个反作弊";
 

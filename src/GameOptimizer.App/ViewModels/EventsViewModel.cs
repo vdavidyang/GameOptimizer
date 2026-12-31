@@ -268,7 +268,7 @@ public partial class EventsViewModel : ObservableObject, IOperationHost
             asMarkdown ? "导出会话报告（Markdown）" : "导出会话报告（CSV）",
             async () =>
             {
-                if (_sessions.Count == 0)
+                if (!VisibleSessions().Any())
                 {
                     LastMessage = _loaded.Count == 0 ? "尚无事件记录，未导出" : "没有匹配筛选的事件，未导出";
                     return "无事件";

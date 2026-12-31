@@ -7,11 +7,14 @@ name: Build Release
 # 使程序集版本、文件版本与安装器版本同源；打包后经 verify-release-version.ps1
 # 断言版本资源与 Worker --version 一致，并验证 Worker status --json 的单信封 stdout 契约。
 #
-# CI-05（发布链单源化评估结论，2026-11-20）：本工作流的构建 / 测试 / 发布 / 打包 / 校验
-# 命令序列与本地 scripts/build-winui.ps1 同构，评估后刻意维持两处独立维护、不改为 CI
-# 调用本地脚本——CI 需要本地脚本没有的能力（逐项目 trx 命名与失败时上传、-warnaserror
-# 机控、版本经步骤输出在步骤间传递、Setup.exe 留在工作区根目录供上传），承载这些分叉
-# 需要把 build-winui.ps1 参数化到只剩"调用方式不同"的程度，属半途而废的抽象。
+# CI-05（发布链单源化评估结论，2026-11-20；2026-12-31 复核同步）：本工作流的构建 / 测试
+# （含全部套件后的逐项目 Category 过滤复跑）/ 发布 / 打包 / 校验命令序列与本地
+# scripts/build-winui.ps1 同构，评估后刻意维持两处独立维护、不改为 CI 调用本地脚本——CI 需要
+# 本地脚本没有的能力（-warnaserror 机控（本地 build-winui.ps1 刻意省略以保迭代宽松）、失败时上传
+# trx、签名与 SBOM 发布附件、版本经步骤输出在步骤间传递、Setup.exe 留在工作区根目录供上传），
+# 承载这些分叉需要把 build-winui.ps1 参数化到只剩"调用方式不同"的程度，属半途而废的抽象。
+# NSIS 固定 3.13.0；本地 build-winui.ps1 在构建前校验 makensis major.minor（默认 3.13，可用
+# -ExpectedNsisVersion 显式覆盖并打印非 CI 工具链警告）。
 # **同步责任**：修改任何一侧的构建 / 测试 / 发布 / 打包 / 校验序列时，必须同步检查另一侧
 # （build-winui.ps1 的 [1/5]~[5/5] 步骤与本工作流的对应步骤）。覆盖率流水线不在此约束内：
 # coverage.yml 已委托 scripts/coverage.ps1 单源执行。action 版本已统一（checkout@v7 /
@@ -70,6 +73,9 @@ jobs:
   ui-smoke:
     runs-on: windows-latest
     timeout-minutes: 45
+    outputs:
+      # 传给下游 build job 的发布证据：区分"选择器判定跳过（skipped）"与"实际运行通过（passed）"。
+      smoke: ${{ steps.ui_changes.outputs.smoke }}
     steps:
       - name: Checkout（全历史：需要与上一发布 tag 做 UI 面变更比对）
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -82,12 +88,14 @@ jobs:
         env:
           GO_RELEASE_REF: ${{ github.ref_name }}
           GO_RELEASE_SHA: ${{ github.sha }}
-        run: ./scripts/detect-ui-changes.ps1 -CurrentRef "$env:GO_RELEASE_REF" -Head "$env:GO_RELEASE_SHA"
+          GO_EVENT_NAME: ${{ github.event_name }}
+        run: ./scripts/detect-ui-changes.ps1 -CurrentRef "$env:GO_RELEASE_REF" -Head "$env:GO_RELEASE_SHA" -EventName "$env:GO_EVENT_NAME"
 
       # MAINT-19：冒烟体与 ui-smoke.yml 共用同一个本地 composite action（SDK / 缓存 / 分辨率 /
       # 构建 / 运行 / 证据上传），两条通道不再各自复制步骤；本 job 只保留发布专属的变更判定与门控。
+      # 选择器保证输出明确的 true/false；门控用 != 'false' 使意外空输出保守按"运行"处理（不静默跳过）。
       - name: 运行交互式 UI 冒烟（.github/actions/ui-smoke，与 ui-smoke.yml 同一实现）
-        if: steps.ui_changes.outputs.smoke == 'true'
+        if: steps.ui_changes.outputs.smoke != 'false'
         uses: ./.github/actions/ui-smoke
 
   build:
@@ -117,13 +125,32 @@ jobs:
           $candidate = if ($env:GO_EVENT_NAME -eq "workflow_dispatch") { $env:GO_INPUT_VERSION } else { $env:GO_REF_NAME }
           ./scripts/resolve-release-version.ps1 -Candidate $candidate -RequireExplicit
 
-      # REL-06：开放 S1 风险必须在当前版本的正式豁免文件中逐项说明。
+      # REL-03：签名证书是否已配置，决定签名 / 验证步骤是否运行，也决定 Release 是正式发布还是 prerelease。
+      # 提前到风险门禁之前，使 Release notes 能与签名结论一致。
+      - name: 签名证书配置检查（REL-03）
+        id: signing_cert
+        shell: pwsh
+        env:
+          SIGNING_CERT_PFX: ${{ secrets.SIGNING_CERT_PFX }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:SIGNING_CERT_PFX)) {
+            Write-Host "SIGNING_CERT_PFX 未配置 —— 接入完成、签名待证书：产物保持未签名，将以 prerelease 发布并在发布说明注明不提供应用内自动更新"
+            echo "cert=false" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Host "SIGNING_CERT_PFX 已配置 —— 签名与验证步骤将运行"
+            echo "cert=true" >> $env:GITHUB_OUTPUT
+          }
+
+      # REL-06：开放 S1 风险必须在当前版本的正式豁免文件中逐项说明；未签名时追加中文未签名说明。
       - name: 检查发布 S1 风险与版本化豁免（REL-06）
         id: release_risk_gate
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ steps.release_version.outputs.version }}
-        run: ./scripts/check-release-risk-gate.ps1 -Version "$env:RELEASE_VERSION" -GitHubOutput
+          SIGNING_CERT_ENABLED: ${{ steps.signing_cert.outputs.cert }}
+        run: |
+          $signingStatus = if ($env:SIGNING_CERT_ENABLED -eq 'true') { 'signed' } else { 'unsigned' }
+          ./scripts/check-release-risk-gate.ps1 -Version "$env:RELEASE_VERSION" -GitHubOutput -SigningStatus $signingStatus
 
       - name: 安装 .NET SDK（global.json 固定版本）
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -134,7 +161,7 @@ jobs:
       - name: 读取发布契约（MAINT-31）
         id: release_contract
         shell: pwsh
-        run: ./scripts/read-release-contract.ps1 -GitHubOutput >> $env:GITHUB_OUTPUT
+        run: ./scripts/read-release-contract.ps1 -GitHubOutput
 
       # NuGet 包缓存：键含 SDK 钉版与应用包版本的哈希；还原失败或缓存损坏时
       # NuGet 会退化为全量还原，正确性不受影响（CI-02）。
@@ -164,14 +191,18 @@ jobs:
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ steps.release_version.outputs.version }}
+          RELEASE_PLATFORM: ${{ steps.release_contract.outputs.platform }}
         run: |
           # CI-11：统一构建口径 —— 显式 -p:Platform=x64（产物恒在 bin\x64\...）。
-          # CI-12：已校验的版本经 env 传入（不再把表达式拼进命令行）。
-          dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=${{ steps.release_contract.outputs.platform }} -warnaserror -p:Version=$env:RELEASE_VERSION
+          # CI-12：已校验的版本与契约值经 env 传入（不把表达式拼进命令行）。
+          dotnet build GameOptimizer.slnx -c Release --nologo -p:Platform=$env:RELEASE_PLATFORM -warnaserror -p:Version=$env:RELEASE_VERSION
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: 测试（全部确定性套件；集成组默认跳过）
         shell: pwsh
+        env:
+          RELEASE_PLATFORM: ${{ steps.release_contract.outputs.platform }}
+          TEST_RESULTS_DIRECTORY: ${{ steps.release_contract.outputs.testResultsDirectory }}
         run: |
           # 每段单独产出 trx，失败时由下一步上传；项目名写入文件名便于区分。
           # CI-11：所有测试同样显式 -p:Platform=x64，与构建步骤同一棵输出树。
@@ -180,7 +211,7 @@ jobs:
           $projects = @(./scripts/test-projects.ps1)
           foreach ($project in $projects) {
             $label = ($project.Suite -replace '^GameOptimizer\.', '' -replace '\.Tests$', '').ToLowerInvariant()
-            dotnet test $project.Path -c Release --nologo -p:Platform=${{ steps.release_contract.outputs.platform }} --logger "trx;LogFileName=$label-tests.trx" --results-directory ${{ steps.release_contract.outputs.testResultsDirectory }}
+            dotnet test $project.Path -c Release --nologo -p:Platform=$env:RELEASE_PLATFORM --logger "trx;LogFileName=$label-tests.trx" --results-directory $env:TEST_RESULTS_DIRECTORY
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
 
@@ -190,7 +221,7 @@ jobs:
             $label = ($project.Suite -replace '^GameOptimizer\.', '' -replace '\.Tests$', '').ToLowerInvariant()
             foreach ($category in $project.Categories) {
               $slug = $category.ToLowerInvariant()
-              dotnet test $project.Path -c Release --nologo -p:Platform=${{ steps.release_contract.outputs.platform }} --no-build --filter "Category=$category" --logger "trx;LogFileName=$label-$slug-tests.trx" --results-directory ${{ steps.release_contract.outputs.testResultsDirectory }}
+              dotnet test $project.Path -c Release --nologo -p:Platform=$env:RELEASE_PLATFORM --no-build --filter "Category=$category" --logger "trx;LogFileName=$label-$slug-tests.trx" --results-directory $env:TEST_RESULTS_DIRECTORY
               if ($LASTEXITCODE -ne 0) { exit 1 }
             }
           }
@@ -211,28 +242,18 @@ jobs:
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ steps.release_version.outputs.version }}
+          RUNTIME_IDENTIFIER: ${{ steps.release_contract.outputs.runtimeIdentifier }}
+          SELF_CONTAINED: ${{ steps.release_contract.outputs.selfContained }}
+          RELEASE_PLATFORM: ${{ steps.release_contract.outputs.platform }}
+          WORKER_READY_TO_RUN: ${{ steps.release_contract.outputs.workerReadyToRun }}
+          APP_PUBLISH_DIRECTORY: ${{ steps.release_contract.outputs.appPublishDirectory }}
+          WORKER_PUBLISH_DIRECTORY: ${{ steps.release_contract.outputs.workerPublishDirectory }}
         run: |
-          dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r ${{ steps.release_contract.outputs.runtimeIdentifier }} --self-contained ${{ steps.release_contract.outputs.selfContained }} -p:Platform=${{ steps.release_contract.outputs.platform }} -p:Version=$env:RELEASE_VERSION -o ${{ steps.release_contract.outputs.appPublishDirectory }} --nologo
+          dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r $env:RUNTIME_IDENTIFIER --self-contained $env:SELF_CONTAINED -p:Platform=$env:RELEASE_PLATFORM -p:Version=$env:RELEASE_VERSION -o $env:APP_PUBLISH_DIRECTORY --nologo
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet publish src/GameOptimizer.Worker/GameOptimizer.Worker.csproj -c Release -r ${{ steps.release_contract.outputs.runtimeIdentifier }} --self-contained ${{ steps.release_contract.outputs.selfContained }} -p:Platform=${{ steps.release_contract.outputs.platform }} -p:Version=$env:RELEASE_VERSION -p:PublishReadyToRun=${{ steps.release_contract.outputs.workerReadyToRun }} -o ${{ steps.release_contract.outputs.workerPublishDirectory }} --nologo
+          dotnet publish src/GameOptimizer.Worker/GameOptimizer.Worker.csproj -c Release -r $env:RUNTIME_IDENTIFIER --self-contained $env:SELF_CONTAINED -p:Platform=$env:RELEASE_PLATFORM -p:Version=$env:RELEASE_VERSION -p:PublishReadyToRun=$env:WORKER_READY_TO_RUN -o $env:WORKER_PUBLISH_DIRECTORY --nologo
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          ./scripts/verify-worker-readytorun.ps1
-
-      # REL-03：签名证书是否已配置，决定签名 / 验证步骤是否运行；未配置时全部签名步骤跳过，
-      # 在此如实标注"接入完成、签名待证书"——产物保持未签名，绝不伪造签名结果。
-      - name: 签名证书配置检查（REL-03）
-        id: signing_cert
-        shell: pwsh
-        env:
-          SIGNING_CERT_PFX: ${{ secrets.SIGNING_CERT_PFX }}
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:SIGNING_CERT_PFX)) {
-            Write-Host "SIGNING_CERT_PFX 未配置 —— 接入完成、签名待证书：产物保持未签名，发布说明须如实注明"
-            echo "cert=false" >> $env:GITHUB_OUTPUT
-          } else {
-            Write-Host "SIGNING_CERT_PFX 已配置 —— 签名与验证步骤将运行"
-            echo "cert=true" >> $env:GITHUB_OUTPUT
-          }
+          ./scripts/verify-worker-readytorun.ps1 -Path (Join-Path $env:WORKER_PUBLISH_DIRECTORY 'GameOptimizer.Worker.dll')
 
       - name: 签名 App 与 Worker（REL-03）
         if: steps.signing_cert.outputs.cert == 'true'
@@ -275,6 +296,14 @@ jobs:
           SIGNING_CERT_PFX: ${{ secrets.SIGNING_CERT_PFX }}
           SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
         run: ./scripts/sign-release.ps1 -Binaries "artifacts/publish/uninstaller/Uninstall.exe"
+
+      # NSIS 在真实安装 / 卸载时以 Windows PowerShell 5.1 调用 Merge / Register / Remove，
+      # 发布链在打包前用同一宿主跑一遍清单全生命周期回归。
+      - name: 安装清单脚本回归（Windows PowerShell 5.1，与 NSIS 调用宿主一致）
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/test-install-manifest.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # INS-07 / FEAT-44：签名完成后再生成清单，确保清单哈希对应最终会嵌入 Setup.exe
       # 的 App / Worker / Uninstall.exe 字节；安装时清单会合并到受保护的 ProgramData 副本。
@@ -363,12 +392,31 @@ jobs:
         shell: pwsh
         run: ./scripts/build-release-checksums.ps1 -Path "GameOptimizer-*-Setup.exe"
 
-      # TEST-09：六类发布证据使用同一结构化信封；skipped / not-run 不折算为通过。
+      # TEST-09：六类发布证据使用同一结构化信封（passed / skipped / not-run / blocked）；skipped / not-run 不折算为通过。
+      # ui-smoke 在独立 job 文件系统中运行：这里直接消费 needs.ui-smoke 的输出与结论（不假设跨 job 文件存在）；
+      # deterministic 在 auto 模式下解析本 job 产出的 TRX XML（outcome=Completed、failed=0、total>0 且五套全量 TRX 齐全）。
       - name: 生成发布证据清单（TEST-09）
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ steps.release_version.outputs.version }}
-        run: ./scripts/write-release-evidence.ps1 -Version "$env:RELEASE_VERSION" -OutputDirectory artifacts/release-evidence
+          UI_SMOKE_REQUIRED: ${{ needs.ui-smoke.outputs.smoke }}
+          UI_SMOKE_JOB_RESULT: ${{ needs.ui-smoke.result }}
+          RELEASE_TEST_RESULTS_DIRECTORY: ${{ steps.release_contract.outputs.testResultsDirectory }}
+          RELEASE_EVIDENCE_REMOTE_STATUS: passed
+        run: |
+          if ($env:UI_SMOKE_REQUIRED -eq 'true') {
+            if ($env:UI_SMOKE_JOB_RESULT -eq 'success') {
+              $uiSmokeStatus = 'passed'
+              $uiSmokeReason = 'build-release.yml ui-smoke job ran (selector smoke=true) and succeeded (needs.ui-smoke.result=success).'
+            } else {
+              $uiSmokeStatus = 'blocked'
+              $uiSmokeReason = "build-release.yml ui-smoke job required (smoke=true) but result was '$($env:UI_SMOKE_JOB_RESULT)'."
+            }
+          } else {
+            $uiSmokeStatus = 'skipped'
+            $uiSmokeReason = 'UI smoke deliberately skipped by selector (smoke=false: no UI-surface changes since previous release tag); skipped is reported honestly, not as passed.'
+          }
+          ./scripts/write-release-evidence.ps1 -Version "$env:RELEASE_VERSION" -OutputDirectory artifacts/release-evidence -TestResultsDirectory $env:RELEASE_TEST_RESULTS_DIRECTORY -UiSmokeStatus $uiSmokeStatus -UiSmokeReason $uiSmokeReason
 
       - name: 上传安装包为工作流产物
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -381,12 +429,16 @@ jobs:
             artifacts/release-evidence/*
           if-no-files-found: error
 
+      # 未签名构建必须发布为 prerelease：GitHubReleaseFeed 跳过 draft / prerelease，避免旧客户端
+      # 反复收到一个因缺 Authenticode 签名而永远无法通过 GitHubExplicitUpdateInstaller 校验的版本；
+      # 未签名说明已在 release_risk_gate 写入 body_path（UTF-8 无 BOM）。
       - name: 创建 Release 并上传附件
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         if: startsWith(github.ref, 'refs/tags/')
         with:
           name: GameOptimizer ${{ github.ref_name }}
           tag_name: ${{ github.ref_name }}
+          prerelease: ${{ steps.signing_cert.outputs.cert != 'true' }}
           files: |
             GameOptimizer-*-Setup.exe
             SHA256SUMS.txt
