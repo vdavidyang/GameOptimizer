@@ -89,7 +89,11 @@ jobs:
         shell: pwsh
         run: ./scripts/check-doc-links.ps1
 
-      - name: Agent 文本预算与规则清单
+      - name: Agent 文本盘点自测
+        shell: pwsh
+        run: ./scripts/check-agent-text.ps1 -SelfTest
+
+      - name: Agent 文本分类与预算门禁
         shell: pwsh
         run: ./scripts/check-agent-text.ps1
 

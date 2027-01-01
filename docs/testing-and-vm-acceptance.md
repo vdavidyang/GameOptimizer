@@ -4,81 +4,19 @@
 
 GameOptimizer 同时包含确定性 .NET 逻辑和机器级 Windows 状态。常规门禁应与真实注册表 / WMI / 电源计划写入隔离；安装及系统行为须在一次性 Windows VM 中验证。
 
-> 最后核对：2026-12-31（已对照 CI 工作流、`test-projects.ps1`、`test-install-manifest.ps1` 与覆盖率脚本核对各层门控）。
+> 最后核对：2027-01-01（验收步骤保留隔离环境条件；项目和用例清单由解决方案及测试源码定义）。
 
 ## 测试层级
 
-| 层级 | 项目 / 路径 | 默认行为 |
-| --- | --- | --- |
-| Core 单元测试 | `tests/GameOptimizer.Core.Tests` | 确定性运行，不要求 Windows 系统状态；含优化事件记录的格式 / 尾部读取 / 5 MB 轮转 / 残行容错（用例自建临时目录，不碰 `%ProgramData%`）、配置导出 / 导入的 schema 逐字节同形 / 差异四类 / 确认前不写盘 / 写前必备份 / 合并语义 / 导入后订阅核对（同样用例自建临时目录） |
-| 架构守卫测试 | `tests/GameOptimizer.Architecture.Tests` | 冻结依赖方向的自动化守卫（依赖方向契约，另见[架构](architecture.md)与根目录 `AGENTS.md`）：IL 元数据断言（NetArchTest，编译产物）——Core 不触碰 Windows API 类型、App 的 ViewModel 与页面 / 对话框代码后置不依赖 `GameOptimizer.Windows`、Worker 不依赖 App、Windows 不依赖 App / Worker；csproj 断言——Core 的包引用不含 Windows API 包、项目引用只允许既定方向。全绿为基线态；违规注入（Core 加 `System.Management` 包、ViewModel 引用 Windows 适配器）实测三例转红。不做源码正则扫描；不进覆盖率分层（对产品程序集的覆盖已由各自套件计入分母） |
-| App ViewModel 交互回归 | `tests/GameOptimizer.App.Tests` | 引用 WinUI App 工程但不实例化 XAML：内存假件驱动真实 Core 用例装配 ViewModel，确定性锁定状态回填、忙碌门控、订阅开关、一键全开/撤销、游戏编辑校验、优化事件面板的映射 / 排序 / 脱敏 / 只读边界、配置导出 / 导入的门控 / 结果文案 / 导入后订阅重建，以及自检诊断报告的渲染 / 脱敏只重画不重读 / 门控 / 零系统写（不触碰 WMI / 注册表 / powercfg）。csproj 设 `CopyLocalLockFileAssemblies=true`：`UseWinUI=true` 使测试工程保持 Library、包运行时资产默认不复制（testhost 启动即崩），显式开启后复制 |
-| Windows 适配器测试 | `tests/GameOptimizer.Windows.Tests` | 解析、受控文件系统 / 自建进程与进程间原语（命名互斥量：跨进程锁 / 单实例，每例独立名字、不触 WMI / 注册表 / powercfg）测试默认运行 |
-| Worker 命令路由测试 | `tests/GameOptimizer.Worker.Tests` | 确定性运行：假 `IWorkerUseCases` 与假 `IOptimizationEventLog` 注入真实 `CommandRouter`，锁定命令 × 关键分支的退出码矩阵（含三个快照命令、四个只读 JSON CLI 入口与 `broker` 固定命令的参数形态与旗标）与固定命令约定，并锁定回调结局 → 事件字段的折算（不触碰 WMI / 注册表 / powercfg / 真实进程）；另含 `SelfCheckReportLogger` 的直接渲染用例（注入结构化诊断报告断言日志行） |
-| Windows 集成检查 | `tests/GameOptimizer.Windows.Tests` | 检查当前 Windows 环境的测试要求 `GAMEOPTIMIZER_ITEST=1`；未设置时在测试报告中显示为 skipped（`IntegrationFactAttribute` 发现期置 `Skip`，不混入通过数），设置后这 13 例真实执行：`SystemIntegrationTests` 9 例是只读冒烟检查（包括本机游戏安装扫描的真机只读冒烟），`WmiMigrationIntegrationTests` 2 例含 WMI 写入（自建唯一命名对象并清理），`IfeoExpandSzRestoreIntegrationTests` 1 例含真实注册表写入（判别：外部 REG_EXPAND_SZ 接管 → 还原 → 未展开原文逐字写回；专用测试进程名 + finally 确定性清理），`WindowsRunningProcessInspectorTests` 1 例自建子进程做运行态读回（优先级 / 亲和性 / 电源节流状态；子进程自行退出，不残留系统状态）；均不等于完整安装 / 升级验收 |
-| 交互式 UI 自动化冒烟 | `tests/GameOptimizer.UiSmoke`（经 `pwsh scripts/ui-smoke.ps1`） | **需无人操作的可交互提升会话，不在解决方案与默认计数中**；CI / VM 触发通道为 `.github/workflows/ui-smoke.yml`（手动 + 每周，交互式 windows runner，不混入确定性门禁），另由 `build-release.yml` 按变更范围在发布前运行。FlaUI / UIA3 只读驱动真实 App：全部主导航页与四个工具子页 × 1040×720 / 720×600、200% 文本缩放、深色主题、高对比度，断言导航 / 标题 / 可访问名称 / 键盘焦点 / 关键控件水平边界 / 刷新后开关状态可读 / 忙碌禁用 / 错误 InfoBar、只读对话框路径（编辑 / 预设 / 导出 / 导入取消、快照两阶段门控与 dry-run 预览）与“关键说明文本不得裁切 / 不得被挤成竖排”探测点，截图与结构化节点证据写入被忽略的 `artifacts/ui-smoke/`；不改系统显示缩放（非 100% 会话用 `--expect-dpi-percent` 断言），文本缩放 / 主题 / 高对比度含崩溃标记还原。覆盖范围与未覆盖项按当前测试说明维护；讲述人端到端朗读与人工视觉走查仍属人工 / 后续工作（开放风险条目 8） |
-| 安装与系统行为 | 隔离 Windows 10/11 x64 VM | 更改 WMI、IFEO、电源计划、迁移、ACL 或卸载行为时需要验证 |
+解决方案测试项目与类别清单以 `GameOptimizer.slnx`、`scripts/test-projects.ps1` 和测试源码为准。确定性测试使用 Release x64。带 `Integration` 类别的真实系统测试仅在设置 `GAMEOPTIMIZER_ITEST=1` 时运行。进程、注册表或文件系统测试的触碰范围以各测试为准，执行前先查看相应用例。
 
-设置 `GAMEOPTIMIZER_ITEST=1` 前，先检查集成测试源码，并只在适合的测试机上运行。修改系统状态的验收使用可还原快照的 VM。隔离 VM 批次运行 `dotnet test` 时把确定性用例与 13 例集成检查**分开计数**（报告中的 `skipped` 不混入通过数，未设置环境变量的运行不得记为"集成检查已执行"）。
-
-Windows 的 Cross symlink 用例另按提升身份门控，与 `GAMEOPTIMIZER_ITEST` 无关；缺少权限时报告 skipped。汇总时按 TRX 的逐条 `UnitTestResult outcome` 计数，不能仅依赖可能与条目不一致的 `Counters.notExecuted`。
+交互式 UI 冒烟由 `scripts/ui-smoke.ps1` 启动，不属于普通解决方案测试。它要求交互式提升桌面会话，截图和结构化证据写入 `artifacts/ui-smoke/`。安装、升级、系统对象修改和卸载须在可还原 VM 中验收。
 
 ## 仓库门禁
 
-CI 直接运行仓库卫生、文档结构、agent 文本预算、零警告构建和架构测试。测试项目集合与类别由 `scripts/test-projects.ps1` 从 `GameOptimizer.slnx` 派生，避免在文档、工作流和脚本之间维护第二份清单。完整本地发布链由 `scripts/build-winui.ps1` 负责。确定性测试使用 Release x64，真实系统测试只在设置 `GAMEOPTIMIZER_ITEST=1` 的隔离环境中运行，交互式 UI 冒烟经 `scripts/ui-smoke.ps1` 单独运行。
+质量、覆盖率和发布工作流由 `.github/workflows/` 执行。门禁输出、TRX 和发布证据代表各次实际运行结果。本页保留环境边界和 VM 取证步骤，不复制 CI job 过滤条件、项目清单或测试用例清单。
 
-下列脚本是门禁的可执行入口：
-
-- `scripts/check-repo-hygiene.ps1`
-- `scripts/check-doc-links.ps1`
-- `scripts/check-agent-text.ps1`
-- `scripts/test-projects.ps1`
-- `scripts/build-winui.ps1`
-- `scripts/ui-smoke.ps1`
-
-脚本输出和 CI 产物是当前运行结果。本文只保留环境边界和 VM 取证要求，不复制命令实现、测试项目清单或工作流步骤。
-
-### UI 冒烟影响范围选择
-
-[`detect-ui-changes.ps1`](../scripts/detect-ui-changes.ps1) 定义发布前的保守影响范围；[`test-ui-change-selector.ps1`](../scripts/test-ui-change-selector.ps1) 在隔离 Git 夹具验证代码 / 依赖 / 文档、首次发布及差异失败矩阵，quality 每次运行。
-
-### 测试类别
-
-确定性用例可用 `Trait("Category", ...)` 过滤，分类不改变用例本身、也不把任何一类移出默认套件：
-
-| 类别 | 含义 | 过滤表达式 |
-| --- | --- | --- |
-| （未标记） | 内存假件 / 临时目录上的纯逻辑与 ViewModel 用例 | `Category!=Process&Category!=Integration` |
-| `Process` | 触碰真实操作系统原语但使用独立名字：真实注册表测试键（HKCU）、子进程、命名互斥量、原生自进程查询、临时 symlink | `Category=Process` |
-| `Integration` | 真实机器状态（WMI / powercfg / 真实 IFEO 写入），仍由 `GAMEOPTIMIZER_ITEST=1` 在发现期门控（未设置时整类 skipped） | `Category=Integration` |
-
-`Category=Concurrency` 与上述正交，只用于夜间重复门。项目清单与"每个项目声明了哪些类别"由
-`scripts/test-projects.ps1` 从 `GameOptimizer.slnx` 与测试源码派生（`build-winui.ps1`、`coverage.ps1`、
-`build-release.yml`、`concurrency-repeat.yml`、`quality.yml` 共用；新增测试项目加入解决方案即可；脚本同时做 slnx 与磁盘 `tests/**/*.Tests.csproj` 双向对账，漏加任一侧立即报错）；
-`build-release.yml` 在跑完全部套件后按每个项目声明的类别各过滤执行一次，作为类别过滤可用的发布链证据。
-
-```powershell
-# 类别过滤（任意测试项目；示例为 Windows 套件）
-dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo -p:Platform=x64 --filter "Category=Process"
-dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo -p:Platform=x64 --filter "Category=Integration"
-dotnet test tests/GameOptimizer.Windows.Tests/GameOptimizer.Windows.Tests.csproj -c Release --nologo -p:Platform=x64 --filter "Category!=Process&Category!=Integration"
-```
-
-文档门禁核对 dev-spec 当前测试基线表的套件清单与 GameOptimizer.slnx 一致且计数单元格为非负整数（不再核对人工段落总数或表格合计），并检查链接、锚点、代码围栏、标题层级、表格形状、CHANGELOG 与开放风险编号。
-
-`scripts/build-winui.ps1` 会构建、运行由 `GameOptimizer.slnx` 派生的全部测试项目（Core / Architecture / App / Windows / Worker）、自包含发布 App 和 Worker 的 `win-x64` 目录，并在未跳过时调用 NSIS（测试含全部套件后的逐项目 Category 过滤复跑，与 CI-05 一致；打包前校验 makensis major.minor，默认 `3.13`，可用 `-ExpectedNsisVersion` / `NSIS_VERSION` 显式覆盖本地非 CI 工具链）。发布门禁使用分离的 stdout / stderr 捕获，验证 Worker `--version` 为单行版本号、`status --json` 为单行有效信封且结构化状态与结局码一致。CI 也会执行构建、测试、发布和安装包打包。门禁规则见 [AGENTS.md](../AGENTS.md)，开发流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
-
-零警告由 CI 机控：CI 构建步骤单独带 `-warnaserror` 并检查 `$LASTEXITCODE`（`dotnet build` 仅产生警告时不返回非零退出码，且 PowerShell 步骤中原生命令失败不会自动中断后续语句）。本地 `dotnet build` 与 `build-winui.ps1` 默认不带该开关，警告照常报告、不中断迭代。
-
-- `.github/workflows/quality.yml`：每次 push 到 `main`、PR 与手动 `workflow_dispatch` 都运行仓库卫生、文档链接与 agent 文本门禁；代码变更（由 `scripts/detect-code-changes.ps1` 分类——全部为 Markdown / `docs/**` / `LICENSE` 时判 docs-only，判定不可定一律按代码处理）时额外执行 Release `-warnaserror` 构建和 Architecture.Tests。
-- `.github/workflows/coverage.yml`：独立采集 Core / Windows / App / Worker 四个产品测试项目的覆盖率（不执行架构测试），不受 `quality.yml` 的 docs-only 跳过影响，且自身无 `paths-ignore`，文档 PR 也会运行。
-- `.github/workflows/build-release.yml`（`v*` tag / 手动触发）：执行五段测试（含 Architecture.Tests）并保留 TRX（失败时上传 `test-results` 产物，保留 7 天），NSIS 固定 Chocolatey 版本 `3.13.0`；NuGet 缓存键由 `global.json` 与 `Directory.Packages.props` 内容哈希派生，构建 job 超时 60 分钟。远端 `workflow_dispatch` 的缓存命中与产物上传仍待在可运行的远端复核（见[开放风险登记表条目 34](development/open-risks.md)）。怀疑某分支带警告时，可手动触发 `quality.yml` 的 `workflow_dispatch` 验证。
-
-代码覆盖率由 `pwsh scripts/coverage.ps1` 采集并生成当前摘要。四组产品层使用统一的源文件和行号口径，App 层排除生成代码；运行摘要保存在被忽略的 `artifacts/coverage/`。脚本同时对照仓库内提交的基线文件 `scripts/coverage-baseline.json` 做回退检查（基线数值以 [scripts/coverage-baseline.json](../scripts/coverage-baseline.json) 为唯一来源，仅 `Release` 配置结果可与基线对账）。
-
-### 架构守卫执行通道
-
-Architecture.Tests 在常规 quality 工作流的代码变更构建后、发布工作流及本地 build-winui 发布前实际执行，失败阻断后续步骤，结果保存为 TRX。coverage 工作流的四个产品层采集继续独立维护；架构守卫不进入产品覆盖率分母。
+UI 冒烟影响范围由 [`detect-ui-changes.ps1`](../scripts/detect-ui-changes.ps1) 计算；实际覆盖范围由脚本及运行产物确定。
 
 ## 隔离 VM 准备
 

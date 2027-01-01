@@ -17,25 +17,20 @@
 #      when a sentence counts a subset, e.g. the status page's three
 #      subscription cards). CHANGELOG.md is deliberately NOT scanned: dated
 #      release entries may legitimately use the counts of their time.
-#      AGENTS.md's 4096-byte budget, allowed headings and the agent rule-file
+#      AGENTS.md's 4096-byte budget and the audited document / agent-rule
 #      inventory are enforced separately by scripts/check-agent-text.ps1.
-#   7. docs/dev-spec.md's "## 当前测试基线" table lists GameOptimizer.slnx's test
-#      projects (each exactly once, none extra) with non-negative integer count
-#      cells. Hand-typed pass counts and totals are an informational baseline,
-#      NOT checked against source or summed across rows (running tests inside a
-#      doc check would be circular, and byte-exact count sync on every test
-#      addition was brittle governance).
-#   8. CHANGELOG.md has one [Unreleased] section with unique subsection headings.
-#   9. live-document stamp freshness (NON-fatal hint): a document carrying a
+#   7. CHANGELOG.md has one [Unreleased] section with unique subsection headings.
+#   8. live-document stamp freshness (NON-fatal hint): a document carrying a
 #      "最后核对 / 更新于" date stamp older than the file's last git commit gets
 #      a hint — content moved after the last verification.
-#  10. fenced code blocks in live documents (excluding CHANGELOG.md) may not
+#   9. fenced code blocks in live documents (excluding CHANGELOG.md) may not
 #      reference a scripts/<path> that does not exist in the repository. Bare
 #      listing names without a scripts/ prefix are out of scope because they do
 #      not identify a single machine-checkable path.
-#  11. open-risk registry IDs are unique: every numeric first-column row in
+#  10. open-risk registry IDs are unique: every numeric first-column row in
 #      docs/development/open-risks.md (main + accepted tables) is a risk ID;
 #      duplicate IDs break cross-document numeric references.
+#  11. docs/README.md indexes every repository Markdown file exactly once.
 #
 # Anchors follow GitHub's slug rules: heading text is lowercased, inline Markdown
 # is stripped, characters other than letters / digits / spaces / '-' / '_' are
@@ -50,10 +45,10 @@
 #   pwsh -NoProfile -File scripts/check-doc-links.ps1
 #
 # Exit codes:
-#   0  all links, anchors, code fences, headings, tables, dev-spec suite table shape,
+#   0  all links, anchors, code fences, headings, tables, the document index,
 #      and CHANGELOG / open-risk checks are valid (or -SelfTest passed)
 #   1  broken link / broken anchor / unbalanced fence / structure or table problem
-#      / stale count phrase in a live user-facing doc / dev-spec suite row drift /
+#      / stale count phrase in a live user-facing doc / document index drift /
 #      duplicate open-risk ID / malformed CHANGELOG [Unreleased] section / not a git working tree
 
 [CmdletBinding()]
@@ -93,74 +88,75 @@ function Get-TableCellCount([string]$line) {
     return $count
 }
 
-function Get-DevSpecBaselineProblems([string]$DevSpecRaw, [string[]]$ExpectedSuites, [string]$SourceLabel = 'docs/dev-spec.md') {
+function Get-DocumentationIndexProblems([string[]]$DocumentLines, [string[]]$ExpectedPaths, [string]$SourceLabel, [string]$DocumentDirectory) {
     $problems = [System.Collections.Generic.List[string]]::new()
-    # Ignore bold markers so formatting cannot silently disable the check.
-    $devSpec = $DevSpecRaw.Replace('**', '')
-    $match = [regex]::Match($devSpec, '(?ms)^## 当前测试基线\r?\n(.*?)(?=^#{1,3} |\z)')
-    if (-not $match.Success) {
-        $problems.Add("$SourceLabel -> 缺少 '## 当前测试基线' 小节")
-        return $problems.ToArray()
-    }
-    $testSection = $match.Groups[1].Value
-    $foundSuites = @()
-    foreach ($line in ($testSection -split "`r?`n")) {
-        if ($line -notmatch '^\|\s*\x60?GameOptimizer\.') { continue }
-        $row = [regex]::Match($line, '^\|\s*\x60?(GameOptimizer\.[^\|\x60]+?\.Tests)\x60?\s*\|\s*(\d+)\s*\|')
-        if (-not $row.Success) {
-            $problems.Add("$SourceLabel -> 测试基线行格式无效（第二列须为非负整数通过数）：$($line.Trim())")
+    $inIndex = $false
+    $foundPaths = [System.Collections.Generic.List[string]]::new()
+    foreach ($line in $DocumentLines) {
+        if ($line -match '^## 现行文档\s*$') {
+            $inIndex = $true
             continue
         }
-        $foundSuites += $row.Groups[1].Value
-    }
-    foreach ($suite in $ExpectedSuites) {
-        if (@($foundSuites | Where-Object { $_ -eq $suite }).Count -ne 1) {
-            $problems.Add("$SourceLabel -> 测试项目 $suite 必须恰好出现一次（来源 GameOptimizer.slnx）")
+        if ($inIndex -and $line -match '^#{1,2}\s') { break }
+        if (-not $inIndex) { continue }
+
+        foreach ($match in [regex]::Matches($line, '!\[[^\]]*\]\(([^)\s]+)\)|\[[^\]]*\]\(([^)\s]+)\)')) {
+            $target = if ($match.Groups[1].Success) { $match.Groups[1].Value } else { $match.Groups[2].Value }
+            if ($target -match '^(https?:|mailto:|ftp:|tel:)' -or $target -notmatch '\.md(?:#|$)') { continue }
+            $path = [Uri]::UnescapeDataString(($target -split '#', 2)[0])
+            if ([string]::IsNullOrWhiteSpace($path)) { continue }
+            $documentRoot = Join-Path $repoRoot $DocumentDirectory
+            $candidate = [IO.Path]::GetFullPath((Join-Path $documentRoot $path))
+            $relative = [IO.Path]::GetRelativePath($repoRoot, $candidate).Replace('\', '/')
+            $foundPaths.Add($relative)
         }
     }
-    foreach ($found in $foundSuites) {
-        if ($found -notin $ExpectedSuites) {
-            $problems.Add("$SourceLabel -> 测试表含解决方案外项目 $found")
+
+    if (-not $inIndex) {
+        $problems.Add("$SourceLabel -> 缺少 '## 现行文档' 索引")
+        return $problems.ToArray()
+    }
+    foreach ($expected in $ExpectedPaths) {
+        $matches = @($foundPaths | Where-Object { $_ -eq $expected }).Count
+        if ($matches -ne 1) {
+            $problems.Add("$SourceLabel -> $expected 必须在现行文档索引中恰好出现一次（当前 $matches 次）")
+        }
+    }
+    foreach ($found in $foundPaths) {
+        if ($found -notin $ExpectedPaths) {
+            $problems.Add("$SourceLabel -> 索引列出仓库 Markdown 之外的文档 $found")
         }
     }
     return $problems.ToArray()
 }
 
 if ($SelfTest) {
-    $suites = @('GameOptimizer.Core.Tests', 'GameOptimizer.App.Tests')
-    $validDoc = @'
-# Fixture
+    $indexLines = @(
+        '# Fixture',
+        '',
+        '## 现行文档',
+        '',
+        '| 文档 | 内容 |',
+        '| --- | --- |',
+        '| [README](../README.md) | x |',
+        '| [架构](architecture.md#项目定位) | y |',
+        '',
+        '## Next'
+    )
+    $indexExpected = @('README.md', 'docs/architecture.md')
+    if (@(Get-DocumentationIndexProblems $indexLines $indexExpected 'fixture.md' 'docs').Count -ne 0) {
+        throw 'SelfTest: complete documentation index was rejected'
+    }
+    $indexMissing = @($indexLines | Where-Object { $_ -notmatch '\[架构\]' })
+    if (@(Get-DocumentationIndexProblems $indexMissing $indexExpected 'fixture.md' 'docs').Count -eq 0) {
+        throw 'SelfTest: missing documentation index entry was accepted'
+    }
+    $indexDuplicate = @($indexLines | ForEach-Object { $_; if ($_ -match '\[README\]') { $_ } })
+    if (@(Get-DocumentationIndexProblems $indexDuplicate $indexExpected 'fixture.md' 'docs').Count -eq 0) {
+        throw 'SelfTest: duplicate documentation index entry was accepted'
+    }
 
-## 当前测试基线
-
-段落里的人工计数（通过 **9999** 项）故意与表格不等，门禁不再核对实测总数或合计。
-
-| 测试项目 | 通过 | 说明 |
-| --- | ---: | --- |
-| GameOptimizer.Core.Tests | 10 | x |
-| GameOptimizer.App.Tests | 20 | y |
-| 合计 | 1 | 不再核对合计 |
-
-## 下一节
-'@
-    $p0 = @(Get-DevSpecBaselineProblems $validDoc $suites 'fixture.md')
-    if ($p0.Count -ne 0) { throw "SelfTest: valid baseline table rejected: $($p0 -join '; ')" }
-
-    $missing = $validDoc -replace '(?m)^\| GameOptimizer\.App\.Tests \|.*\r?\n', ''
-    if (@(Get-DevSpecBaselineProblems $missing $suites 'fixture.md').Count -eq 0) { throw 'SelfTest: missing suite row was accepted' }
-
-    $duplicate = $validDoc -replace '(?m)^(\| GameOptimizer\.App\.Tests \|.*)$', "`$1`n`$1"
-    if (@(Get-DevSpecBaselineProblems $duplicate $suites 'fixture.md').Count -eq 0) { throw 'SelfTest: duplicate suite row was accepted' }
-
-    $extra = $validDoc -replace '(\| GameOptimizer\.App\.Tests \| 20 \| y \|)', "`$1`n| GameOptimizer.Extra.Tests | 5 | z |"
-    if (@(Get-DevSpecBaselineProblems $extra $suites 'fixture.md').Count -eq 0) { throw 'SelfTest: solution-external suite row was accepted' }
-
-    $nonInt = $validDoc -replace '(\| GameOptimizer\.Core\.Tests \|) 10', '$1 —'
-    if (@(Get-DevSpecBaselineProblems $nonInt $suites 'fixture.md').Count -eq 0) { throw 'SelfTest: non-integer count cell was accepted' }
-
-    if (@(Get-DevSpecBaselineProblems '# No baseline section' $suites 'fixture.md').Count -eq 0) { throw 'SelfTest: missing baseline section was accepted' }
-
-    Write-Host 'check-doc-links self-test passed (pass 5 suite-set parity + integer cells; totals not gated).'
+    Write-Host 'check-doc-links self-test passed (document index completeness and duplicate detection).'
     exit 0
 }
 
@@ -375,16 +371,16 @@ foreach ($file in $staleCountFiles) {
     }
 }
 
-# --- pass 5: current dev-spec suite table shape vs GameOptimizer.slnx ---------
-$baselineMismatches = [System.Collections.Generic.List[string]]::new()
-$devSpecRel = 'docs/dev-spec.md'
-if ($files -contains $devSpecRel) {
-    $devSpecRaw = Get-Content -LiteralPath (Join-Path $repoRoot $devSpecRel) -Raw
-    [xml]$solution = Get-Content -LiteralPath (Join-Path $repoRoot 'GameOptimizer.slnx') -Raw
-    $expectedSuites = @($solution.SelectNodes('//Project') | Where-Object { $_.Path -like 'tests/*.csproj' } |
-        ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_.Path) })
-    foreach ($problem in @(Get-DevSpecBaselineProblems $devSpecRaw $expectedSuites $devSpecRel)) {
-        $baselineMismatches.Add($problem)
+# --- pass 5: docs/README.md covers every repository Markdown file ------------
+$documentIndexMismatches = [System.Collections.Generic.List[string]]::new()
+$docsIndexRel = 'docs/README.md'
+if ($files -contains $docsIndexRel) {
+    $expectedDocuments = @($files | Where-Object {
+        $_ -ne $docsIndexRel -and $_.EndsWith('.md', [System.StringComparison]::OrdinalIgnoreCase)
+    })
+    $indexLines = Get-Content -LiteralPath (Join-Path $repoRoot $docsIndexRel)
+    foreach ($problem in @(Get-DocumentationIndexProblems $indexLines $expectedDocuments $docsIndexRel 'docs')) {
+        $documentIndexMismatches.Add($problem)
     }
 }
 
@@ -519,9 +515,9 @@ if ($staleCounts.Count -gt 0) {
     Write-Host 'Stale feature-count phrases in live user-facing docs:' -ForegroundColor Red
     $staleCounts | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
 }
-if ($baselineMismatches.Count -gt 0) {
-    Write-Host 'dev-spec baseline fact mismatches:' -ForegroundColor Red
-    $baselineMismatches | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+if ($documentIndexMismatches.Count -gt 0) {
+    Write-Host 'Documentation index coverage problems:' -ForegroundColor Red
+    $documentIndexMismatches | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
 }
 if ($riskIdProblems.Count -gt 0) {
     Write-Host 'Open-risk registry problems:' -ForegroundColor Red
@@ -536,7 +532,7 @@ if ($changelogProblems.Count -gt 0) {
     $changelogProblems | Sort-Object | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
 }
 
-$failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count + $tableProblems.Count + $staleCounts.Count + $baselineMismatches.Count + $missingScriptPaths.Count + $riskIdProblems.Count + $changelogProblems.Count) -gt 0
+$failed = ($brokenLinks.Count + $brokenAnchors.Count + $unbalanced.Count + $structure.Count + $tableProblems.Count + $staleCounts.Count + $documentIndexMismatches.Count + $missingScriptPaths.Count + $riskIdProblems.Count + $changelogProblems.Count) -gt 0
 if ($failed) {
     Write-Host ''
     Write-Host 'Docs check failed. Tips: heading anchors follow GitHub slugs — lowercased,' -ForegroundColor Yellow
@@ -544,5 +540,5 @@ if ($failed) {
     exit 1
 }
 
-Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) + $tableCount table(s) + $scriptPathRefCount fenced scripts-path reference(s) across $($files.Count) Markdown file(s); dev-spec suite table, CHANGELOG and open-risk IDs OK" -ForegroundColor Green
+Write-Host "docs OK: $linkCount relative link(s) + $anchorCount anchor(s) + $tableCount table(s) + $scriptPathRefCount fenced scripts-path reference(s) across $($files.Count) Markdown file(s); document index, CHANGELOG and open-risk IDs OK" -ForegroundColor Green
 exit 0

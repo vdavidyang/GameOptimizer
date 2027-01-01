@@ -1,92 +1,94 @@
 # Agent 文本审计
 
-本报告把仓库内的 agent-facing 文本分成三类，并记录可以由代码、类型、测试、脚本或 CI 直接承担的部分。字节数按 UTF-8 文件字节测量，近似 token 数按 bytes / 4 计算，用于比较上下文占用，不宣称对应某个特定模型的精确 tokenizer。下表字节列是审计时点的历史快照（“审计时 bytes”，逐文件等于 2026-12-30 提交 `1a8b83d` 的 `git ls-tree -r -l` 实测字节），仅供追溯比较，不再由脚本逐字节对账。
+本报告盘点仓库内所有受支持的文档扩展名，逐文件记录审计时 UTF-8 原始字节数，并按段落、列表项和表格行归纳声明。重复内容只有在相关类型、测试或脚本已承担该事实时才标为删除。一个段落同时包含事实与判断时按混合项记录。
 
-审计基线是 2026-12-21 的 HEAD。claim unit 定义为一个段落、列表项或表格行。产品使用说明、安全披露和 VM 取证步骤仍属于人类需要的内容，它们不会因为有测试就自动消失。
+## 分类
 
-## 范围
-
-- 发现 1 个根 agent 规则文件：AGENTS.md。
-- 发现 0 个仓库内 SKILL.md、Cursor 规则、Windsurf 规则、Cline 规则或 Copilot instruction 文件。
-- 被忽略的临时 / scratch 文件（例如工作区 `temp/` 目录下的历史复制品与第三方工具文档）不属于产品仓库合同，不纳入下面的 Markdown 清单。
-- 纳入清单的 Markdown 文件包括根目录文档、`docs/` 分域文档（含 `development/open-risks.md`）、本报告和 `scripts/vm-acceptance/README.md`，共 18 个。
-- `scripts/check-agent-text.ps1` 每次运行通过 `git -c core.quotepath=off ls-files --cached --others --exclude-standard` 读取已跟踪与未跟踪但未忽略的文件（UTF-8 解码，中文路径不乱码；新增文档在 `git add` 前就会进入实时清单），实时打印当前字节数与近似 tokens（仅信息展示，不与下表快照做逐字节相等对账），并继续强制机控三项合同：`AGENTS.md` 不超过 4096 bytes、`AGENTS.md` 标题白名单不新增、拒绝未登记的 agent 规则文件（如仓库内 `SKILL.md`、`.cursorrules`、`.cursor/` 规则等）。
-
-## 文件清单与分类
-
-“删除”表示内容直接重复源码或类型。“转换”表示应由编译器、测试、脚本或 CI 负责。“保留”表示涉及外部机器状态、人工取证或产品取舍，短文仍有价值。“混合”表示同一文件同时包含两类内容。
-
-| 文件 | 基线 bytes | 审计时 bytes | 分类 | 处理 |
-| --- | ---: | ---: | --- | --- |
-| AGENTS.md | 16249 | 2264 | 混合 | 删除源码清单、架构复述和命令重复，保留工作判断与可执行入口 |
-| CONTRIBUTING.md | 10592 | 7743 | 混合 | 删除重复项目表和设计规则，保留贡献流程 |
-| DESIGN.md | 11348 | 11441 | 混合 | 删除仅面向 agent 的 prompt，保留视觉和交互取舍 |
-| README.md | 13766 | 16288 | 保留 | 用户安装、使用和边界说明 |
-| SECURITY.md | 3547 | 3871 | 保留 | 漏洞披露渠道与威胁模型 |
-| CHANGELOG.md | 7742 | 10441 | 保留 | 历史记录 |
-| docs/README.md | 3048 | 3984 | 转换 | 导航保留，删除不存在的 CLAUDE.md 链接并加入审计报告 |
-| docs/agent-text-audit.md | — | — | 保留 | 本报告为审计时点快照；字节数随编辑变化，以脚本实时输出为准，不做自指核对 |
-| docs/architecture.md | 63335 | 33964 | 混合 | 删除逐符号源码清单与重复页面细节，保留项目和导航摘要、跨进程流程与边界 |
-| docs/system-integration.md | 72995 | 76406 | 混合 | 稳定标识和行为由测试约束，Windows 对象与失败取舍保留 |
-| docs/data-and-migrations.md | 56620 | 59405 | 混合 | schema 和写入规则有类型/测试，迁移与恢复语义保留 |
-| docs/testing-and-vm-acceptance.md | 31264 | 29403 | 混合 | 删除重复 CI 命令和项目清单，保留 VM 证据矩阵 |
-| docs/dev-spec.md | 3233 | 3766 | 混合 | 测试计数作参考基线（套件对齐 slnx），覆盖率基线归 JSON 单源，规则由 CI 执行 |
-| docs/development/open-risks.md | 25957 | 24214 | 保留 | 风险证据和接受判断无法由编译器替代 |
-| docs/release-checklist.md | 4126 | 5265 | 混合 | CI 已执行的步骤可删除，发布人工结论保留 |
-| docs/troubleshooting.md | 30477 | 33176 | 保留 | 用户症状、恢复路径和诊断判断 |
-| docs/使用指南.md | 42860 | 46679 | 保留 | 用户操作说明 |
-| scripts/vm-acceptance/README.md | 5580 | 7684 | 保留 | 真实机器验收步骤与人工证据 |
-
-## claim 分类与执行映射
-
-### AGENTS.md
-
-| claim group | 分类 | 执行位置 | 处理 |
-| --- | --- | --- | --- |
-| 项目职责、目标框架、依赖方向、x64-only | 删除 + 转换 | .csproj、GameOptimizer.slnx、FrozenDependencyDirectionTests | 根文件只链接测试 |
-| “先读哪些文件、如何缩小改动、如何报告假设” | 保留 | 人类工作判断 | 保留为 Working loop |
-| Core / Windows / App / Worker 边界 | 转换 | Architecture.Tests 的 IL 和项目引用断言 | 详细段落删除 |
-| IFEO、电源计划、WMI、ACL、亲和性、配置门禁 | 转换 | Core/Windows/Worker 测试与结构化结果类型 | 根文件删除重复语义，分域文档保留简短外部语义 |
-| 启动迁移顺序、单实例、跨进程锁、原子写 | 转换 | 启动维护测试、锁测试、耐久文件测试、脚本门禁 | 根文件删除逐项说明 |
-| 安装器、卸载器、Cross、快照、场景档、更新检查 | 混合 | 产品测试和 VM 矩阵承担机械部分，人工文档承担外部步骤 | 根文件删除实现清单 |
-| WinUI/XAML 命名空间和 x:Bind 限制 | 转换 | C# 编译器、XamlAccessibilityContractTests、App.Tests | 根文件删除红线列表 |
-| UI busy、异常、可观测性 | 混合 | UiBusyTrackerTests、ViewModel 测试、日志结果类型 | 根文件只保留复用现有门的判断 |
-| 仓库布局、命令清单、文档地图 | 删除 | git、slnx、scripts、docs/README.md | 根文件删除 |
-
-### 架构与规格文档
-
-| 文档/段落 | 分类 | 处理 |
+| 类别 | 判定依据 | 处理 |
 | --- | --- | --- |
-| architecture.md 的项目职责表、导航摘要和逐符号入口清单 | 摘要保留 + 转换 | 项目职责与导航保留短摘要；精确行为由项目文件、XAML、代码图谱和测试承担。已删除逐符号清单，并将页面行为细节归回 README 与分域文档 |
-| architecture.md 的交互启动、Worker 回调和跨层流程 | 保留 | 这些是跨多个程序集和 Windows 对象的执行顺序，单个类型不能完整表达 |
-| architecture.md 的 Core 设计原则 | 混合 | 接口和结果类型由源码承担，跨用例取舍保留短摘要 |
-| system-integration.md 的稳定名称、命令和对象所有权 | 混合 | KnownIdentifiers、Worker.Tests、Windows.Tests 约束机械部分，保留系统对象的操作语义 |
-| system-integration.md 的 WMI/IFEO/电源计划/卸载失败叙述 | 混合 | 结构化结果和测试负责可执行部分，外部系统的恢复取舍和人工处理保留 |
-| data-and-migrations.md 的 JSON schema、备份、ACL、快照 | 混合 | codec、模型、存储测试负责格式和写入，迁移来源优先级与恢复选择保留 |
-| testing-and-vm-acceptance.md 的 CI 命令、项目清单、类别派生 | 转换 | scripts/test-projects.ps1、quality.yml、coverage.yml 是单一执行来源。已删除重复命令块 |
-| testing-and-vm-acceptance.md 的 VM 验收矩阵与人工证据要求 | 保留 | 真实机器状态、UAC、视觉和安装器结果不能由确定性测试替代 |
-| DESIGN.md 的 agent prompt | 删除 | 与设计规则和测试重复，已删除 |
-| dev-spec.md 的测试计数 | 保留 | 作为人工参考基线；check-doc-links.ps1 核对套件与 GameOptimizer.slnx 一致且计数单元格为非负整数，不核对实测总数或表格合计 |
-| release-checklist.md 的 CI 通过条件 | 转换 | 工作流已经执行，清单保留需要人工确认的发布结论 |
+| 源码或类型重述 | 项目文件、常量、模型、序列化器或测试已给出精确事实 | 从 agent 说明删掉，引用权威代码或行为测试 |
+| 机械规则 | 可以用构建、类型、脚本、测试或 CI 得到稳定通过或失败结果 | 先落实检查，再删除重复要求 |
+| 人工判断 | 跨进程顺序、Windows 外部状态、恢复取舍、视觉判断、风险接受或用户操作步骤 | 保留短而可执行的说明，标明需要的人类证据 |
 
-## 可执行改动
+产品使用、安全披露和历史记录也列入文件盘点。它们不是每轮都会读入的根指令，文件存在本身不等于每轮上下文开销。
 
-- `scripts/check-agent-text.ps1` 扫描已跟踪及未跟踪未忽略的 Markdown / rule 文件，实时打印当前 bytes 和近似 tokens（信息展示，不对账本报告字节列），拒绝未知 agent 规则文件，拒绝 `AGENTS.md` 超过 4096 bytes，并拒绝未登记的标题。
-- Architecture.Tests 新增解决方案仅有 x64 平台、每个项目映射 x64，以及四个产品项目目标框架的断言。
-- `quality.yml` 和 `build-release.yml` 均已运行 `check-agent-text.ps1`，防止根指令重新膨胀或出现未审计规则文件。
-- docs/architecture.md 不再维护逐符号源码目录。需要关系、调用方和影响范围时使用代码图谱与测试。
+## 范围与实测清单
 
-## 上下文预算的实测结果
+清单由 `scripts/check-agent-text.ps1` 从已跟踪及未忽略的未跟踪文件生成，覆盖 `.md`、`.mdc`、`.mdx`、`.rst`、`.adoc`、`.txt`、`.rule` 和 `.rules`。审计提交前未发现 `SKILL.md`、Cursor、Windsurf、Cline 或 Copilot instruction 文件。临时目录和第三方工具副本若被 Git 忽略，不属于仓库清单。
 
-以下数值是 2026-12-30 审计时点快照（非实时门禁值）。对 agent-facing 维护文档集合（AGENTS、CONTRIBUTING、DESIGN、architecture、system-integration、data-and-migrations、dev-spec、testing、docs/README、release-checklist、open-risks 和 VM README）测得：
+基线字节来自 `e71d88f92ccf809865b0453371b7a9aa8a958f54` 的 Git tree，日期为 2026-12-21。历史基线没有审计报告文件，因而记作 `—`。当前 bytes 是 2027-01-01 的 UTF-8 原始文件大小。约 tokens 是 `ceil(bytes / 4)` 的容量估算，不能代替具体模型的分词器。
 
-| 指标 | 基线 | 当前 | 变化 |
-| --- | ---: | ---: | ---: |
-| UTF-8 bytes | 304347 | 265539 | -38808 |
-| bytes / 4 近似 tokens | 76087 | 66385 | -9702 |
+| 文件 | 基线 bytes | 当前 bytes | 约 tokens | 文件级分类 |
+| --- | ---: | ---: | ---: | --- |
+| `AGENTS.md` | 16249 | 674 | 169 | 人工判断 |
+| `CHANGELOG.md` | 7435 | 19279 | 4820 | 历史记录 |
+| `CONTRIBUTING.md` | 10592 | 6443 | 1611 | 混合 |
+| `DESIGN.md` | 11348 | 8434 | 2109 | 混合 |
+| `README.md` | 13766 | 16670 | 4168 | 用户操作和产品说明 |
+| `SECURITY.md` | 3535 | 3921 | 981 | 混合 |
+| `docs/README.md` | 3007 | 3927 | 982 | 机械导航 |
+| `docs/agent-text-audit.md` | — | 11126 | 2782 | 盘点和人工分类 |
+| `docs/architecture.md` | 63125 | 8002 | 2001 | 混合 |
+| `docs/data-and-migrations.md` | 56211 | 8246 | 2062 | 混合 |
+| `docs/dev-spec.md` | 3180 | 2084 | 521 | 机械事实来源 |
+| `docs/development/open-risks.md` | 26063 | 24861 | 6216 | 人工风险判断 |
+| `docs/release-checklist.md` | 4126 | 2656 | 664 | 混合 |
+| `docs/system-integration.md` | 72862 | 8308 | 2077 | 混合 |
+| `docs/testing-and-vm-acceptance.md` | 31088 | 18935 | 4734 | 混合 |
+| `docs/troubleshooting.md` | 30205 | 33696 | 8424 | 用户诊断与恢复 |
+| `docs/使用指南.md` | 46122 | 47302 | 11826 | 用户操作说明 |
+| `scripts/vm-acceptance/README.md` | 5662 | 8428 | 2107 | 混合 |
 
-仅 `AGENTS.md` 从 16249 bytes 降到 2264 bytes，释放约 3497 个近似 tokens。architecture.md 的逐符号清单删除释放 29949 bytes，约 7488 个近似 tokens。剩余文本集中在跨进程顺序、外部 Windows 状态、人工验收和产品取舍，这些内容不能由一个 C# 类型或单个测试完整替代。
+## 声明盘点
 
-脚本每次 CI 运行都会重算并打印当前各文档字节数（信息展示），但只有 `AGENTS.md` 超过 4096 bytes、`AGENTS.md` 出现白名单外标题或出现新的未登记 agent 规则文件时质量门禁才失败。这给出了一个可重复的经验标准：能被执行检查承担的文本不占用根上下文，只有人类判断和外部证据要求进入根合同；具体 Markdown 字节数变化不再触发循环台账同步。
+分类符号沿用三种审计结果。`源` 表示源码或类型重述，`机` 表示机械规则，`判` 表示人工判断或用户操作。
 
-最后核对：2026-12-31。
+| 文件 | 声明范围 | 分类与执行映射 |
+| --- | --- | --- |
+| `AGENTS.md` | 工作循环、恢复处理与请求假设 | `判` 保留聚焦源、测试、关键假设和恢复结论的工作提示；删除架构、项目清单和命令副本 |
+| `CHANGELOG.md` | 所有版本段和 Unreleased 条目 | `判` 是各历史版本的变更记录。Unreleased 唯一性和小节重复由文档检查执行 |
+| `CONTRIBUTING.md` | 项目边界、环境、构建和测试入口 | `源` 项目集合改由 slnx 和项目文件给出。构建命令和测试脚本是人工启动入口 |
+| `CONTRIBUTING.md` | 修改流程、UI、文档、分支、提交与发布 | `判` 保留贡献过程和发布的人类工作；删除重复的禁止绕过段与 PR 机械检查表 |
+| `DESIGN.md` | 产品目标、配色、排版、布局和文案选择 | `判` 视觉层级及状态表达需要设计判断。读到的真实状态仍受模型与 App 测试约束 |
+| `DESIGN.md` | 页面清单、窗口数值、XAML 限制及层依赖 | `源` 页面导航回链 README。删除职责表、XAML 编译器约束和操作器实现细节，架构与编译检查承担对应合同 |
+| `DESIGN.md` | 无障碍和响应布局 | `机` UI 冒烟执行尺寸、主题、缩放和控件边界检查。屏幕阅读器与设备 DPI 保留为 `判` |
+| `README.md` | 功能、系统要求、安装、首次配置、页面与运行流程 | `判` 用于用户了解和操作产品，保留当前工作流程。可编译的目标平台由项目文件和架构测试定义 |
+| `README.md` | 数据、日志、更新、升级、卸载、安全和故障入口 | `判` 给出用户决策及恢复说明。构建与系统结果以当前程序和脚本为准 |
+| `SECURITY.md` | 支持版本、私密报告渠道和响应约定 | `判` 属于公开披露政策和维护者承诺 |
+| `SECURITY.md` | 特权进程、JSON、WMI、发布物、删除面及范围 | `源` 当前边界需以源码复核。`判` 记录攻击面与接受方向 |
+| `docs/README.md` | 目的导航和现行文档链接表 | `机` `check-doc-links.ps1` 要求每个 Git Markdown 文件在索引中恰好出现一次并解析链接锚点 |
+| `docs/agent-text-audit.md` | 文件大小、文件种类及文本类别 | `机` 由脚本逐文件测量和要求分类。根上下文收益的解释属于 `判` |
+| `docs/architecture.md` | 项目职责、框架、依赖和技术栈表 | `源` 删除表格与逐项栈清单。项目文件、组合根和 `GameOptimizer.Architecture.Tests` 是权威 |
+| `docs/architecture.md` | App 启动、升级迁移、Worker 回调、卸载先后顺序 | `机` 各步分散于多进程和安装链。`判` 保留执行顺序、失败后果及外部恢复路径 |
+| `docs/architecture.md` | Core 原则、数据边界与事实来源 | `源` 简化重复模式清单。`判` 保留跨层责任与分域文档入口 |
+| `docs/data-and-migrations.md` | 目录用途、格式入口、读写、事件与配置恢复 | `源` 文件名、schema 和允许字段由 Core 类型、codec 与用例固定。保留最小配置例、损坏文件处置、迁移来源、恢复步骤和分享前路径隐私结论 |
+| `docs/data-and-migrations.md` | 配置合并、迁移、快照、卸载及签名包确认 | `机` 解析、差异、重试、锁和写盘边界由现有实现与测试检查。`判` 保留写入顺序、确认条件、失败后的恢复语义 |
+| `docs/dev-spec.md` | 测试计数与测试套件列表 | `源` 已删除快照表和整数对账代码。套件来自 `GameOptimizer.slnx`，运行结果来自 CI 产物 |
+| `docs/dev-spec.md` | 文档事实来源与覆盖率基线位置 | `机` 作为单一来源导航保留；实际文件和路径有效性受文档门禁检查 |
+| `docs/development/open-risks.md` | 每项风险的触发条件、证据和接受状态 | `判` 依赖远程运行、真实 Windows、维护者选择和后续证据。编号唯一性由文档门禁保证 |
+| `docs/release-checklist.md` | 构建、测试、覆盖率、证据格式和发布工序 | `机` 删除重复命令与 selector / job 细节。`判` 保留对运行证据的人工结论 |
+| `docs/release-checklist.md` | UI 结论、开放风险、签名披露、产物及 VM | `判` 需要选定 tag 并检查真实产物。格式、上传与验签由发布流水线执行 |
+| `docs/system-integration.md` | 提权边界、订阅、IFEO、电源所有权和 ACL | `源` 对象标识和恢复实现由适配器与测试定义。`判` 保留外部对象处理、失败后果和待 VM 验收项 |
+| `docs/system-integration.md` | Worker、升级卸载、签名导入、Cross 与场景切换 | `源` 命令、结果类型和验证代码定义可执行面。`判` 保留安全顺序、用户确认和残留状态恢复路径 |
+| `docs/system-integration.md` | 只读诊断与事件解释 | `机` 聚合和字段由 Core 类型与测试检查。`判` 保留读取失败与历史记录缺项的解释边界 |
+| `docs/testing-and-vm-acceptance.md` | 测试项目表、用例明细和逐工作流命令 | `源` 删除这些清单。测试源码、slnx 和工作流定义执行事实 |
+| `docs/testing-and-vm-acceptance.md` | 集成测试开关、隔离环境、证据准备和验收矩阵 | `判` 需要真实 Windows 状态和安装器结果，保留逐场景准备及收尾证据 |
+| `docs/troubleshooting.md` | 症状、诊断入口和恢复选择 | `判` 指引用户核对自身状态并完成可恢复步骤。程序结果与文案由当前产品定义 |
+| `docs/使用指南.md` | 初始设置、日常使用、升级、还原和外部安全软件 | `判` 是实际操作手册，保留用户需要的步骤和结果 |
+| `scripts/vm-acceptance/README.md` | harness 入口、批次前提、机器变量、卸载两条路径 | `机` 命令和输入守卫由脚本与项目文件定义。`判` 保留快照选择、人工弹窗观察和证据收集步骤 |
+
+## 本次形成的可执行合同
+
+- `check-agent-text.ps1` 报告未忽略工作树中文件的原始字节数和 `ceil(bytes / 4)` 估算。新增支持格式的文件必须在审计分类表登记，根 `AGENTS.md` 受 4096-byte 预算限制。
+- 该脚本自测覆盖字节估算、说明分类完整性和常见 agent 规则路径识别。仓库只登记 `AGENTS.md`，未知 `SKILL.md`、Cursor、Windsurf、Cline 或 Copilot instruction 路径会失败。
+- `check-doc-links.ps1` 验证 `docs/README.md` 覆盖全部 Markdown 文档，并以自测检查缺项和重复项。
+- quality 和 Release workflows 都运行文本门禁的自测和正式盘点。
+- `docs/dev-spec.md` 的历史测试数字已删除，`check-doc-links.ps1` 对应解析器与 fixture 也已删除。测试项目发现逻辑由 `slnx` 和 `scripts/test-projects.ps1` 负责。
+
+## Context 窗口实测
+
+对 12 份 agent 工程说明取字节快照，不含用户指南、故障排查、安全和变更历史。改动前以当前 HEAD `d61281a5efb540d92a7d0acea2891de683223115` 的 Git tree 实测为 258936 bytes，改动后为 100998 bytes，减少 157938 bytes。按同一估算分别约 64734 和 25250 tokens，减少 39484。数据迁移文档从 62897 bytes 减至 8246，系统集成文档从 81682 减至 8308。固定集合只计算根指令、贡献流程、设计、架构、系统集成、数据迁移、开发规格、验收、文档导航、发布清单、风险登记及 VM 工具说明。
+
+`AGENTS.md` 当前 674 bytes，约 169 tokens；本轮工作树起点是 2264 bytes，约 566 tokens，缩减 1590 bytes 和约 397 个估算 token。它进入根工作上下文。其余说明按任务选择读取，文件在仓库中的总字节数不等于每次调用实际占用的上下文。工具不暴露模型侧逐文件 token usage，因此 `bytes / 4` 是可重复的容量估算，不能证明单个段落的语义价值。
+
+审计日期为 2027-01-01。

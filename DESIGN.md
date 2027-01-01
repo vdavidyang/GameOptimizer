@@ -13,21 +13,7 @@ This document defines the visual language and interaction rules for the WinUI 3 
 
 The application does not collect FPS, temperatures, latency or performance gains. The UI must not imply measurements that the product does not make.
 
-## Current shell
-
-The shell uses a left NavigationView and a content frame. The app resizes its client area to 1240 by 820 on launch and enforces a window minimum of 720 by 600. Other Tools is split into four child pages under one navigation group. The interactive smoke suite uses its own 1040 by 720 baseline and checks the 720 by 600 narrow layout, 200% text scaling, dark theme and high contrast.
-
-| Page | Responsibility |
-| --- | --- |
-| Status | Read-only system facts, subscription status, power plan, topology, health attention, heartbeat and machine-level preferences. |
-| Auto Optimize | Subscription switches, power-plan switch, immediate actions, one-click optimization and scenario profiles. |
-| Optimization Events | Read-only callback outcomes, approximate sessions, filters and Markdown or CSV export. |
-| Game Priority | Game and anti-cheat configuration, IFEO priority, presets, local discovery, import/export, signed rule packages and runtime verification. |
-| Tools | Cross cleanup, diagnostics, health repair, WMI and Worker recovery, backups, snapshots, support packages and compatibility explanations. |
-| Logs | GUI and Worker log tails with level and keyword filtering. |
-| About | Product information, license, release link, manual/startup update check and user-confirmed download/install (which verifies SHA-256 and Authenticode signature before running Setup). |
-
-Navigation labels describe user tasks. Implementation terms such as WMI filter, consumer and binding belong in diagnostic details, not primary buttons.
+The current navigation and page responsibilities are documented in the user-facing [README](README.md#界面和运行方式). Navigation labels describe user tasks. Implementation terms such as WMI filter, consumer and binding belong in diagnostic details, not primary buttons.
 
 ## Visual language
 
@@ -73,7 +59,7 @@ The user must be able to tell the following states apart without opening a log.
 | Failed | A requested operation did not complete. | Error role, concise cause and recovery action. |
 | Foreign | An object exists but is not owned by GameOptimizer. | Caution role, ownership detail and explicit repair action. |
 
-Toggle switches always represent the latest system fact. During backfill, suppress the change handler and raise property notification if the displayed value changes. A programmatic refresh must never count as a user edit.
+Toggle switches reflect the latest system fact. A programmatic refresh must not appear as a user edit.
 
 ## Components and interaction rules
 
@@ -85,13 +71,11 @@ Page headers use a title, one sentence of context and the page's main action sur
 
 A card that changes system state contains a clear label, a short effect description, the current result, and the action control. Explain why a control is disabled or unavailable. Never show a default value as if it were the live state.
 
-Every system operation runs through the shared ExclusiveOperationRunner. Re-entrant actions are rejected with visible text. Long operations show progress and disable duplicate actions. UiBusyTracker keeps the window from closing while a system write or startup maintenance operation is active.
+System actions expose progress and prevent duplicate requests while the active operation runs.
 
 ### Read-only fact cards
 
-Hardware facts include power supply, battery information, physical and logical core counts, EfficiencyClass, processor groups and current process affinity. Query failures are labelled unknown. CCD count is unknown because the product has no public Windows API for it.
-
-The topology card explains that topology is presentation-only under the standard policy. The optional HybridAware selector appears with its applicability reason. A failed preference save restores the previous selection and reports the failure beside the control.
+Unavailable hardware facts remain visibly unknown. Topology policy controls explain when HybridAware applies, and report a failed preference save beside the control.
 
 ### Destructive, restore and export actions
 
@@ -122,13 +106,9 @@ The log surface shows the source path and uses a monospaced face. Log scrolling 
 - Make primary actions reachable when the window narrows.
 - Do not rely on hover-only explanations.
 
-## Implementation boundaries
+## Implementation guidance
 
-- Page and dialog code-behind classes stay in the root namespace GameOptimizer.App because the XAML compiler depends on that layout.
-- x:Bind function members are instance methods. Referenced properties cannot be const. ContentDialog properties assigned by generated XamlTypeInfo cannot be init-only.
-- Pages and ViewModels call Core interfaces and use cases. They do not access registry, WMI, processes, power plans or file adapters directly.
-- System work runs off the UI thread through the shared operation runner. Do not duplicate its gate, logging or exception conversion in a page.
-- Use the existing resource keys and shared text helpers before adding new copy. Keep diagnostic detail in the report or log when it does not help the immediate decision.
+Prefer existing resource keys and shared text helpers before adding copy. Keep diagnostic detail in the report or log when it does not help the immediate decision. Compiler and architecture checks enforce the XAML and layer boundaries.
 
 ## Do and do not
 
@@ -148,13 +128,4 @@ The log surface shows the source path and uses a monospaced face. Log scrolling 
 - Convert unknown into off, healthy or successful.
 - Hide primary actions or clip explanations to preserve a fixed layout.
 
-## UI change checklist
-
-1. The page renders live facts and operation outcomes separately from preferences and defaults.
-2. Loading, empty, success, skipped, unavailable, unknown, failed and disabled states have an explicit presentation.
-3. System writes use the page busy gate and report a result visible in the page.
-4. Destructive and restore actions have preview and confirmation semantics that match the Core use case.
-5. The change works at the baseline window size, narrow sizes, dark theme, high contrast and enlarged text.
-6. Keyboard focus, accessible names and contrast were checked.
-7. App.Tests were updated when interaction semantics changed. UI smoke was run when an interactive elevated session was available.
-8. README, the user guide, architecture documents and CHANGELOG were updated when the user-visible behavior changed.
+UI smoke covers the baseline and narrow layouts, theme variants and enlarged text. Display DPI and screen-reader behavior need a real interactive check when those surfaces change.

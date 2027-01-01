@@ -1,12 +1,8 @@
 # check-agent-text.ps1
 #
-# Keeps agent-facing instructions measurable. The repository has one root agent
-# contract. Mechanical rules belong in source, tests, or CI. This gate reports
-# the Markdown inventory (tracked plus untracked non-ignored files, so new docs
-# are checked before `git add`) with live byte sizes (informational only — no
-# byte-ledger equality gate against docs/agent-text-audit.md), enforces the root
-# context budget and AGENTS.md heading allowlist, and rejects unregistered
-# agent-rule files.
+# Inventories repository text and applies its registered classification. The
+# report uses exact UTF-8 file sizes and a clearly approximate bytes/4 token
+# estimate. New documents require an audit entry before the CI gate passes.
 
 [CmdletBinding()]
 param(
@@ -18,26 +14,27 @@ $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
 $maxAgentsBytes = 4096
+$documentExtensions = @('.md', '.mdc', '.mdx', '.rst', '.adoc', '.txt', '.rule', '.rules')
 
 $classification = @{
-    'AGENTS.md' = '混合：机械规则转移到测试/脚本，保留少量判断'
-    'CONTRIBUTING.md' = '混合：工作流保留，重复工程约束删除'
-    'DESIGN.md' = '混合：XAML 契约可测试，视觉取舍不可约'
-    'README.md' = '保留：用户说明，不作为 agent 合同'
-    'SECURITY.md' = '保留：安全披露与威胁模型判断'
-    'CHANGELOG.md' = '保留：历史记录'
-    'docs/README.md' = '转换：导航可由链接门禁校验，保留短索引'
-    'docs/agent-text-audit.md' = '保留：审计结果和可重复预算测量'
-    'docs/architecture.md' = '混合：源码清单删除，边界与流程判断保留'
-    'docs/data-and-migrations.md' = '混合：格式由类型/测试约束，迁移取舍保留'
-    'docs/dev-spec.md' = '混合：测试计数作参考基线，规则由 CI 执行'
-    'docs/development/open-risks.md' = '保留：环境证据与风险判断不可由编译器替代'
-    'docs/release-checklist.md' = '混合：CI 项删除，发布人工结论保留'
-    'docs/system-integration.md' = '混合：稳定标识与行为由测试约束，系统取舍保留'
-    'docs/testing-and-vm-acceptance.md' = '混合：确定性命令删除，VM 证据矩阵保留'
-    'docs/troubleshooting.md' = '保留：用户恢复路径与诊断判断'
-    'docs/使用指南.md' = '保留：用户操作说明'
-    'scripts/vm-acceptance/README.md' = '保留：真实机器验收步骤与人工证据'
+    'AGENTS.md' = '不可机械判定：改动取舍与人工恢复结论'
+    'CHANGELOG.md' = '不可机械判定：历史记录'
+    'CONTRIBUTING.md' = '混合：机械开发门禁与贡献判断'
+    'DESIGN.md' = '混合：可测试交互契约与视觉取舍'
+    'README.md' = '不可机械判定：用户安装与使用'
+    'SECURITY.md' = '混合：代码事实与威胁模型判断'
+    'docs/README.md' = '可机械检查：文档导航与链接'
+    'docs/agent-text-audit.md' = '混合：实测清单、分类与审计判断'
+    'docs/architecture.md' = '混合：源码职责复述与跨进程流程判断'
+    'docs/data-and-migrations.md' = '混合：格式事实、恢复语义与迁移判断'
+    'docs/dev-spec.md' = '可机械检查：事实来源与覆盖率基线位置'
+    'docs/development/open-risks.md' = '不可机械判定：风险证据与接受判断'
+    'docs/release-checklist.md' = '混合：CI 事实与发布人工结论'
+    'docs/system-integration.md' = '混合：代码合同、操作后果与恢复判断'
+    'docs/testing-and-vm-acceptance.md' = '混合：CI 事实与 VM 取证步骤'
+    'docs/troubleshooting.md' = '不可机械判定：用户症状与恢复路径'
+    'docs/使用指南.md' = '不可机械判定：用户操作说明'
+    'scripts/vm-acceptance/README.md' = '混合：脚本事实与机器验收步骤'
 }
 
 function Get-TrackedPaths {
@@ -55,81 +52,85 @@ function Get-TrackedPaths {
 
 function Get-ByteLength([string]$relativePath) {
     $path = Join-Path $repoRoot $relativePath.Replace('/', [IO.Path]::DirectorySeparatorChar)
-    $content = [IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8).Replace("`r`n", "`n")
-    return [System.Text.Encoding]::UTF8.GetByteCount($content)
+    return [IO.File]::ReadAllBytes($path).Length
 }
 
 function Get-ApproximateTokens([int]$bytes) {
     return [int][Math]::Ceiling($bytes / 4.0)
 }
 
-$tracked = @(Get-TrackedPaths)
-$markdown = @($tracked | Where-Object { $_ -match '(?i)\.(md|mdc|rules?|rule)$' })
-$auditReport = 'docs/agent-text-audit.md'
-if ((Test-Path -LiteralPath (Join-Path $repoRoot $auditReport)) -and $markdown -notcontains $auditReport) {
-    $markdown += $auditReport
+function Test-AgentRulePath([string]$path) {
+    $normalizedPath = $path.Replace('\\', '/')
+    $name = [IO.Path]::GetFileName($normalizedPath)
+    if ($name -match '(?i)^(AGENTS|SKILL)\.md$|^\.(cursor|windsurf|clinerules|cursorrules|windsurfrules)$|^copilot-instructions\.md$|\.instructions\.md$|\.prompt\.md$') {
+        return $true
+    }
+    return $normalizedPath -match '(?i)(^|/)\.(cursor|windsurf|clinerules|roo)/|^\.github/(instructions|prompts)/'
 }
-$agentFacing = @($tracked | Where-Object {
-    $_ -eq 'AGENTS.md' -or
-    $_ -match '(?i)(^|/)SKILL\.md$' -or
-    $_ -match '(?i)(^|/)\.cursor/' -or
-    $_ -match '(?i)(^|/)\.cursorrules$' -or
-    $_ -match '(?i)(^|/)(cursor|windsurf|cline|copilot)-.*(instructions|rules?)\.(md|mdc|txt)$'
-})
 
-$unknownAgentFiles = @($agentFacing | Where-Object { $_ -ne 'AGENTS.md' })
-if ($unknownAgentFiles.Count -gt 0) {
-    $unknownAgentFiles | ForEach-Object { Write-Error "未登记的 agent 规则文件：$_" }
-}
+$tracked = @(Get-TrackedPaths)
+$documents = @($tracked | Where-Object {
+    $extension = [IO.Path]::GetExtension($_)
+    $extension -in $documentExtensions
+})
+$agentFacing = @($tracked | Where-Object { Test-AgentRulePath $_ })
+$knownAgentRules = @('AGENTS.md')
+
+$unknownAgentFiles = @($agentFacing | Where-Object { $_ -notin $knownAgentRules })
+$unclassifiedDocuments = @($documents | Where-Object { -not $classification.ContainsKey($_) })
 
 $agentsPath = Join-Path $repoRoot 'AGENTS.md'
 $agentsBytes = if (Test-Path -LiteralPath $agentsPath) { Get-ByteLength 'AGENTS.md' } else { 0 }
-if ($agentsBytes -gt $maxAgentsBytes) {
-    Write-Error "AGENTS.md 为 $agentsBytes bytes，超过上下文预算 $maxAgentsBytes bytes。"
-}
-
-$allowedHeadings = @(
-    '# AGENTS.md',
-    '## Working loop',
-    '## Human decisions',
-    '## Executable checks'
-)
-if (Test-Path -LiteralPath $agentsPath) {
-    $headings = @(Select-String -LiteralPath $agentsPath -Pattern '^#{1,6}\s' | ForEach-Object { $_.Line.Trim() })
-    foreach ($heading in $headings) {
-        if ($heading -notin $allowedHeadings) {
-            Write-Error "AGENTS.md 含未登记标题：$heading"
-        }
-    }
-}
 
 if ($SelfTest) {
     if ($agentsBytes -le 0) { throw 'Self-test requires AGENTS.md' }
-    if ($markdown.Count -lt 1) { throw 'Self-test requires Markdown files' }
-    Write-Host "agent text self-test OK ($($markdown.Count) Markdown files; AGENTS.md $agentsBytes bytes)"
+    if ($documents.Count -lt 1) { throw 'Self-test requires documentation files' }
+    if ((Get-ApproximateTokens 0) -ne 0 -or (Get-ApproximateTokens 5) -ne 2) { throw 'Self-test failed: bytes/4 estimate changed' }
+    foreach ($path in $knownAgentRules) {
+        if (-not (Test-AgentRulePath $path)) { throw "Self-test failed: reviewed agent rule was not found: $path" }
+    }
+    foreach ($path in @(
+        'docs/SKILL.md', '.cursorrules', '.windsurfrules', '.clinerules',
+        '.cursor/rules/product.mdc', '.windsurf/rules/product.md',
+        '.github/instructions/review.instructions.md', '.github/copilot-instructions.md'
+    )) {
+        if (-not (Test-AgentRulePath $path)) { throw "Self-test failed: agent rule was not found: $path" }
+        if ($path -in $knownAgentRules) { throw "Self-test failed: unreviewed agent rule was treated as known: $path" }
+    }
+    foreach ($path in @('README.md', 'docs/architecture.md', 'scripts/check-doc-links.ps1')) {
+        if (Test-AgentRulePath $path) { throw "Self-test failed: ordinary file was classified as an agent rule: $path" }
+    }
+    if ($unclassifiedDocuments.Count -gt 0) { throw "Self-test failed: documents need classifications: $($unclassifiedDocuments -join ', ')" }
+    Write-Host "agent text self-test OK ($($documents.Count) documents; $($agentFacing.Count) agent-rule files; exact-byte inventory)"
     exit 0
 }
 
-$rows = foreach ($path in $markdown) {
+$rows = foreach ($path in $documents) {
     $bytes = Get-ByteLength $path
     [pscustomobject]@{
         Path = $path
         Bytes = $bytes
         ApproxTokens = Get-ApproximateTokens $bytes
-        Classification = if ($classification.ContainsKey($path)) { $classification[$path] } else { '保留：未列入 agent 合同的 Markdown' }
+        Classification = $classification[$path]
     }
 }
 
-# Byte counts in docs/agent-text-audit.md are an audit-time snapshot only. Enforcing exact
-# equality here made every Markdown edit rewrite the ledger (and changed the ledger's own
-# byte count), a brittle circular gate. Live byte counts below remain informational output.
-
-Write-Host "agent text inventory ($($rows.Count) Markdown/rule files in the audit set; live byte counts informational only)" -ForegroundColor Cyan
+Write-Host "documentation inventory ($($rows.Count) files; exact UTF-8 bytes and approximate tokens = bytes / 4)" -ForegroundColor Cyan
 $rows | Sort-Object Path | Format-Table -AutoSize
 Write-Host "AGENTS.md context budget: $agentsBytes / $maxAgentsBytes bytes (approximately $(Get-ApproximateTokens $agentsBytes) tokens)" -ForegroundColor Cyan
 Write-Host "Agent-rule files: $($agentFacing -join ', ')" -ForegroundColor Cyan
 
-if ($unknownAgentFiles.Count -gt 0 -or $agentsBytes -gt $maxAgentsBytes) {
+if ($unknownAgentFiles.Count -gt 0) {
+    $unknownAgentFiles | ForEach-Object { Write-Host "Unreviewed agent-rule file: $_" -ForegroundColor Red }
+}
+if ($unclassifiedDocuments.Count -gt 0) {
+    $unclassifiedDocuments | ForEach-Object { Write-Host "Unclassified documentation file: $_" -ForegroundColor Red }
+}
+if ($agentsBytes -gt $maxAgentsBytes) {
+    Write-Host "AGENTS.md is $agentsBytes bytes, above its $maxAgentsBytes byte budget." -ForegroundColor Red
+}
+
+if ($unknownAgentFiles.Count -gt 0 -or $unclassifiedDocuments.Count -gt 0 -or $agentsBytes -gt $maxAgentsBytes) {
     exit 1
 }
 

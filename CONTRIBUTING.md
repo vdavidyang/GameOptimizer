@@ -43,17 +43,13 @@ pwsh scripts/check-agent-text.ps1
 6. 同步用户文档、工程文档和 CHANGELOG。涉及系统行为时记录隔离 VM 验收结果，未运行时说明原因。
 7. 检查仓库卫生、文档链接和 git diff，再提交。
 
-## 不能绕过的设计规则
-
-能由编译器、测试或脚本检查的约束不在本文重复。依赖方向由 Architecture.Tests 检查，仓库卫生、Markdown 和 agent 文本预算分别由 scripts/check-repo-hygiene.ps1、scripts/check-doc-links.ps1 和 scripts/check-agent-text.ps1 检查。WMI、IFEO、电源计划、配置、迁移和卸载的系统语义见对应分域文档，新增行为必须复用已有 Core 用例和结果类型。
-
 ## UI 改动
 
-UI 视觉和交互取舍以 DESIGN.md 为准。交互语义变更更新 App.Tests，具备交互提升会话时运行 pwsh scripts/ui-smoke.ps1 并记录结果。页面系统操作必须经过现有 ViewModel、Core 用例和共享忙碌门。
+UI 视觉和交互取舍以 DESIGN.md 为准。交互语义变更更新 App.Tests；具备交互提升会话时运行 `pwsh scripts/ui-smoke.ps1` 并记录结果。
 
 ## 文档和 CHANGELOG
 
-`README.md` 和 `docs/使用指南.md`、`docs/troubleshooting.md` 面向用户；`architecture.md`、`system-integration.md`、`data-and-migrations.md` 和 `testing-and-vm-acceptance.md` 分别维护对应分域的工程事实；`dev-spec.md` 只维护测试参考基线（套件清单对齐 `slnx`）与事实来源归属；覆盖率基线数值只在 `scripts/coverage-baseline.json` 维护。新增长期文档登记到 `docs/README.md`（有明确机器核对归属时同步登记到 `dev-spec.md` 的事实来源表）。行为变更在 `CHANGELOG.md` 的 `Unreleased` 小节记录。
+`README.md` 和 `docs/使用指南.md`、`docs/troubleshooting.md` 面向用户；`architecture.md`、`system-integration.md`、`data-and-migrations.md` 和 `testing-and-vm-acceptance.md` 分别维护对应分域的工程事实；`dev-spec.md` 维护文档事实来源；覆盖率基线数值只在 `scripts/coverage-baseline.json` 维护。新增或更改长期事实来源时，同步维护 `docs/README.md` 与 `dev-spec.md`。行为变更在 `CHANGELOG.md` 的 `Unreleased` 小节记录。
 
 ## 分支和提交
 
@@ -78,21 +74,6 @@ chore(ci): pin the release action
 ```
 
 常用类型包括 feat、fix、docs、refactor、perf、test、build、ci 和 chore。一次提交只表达一个可审查主题，避免把无关格式化或删除混入行为变更。
-
-## Pull Request 检查清单
-
-提交 PR 前确认：
-
-- [ ] 描述了改动范围、动机和用户可见结果。
-- [ ] 更新了相关测试，或说明为什么该改动不需要测试。
-- [ ] 最终代码状态的 Release 构建和确定性测试通过。
-- [ ] 代码或测试变更已生成并检查覆盖率摘要。
-- [ ] 系统行为变更已记录隔离 VM 验收结果，或说明尚未运行及原因。
-- [ ] UI 变更已运行 App.Tests，并在可用时运行 UI smoke。
-- [ ] 没有违反 Core、Windows、App 和 Worker 的依赖方向。
-- [ ] 没有破坏 WMI 三要素事务、IFEO 精确恢复、电源计划所有权或配置写入门禁。
-- [ ] README、用户指南、分域文档、DESIGN 和 CHANGELOG 已按影响范围更新。
-- [ ] `scripts/check-repo-hygiene.ps1`、`scripts/check-doc-links.ps1` 和 `scripts/check-agent-text.ps1` 通过。
 
 ## 版本和发布
 

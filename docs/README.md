@@ -14,14 +14,14 @@
 
 ## 现行文档
 
-本表收录除本文自身外的全部现行维护 Markdown 文档（全仓库共 18 个 Markdown 文件；链接与锚点由 `check-doc-links.ps1` 校验，`AGENTS.md` 4096 字节预算与规则文件清单由 `check-agent-text.ps1` 校验）。
+本表收录除本文自身外的全部现行维护 Markdown 文档。`check-doc-links.ps1` 会核对索引完整性、链接与锚点；`check-agent-text.ps1` 会列出支持格式的文件大小，并要求每个文件登记审计分类。
 
 | 文档 | 内容 |
 | --- | --- |
 | [README](../README.md) | 产品介绍、安装、界面说明、数据路径、构建与测试、安全边界 |
 | [使用指南](使用指南.md) | 中文逐步操作手册（安装、初始设置、日常功能、卸载与 Defender 排除） |
 | [CONTRIBUTING](../CONTRIBUTING.md) | 开发环境、修改流程、分支合并与提交约定 |
-| [AGENTS](../AGENTS.md) | 工作循环、人工决策原则与可执行检查入口（≤4096 字节） |
+| [AGENTS](../AGENTS.md) | 工作循环与人工决策 |
 | [DESIGN](../DESIGN.md) | WinUI 视觉与交互规范 |
 | [SECURITY](../SECURITY.md) | 支持版本、漏洞披露渠道与威胁模型摘要 |
 | [架构总览](architecture.md) | 项目职责、技术栈、依赖方向、App 与 Worker 流程、关键入口 |
@@ -31,7 +31,7 @@
 | [VM 验收工具说明](../scripts/vm-acceptance/README.md) | 隔离 VM 验收批次脚本、驱动 CLI 和运行前提（工具目录说明） |
 | [发布检查单](release-checklist.md) | 发布前置核对清单（S1 风险门禁、UI 冒烟结论、签名与 SBOM） |
 | [故障排查](troubleshooting.md) | 症状索引、日志位置、只读诊断命令和恢复提示 |
-| [开发规格](dev-spec.md) | 确定性测试参考基线和文档事实来源归属（覆盖率基线数值以 scripts/coverage-baseline.json 为唯一来源） |
+| [开发规格](dev-spec.md) | 文档事实来源归属与覆盖率基线位置 |
 | [开放风险登记表](development/open-risks.md) | 开放与已闭环风险、触发条件和关联文档检索表 |
 | [CHANGELOG](../CHANGELOG.md) | 版本变更记录（`[Unreleased]` 结构受 `check-doc-links.ps1` 校验） |
 | [agent-text-audit](agent-text-audit.md) | agent-facing 文本审计快照与上下文预算（当前字节数由 `check-agent-text.ps1` 实时打印，不对账快照） |
@@ -40,5 +40,5 @@
 
 - 当前实现以源码、类型、测试和 CI 为准；文档与实现冲突时先核对源码，再修正文档，不为迁就过时文档改动产品行为。
 - 每个事实域只设一个详细来源，其他文档写结论摘要并链接过去；事实域归属见 [开发规格 · 文档事实来源](dev-spec.md#文档事实来源)。
-- 确定性测试参考快照在 [开发规格](dev-spec.md) 维护（套件集合与 slnx 对齐，日常增删用例无需逐次改计数）；覆盖率基线数值只在 [scripts/coverage-baseline.json](../scripts/coverage-baseline.json) 维护。agent 文本字节数以 `check-agent-text.ps1` 实时输出为准，`agent-text-audit.md` 表格只记录审计时点快照、无需随每次编辑同步字节数。
-- 新增长期维护的文档时，在本文索引表中添加一行并确认通过 `check-agent-text.ps1`（无未登记 agent 规则文件）；不要为一次性过程记录新建长期文档（用提交说明、PR 描述或对应 `CHANGELOG` 条目承载）。
+- 覆盖率基线数值只在 [scripts/coverage-baseline.json](../scripts/coverage-baseline.json) 维护；文档字节表是审计时点记录，实时准确大小由 `check-agent-text.ps1` 输出。
+- 新增长期维护文档时，索引完整性门禁要求本文加入对应条目。agent 规则文件仍需单独登记审核。

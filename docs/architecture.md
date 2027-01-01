@@ -2,7 +2,7 @@
 
 > 状态：现行架构摘要；具体项目职责、依赖方向与入口以项目文件、源码和测试为准。
 
-> 最后核对：2026-12-31（已对照源码复核项目职责、IFEO 写入路径与补偿、跨进程锁与 Worker 契约、结果信封约定；另按 `ToolsPage.xaml` / `ToolsPage.xaml.cs` 与 UI 冒烟页面清单复核“其他工具”四个子页的卡片归属）。
+> 最后核对：2027-01-01（源码和结构测试承担项目边界；本文保留启动、回调和系统恢复流程）。
 
 ## 项目定位
 
@@ -31,41 +31,9 @@ flowchart LR
 
 App 和 Worker 在组合根中将 Core 服务与 Windows 适配器接线；Core 不查找或实例化 Windows 服务。
 
-## 项目与职责
-
-| 项目 | 目标框架 | 职责 |
-| --- | --- | --- |
-| `GameOptimizer.Core` | `net10.0` | 领域模型、校验、JSON 配置、用例、状态 DTO、操作结果与接口 |
-| `GameOptimizer.Windows` | `net10.0-windows10.0.19041.0` | WMI、IFEO 注册表、进程、处理器信息、电源计划、ProgramData ACL 和路径探测适配器 |
-| `GameOptimizer.App` | `net10.0-windows10.0.19041.0`，`win-x64` | 非 MSIX、自包含的 WinUI 3 应用；负责 UI、ViewModel 和依赖组合根，清单要求管理员权限 |
-| `GameOptimizer.Worker` | `net10.0-windows10.0.19041.0`，`win-x64` | 无界面 WinExe，处理 WMI 回调、维护命令、只读 JSON CLI 和状态快照命令 |
-| `GameOptimizer.Core.Tests` | `net10.0` | 不依赖系统状态的 Core 单元测试 |
-| `GameOptimizer.Architecture.Tests` | `net10.0-windows10.0.19041.0` | 检查项目引用、依赖方向和 x64 解决方案契约 |
-| `GameOptimizer.App.Tests` | `net10.0-windows10.0.19041.0` | ViewModel 与 XAML 契约的确定性回归测试 |
-| `GameOptimizer.Windows.Tests` | `net10.0-windows10.0.19041.0` | Windows 适配器测试及按环境门控的系统集成检查 |
-| `GameOptimizer.Worker.Tests` | `net10.0-windows10.0.19041.0` | Worker 命令路由、回调与退出码测试 |
-| `GameOptimizer.UiSmoke` | `net10.0-windows10.0.19041.0` | FlaUI / UIA3 交互式冒烟工程，独立于默认解决方案和确定性测试计数 |
-
-App 和 Worker 引用 Core 与 Windows，Windows 引用 Core。五个确定性测试项目列在 `GameOptimizer.slnx` 中，交互式 UI 冒烟工程单独通过 `pwsh scripts/ui-smoke.ps1` 启动。
-
-## 技术栈与依赖
-
-- C# / .NET 10。`global.json` 指定 SDK 10.0.400 并允许同一主版本后续 feature band；`Directory.Build.props` 集中配置可空引用、隐式 using、确定性构建和 x64 平台。
-- App 使用 WinUI 3 与 Windows App SDK，采用非 MSIX、自包含 `win-x64` 发布。ViewModel 使用 `CommunityToolkit.Mvvm`，依赖注入和日志使用 `Microsoft.Extensions.DependencyInjection` 与 `Microsoft.Extensions.Logging`。
-- Windows 适配器使用 `System.Management` 访问 WMI。注册表、进程、电源计划和文件系统访问集中在 Windows 项目。
-- 确定性测试使用 xUnit；架构守卫使用 `NetArchTest.Rules`；交互式 UI 冒烟使用 FlaUI UIA3。NSIS 脚本位于 `src/Installer`。
-
-NuGet 版本集中在 `Directory.Packages.props`。构建、发布与文档检查脚本位于 `scripts`，CI 工作流位于 `.github/workflows`。
-
 ## App 组合根与导航
 
-`src/GameOptimizer.App/App.xaml.cs` 是组合根。注册本体按层拆分在 `Composition/AppComposition.cs`（`AddWindows` / `AddCore` / `AddAppServices` / `AddViewModels` / `AddPages`）。`BuildServices` 先供应数据目录，再注册服务并建立日志工厂；容器解析由 App.Tests 覆盖。
-
-主导航包含状态总览、自动优化、优化事件、游戏优先级、其他工具、日志和关于。其他工具下分检查、报告、恢复和清理四个子页。各页面向用户的具体用途见 [README](../README.md#界面和运行方式)。
-
-页面和 ViewModel 不包含注册表、WMI、`powercfg` 或进程控制代码。XAML 事件处理器只把控件事件交给 ViewModel；系统行为由用例和适配器接口负责。优化事件页对系统状态只读：它读取 `IOptimizationEventLog`（格式与文件读写在 `GameOptimizer.Core.Events`，与 `JsonGameSettingsStore` 同一形态），页面没有任何写系统状态的入口；唯一的写动作是把当前已读尾部导出到用户自选文件。
-
-各页面对异步系统操作使用忙碌门控，并在 UI 线程外运行。门控样板（忙碌拒绝、在途登记、异常折算成用户提示、命令可用性刷新）只有一份实现 `ExclusiveOperationRunner`，`IsBusy` 与提示文本仍是各 ViewModel 的观察属性，因此 XAML 绑定不变；自动优化页的档位区块（`ScenarioProfileViewModel`）复用页面的同一个执行器，档位切换与开关 / 一键全开因此互斥（区块状态与命令独立为 `ScenarioProfileViewModel`）；两页共用的呈现文本（WMI 三要素详情、设置来源汇总、批量失败摘要）集中在 `ViewModels/ViewModelText.cs`。开关从真实系统状态回填：查询结果与控件不一致时抑制变更并以强制 INPC 通知复位控件，程序化回填绝不计为用户编辑。操作期间 `UiBusyTracker` 阻止关闭窗口中断系统写入，操作结束后允许关闭；状态页的只读刷新不登记在途。
+`src/GameOptimizer.App/App.xaml.cs` 是交互组合根，App 和 Worker 在各自组合根中把 Core 用例连接到适配器。项目引用、目标框架和平台由解决方案及项目文件定义，依赖边界由 Architecture.Tests 验证。导航与页面任务见 [README](../README.md#界面和运行方式)，交互选择见 [DESIGN.md](../DESIGN.md)。
 
 ## 主要运行流程
 
@@ -106,13 +74,7 @@ sequenceDiagram
 
 ## Core 用例与设计模式
 
-- **端口与适配器**：Core 定义领域规则、用例和系统访问接口，Windows 提供 WMI、IFEO、进程、电源计划与文件系统适配器。依赖方向由 `GameOptimizer.Architecture.Tests` 守卫。
-- **用例编排**：Core 服务组合配置、自动化、恢复和诊断流程。App 通过 ViewModel 呈现用例结果，Worker 将 WMI 回调和 CLI 命令路由到相同的 Core 能力。
-- **依赖注入**：App 与 Worker 各自负责组合根。App 的注册按 Windows 适配器、Core 服务、App 服务、ViewModel 和页面分域；Worker 通过 `WorkerComposition` 装配生产用例。
-- **幂等与精确所有权**：WMI 订阅按三要素完整度核对，电源计划按固定 GUID 识别，IFEO 通过备份区分本工具值与外部值。多步系统写入采用锁、快照恢复或补偿结果，无法确认时返回结构化失败。完整契约见[Windows 系统集成](system-integration.md)。
-- **共享写入路径**：配置写入由 Core 的写入工作单元串行、备份并原子替换；配置档、导入和快照恢复复用它。文件格式、恢复语义和跨进程锁见[数据与迁移](data-and-migrations.md)。
-- **结构化结果与只读聚合**：预期操作失败作为结果返回，区分成功、降级、跳过、失败和不可用。只读诊断、状态汇总和事件会话归并由 Core 逻辑计算，App 和 Worker 负责展示或转换为命令行退出码。
-- **UI 操作门控**：ViewModel 通过共享操作执行器串行系统写入，并由 `UiBusyTracker` 在操作结束前阻止关闭窗口中断流程；只读刷新不占用写入门。
+Core 拥有领域判断和系统端口，平台项目实现操作。跨进程启动与恢复顺序由本页和系统集成文档记录，细节行为以结果类型和测试为准。
 
 ## 数据与系统边界
 
@@ -123,9 +85,7 @@ sequenceDiagram
 
 ## 入口与关键配置
 
-逐符号清单不再复制到本文。源码、项目文件和测试是唯一可执行事实来源。需要追踪入口时，使用代码图谱并从这些稳定边界开始：GameOptimizer.slnx 与各 .csproj 定义项目图，src/GameOptimizer.App/App.xaml.cs 是交互式组合根，src/GameOptimizer.Worker/Program.cs 是无界面入口，GameOptimizer.Architecture.Tests 证明依赖方向，GameOptimizer.Worker.Tests 证明命令契约。
-
-系统行为的稳定标识、文件格式和验收矩阵分别由 [Windows 系统集成](system-integration.md)、[数据与迁移](data-and-migrations.md) 和 [测试与 VM 验收](testing-and-vm-acceptance.md) 维护。新增类型或入口时只改源码、测试和对应的事实来源，不在此处追加源码清单。
+稳定标识和对象所有权见 [Windows 系统集成](system-integration.md)，数据格式与恢复语义见 [数据与迁移](data-and-migrations.md)，真实机器验证步骤见 [测试与 VM 验收](testing-and-vm-acceptance.md)。
 
 ## 修改指引
 
