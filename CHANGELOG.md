@@ -53,6 +53,11 @@ The Unreleased section describes the current main branch. Release notes and sign
 
 ### Fixed
 
+- 统一备份与快照面板的待确认动作状态，切换选择、刷新或更改恢复选项后旧确认立即失效；快照确认绑定预览时读取的内容版本，同路径文件被替换时零写入并要求重新预览。基线恢复沿用同一版本凭据。
+- 使 Cross 预览在手动路径编辑或较新的探测请求到达后失效，并在确认时要求自动探测仍解析到预览目标，避免旧确认删除另一安装目录。
+- 让更新检查与显式安装互斥，只在检查到新版本时开放安装；最新版本仍保留发布页入口。
+- 让一键全开汇总分别报告成功、跳过、失败和实际取消，取消后停用重复取消入口；配置门禁拒绝时保留旧撤销计划，重复收敛也不会丢失仍有效的撤销范围。
+- 让备份预览、快照捕获和快照核对使用只读配置加载，避免查看操作触发旧配置迁移或损坏配置恢复副本。
 - Fixed clipped status details by giving hardware cards full-width adaptive rows and the remaining status cards independent grid rows. Game candidates, presets and configuration import differences now wrap their full values in shared two-line layouts.
 - Corrected the remaining Other Tools sub-page drift: the compatibility report and deployment check are documented under Checks, the health center / repair card and snapshots / backups under Recovery, the support package and diagnostics report under Reports, and Cross cleanup under Cleanup; the architecture and README page summaries now group by those four sub-pages, and the registry inventory lists the eleven written keys (IFEO backup, previous power plan and nine machine-level preferences) plus the read-only `RulePackage` trust anchor.
 - Restored a warning-free Release x64 build by using `StringBuilder.Append(char)` for constant separators in Worker diagnostics, and removed the unused privileged-broker constructor dependency and test fake after IFEO writes were unified onto `GamePriorityService`.

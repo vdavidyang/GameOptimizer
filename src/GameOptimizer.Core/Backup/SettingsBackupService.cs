@@ -131,7 +131,7 @@ public sealed class SettingsBackupService
             return Reject(entry, outcome, error ?? "备份内容不是有效的配置");
         }
 
-        var current = _store.Load();
+        var current = _store.LoadReadOnly();
         var currentReadable = current.CanApplyToSystem;
         return new SettingsBackupPreview
         {

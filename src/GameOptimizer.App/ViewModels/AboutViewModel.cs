@@ -101,6 +101,9 @@ public partial class AboutViewModel : ObservableObject
 
     /// <summary>检查在途（检查与取消按钮按此切换；不登记 UiBusyTracker —— 网络检查不阻塞关窗）。</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCheckForUpdates))]
+    [NotifyPropertyChangedFor(nameof(CanCancelCheck))]
+    [NotifyPropertyChangedFor(nameof(CanInstallUpdate))]
     [NotifyCanExecuteChangedFor(nameof(CheckForUpdatesCommand))]
     [NotifyCanExecuteChangedFor(nameof(CancelCheckCommand))]
     [NotifyCanExecuteChangedFor(nameof(InstallUpdateCommand))]
@@ -109,6 +112,7 @@ public partial class AboutViewModel : ObservableObject
     /// <summary>发布页地址（仅当发布源给出可信地址时存在）。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasReleasePage))]
+    [NotifyPropertyChangedFor(nameof(CanInstallUpdate))]
     [NotifyCanExecuteChangedFor(nameof(OpenReleasePageCommand))]
     [NotifyCanExecuteChangedFor(nameof(InstallUpdateCommand))]
     public partial string? ReleasePageUrl { get; set; }
@@ -116,18 +120,28 @@ public partial class AboutViewModel : ObservableObject
     public bool HasReleasePage => !string.IsNullOrEmpty(ReleasePageUrl);
 
     public bool CanInstallUpdate => _explicitUpdates is not null
+        && IsUpdateAvailable
         && HasReleasePage
         && !IsCheckingUpdates
         && !IsInstallingUpdate
         && !string.IsNullOrEmpty(LatestVersion);
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanInstallUpdate))]
+    [NotifyPropertyChangedFor(nameof(CanCheckForUpdates))]
     [NotifyCanExecuteChangedFor(nameof(InstallUpdateCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CheckForUpdatesCommand))]
     public partial bool IsInstallingUpdate { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanInstallUpdate))]
     [NotifyCanExecuteChangedFor(nameof(InstallUpdateCommand))]
     public partial string? LatestVersion { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanInstallUpdate))]
+    [NotifyCanExecuteChangedFor(nameof(InstallUpdateCommand))]
+    public partial bool IsUpdateAvailable { get; set; }
 
     /// <summary>启动时自动检查更新（默认关；偏好写入本工具机器级设置，不参与系统调度写入）。</summary>
     [ObservableProperty]
@@ -140,7 +154,7 @@ public partial class AboutViewModel : ObservableObject
 
     public bool HasPreferenceMessage => PreferenceMessageText.Length > 0;
 
-    public bool CanCheckForUpdates => !IsCheckingUpdates;
+    public bool CanCheckForUpdates => !IsCheckingUpdates && !IsInstallingUpdate;
 
     public bool CanCancelCheck => IsCheckingUpdates;
 
@@ -193,8 +207,8 @@ public partial class AboutViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanInstallUpdate))]
     private async Task InstallUpdateAsync()
     {
-        if (_explicitUpdates is null || string.IsNullOrEmpty(ReleasePageUrl) || string.IsNullOrEmpty(LatestVersion)
-            || IsInstallingUpdate)
+        if (!CanInstallUpdate || _explicitUpdates is null || ReleasePageUrl is not { } releasePageUrl
+            || LatestVersion is not { } latestVersion)
         {
             return;
         }
@@ -207,10 +221,15 @@ public partial class AboutViewModel : ObservableObject
         try
         {
             var result = await _explicitUpdates.InstallAsync(
-                ReleasePageUrl,
-                LatestVersion,
+                releasePageUrl,
+                latestVersion,
                 confirmed: true,
                 cancellation.Token);
+            if (result.Succeeded)
+            {
+                IsUpdateAvailable = false;
+            }
+
             UpdateStatusText = result.Succeeded
                 ? LocalizedText.Get("About.InstallStarted", result.InstalledVersion ?? LatestVersion)
                 : LocalizedText.Get($"About.InstallResult.{result.OutcomeCode}");
@@ -251,7 +270,7 @@ public partial class AboutViewModel : ObservableObject
 
     private async Task<UpdateCheckResult?> RunCheckAsync()
     {
-        if (IsCheckingUpdates)
+        if (IsCheckingUpdates || IsInstallingUpdate)
         {
             return null;
         }
@@ -277,6 +296,8 @@ public partial class AboutViewModel : ObservableObject
             // UpdateCheckService 已折算端口失败；这里兜底，保证关于页不因检查更新而崩溃。
             _logger.LogError(ex, "更新检查失败");
             ReleasePageUrl = null;
+            LatestVersion = null;
+            IsUpdateAvailable = false;
             UpdateStatusText = LocalizedText.Get("About.NetworkFailure");
             return null;
         }
@@ -290,6 +311,7 @@ public partial class AboutViewModel : ObservableObject
     private void ApplyResult(UpdateCheckResult result)
     {
         ReleasePageUrl = result.ReleaseUrl;
+        IsUpdateAvailable = result.Outcome == UpdateCheckOutcome.NewVersionAvailable;
         UpdateStatusText = result.Outcome switch
         {
             UpdateCheckOutcome.NewVersionAvailable => LocalizedText.Get(

@@ -350,13 +350,67 @@ public sealed class AboutViewModelTests
             new ExplicitUpdateService(installer));
 
         Assert.False(viewModel.InstallUpdateCommand.CanExecute(null));
+        var changes = new List<string?>();
+        viewModel.PropertyChanged += (_, args) => changes.Add(args.PropertyName);
         await viewModel.CheckForUpdatesCommand.ExecuteAsync(null);
         Assert.True(viewModel.InstallUpdateCommand.CanExecute(null));
+        Assert.Contains(nameof(viewModel.CanInstallUpdate), changes);
+
+        harness.ReleaseFeed.Block = true;
+        var checking = viewModel.CheckForUpdatesCommand.ExecuteAsync(null);
+        await viewModel.InstallUpdateCommand.ExecuteAsync(null);
+        harness.ReleaseFeed.Release();
+        await checking;
+        Assert.Equal(0, installer.Calls);
 
         await viewModel.InstallUpdateCommand.ExecuteAsync(null);
 
         Assert.Equal(1, installer.Calls);
         Assert.Contains("更新安装已启动", viewModel.UpdateStatusText);
+        Assert.False(viewModel.CanInstallUpdate);
+    }
+
+    [Fact]
+    public async Task UpToDate_WithReleaseLink_AllowsViewingButDoesNotOfferInstallation()
+    {
+        using var harness = new AppTestHarness();
+        var installer = new FakeExplicitUpdateInstaller();
+        var vm = new AboutViewModel(harness.Updates, harness.UpdateCheckPreferences, harness.ExternalLinks,
+            NullLogger<AboutViewModel>.Instance, new ExplicitUpdateService(installer));
+        harness.ReleaseFeed.Response = ReleaseFeedResult.Found($"v{vm.CurrentVersion}", ReleaseUrl);
+
+        await vm.CheckForUpdatesCommand.ExecuteAsync(null);
+
+        Assert.True(vm.OpenReleasePageCommand.CanExecute(null));
+        Assert.False(vm.CanInstallUpdate);
+        await vm.InstallUpdateCommand.ExecuteAsync(null);
+        Assert.Equal(0, installer.Calls);
+    }
+
+    [Fact]
+    public async Task InstallInFlight_BlocksUpdateCheckUntilInstallerFinishes()
+    {
+        using var harness = new AppTestHarness();
+        using var installer = new BlockingExplicitUpdateInstaller();
+        var vm = new AboutViewModel(harness.Updates, harness.UpdateCheckPreferences, harness.ExternalLinks,
+            NullLogger<AboutViewModel>.Instance, new ExplicitUpdateService(installer));
+        harness.ReleaseFeed.Response = ReleaseFeedResult.Found("v9.9.9", ReleaseUrl);
+        await vm.CheckForUpdatesCommand.ExecuteAsync(null);
+
+        var install = vm.InstallUpdateCommand.ExecuteAsync(null);
+        Assert.True(installer.Entered.Wait(TimeSpan.FromSeconds(5)));
+        Assert.True(vm.IsInstallingUpdate);
+        Assert.False(vm.CanCheckForUpdates);
+        Assert.False(vm.CheckForUpdatesCommand.CanExecute(null));
+        Assert.False(vm.CanInstallUpdate);
+
+        var check = vm.CheckForUpdatesCommand.ExecuteAsync(null);
+        Assert.True(check.IsCompleted);
+        Assert.Equal(1, harness.ReleaseFeed.Calls);
+
+        installer.Release.Set();
+        await install;
+        Assert.True(vm.CheckForUpdatesCommand.CanExecute(null));
     }
 
     private sealed class FakeExplicitUpdateInstaller : IExplicitUpdateInstaller
@@ -373,6 +427,28 @@ public sealed class AboutViewModelTests
                 ExplicitUpdateOutcome.Installed,
                 "安装成功",
                 expectedVersion));
+        }
+    }
+
+    private sealed class BlockingExplicitUpdateInstaller : IExplicitUpdateInstaller, IDisposable
+    {
+        public ManualResetEventSlim Entered { get; } = new(false);
+        public ManualResetEventSlim Release { get; } = new(false);
+
+        public async Task<ExplicitUpdateResult> DownloadAndInstallAsync(
+            string releaseUrl,
+            string expectedVersion,
+            CancellationToken cancellationToken)
+        {
+            Entered.Set();
+            await Task.Run(() => Release.Wait(cancellationToken), cancellationToken);
+            return new ExplicitUpdateResult(ExplicitUpdateOutcome.Installed, "安装成功", expectedVersion);
+        }
+
+        public void Dispose()
+        {
+            Entered.Dispose();
+            Release.Dispose();
         }
     }
 }

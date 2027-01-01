@@ -131,6 +131,21 @@ public sealed class SettingsBackupServiceTests : IDisposable
     }
 
     [Fact]
+    public void Preview_LegacyConfiguration_DoesNotMigrateOrCreateFiles()
+    {
+        const string legacy = """[{"Name":"游戏","Process":"game.exe","Cpu":3,"Io":3}]""";
+        File.WriteAllText(_settingsPath, legacy);
+        var backup = WriteBackup("Save", new DateTime(2026, 12, 1, 10, 0, 0), BackupSettings());
+        var before = Directory.GetFiles(_directory).Order().ToList();
+
+        var preview = _service.Preview(backup);
+
+        Assert.True(preview.CurrentReadable);
+        Assert.Equal(legacy, File.ReadAllText(_settingsPath));
+        Assert.Equal(before, Directory.GetFiles(_directory).Order());
+    }
+
+    [Fact]
     public void Preview_CurrentConfigurationCorrupt_StillPreviewableButNoDiff()
     {
         File.WriteAllText(_settingsPath, "{ not json");
@@ -141,6 +156,7 @@ public sealed class SettingsBackupServiceTests : IDisposable
         // 恢复是修复路径：当前配置不可读不阻断恢复，但不对兜底列表计算差异。
         Assert.True(preview.CanRestore);
         Assert.False(preview.CurrentReadable);
+        Assert.Empty(Directory.GetFiles(_directory, "games.json.Invalid-*.bak"));
         Assert.Equal(SettingsBackupDiff.Empty, preview.Games);
         Assert.Equal(SettingsBackupDiff.Empty, preview.AntiCheat);
     }

@@ -4,8 +4,7 @@ namespace GameOptimizer.Core.Snapshot;
 /// GUI 的快照库入口（FEAT-12）：创建 / 列表 / 详情 / 核对 / 预览恢复 / 确认恢复 / 删除。
 /// 只编排已冻结的 <see cref="StateSnapshotService"/> 与 <see cref="StateSnapshotFileStore"/>，
 /// 不新增恢复语义 —— 恢复仍只经 <see cref="StateSnapshotRestorer"/> 的 IFEO / WMI / 电源计划 / 配置写回路径。
-/// <para>预览与确认由调用方分两次调用 <see cref="Restore"/>（先 <see cref="StateRestoreOptions.DryRun"/>，
-/// 再显式确认后的真实选项）；本类不保存“已预览”状态，也不在构造 / 启动时自动恢复任何快照。</para>
+/// <para>界面以 DryRun 预览，用户确认后将返回的确认参数交给 <see cref="ConfirmRestore"/>。</para>
 /// </summary>
 public sealed class StateSnapshotLibraryService
 {
@@ -36,6 +35,9 @@ public sealed class StateSnapshotLibraryService
     /// <summary>按路径恢复；<see cref="StateRestoreOptions.DryRun"/> 只产出计划，零系统写入。</summary>
     public StateSnapshotRestoreOutcome Restore(string path, StateRestoreOptions options) =>
         _snapshots.Restore(path, options);
+
+    public StateSnapshotRestoreOutcome ConfirmRestore(SnapshotRestoreConfirmation confirmation) =>
+        _snapshots.Restore(confirmation.Path, confirmation.Options);
 
     /// <summary>
     /// 最新基线快照的路径（FEAT-14 的 <c>state-baseline-*.json</c>，取最新一份），没有时为 null；只读查询，

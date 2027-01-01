@@ -6,6 +6,9 @@ public sealed record CrossCleanRequest
     /// <summary>手动指定的英雄联盟安装目录（自动探测失败时由 UI 提供并重试）。</summary>
     public string? ManualInstallPath { get; init; }
 
+    /// <summary>确认时必须仍解析到该预览目标；为空时保留 CLI / 旧调用方的原有行为。</summary>
+    public string? ExpectedCrossPath { get; init; }
+
     /// <summary>检测到 League 客户端进程运行时是否仍继续（UI 明确确认后才置 true）。</summary>
     public bool IgnoreRunningProcesses { get; init; }
 

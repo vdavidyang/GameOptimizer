@@ -36,9 +36,13 @@ public partial class SnapshotPanelViewModel : ObservableObject
     private readonly Func<string, Func<Task>, Task<string?>> _runExclusive;
     private readonly ILogger _logger;
 
-    private string? _pendingRestorePath;
-    private bool _pendingIncludeForeign;
-    private string? _pendingDeletePath;
+    private abstract record PendingAction;
+    private sealed record PreviewingRestore(string Path, bool IncludeForeign, long SelectionVersion) : PendingAction;
+    private sealed record PendingRestore(string Path, SnapshotRestoreConfirmation Confirmation) : PendingAction;
+    private sealed record PendingDelete(string Path) : PendingAction;
+
+    private PendingAction? _pendingAction;
+    private long _selectionVersion;
     private bool _listLoaded;
 
     public SnapshotPanelViewModel(
@@ -87,11 +91,9 @@ public partial class SnapshotPanelViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IncludeForeign { get; set; }
 
-    [ObservableProperty]
-    public partial bool CanConfirmRestore { get; set; }
+    public bool CanConfirmRestore => _pendingAction is PendingRestore;
 
-    [ObservableProperty]
-    public partial bool CanConfirmDelete { get; set; }
+    public bool CanConfirmDelete => _pendingAction is PendingDelete;
 
     [ObservableProperty]
     public partial bool IsBusy { get; set; }
@@ -118,6 +120,9 @@ public partial class SnapshotPanelViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRefresh))]
     private async Task RefreshAsync()
     {
+        SetPendingAction(null);
+        DetailText = string.Empty;
+        ResultText = string.Empty;
         await _runExclusive("读取状态快照列表", async () =>
         {
             var listed = await Task.Run(_service.List);
@@ -141,6 +146,7 @@ public partial class SnapshotPanelViewModel : ObservableObject
     {
         await _runExclusive("创建状态快照", async () =>
         {
+            SetPendingAction(null);
             var result = await Task.Run(_service.Create);
             LogRetention(result.PrunedPaths, result.RetentionFailures);
             if (!result.Succeeded)
@@ -164,9 +170,20 @@ public partial class SnapshotPanelViewModel : ObservableObject
     {
         await WithSelectionAsync(
             "查看快照详情",
-            async item =>
+            async (item, selectionVersion) =>
             {
+                if (!IsCurrentSelection(item, selectionVersion))
+                {
+                    return;
+                }
+
+                SetPendingAction(null);
                 var read = await Task.Run(() => _service.Read(item.Path));
+                if (!IsCurrentSelection(item, selectionVersion))
+                {
+                    return;
+                }
+
                 if (read.Outcome != StateSnapshotReadOutcome.Ok || read.Snapshot is null)
                 {
                     DetailText = string.Empty;
@@ -184,9 +201,20 @@ public partial class SnapshotPanelViewModel : ObservableObject
     {
         await WithSelectionAsync(
             "与现网核对快照",
-            async item =>
+            async (item, selectionVersion) =>
             {
+                if (!IsCurrentSelection(item, selectionVersion))
+                {
+                    return;
+                }
+
+                SetPendingAction(null);
                 var outcome = await Task.Run(() => _service.Verify(item.Path));
+                if (!IsCurrentSelection(item, selectionVersion))
+                {
+                    return;
+                }
+
                 if (!outcome.SnapshotLoaded || outcome.Verification is null)
                 {
                     ResultText = string.Empty;
@@ -207,46 +235,72 @@ public partial class SnapshotPanelViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanUseSelection))]
     private async Task PreviewRestoreAsync()
     {
-        await WithSelectionAsync(
-            "预览快照恢复",
-            async item =>
-            {
-                var options = new StateRestoreOptions(DryRun: true, IncludeForeign);
-                var outcome = await Task.Run(() => _service.Restore(item.Path, options));
-                if (!outcome.SnapshotLoaded || outcome.Restore is null)
-                {
-                    ResultText = string.Empty;
-                    ClearPendingRestore();
-                    StatusMessage = $"预览恢复失败：{outcome.LoadError}";
-                    return;
-                }
+        if (IsBusy || SelectedItem is not { } item)
+        {
+            return;
+        }
 
-                ResultText = ViewModelText.DescribeRestore(outcome.Restore, dryRun: true);
-                _pendingRestorePath = item.Path;
-                _pendingIncludeForeign = IncludeForeign;
-                CanConfirmRestore = true;
-                StatusMessage = $"预览完成：{outcome.Restore.PlannedCount} 项待执行，未写入任何系统状态。"
-                    + "确认无误后点击“确认恢复”。";
-                NotifyCommandStates();
-            });
+        var selectionVersion = Volatile.Read(ref _selectionVersion);
+        var pending = new PreviewingRestore(item.Path, IncludeForeign, selectionVersion);
+        SetPendingAction(pending);
+        ResultText = string.Empty;
+
+        var error = await _runExclusive("预览快照恢复", async () =>
+        {
+            if (!ReferenceEquals(_pendingAction, pending) || !IsCurrentSelection(item, pending.SelectionVersion))
+            {
+                return;
+            }
+
+            var options = new StateRestoreOptions(DryRun: true, pending.IncludeForeign);
+            var outcome = await Task.Run(() => _service.Restore(pending.Path, options));
+            if (!ReferenceEquals(_pendingAction, pending)
+                || !IsCurrentSelection(item, pending.SelectionVersion)
+                || IncludeForeign != pending.IncludeForeign)
+            {
+                return;
+            }
+
+            if (!outcome.SnapshotLoaded || outcome.Restore is null || outcome.Confirmation is null)
+            {
+                SetPendingAction(null);
+                StatusMessage = $"预览恢复失败：{outcome.LoadError ?? "未能固定预览的快照版本，请重新预览"}";
+                return;
+            }
+
+            ResultText = ViewModelText.DescribeRestore(outcome.Restore, dryRun: true);
+            SetPendingAction(new PendingRestore(pending.Path, outcome.Confirmation));
+            StatusMessage = $"预览完成：{outcome.Restore.PlannedCount} 项待执行，未写入任何系统状态。"
+                + "确认无误后点击“确认恢复”。";
+        });
+
+        if (ReferenceEquals(_pendingAction, pending))
+        {
+            SetPendingAction(null);
+            StatusMessage = error is null ? "预览未完成，请重新预览后再确认恢复" : $"预览恢复失败：{error}";
+        }
     }
 
     /// <summary>确认恢复（唯一的真实写入口）：再次调用 Core 恢复，使用预览时的外部写入选项。</summary>
     [RelayCommand(CanExecute = nameof(CanConfirmRestoreNow))]
     private async Task ConfirmRestoreAsync()
     {
-        if (_pendingRestorePath is not { } path)
+        if (_pendingAction is not PendingRestore pending)
         {
             StatusMessage = "没有待确认的恢复预览，请先点击“预览恢复”";
             return;
         }
 
-        var includeForeign = _pendingIncludeForeign;
         await _runExclusive("确认恢复状态快照", async () =>
         {
-            var outcome = await Task.Run(() => _service.Restore(
-                path,
-                new StateRestoreOptions(DryRun: false, IncludeForeign: includeForeign)));
+            if (!ReferenceEquals(_pendingAction, pending))
+            {
+                StatusMessage = "恢复预览已失效，请重新预览后再确认";
+                return;
+            }
+
+            SetPendingAction(null);
+            var outcome = await Task.Run(() => _service.ConfirmRestore(pending.Confirmation));
             if (!outcome.SnapshotLoaded || outcome.Restore is null)
             {
                 StatusMessage = $"恢复失败：{outcome.LoadError}";
@@ -256,7 +310,6 @@ public partial class SnapshotPanelViewModel : ObservableObject
 
             var result = outcome.Restore;
             ResultText = ViewModelText.DescribeRestore(result, dryRun: false);
-            ClearPendingRestore();
             StatusMessage = result.Succeeded
                 ? $"恢复完成：执行 {result.ExecutedCount} 项，跳过 {result.SkippedCount} 项"
                 : $"恢复完成，但有 {result.FailedCount} 项失败（其余条目已按计划处理）；可重新预览后重试失败项";
@@ -270,15 +323,15 @@ public partial class SnapshotPanelViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanUseSelection))]
     private Task RequestDeleteAsync()
     {
-        if (SelectedItem is not { } item)
+        if (IsBusy || SelectedItem is not { } item)
         {
             return Task.CompletedTask;
         }
 
-        _pendingDeletePath = item.Path;
-        CanConfirmDelete = true;
+        DetailText = string.Empty;
+        ResultText = string.Empty;
+        SetPendingAction(new PendingDelete(item.Path));
         StatusMessage = $"将删除快照 {item.FileName}（删除后不可恢复），请点击“确认删除”";
-        NotifyCommandStates();
         return Task.CompletedTask;
     }
 
@@ -286,40 +339,55 @@ public partial class SnapshotPanelViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanConfirmDeleteNow))]
     private async Task ConfirmDeleteAsync()
     {
+        if (_pendingAction is not PendingDelete pending)
+        {
+            StatusMessage = "没有待确认的删除操作";
+            return;
+        }
+
         await _runExclusive("删除状态快照", async () =>
         {
-            if (_pendingDeletePath is not { } path)
+            if (!ReferenceEquals(_pendingAction, pending))
             {
-                StatusMessage = "没有待确认的删除操作";
+                StatusMessage = "删除确认已失效，请重新选择快照";
                 return;
             }
 
-            var deletedName = Path.GetFileName(path);
-            var result = await Task.Run(() => _service.Delete(path));
+            SetPendingAction(null);
+            var deletedName = Path.GetFileName(pending.Path);
+            var result = await Task.Run(() => _service.Delete(pending.Path));
             if (!result.Succeeded)
             {
                 StatusMessage = $"删除失败：{result.Error}";
                 return;
             }
-
-            ClearPendingDelete();
             var listed = await Task.Run(_service.List);
             RenderItems(listed.Succeeded ? listed.Files : [], listReadable: listed.Succeeded);
             DetailText = string.Empty;
             ResultText = string.Empty;
             StatusMessage = $"已删除快照：{deletedName}";
-            _logger.LogInformation("已删除状态快照：{Path}", path);
+            _logger.LogInformation("已删除状态快照：{Path}", pending.Path);
         });
     }
 
-    private Task WithSelectionAsync(string operationName, Func<SnapshotFileItem, Task> operation) =>
-        SelectedItem is { } item
-            ? _runExclusive(operationName, () => operation(item))
-            : Task.CompletedTask;
+    private Task WithSelectionAsync(string operationName, Func<SnapshotFileItem, long, Task> operation)
+    {
+        if (IsBusy || SelectedItem is not { } item)
+        {
+            return Task.CompletedTask;
+        }
+
+        var selectionVersion = Volatile.Read(ref _selectionVersion);
+        return _runExclusive(operationName, () => operation(item, selectionVersion));
+    }
+
+    private bool IsCurrentSelection(SnapshotFileItem item, long selectionVersion) =>
+        selectionVersion == Volatile.Read(ref _selectionVersion) && ReferenceEquals(SelectedItem, item);
 
     /// <summary>整表重建（保持原选中项，否则按指定路径，最后落在第一项）。</summary>
     private void RenderItems(IReadOnlyList<StateSnapshotFileInfo> files, string? selectPath = null, bool listReadable = true)
     {
+        SetPendingAction(null);
         var previousPath = SelectedItem?.Path;
         Items.Clear();
         foreach (var file in files)
@@ -340,18 +408,16 @@ public partial class SnapshotPanelViewModel : ObservableObject
         NotifyCommandStates();
     }
 
-    private void ClearPendingRestore()
+    private void SetPendingAction(PendingAction? action)
     {
-        _pendingRestorePath = null;
-        _pendingIncludeForeign = false;
-        CanConfirmRestore = false;
-        NotifyCommandStates();
-    }
+        if (ReferenceEquals(_pendingAction, action))
+        {
+            return;
+        }
 
-    private void ClearPendingDelete()
-    {
-        _pendingDeletePath = null;
-        CanConfirmDelete = false;
+        _pendingAction = action;
+        OnPropertyChanged(nameof(CanConfirmRestore));
+        OnPropertyChanged(nameof(CanConfirmDelete));
         NotifyCommandStates();
     }
 
@@ -377,29 +443,29 @@ public partial class SnapshotPanelViewModel : ObservableObject
 
     partial void OnIsBusyChanged(bool value) => NotifyCommandStates();
 
-    partial void OnCanConfirmRestoreChanged(bool value) => NotifyCommandStates();
-
-    partial void OnCanConfirmDeleteChanged(bool value) => NotifyCommandStates();
-
     /// <summary>切换选中项：旧详情 / 结果与两类待确认操作全部作废（对另一个快照的确认不再成立）。</summary>
     partial void OnSelectedItemChanged(SnapshotFileItem? value)
     {
+        Interlocked.Increment(ref _selectionVersion);
         DetailText = string.Empty;
         ResultText = string.Empty;
-        ClearPendingRestore();
-        ClearPendingDelete();
+        if (_pendingAction is not null)
+        {
+            SetPendingAction(null);
+            StatusMessage = "已切换快照，请重新选择操作";
+        }
         NotifyCommandStates();
     }
 
     /// <summary>修改“包含外部写入”后旧预览不再代表当前选项，必须重新预览。</summary>
     partial void OnIncludeForeignChanged(bool value)
     {
-        if (_pendingRestorePath is null)
+        if (_pendingAction is not (PreviewingRestore or PendingRestore))
         {
             return;
         }
 
-        ClearPendingRestore();
+        SetPendingAction(null);
         StatusMessage = "恢复选项已修改，请重新预览后再确认恢复";
     }
 

@@ -191,6 +191,133 @@ public sealed class SnapshotPanelViewModelTests
     }
 
     [Fact]
+    public async Task RestoreAndDelete_OnlyLatestRequestCanBeConfirmed()
+    {
+        using var harness = new AppTestHarness();
+        var panel = CreatePanel(harness, out _);
+        await panel.CreateSnapshotCommand.ExecuteAsync(null);
+        var path = Assert.Single(panel.Items).Path;
+        var changes = new List<string?>();
+        panel.PropertyChanged += (_, args) => changes.Add(args.PropertyName);
+
+        await panel.PreviewRestoreCommand.ExecuteAsync(null);
+        changes.Clear();
+        await panel.RequestDeleteCommand.ExecuteAsync(null);
+        Assert.False(panel.CanConfirmRestore);
+        Assert.True(panel.CanConfirmDelete);
+        Assert.Contains(nameof(panel.CanConfirmRestore), changes);
+        Assert.Contains(nameof(panel.CanConfirmDelete), changes);
+        Assert.Empty(panel.ResultText);
+        await panel.ConfirmRestoreCommand.ExecuteAsync(null);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+
+        await panel.PreviewRestoreCommand.ExecuteAsync(null);
+        Assert.False(panel.ConfirmDeleteCommand.CanExecute(null));
+        Assert.True(panel.ConfirmRestoreCommand.CanExecute(null));
+        await panel.ConfirmDeleteCommand.ExecuteAsync(null);
+        Assert.True(File.Exists(path));
+
+        await panel.VerifyCommand.ExecuteAsync(null);
+        Assert.False(panel.CanConfirmRestore);
+        Assert.Contains("现网与快照一致", panel.ResultText);
+    }
+
+    [Fact]
+    public async Task RestoreOptionsChangedWhileQueued_InvalidatesThePreviewAndQueuedConfirmation()
+    {
+        using var harness = new AppTestHarness();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var panel = new SnapshotPanelViewModel(harness.SnapshotLibrary, async (_, operation) =>
+        {
+            await gate.Task;
+            await operation();
+            return null;
+        }, () => false, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        gate.SetResult();
+        await panel.CreateSnapshotCommand.ExecuteAsync(null);
+
+        gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var preview = panel.PreviewRestoreCommand.ExecuteAsync(null);
+        panel.IncludeForeign = true;
+        gate.SetResult();
+        await preview;
+        Assert.False(panel.CanConfirmRestore);
+        Assert.Contains("重新预览", panel.StatusMessage);
+
+        await panel.PreviewRestoreCommand.ExecuteAsync(null);
+        Assert.True(panel.CanConfirmRestore);
+        gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var confirm = panel.ConfirmRestoreCommand.ExecuteAsync(null);
+        panel.IncludeForeign = false;
+        gate.SetResult();
+        await confirm;
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+        Assert.False(panel.CanConfirmRestore);
+    }
+
+    [Fact]
+    public async Task ConfirmRestore_WhenSnapshotReplacedAtSamePath_RequiresFreshPreview()
+    {
+        using var harness = new AppTestHarness();
+        var panel = CreatePanel(harness, out _);
+        await panel.CreateSnapshotCommand.ExecuteAsync(null);
+        var path = Assert.Single(panel.Items).Path;
+        await panel.PreviewRestoreCommand.ExecuteAsync(null);
+        harness.SettingsStore.Current = new OptimizerSettings { Games = [], AntiCheat = [] };
+        Assert.True(harness.Snapshots.Export(path).Succeeded);
+
+        await panel.ConfirmRestoreCommand.ExecuteAsync(null);
+
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+        Assert.False(panel.CanConfirmRestore);
+        Assert.Contains("重新预览", panel.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Refresh_InvalidatesPendingRestoreEvenWhenSelectionIsPreserved()
+    {
+        using var harness = new AppTestHarness();
+        var panel = CreatePanel(harness, out _);
+        await panel.CreateSnapshotCommand.ExecuteAsync(null);
+        var selectedPath = Assert.Single(panel.Items).Path;
+        await panel.PreviewRestoreCommand.ExecuteAsync(null);
+        Assert.True(panel.CanConfirmRestore);
+
+        await panel.RefreshCommand.ExecuteAsync(null);
+
+        Assert.Equal(selectedPath, panel.SelectedItem?.Path);
+        Assert.False(panel.CanConfirmRestore);
+        await panel.ConfirmRestoreCommand.ExecuteAsync(null);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+    }
+
+    [Fact]
+    public async Task ViewDetail_SelectionChangeDuringQueuedReadDoesNotRenderStaleDetails()
+    {
+        using var harness = new AppTestHarness();
+        Assert.True(harness.SnapshotLibrary.Create().Succeeded);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var panel = new SnapshotPanelViewModel(harness.SnapshotLibrary, async (name, operation) =>
+        {
+            if (name == "查看快照详情")
+            {
+                await gate.Task;
+            }
+
+            await operation();
+            return null;
+        }, () => false, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        await panel.RefreshCommand.ExecuteAsync(null);
+
+        var view = panel.ViewDetailCommand.ExecuteAsync(null);
+        panel.Select(null);
+        gate.SetResult();
+        await view;
+
+        Assert.False(panel.HasDetail);
+    }
+
+    [Fact]
     public async Task Delete_RequiresSecondConfirmation()
     {
         var harness = new AppTestHarness();

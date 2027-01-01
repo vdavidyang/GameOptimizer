@@ -229,6 +229,7 @@ public sealed class AuditUiRegressionTests : IDisposable
         {
             ReleasePageUrl = "https://github.com/vdavidyang/GameOptimizer/releases/tag/v9.9.9",
             LatestVersion = "9.9.9",
+            IsUpdateAvailable = true,
         };
 
         await vm.InstallUpdateCommand.ExecuteAsync(null);
@@ -261,16 +262,21 @@ public sealed class AuditUiRegressionTests : IDisposable
         {
             ReleasePageUrl = "https://github.com/vdavidyang/GameOptimizer/releases/tag/v9.9.9",
             LatestVersion = "9.9.9",
+            IsUpdateAvailable = true,
         };
 
         var install = vm.InstallUpdateCommand.ExecuteAsync(null);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(harness.Tracker.IsBusy);
+        Assert.False(vm.CheckForUpdatesCommand.CanExecute(null));
+        await vm.CheckForUpdatesCommand.ExecuteAsync(null);
+        Assert.Equal(0, harness.ReleaseFeed.Calls);
 
         vm.CancelInstallOnWindowClosing();
         await install.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal("更新已取消，当前版本保持不变。", vm.UpdateStatusText);
+        Assert.True(vm.CheckForUpdatesCommand.CanExecute(null));
         Assert.False(harness.Tracker.IsBusy);
         Assert.False(vm.IsInstallingUpdate);
     }

@@ -139,6 +139,63 @@ public sealed class BackupPanelViewModelTests
     }
 
     [Fact]
+    public async Task ConfirmPrune_RequiresCurrentRequest_EvenWhenInvokedDirectly()
+    {
+        using var harness = new AppTestHarness();
+        for (var minute = 0; minute <= SettingsBackupService.DefaultKeepPerReason; minute++)
+        {
+            WriteBackup(harness, "Save", new DateTime(2026, 12, 1, 10, minute, 0), ValidBackupJson());
+        }
+
+        var panel = CreatePanel(harness);
+        await panel.RefreshCommand.ExecuteAsync(null);
+        var oldest = panel.Items.Last().Path;
+        await panel.ConfirmPruneCommand.ExecuteAsync(null);
+        Assert.True(File.Exists(oldest));
+
+        await panel.RequestPruneCommand.ExecuteAsync(null);
+        await panel.PreviewRestoreCommand.ExecuteAsync(null);
+        Assert.True(panel.CanConfirmRestore);
+        Assert.False(panel.CanConfirmPrune);
+        Assert.False(panel.ConfirmPruneCommand.CanExecute(null));
+        await panel.ConfirmPruneCommand.ExecuteAsync(null);
+        Assert.True(File.Exists(oldest));
+
+        await panel.RequestPruneCommand.ExecuteAsync(null);
+        Assert.False(panel.CanConfirmRestore);
+        Assert.Empty(panel.PreviewText);
+        await panel.RequestDeleteCommand.ExecuteAsync(null);
+        Assert.False(panel.CanConfirmPrune);
+        Assert.True(panel.CanConfirmDelete);
+        await panel.RefreshCommand.ExecuteAsync(null);
+        await panel.ConfirmDeleteCommand.ExecuteAsync(null);
+        Assert.Equal(SettingsBackupService.DefaultKeepPerReason + 1, harness.SettingsBackups.List().Backups.Count);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+    }
+
+    [Fact]
+    public async Task SelectionChangedDuringPreview_DiscardsEvenALateSuccess()
+    {
+        using var harness = new AppTestHarness();
+        WriteBackup(harness, "Save", new DateTime(2026, 12, 1, 10, 0, 0), ValidBackupJson());
+        WriteBackup(harness, "Import", new DateTime(2026, 12, 1, 11, 0, 0), ValidBackupJson());
+        var panel = harness.CreateToolsViewModel().Backups;
+        await panel.RefreshCommand.ExecuteAsync(null);
+        using var gate = new ManualResetEventSlim(false);
+        harness.SettingsStore.LoadGate = gate;
+
+        var preview = panel.PreviewRestoreCommand.ExecuteAsync(null);
+        panel.Select(panel.Items[1]);
+        gate.Set();
+        await preview;
+
+        Assert.Empty(panel.PreviewText);
+        Assert.False(panel.CanConfirmRestore);
+        await panel.ConfirmRestoreCommand.ExecuteAsync(null);
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+    }
+
+    [Fact]
     public async Task Prune_TwoPhaseKeepsConfiguredCountPerReason()
     {
         using var harness = new AppTestHarness();

@@ -60,6 +60,15 @@ public sealed record OneClickResult(IReadOnlyList<OneClickStepResult> Steps)
     /// <summary>失败口径与批量结果一致（ERR-02）：<see cref="OperationStatusExtensions.IsFailure"/>，枚举失败计入失败。</summary>
     public bool HasFailures => Steps.Any(s => s.Status.IsFailure());
 
+    public int SucceededCount => Steps.Count(s => s.Status == OperationStatus.Succeeded);
+
+    public int SkippedCount => Steps.Count(s => s.Status == OperationStatus.Skipped);
+
+    public int FailedCount => Steps.Count(s => s.Status.IsFailure());
+
+    /// <summary>取消只在步骤之间生效；只有实际因取消而跳过后续步骤时才报告已取消。</summary>
+    public bool WasCancelled => Steps.Any(s => s.Status == OperationStatus.Skipped && s.Detail == "已取消");
+
     /// <summary>
     /// 撤销计划（OC-01）：只含一键前不存在、由本次一键创建的步骤（<see cref="OneClickStepChange.Changed"/>）；
     /// 没有可撤销步骤时为 null。

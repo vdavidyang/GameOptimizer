@@ -34,7 +34,7 @@ internal sealed class StateSnapshotVerifier
         SettingsLoadResult? liveLoad = null;
         try
         {
-            liveLoad = _settingsStore.Load();
+            liveLoad = _settingsStore.LoadReadOnly();
         }
         catch
         {

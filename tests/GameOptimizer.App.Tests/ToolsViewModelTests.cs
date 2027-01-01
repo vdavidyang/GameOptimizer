@@ -151,6 +151,52 @@ public sealed class ToolsViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task CleanCross_EditingPathDuringProbe_DiscardsOldPreview()
+    {
+        using var harness = new AppTestHarness();
+        var vm = harness.CreateToolsViewModel();
+        using var gate = new ManualResetEventSlim(false);
+        harness.Prober.Gate = gate;
+        harness.Prober.ManualRoot = _installRoot;
+        vm.ManualPathInput = _installRoot;
+        var file = Path.Combine(CrossPath, "cache.bin");
+        File.WriteAllText(file, "x");
+
+        var preview = vm.CleanCrossCommand.ExecuteAsync(null);
+        vm.ManualPathInput = "another";
+        gate.Set();
+        await preview;
+
+        Assert.False(vm.CanConfirmClean);
+        Assert.Contains("重新预览", vm.LastMessage);
+        await vm.ConfirmCleanCommand.ExecuteAsync(null);
+        Assert.True(File.Exists(file));
+    }
+
+    [Fact]
+    public async Task CleanCross_AutoDetectionChangedAfterPreview_DoesNotDeleteNewTarget()
+    {
+        using var harness = new AppTestHarness();
+        var vm = harness.CreateToolsViewModel();
+        harness.Prober.AutoRoot = _installRoot;
+        File.WriteAllText(Path.Combine(CrossPath, "cache.bin"), "x");
+        await vm.CleanCrossCommand.ExecuteAsync(null);
+        Assert.True(vm.CanConfirmClean);
+
+        var other = Path.Combine(_installRoot, "other");
+        Directory.CreateDirectory(Path.Combine(other, "Cross"));
+        File.WriteAllText(Path.Combine(other, "LeagueClient.exe"), string.Empty);
+        var file = Path.Combine(other, "Cross", "cache.bin");
+        File.WriteAllText(file, "x");
+        harness.Prober.AutoRoot = other;
+        await vm.ConfirmCleanCommand.ExecuteAsync(null);
+
+        Assert.True(File.Exists(file));
+        Assert.Contains("重新预览", vm.LastMessage);
+        Assert.False(vm.CanConfirmClean);
+    }
+
+    [Fact]
     public async Task CleanCross_RunningProcessesBlock_OfferIgnoreAndRetryClears()
     {
         var harness = new AppTestHarness();

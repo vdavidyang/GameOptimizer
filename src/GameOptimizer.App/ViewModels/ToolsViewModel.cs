@@ -38,6 +38,8 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
     private readonly ILogger<ToolsViewModel> _logger;
     private readonly ExclusiveOperationRunner _runner;
     private CrossCleanRequest? _pendingCrossRequest;
+    private long _crossRequestVersion;
+    private long _activeCrossPreviewVersion;
 
     public ToolsViewModel(
         CrossCacheService crossCleaner,
@@ -151,6 +153,7 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
 
     /// <summary>已有预览结果待确认（"确认清理"按钮可见）；确认前不会删除任何文件。</summary>
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ConfirmCleanCommand))]
     public partial bool CanConfirmClean { get; set; }
 
     /// <summary>诊断报告文本（生成后可复制；尚未生成为空字符串）。</summary>
@@ -240,13 +243,16 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
     /// <summary>手动路径改了，之前的预览（目标 / 条目数 / 大小）不再代表要删的东西。</summary>
     partial void OnManualPathInputChanged(string value)
     {
-        if (_pendingCrossRequest is null)
+        Interlocked.Increment(ref _crossRequestVersion);
+        if (_pendingCrossRequest is not null)
         {
-            return;
+            ClearPendingConfirmation();
+            LastMessage = "手动路径已修改，请重新预览后再确认清理";
         }
-
-        ClearPendingConfirmation();
-        LastMessage = "手动路径已修改，请重新预览后再确认清理";
+        else if (Volatile.Read(ref _activeCrossPreviewVersion) != 0)
+        {
+            LastMessage = "手动路径已修改，正在进行的预览已作废，请重新预览";
+        }
     }
 
     /// <summary>Cross 清理预览（自动探测或使用手动路径）：只统计，不删除。</summary>
@@ -259,24 +265,33 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
 
     /// <summary>确认执行删除：只有这里会把 Confirmed 置位，Core 用例因而会真正删除文件。</summary>
     [RelayCommand(CanExecute = nameof(CanConfirm))]
-    private Task ConfirmCleanAsync() =>
-        _runner.RunAsync(
+    private Task ConfirmCleanAsync()
+    {
+        if (_pendingCrossRequest is not { } pendingRequest)
+        {
+            LastMessage = "没有待确认的清理操作，请先点击“自动探测并清理”预览目标";
+            return Task.CompletedTask;
+        }
+
+        return _runner.RunAsync(
             "确认清理英雄联盟 Cross 文件夹",
             async () =>
             {
-                if (_pendingCrossRequest is null)
+                if (!ReferenceEquals(_pendingCrossRequest, pendingRequest))
                 {
-                    LastMessage = "没有待确认的清理操作，请先点击“自动探测并清理”预览目标";
+                    LastMessage = "清理预览已失效，请重新预览后再确认";
                     return null;
                 }
 
-                var request = _pendingCrossRequest with { Confirmed = true };
+                ClearPendingConfirmation();
+                var request = pendingRequest with { Confirmed = true };
                 var result = await Task.Run(() => _crossCleaner.Clean(request));
                 ApplyCrossResult(result, request);
                 return null;
             },
             NotifyCommands,
             isSystemWrite: true);
+    }
 
     /// <summary>生成自检诊断报告（FEAT-04）：只读聚合用例 → 可复制文本；不写盘、不改任何系统状态。</summary>
     [RelayCommand(CanExecute = nameof(CanRun))]
@@ -466,23 +481,47 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
     private bool CanConfirm() => CanConfirmClean && !IsBusy;
 
     /// <summary>两个清理命令只差"是否忽略占用"这一项用户确认；两者都只预览，删除需另行确认。</summary>
-    private Task CleanCrossCoreAsync(bool ignoreRunningProcesses) =>
-        _runner.RunAsync(
-            ignoreRunningProcesses ? "清理 Cross（忽略占用重试）" : "清理英雄联盟 Cross 文件夹",
-            async () =>
-            {
-                var manual = string.IsNullOrWhiteSpace(ManualPathInput) ? null : ManualPathInput.Trim();
-                var request = new CrossCleanRequest
+    private async Task CleanCrossCoreAsync(bool ignoreRunningProcesses)
+    {
+        var requestVersion = Interlocked.Increment(ref _crossRequestVersion);
+        Volatile.Write(ref _activeCrossPreviewVersion, requestVersion);
+        var manual = string.IsNullOrWhiteSpace(ManualPathInput) ? null : ManualPathInput.Trim();
+        ClearPendingConfirmation();
+        CanIgnoreRunning = false;
+
+        try
+        {
+            await _runner.RunAsync(
+                ignoreRunningProcesses ? "清理 Cross（忽略占用重试）" : "清理英雄联盟 Cross 文件夹",
+                async () =>
                 {
-                    ManualInstallPath = manual,
-                    IgnoreRunningProcesses = ignoreRunningProcesses,
-                };
-                var result = await Task.Run(() => _crossCleaner.Clean(request));
-                ApplyCrossResult(result, request);
-                return null;
-            },
-            NotifyCommands,
-            isSystemWrite: true);
+                    if (requestVersion != Volatile.Read(ref _crossRequestVersion))
+                    {
+                        return null;
+                    }
+
+                    var request = new CrossCleanRequest
+                    {
+                        ManualInstallPath = manual,
+                        IgnoreRunningProcesses = ignoreRunningProcesses,
+                    };
+                    var result = await Task.Run(() => _crossCleaner.Clean(request));
+                    if (requestVersion != Volatile.Read(ref _crossRequestVersion))
+                    {
+                        return null;
+                    }
+
+                    ApplyCrossResult(result, request);
+                    return null;
+                },
+                NotifyCommands,
+                isSystemWrite: true);
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _activeCrossPreviewVersion, 0, requestVersion);
+        }
+    }
 
     private void NotifyCommands()
     {
@@ -552,7 +591,7 @@ public partial class ToolsViewModel : ObservableObject, IOperationHost
     {
         if (result.RequiresConfirmation)
         {
-            _pendingCrossRequest = request;
+            _pendingCrossRequest = request with { ExpectedCrossPath = result.CrossPath };
             CanConfirmClean = true;
             CanIgnoreRunning = false;
             LastMessage = DescribePreview(result);

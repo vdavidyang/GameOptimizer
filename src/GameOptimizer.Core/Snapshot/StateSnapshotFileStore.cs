@@ -319,7 +319,7 @@ public sealed class StateSnapshotFileStore
                     $"状态快照 schemaVersion={version} 不受支持（当前 {StateSnapshot.CurrentSchemaVersion}）；请使用生成该快照的版本恢复");
             }
 
-            return StateSnapshotReadResult.Ok(StateSnapshotJson.Parse(root));
+            return StateSnapshotReadResult.Ok(StateSnapshotJson.Parse(root)) with { Revision = FileRevision.FromRead(raw, null) };
         }
         catch (JsonException ex)
         {

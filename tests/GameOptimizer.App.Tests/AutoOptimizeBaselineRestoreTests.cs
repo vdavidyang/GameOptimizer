@@ -134,6 +134,24 @@ public sealed class AutoOptimizeBaselineRestoreTests
     }
 
     [Fact]
+    public async Task Confirm_ReplacedBaselineAtSamePath_RequiresFreshPreviewWithoutWriting()
+    {
+        using var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        var baseline = harness.Baseline.Ensure().Path!;
+        await vm.PreviewBaselineRestoreCommand.ExecuteAsync(null);
+        harness.SettingsStore.Current = new OptimizerSettings { Games = [], AntiCheat = [] };
+        Assert.True(harness.Snapshots.Export(baseline).Succeeded);
+
+        await vm.ConfirmBaselineRestoreCommand.ExecuteAsync(null);
+
+        Assert.Equal(0, harness.SettingsStore.SaveCalls);
+        Assert.Contains("重新预览", vm.LastMessage);
+        Assert.False(vm.HasBaselineRestorePreview);
+        Assert.False(vm.HasBaselinePreviewText);
+    }
+
+    [Fact]
     public async Task Cancel_AfterPreview_ClearsPendingConfirmation()
     {
         var harness = new AppTestHarness();

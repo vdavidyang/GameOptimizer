@@ -69,6 +69,12 @@ public sealed class CrossCacheService : ICrossCacheCleaner
             return CrossCleanResult.Fail(invalid);
         }
 
+        if (request.ExpectedCrossPath is { } expectedCrossPath
+            && !string.Equals(expectedCrossPath, crossPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return CrossCleanResult.Fail("英雄联盟安装路径在预览后发生变化，请重新预览并确认清理目标");
+        }
+
         var running = _scanner.FindRunning(LeagueProcessNames);
         if (running.Count > 0 && !request.IgnoreRunningProcesses)
         {

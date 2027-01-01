@@ -664,7 +664,7 @@ public sealed class AutoOptimizeViewModelTests
     }
 
     [Fact]
-    public async Task OneClick_AllSucceed_ShowsStepProgressAndRevertEntry()
+    public async Task OneClick_NoRunningAntiCheat_ShowsSkippedStepAndRevertEntry()
     {
         var harness = new AppTestHarness();
         var vm = harness.CreateAutoOptimizeViewModel();
@@ -679,7 +679,7 @@ public sealed class AutoOptimizeViewModelTests
         Assert.Equal("Normal", vm.OneClickSteps[2].StateLevel);
         Assert.Equal("Normal", vm.OneClickSteps[3].StateLevel);
         Assert.Equal("Normal", vm.OneClickSteps[4].StateLevel);
-        Assert.StartsWith("一键全开完成：全部步骤成功" + BaselineNotePrefix, vm.LastMessage);
+        Assert.StartsWith("一键全开完成：成功 4 项，跳过 1 项，失败 0 项" + BaselineNotePrefix, vm.LastMessage);
         Assert.True(vm.HasRevertableSteps);
         Assert.False(vm.OneClickRunning);
         Assert.True(vm.RunOneClickCommand.CanExecute(null));
@@ -705,7 +705,8 @@ public sealed class AutoOptimizeViewModelTests
 
         await vm.RunOneClickCommand.ExecuteAsync(null);
 
-        Assert.StartsWith("一键全开完成：全部步骤成功" + BaselineNotePrefix, vm.LastMessage);
+        Assert.StartsWith("一键全开完成：成功 4 项，跳过 1 项，失败 0 项" + BaselineNotePrefix, vm.LastMessage);
+        Assert.True(vm.BaselineRestoreAvailable);
         Assert.EndsWith("（工具页“状态快照”卡可核对或恢复）", vm.LastMessage);
         var baseline = Assert.Single(harness.SnapshotLibrary.List().Files,
             f => f.FileName.StartsWith("state-baseline-", StringComparison.Ordinal));
@@ -723,8 +724,10 @@ public sealed class AutoOptimizeViewModelTests
 
         await vm.RunOneClickCommand.ExecuteAsync(null);
 
-        Assert.Equal("一键全开完成：全部步骤成功", vm.LastMessage);
+        Assert.Equal("一键全开完成：成功 4 项，跳过 1 项，失败 0 项", vm.LastMessage);
         Assert.NotEqual(firstMessage, vm.LastMessage);
+        Assert.True(vm.HasRevertableSteps);
+        Assert.True(vm.RevertOneClickCommand.CanExecute(null));
         Assert.Single(harness.SnapshotLibrary.List().Files);
     }
 
@@ -788,7 +791,7 @@ public sealed class AutoOptimizeViewModelTests
         Assert.Equal("Error", vm.OneClickSteps[0].StateLevel);
         Assert.Equal("失败", vm.OneClickSteps[0].StateText);
         Assert.Equal("Error", vm.OneClickSteps[3].StateLevel);
-        Assert.StartsWith("一键全开完成：2 个步骤失败；已成功应用的步骤可点击“撤销已应用步骤”恢复" + BaselineNotePrefix, vm.LastMessage);
+        Assert.StartsWith("一键全开完成：成功 2 项，跳过 1 项，失败 2 项；已成功应用的步骤可点击“撤销已应用步骤”恢复" + BaselineNotePrefix, vm.LastMessage);
         // 失败不阻断后续步骤：IFEO 与电源计划仍写入成功，构成可撤销集合。
         Assert.True(vm.HasRevertableSteps);
         Assert.Equal(2, harness.PriorityStore.SetCalls.Count);
@@ -809,6 +812,7 @@ public sealed class AutoOptimizeViewModelTests
             await TestWait.UntilAsync(() => harness.WmiManager.CreateCalls.Count == 1, "第一步进入订阅创建");
             vm.CancelOneClickCommand.Execute(null);
             Assert.Equal("已请求取消：当前步骤完成后停止，剩余步骤记为跳过。", vm.LastMessage);
+            Assert.False(vm.CancelOneClickCommand.CanExecute(null));
         }
         finally
         {
@@ -824,10 +828,55 @@ public sealed class AutoOptimizeViewModelTests
             Assert.Equal("已取消", step.StateText);
         });
         // 跳过不是失败，仍提供撤销入口。
-        Assert.StartsWith("一键全开完成：全部步骤成功" + BaselineNotePrefix, vm.LastMessage);
+        Assert.StartsWith("一键全开已取消：成功 1 项，跳过 4 项，失败 0 项" + BaselineNotePrefix, vm.LastMessage);
         Assert.True(vm.HasRevertableSteps);
         Assert.False(vm.OneClickRunning);
         Assert.False(vm.CancelOneClickCommand.CanExecute(null));
+        vm.CancelOneClickCommand.Execute(null);
+        Assert.StartsWith("一键全开已取消", vm.LastMessage);
+    }
+
+    [Fact]
+    public async Task OneClick_CancelBeforeFirstStep_NoWritesOrRevertPrompt()
+    {
+        using var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        using var gate = new ManualResetEventSlim(false);
+        harness.SettingsStore.LoadGate = gate;
+
+        var run = vm.RunOneClickCommand.ExecuteAsync(null);
+        vm.CancelOneClickCommand.Execute(null);
+        gate.Set();
+        await run;
+
+        Assert.Equal("一键全开已取消：成功 0 项，跳过 5 项，失败 0 项", vm.LastMessage);
+        Assert.False(vm.HasRevertableSteps);
+        Assert.False(vm.OneClickRunning);
+        Assert.False(vm.BaselineRestoreAvailable);
+        Assert.Empty(harness.WmiManager.CreateCalls);
+        Assert.Empty(harness.PriorityStore.SetCalls);
+        Assert.Empty(harness.PowerPlanAdapter.DuplicateCalls);
+    }
+
+    [Fact]
+    public async Task OneClick_ConfigurationBecomesUnreadable_PreservesPreviousUndoAndClosesWriteCommands()
+    {
+        using var harness = new AppTestHarness();
+        var vm = harness.CreateAutoOptimizeViewModel();
+        await vm.RunOneClickCommand.ExecuteAsync(null);
+        harness.SettingsStore.Outcome = SettingsLoadOutcome.Transient;
+
+        await vm.RunOneClickCommand.ExecuteAsync(null);
+
+        Assert.True(vm.HasRevertableSteps);
+        Assert.True(vm.RevertOneClickCommand.CanExecute(null));
+        Assert.False(vm.RunOneClickCommand.CanExecute(null));
+        Assert.DoesNotContain(vm.OneClickSteps, step => step.StateLevel == "Pending");
+        Assert.Equal(2, harness.WmiManager.CreateCalls.Count);
+        harness.SettingsStore.Outcome = SettingsLoadOutcome.Ok;
+        await vm.RevertOneClickCommand.ExecuteAsync(null);
+        Assert.Equal(2, harness.WmiManager.RemoveCalls.Count);
+        Assert.False(vm.HasRevertableSteps);
     }
 
     [Fact]
@@ -992,6 +1041,7 @@ public sealed class AutoOptimizeViewModelTests
 
         Assert.Empty(harness.WmiManager.CreateCalls);
         Assert.False(vm.OneClickRunning);
+        Assert.Empty(vm.OneClickSteps);
         Assert.StartsWith("配置不可读，自动优化已暂停：", vm.LastMessage);
     }
 

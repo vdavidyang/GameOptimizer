@@ -40,9 +40,11 @@ public partial class BackupPanelViewModel : ObservableObject
     private readonly Func<string, Func<Task>, Task<string?>> _runExclusive;
     private readonly ILogger _logger;
 
-    private SettingsBackupPreview? _pendingPreview;
-    private string? _pendingDeletePath;
-    private bool _listLoaded;
+    private abstract record PendingAction;
+    private sealed record Previewing(string Path) : PendingAction;
+    private sealed record PendingRestore(SettingsBackupPreview Preview) : PendingAction;
+    private sealed record PendingDelete(string Path) : PendingAction;
+    private sealed record PendingPrune : PendingAction;
 
     public BackupPanelViewModel(
         SettingsBackupService service,
@@ -80,20 +82,22 @@ public partial class BackupPanelViewModel : ObservableObject
     public partial string StatusMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasBackups))]
     [NotifyPropertyChangedFor(nameof(HasNoBackups))]
-    public partial bool HasBackups { get; set; }
+    private partial int? ListedCount { get; set; }
 
-    /// <summary>列表成功读取过且为空时的空态提示（尚未读取 / 读取失败都不下“没有备份”的结论）。</summary>
-    public bool HasNoBackups => _listLoaded && !HasBackups;
-
-    [ObservableProperty]
-    public partial bool CanConfirmRestore { get; set; }
+    public bool HasBackups => ListedCount > 0;
+    public bool HasNoBackups => ListedCount == 0;
 
     [ObservableProperty]
-    public partial bool CanConfirmDelete { get; set; }
+    [NotifyPropertyChangedFor(nameof(CanConfirmRestore))]
+    [NotifyPropertyChangedFor(nameof(CanConfirmDelete))]
+    [NotifyPropertyChangedFor(nameof(CanConfirmPrune))]
+    private partial PendingAction? Pending { get; set; }
 
-    [ObservableProperty]
-    public partial bool CanConfirmPrune { get; set; }
+    public bool CanConfirmRestore => Pending is PendingRestore;
+    public bool CanConfirmDelete => Pending is PendingDelete;
+    public bool CanConfirmPrune => Pending is PendingPrune;
 
     [ObservableProperty]
     public partial bool IsBusy { get; set; }
@@ -125,17 +129,7 @@ public partial class BackupPanelViewModel : ObservableObject
     {
         await _runExclusive("读取配置备份列表", async () =>
         {
-            var listed = await Task.Run(_service.List);
-            if (!listed.Succeeded)
-            {
-                RenderItems([], listLoaded: false);
-                StatusMessage = $"读取备份列表失败：{listed.Error}";
-                _logger.LogWarning("读取配置备份列表失败：{Error}", listed.Error);
-                return;
-            }
-
-            RenderItems(listed.Backups);
-            StatusMessage = Items.Count == 0 ? string.Empty : $"已有 {Items.Count} 份配置备份";
+            RenderItems(await Task.Run(_service.List));
         });
     }
 
@@ -143,35 +137,56 @@ public partial class BackupPanelViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanUseSelection))]
     private async Task PreviewRestoreAsync()
     {
-        await WithSelectionAsync(
-            "预览配置备份恢复",
-            async item =>
-            {
-                var preview = await Task.Run(() => _service.Preview(item.Path));
-                ResultText = string.Empty;
-                ClearPendingDelete();
-                if (!preview.CanRestore)
-                {
-                    PreviewText = string.Empty;
-                    ClearPendingRestore();
-                    StatusMessage = $"无法恢复该备份：{preview.Error}";
-                    return;
-                }
+        if (IsBusy || SelectedItem is not { } item)
+        {
+            return;
+        }
 
-                PreviewText = ViewModelText.DescribeBackupPreview(preview);
-                _pendingPreview = preview;
-                CanConfirmRestore = true;
-                StatusMessage = "预览完成：未修改任何文件。确认无误后点击“确认恢复”。";
-                NotifyCommandStates();
-                _logger.LogInformation("配置备份预览完成：{FileName}", item.FileName);
-            });
+        var pending = new Previewing(item.Path);
+        Pending = pending;
+        PreviewText = string.Empty;
+        ResultText = string.Empty;
+        var error = await _runExclusive("预览配置备份恢复", async () =>
+        {
+            if (!ReferenceEquals(Pending, pending) || SelectedItem?.Path != pending.Path)
+            {
+                return;
+            }
+
+            var preview = await Task.Run(() => _service.Preview(item.Path));
+            if (!ReferenceEquals(Pending, pending) || SelectedItem?.Path != pending.Path)
+            {
+                return;
+            }
+
+            if (!preview.CanRestore)
+            {
+                Pending = null;
+                StatusMessage = $"无法恢复该备份：{preview.Error}";
+                return;
+            }
+
+            PreviewText = ViewModelText.DescribeBackupPreview(preview);
+            Pending = new PendingRestore(preview);
+            StatusMessage = "预览完成：未修改任何文件。确认无误后点击“确认恢复”。";
+            _logger.LogInformation("配置备份预览完成：{FileName}", item.FileName);
+        });
+
+        if (ReferenceEquals(Pending, pending))
+        {
+            Pending = null;
+            if (error is not null)
+            {
+                StatusMessage = $"预览失败：{error}";
+            }
+        }
     }
 
     /// <summary>确认恢复（唯一写入口）：恢复经配置写入工作单元（锁内先备份当前文件），随后按新配置核对订阅。</summary>
     [RelayCommand(CanExecute = nameof(CanConfirmRestoreNow))]
     private async Task ConfirmRestoreAsync()
     {
-        if (_pendingPreview is not { } preview)
+        if (Pending is not PendingRestore pending)
         {
             StatusMessage = "没有待确认的恢复预览，请先点击“预览恢复”";
             return;
@@ -179,21 +194,27 @@ public partial class BackupPanelViewModel : ObservableObject
 
         await _runExclusive("确认恢复配置备份", async () =>
         {
-            var result = await Task.Run(() => _service.Restore(preview));
-            ClearPendingRestore();
+            // 等待跨页面写锁期间仍可能切换选中项，在进入写入路径前消费当前确认。
+            if (!ReferenceEquals(Pending, pending))
+            {
+                StatusMessage = "恢复预览已失效，请重新预览后再确认";
+                return;
+            }
+
+            Pending = null;
+            PreviewText = string.Empty;
+            var result = await Task.Run(() => _service.Restore(pending.Preview));
             if (!result.Restored)
             {
-                PreviewText = string.Empty;
                 StatusMessage = $"恢复失败：{result.Error}";
                 _logger.LogWarning("配置备份恢复失败：{Error}", result.Error);
                 return;
             }
 
-            ResultText = ViewModelText.DescribeBackupRestore(result);
             var listed = await Task.Run(_service.List);
-            RenderItems(listed.Succeeded ? listed.Backups : [], listLoaded: listed.Succeeded);
-            StatusMessage = $"恢复完成：写入游戏 {result.GamesWritten} 项、反作弊 {result.AntiCheatWritten} 项"
-                + (result.Notes.Count == 0 ? string.Empty : $"；{result.Notes.Count} 条备注见结果区");
+            RenderItems(listed, $"恢复完成：写入游戏 {result.GamesWritten} 项、反作弊 {result.AntiCheatWritten} 项"
+                + (result.Notes.Count == 0 ? string.Empty : $"；{result.Notes.Count} 条备注见结果区"));
+            ResultText = ViewModelText.DescribeBackupRestore(result);
             _logger.LogInformation(
                 "配置备份恢复完成：游戏 {Games} 项、反作弊 {AntiCheat} 项、备注 {Notes} 条",
                 result.GamesWritten, result.AntiCheatWritten, result.Notes.Count);
@@ -204,16 +225,14 @@ public partial class BackupPanelViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanUseSelection))]
     private Task RequestDeleteAsync()
     {
-        if (SelectedItem is not { } item)
+        if (IsBusy || SelectedItem is not { } item)
         {
             return Task.CompletedTask;
         }
 
-        ClearPendingRestore();
-        _pendingDeletePath = item.Path;
-        CanConfirmDelete = true;
+        PreviewText = string.Empty;
+        Pending = new PendingDelete(item.Path);
         StatusMessage = $"将删除备份 {item.FileName}（只删备份，不影响当前配置；删除后不可恢复），请点击“确认删除”";
-        NotifyCommandStates();
         return Task.CompletedTask;
     }
 
@@ -221,7 +240,7 @@ public partial class BackupPanelViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanConfirmDeleteNow))]
     private async Task ConfirmDeleteAsync()
     {
-        if (_pendingDeletePath is not { } path)
+        if (Pending is not PendingDelete pending)
         {
             StatusMessage = "没有待确认的删除操作";
             return;
@@ -229,19 +248,21 @@ public partial class BackupPanelViewModel : ObservableObject
 
         await _runExclusive("删除配置备份", async () =>
         {
-            var result = await Task.Run(() => _service.Delete([path]));
+            if (!ReferenceEquals(Pending, pending))
+            {
+                StatusMessage = "删除确认已失效，请重新选择备份";
+                return;
+            }
+
+            var result = await Task.Run(() => _service.Delete([pending.Path]));
             if (!result.Succeeded)
             {
                 StatusMessage = $"删除失败：{string.Join("；", result.Failures)}";
                 return;
             }
 
-            ClearPendingDelete();
             ResultText = string.Empty;
-            PreviewText = string.Empty;
-            var listed = await Task.Run(_service.List);
-            RenderItems(listed.Succeeded ? listed.Backups : [], listLoaded: listed.Succeeded);
-            StatusMessage = $"已删除备份：{string.Join("、", result.DeletedFileNames)}";
+            RenderItems(await Task.Run(_service.List), $"已删除备份：{string.Join("、", result.DeletedFileNames)}");
             _logger.LogInformation("已删除配置备份：{FileName}", string.Join("、", result.DeletedFileNames));
         });
     }
@@ -250,12 +271,15 @@ public partial class BackupPanelViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRefresh))]
     private Task RequestPruneAsync()
     {
-        ClearPendingRestore();
-        ClearPendingDelete();
-        CanConfirmPrune = true;
+        if (IsBusy)
+        {
+            return Task.CompletedTask;
+        }
+
+        PreviewText = string.Empty;
+        Pending = new PendingPrune();
         StatusMessage = $"将按命名原因各保留最近 {SettingsBackupService.DefaultKeepPerReason} 份备份，删除更旧的备份"
             + "（只删备份，不影响当前配置），请点击“确认清理旧备份”";
-        NotifyCommandStates();
         return Task.CompletedTask;
     }
 
@@ -263,37 +287,44 @@ public partial class BackupPanelViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanConfirmPruneNow))]
     private async Task ConfirmPruneAsync()
     {
+        if (Pending is not PendingPrune pending)
+        {
+            StatusMessage = "没有待确认的清理操作，请先点击“清理旧备份”";
+            return;
+        }
+
         await _runExclusive("清理旧配置备份", async () =>
         {
+            if (!ReferenceEquals(Pending, pending))
+            {
+                StatusMessage = "没有待确认的清理操作，请先点击“清理旧备份”";
+                return;
+            }
+
+            Pending = null;
             var result = await Task.Run(() => _service.Prune());
-            ClearPendingPrune();
             if (!result.Succeeded)
             {
-                StatusMessage = $"清理旧备份失败：{string.Join("；", result.Failures)}";
+                RenderItems(await Task.Run(_service.List), $"清理旧备份失败：{string.Join("；", result.Failures)}");
                 _logger.LogWarning("清理旧配置备份失败：{Failures}", string.Join("；", result.Failures));
                 return;
             }
 
-            var listed = await Task.Run(_service.List);
-            RenderItems(listed.Succeeded ? listed.Backups : [], listLoaded: listed.Succeeded);
-            StatusMessage = result.Deleted == 0
+            RenderItems(await Task.Run(_service.List), result.Deleted == 0
                 ? $"没有需要清理的旧备份（每类保留最近 {SettingsBackupService.DefaultKeepPerReason} 份）"
-                : $"已清理旧备份 {result.Deleted} 份（每类保留最近 {SettingsBackupService.DefaultKeepPerReason} 份）";
+                : $"已清理旧备份 {result.Deleted} 份（每类保留最近 {SettingsBackupService.DefaultKeepPerReason} 份）");
             _logger.LogInformation("已清理旧配置备份 {Deleted} 份", result.Deleted);
         });
     }
 
-    private Task WithSelectionAsync(string operationName, Func<BackupFileItem, Task> operation) =>
-        SelectedItem is { } item
-            ? _runExclusive(operationName, () => operation(item))
-            : Task.CompletedTask;
-
-    /// <summary>整表重建（保持原选中项，否则按指定路径，最后落在第一项）。</summary>
-    private void RenderItems(IReadOnlyList<SettingsBackupEntry> backups, string? selectPath = null, bool listLoaded = true)
+    /// <summary>刷新使旧确认失效，即使同一路径的条目仍然被选中。</summary>
+    private void RenderItems(SettingsBackupListResult listed, string? message = null)
     {
+        Pending = null;
+        PreviewText = string.Empty;
         var previousPath = SelectedItem?.Path;
         Items.Clear();
-        foreach (var backup in backups)
+        foreach (var backup in listed.Backups)
         {
             Items.Add(new BackupFileItem(
                 backup.Path,
@@ -304,37 +335,16 @@ public partial class BackupPanelViewModel : ObservableObject
                 backup.Recognized));
         }
 
-        if (listLoaded && !_listLoaded)
+        ListedCount = listed.Succeeded ? Items.Count : null;
+        SelectedItem = Items.FirstOrDefault(item => item.Path == previousPath) ?? Items.FirstOrDefault();
+        if (!listed.Succeeded)
         {
-            _listLoaded = true;
-            OnPropertyChanged(nameof(HasNoBackups));
+            StatusMessage = (message is null ? string.Empty : message + "；") + $"读取备份列表失败：{listed.Error}";
+            _logger.LogWarning("读取配置备份列表失败：{Error}", listed.Error);
+            return;
         }
 
-        HasBackups = Items.Count > 0;
-        SelectedItem = Items.FirstOrDefault(item => item.Path == selectPath)
-            ?? Items.FirstOrDefault(item => item.Path == previousPath)
-            ?? Items.FirstOrDefault();
-        NotifyCommandStates();
-    }
-
-    private void ClearPendingRestore()
-    {
-        _pendingPreview = null;
-        CanConfirmRestore = false;
-        NotifyCommandStates();
-    }
-
-    private void ClearPendingDelete()
-    {
-        _pendingDeletePath = null;
-        CanConfirmDelete = false;
-        NotifyCommandStates();
-    }
-
-    private void ClearPendingPrune()
-    {
-        CanConfirmPrune = false;
-        NotifyCommandStates();
+        StatusMessage = message ?? (Items.Count == 0 ? string.Empty : $"已有 {Items.Count} 份配置备份");
     }
 
     private void NotifyCommandStates()
@@ -358,19 +368,19 @@ public partial class BackupPanelViewModel : ObservableObject
 
     partial void OnIsBusyChanged(bool value) => NotifyCommandStates();
 
-    partial void OnCanConfirmRestoreChanged(bool value) => NotifyCommandStates();
-
-    partial void OnCanConfirmDeleteChanged(bool value) => NotifyCommandStates();
-
-    partial void OnCanConfirmPruneChanged(bool value) => NotifyCommandStates();
+    partial void OnPendingChanged(PendingAction? value) => NotifyCommandStates();
 
     /// <summary>切换选中项：旧预览 / 结果与待确认操作全部作废（对另一份备份的确认不再成立）。</summary>
     partial void OnSelectedItemChanged(BackupFileItem? value)
     {
         PreviewText = string.Empty;
         ResultText = string.Empty;
-        ClearPendingRestore();
-        ClearPendingDelete();
+        if (Pending is not null)
+        {
+            Pending = null;
+            StatusMessage = "已切换备份，请重新选择操作";
+        }
+
         NotifyCommandStates();
     }
 }

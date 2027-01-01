@@ -58,7 +58,8 @@ public partial class AutoOptimizeViewModel : ObservableObject, IOperationHost
 
     private CancellationTokenSource? _oneClickCancellation;
     private OneClickResult? _lastOneClick;
-    private string? _pendingBaselinePath;
+    private SnapshotRestoreConfirmation? _pendingBaselineRestore;
+    private long _baselinePreviewVersion;
     private readonly BackfillGuard _schedulingHintsBackfillGuard = new();
     private readonly BackfillGuard _ifeoDriftRepairBackfillGuard = new();
 
@@ -565,12 +566,9 @@ public partial class AutoOptimizeViewModel : ObservableObject, IOperationHost
             return;
         }
 
-        _lastOneClick = null;
-        HasRevertableSteps = false;
         OneClickRunning = true;
         _oneClickCancellation = new CancellationTokenSource();
         NotifyOperationCommands();
-        ResetOneClickSteps();
 
         // Progress<T> 在 UI 线程回调；Enable 在线程池执行，逐步上报。
         var progress = new Progress<OneClickStepResult>(ApplyStepResult);
@@ -587,9 +585,11 @@ public partial class AutoOptimizeViewModel : ObservableObject, IOperationHost
                     return null;
                 }
 
+                ResetOneClickSteps();
                 var result = await Task.Run(() => _oneClick.Enable(BuildOneClickRequest(load.Settings), cancellation, progress));
-                _lastOneClick = result;
-                RenderOneClickOutcome(result);
+                var effectiveResult = result with { RevertPlan = MergeRevertPlans(_lastOneClick?.RevertPlan, result.RevertPlan) };
+                _lastOneClick = effectiveResult;
+                RenderOneClickOutcome(effectiveResult);
                 return null;
             }, NotifyOperationCommands, failureMessage: message => $"一键全开执行异常：{message}", isSystemWrite: true);
         }
@@ -630,18 +630,52 @@ public partial class AutoOptimizeViewModel : ObservableObject, IOperationHost
         }
 
         HasRevertableSteps = result.RevertPlan is not null;
+        if (result.Baseline is { } baseline)
+        {
+            BaselineRestoreAvailable = baseline.Succeeded;
+        }
+
         // FEAT-14：一键若触发了首次基线快照（或其失败），随汇总一并提示（已存在时静默不重复打扰）。
-        LastMessage = ViewModelText.WithBaselineNote(result.HasFailures
-            ? $"一键全开完成：{result.Steps.Count(s => s.Status == OperationStatus.Failed)} 个步骤失败；已成功应用的步骤可点击“撤销已应用步骤”恢复"
-            : "一键全开完成：全部步骤成功", result.Baseline);
+        var outcome = result.WasCancelled ? "一键全开已取消" : "一键全开完成";
+        var summary = $"{outcome}：成功 {result.SucceededCount} 项，跳过 {result.SkippedCount} 项，失败 {result.FailedCount} 项";
+        if (result.HasFailures)
+        {
+            summary += "；已成功应用的步骤可点击“撤销已应用步骤”恢复";
+        }
+
+        LastMessage = ViewModelText.WithBaselineNote(summary, result.Baseline);
         _logger.LogInformation("一键全开完成：{Summary}", string.Join("；", result.Steps.Select(s => $"{s.Name}={s.Status}")));
+    }
+
+    private static OneClickRevertPlan? MergeRevertPlans(OneClickRevertPlan? previous, OneClickRevertPlan? current)
+    {
+        if (previous is null)
+        {
+            return current;
+        }
+
+        if (current is null)
+        {
+            return previous;
+        }
+
+        return new OneClickRevertPlan(
+            previous.StepIds.Concat(current.StepIds).Distinct(StringComparer.Ordinal).ToArray(),
+            previous.Games.Concat(current.Games).DistinctBy(game => game.Process, StringComparer.OrdinalIgnoreCase).ToArray());
     }
 
     /// <summary>取消一键全开：令牌只在步骤之间检查，进行中步骤的内部系统写入会完整执行。</summary>
     [RelayCommand(CanExecute = nameof(CanCancelOneClick))]
     private void CancelOneClick()
     {
-        _oneClickCancellation?.Cancel();
+        var cancellation = _oneClickCancellation;
+        if (cancellation is null || cancellation.IsCancellationRequested)
+        {
+            return;
+        }
+
+        cancellation.Cancel();
+        NotifyOperationCommands();
         _logger.LogInformation("一键全开取消请求已提交（在当前步骤结束后生效）");
         LastMessage = "已请求取消：当前步骤完成后停止，剩余步骤记为跳过。";
     }
@@ -668,7 +702,7 @@ public partial class AutoOptimizeViewModel : ObservableObject, IOperationHost
     }
 
     private bool CanStartOneClick() => !IsBusy && !OneClickRunning && SettingsApplicable;
-    private bool CanCancelOneClick() => OneClickRunning;
+    private bool CanCancelOneClick() => OneClickRunning && _oneClickCancellation is { IsCancellationRequested: false };
     private bool CanRevertOneClick() => !IsBusy && HasRevertableSteps;
 
     /// <summary>刷新全部受门控 / 门禁影响的命令可用性（一键、取消、撤销、基线恢复与两个立即优化）。</summary>
@@ -705,9 +739,21 @@ public partial class AutoOptimizeViewModel : ObservableObject, IOperationHost
     [RelayCommand(CanExecute = nameof(CanPreviewBaselineRestore))]
     private async Task PreviewBaselineRestoreAsync()
     {
+        var previewVersion = Interlocked.Increment(ref _baselinePreviewVersion);
+        ClearBaselineRestorePreview();
         await RunExclusiveAsync("预览恢复到一键前状态", async () =>
         {
+            if (previewVersion != Volatile.Read(ref _baselinePreviewVersion))
+            {
+                return;
+            }
+
             var outcome = await Task.Run(() => _snapshots.RestoreBaseline(new StateRestoreOptions(DryRun: true)));
+            if (previewVersion != Volatile.Read(ref _baselinePreviewVersion))
+            {
+                return;
+            }
+
             if (!outcome.SnapshotLoaded || outcome.Restore is null)
             {
                 BaselinePreviewText = string.Empty;
@@ -717,8 +763,16 @@ public partial class AutoOptimizeViewModel : ObservableObject, IOperationHost
                 return;
             }
 
+            if (outcome.Confirmation is null)
+            {
+                BaselinePreviewText = string.Empty;
+                ClearBaselineRestorePreview();
+                LastMessage = "无法固定预览的基线版本，请重新预览后再确认恢复";
+                return;
+            }
+
             BaselinePreviewText = ViewModelText.DescribeRestore(outcome.Restore, dryRun: true);
-            _pendingBaselinePath = _snapshots.FindBaselinePath();
+            _pendingBaselineRestore = outcome.Confirmation;
             HasBaselineRestorePreview = true;
             LastMessage = $"预览完成：{outcome.Restore.PlannedCount} 项待执行，未写入任何系统状态；确认无误后点击“确认恢复”。";
             _logger.LogInformation("恢复到一键前预览完成：计划 {Planned} 项", outcome.Restore.PlannedCount);
@@ -729,7 +783,7 @@ public partial class AutoOptimizeViewModel : ObservableObject, IOperationHost
     [RelayCommand(CanExecute = nameof(CanConfirmBaselineRestore))]
     private async Task ConfirmBaselineRestoreAsync()
     {
-        if (_pendingBaselinePath is not { } pendingPath)
+        if (_pendingBaselineRestore is not { } pendingRestore)
         {
             LastMessage = "没有待确认的恢复预览，请先点击“恢复到一键前状态”";
             return;
@@ -737,18 +791,26 @@ public partial class AutoOptimizeViewModel : ObservableObject, IOperationHost
 
         await RunExclusiveAsync("确认恢复到一键前状态", async () =>
         {
+            if (!ReferenceEquals(_pendingBaselineRestore, pendingRestore))
+            {
+                LastMessage = "基线恢复预览已失效，请重新预览后再确认";
+                return;
+            }
+
             // 预览与确认之间基线被删除或重新捕获（其他操作触发了新的首次写入），旧确认不再成立，必须重新预览。
             var currentPath = _snapshots.FindBaselinePath();
-            if (!string.Equals(currentPath, pendingPath, StringComparison.Ordinal))
+            if (!string.Equals(currentPath, pendingRestore.Path, StringComparison.Ordinal))
             {
                 BaselinePreviewText = string.Empty;
                 ClearBaselineRestorePreview();
                 LastMessage = "基线快照在预览后发生了变化，请重新预览后再确认恢复";
-                _logger.LogWarning("基线恢复确认被拒绝：基线路径已变化（{Previewed} → {Current}）", pendingPath, currentPath);
+                _logger.LogWarning("基线恢复确认被拒绝：基线路径已变化（{Previewed} → {Current}）", pendingRestore.Path, currentPath);
                 return;
             }
 
-            var outcome = await Task.Run(() => _snapshots.RestoreBaseline(new StateRestoreOptions(DryRun: false)));
+            ClearBaselineRestorePreview();
+            BaselinePreviewText = string.Empty;
+            var outcome = await Task.Run(() => _snapshots.ConfirmRestore(pendingRestore));
             if (!outcome.SnapshotLoaded || outcome.Restore is null)
             {
                 LastMessage = $"恢复失败：{outcome.LoadError}";
@@ -771,6 +833,7 @@ public partial class AutoOptimizeViewModel : ObservableObject, IOperationHost
     [RelayCommand]
     private void CancelBaselineRestore()
     {
+        Interlocked.Increment(ref _baselinePreviewVersion);
         BaselinePreviewText = string.Empty;
         ClearBaselineRestorePreview();
         LastMessage = "已取消恢复预览";
@@ -780,7 +843,7 @@ public partial class AutoOptimizeViewModel : ObservableObject, IOperationHost
 
     private void ClearBaselineRestorePreview()
     {
-        _pendingBaselinePath = null;
+        _pendingBaselineRestore = null;
         HasBaselineRestorePreview = false;
     }
 
@@ -830,6 +893,7 @@ public partial class AutoOptimizeViewModel : ObservableObject, IOperationHost
     /// </summary>
     private bool CheckConfigGate(SettingsLoadResult load, string operation)
     {
+        SettingsApplicable = load.CanApplyToSystem;
         if (load.CanApplyToSystem)
         {
             return true;

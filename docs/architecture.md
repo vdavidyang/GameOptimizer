@@ -76,6 +76,27 @@ sequenceDiagram
 
 Core 拥有领域判断和系统端口，平台项目实现操作。跨进程启动与恢复顺序由本页和系统集成文档记录，细节行为以结果类型和测试为准。
 
+## 交互状态机索引
+
+应用中的交互状态由其 ViewModel、页面协调器或 Core 结果类型单独持有。命令可用性必须从该状态推导，视图代码不另存确认副本。异步操作在提交结果前验证其请求仍然有效，系统写入仍经过既有 Core 用例和写入协调器。
+
+| 状态拥有者 | 主要转换 | 验证入口 |
+| --- | --- | --- |
+| `ExclusiveOperationRunner` 与 `SystemWriteCoordinator` | 空闲 → 获取页面门控 → 执行 → 完成或结构化失败 → 释放。跨 ViewModel 的系统写入再由协调器串行化。 | App.Tests 中各 ViewModel 的 busy、异常与并发测试 |
+| `AutoOptimizeViewModel` 与 `BackfillGuard` | 状态未知 → 读取真实状态 → 可操作或配置门禁拒绝。程序回填不触发用户写入；门禁拒绝同步收紧写入命令。 | `AutoOptimizeViewModelTests`、`AuditUiRegressionTests` |
+| `StatusViewModel` | 加载真实运行状态 → 显示已知/未知结果 → 按忙碌门控执行用户切换。偏好写入失败后读取已保存值并回填控件。 | `StatusViewModelTests`、`AuditUiRegressionTests` |
+| `SnapshotPanelViewModel` 与 `BackupPanelViewModel` | 选择 → 预览或登记删除/清理 → 确认 → 消费确认。每个面板只保留一个待确认动作，刷新、换选项或换目标会使旧动作失效；快照详情与核对结果只提交到仍选中的项目。快照恢复凭据固定预览时的内容版本。 | `SnapshotPanelViewModelTests`、`BackupPanelViewModelTests`、`StateSnapshotServiceTests`、`SettingsBackupServiceTests` |
+| `ToolsViewModel` 的 Cross 清理 | 探测 → 预览 → 确认 → 重新解析并校验后删除。路径编辑或更新的探测请求使旧结果失效，确认时还校验当前目标仍与预览目标相同。 | `ToolsViewModelTests`、`CrossCacheServiceTests` |
+| `AutoOptimizeViewModel` 的基线恢复 | 预览 → 确认或取消。确认关联到快照内容版本，基线内容或路径变化时零写入并要求重新预览。 | `AutoOptimizeBaselineRestoreTests`、`StateSnapshotServiceTests` |
+| `OneClickOptimizationService` 与 `AutoOptimizeViewModel` | 等待 → 逐步执行、跳过或失败 → 汇总 → 可撤销。取消在当前步骤结束后生效，汇总分别呈现成功、跳过、失败和实际取消；配置门禁拒绝保留先前可撤销计划。 | `AutoOptimizeViewModelTests`、`AutoOptimizeBaselineRestoreTests`、`OneClickOptimizationServiceTests` |
+| `AboutViewModel` | 未检查 → 检查中 → 最新/有新版本/失败，或进入安装中再结束。启动检查每进程最多一次。检查与安装互斥，只有明确发现新版本才开放安装，最新版本仍可打开发布页。 | `AboutViewModelTests`、`AuditUiRegressionTests` |
+| `ScenarioProfileViewModel` 与场景档案用例 | 选档 → 切换 → 完成，或保留半切换结果并进入显式重试/恢复路径。档案文件中的活动、待完成和前一配置状态由 Core CAS 写入维护。 | `ScenarioProfileViewModelTests`、场景档案 Core 测试 |
+| `EventsViewModel`、`RuntimeVerificationPanelViewModel` 与 `GamePriorityViewModel` | 页面从只读查询进入加载/结果状态，选中项、筛选和忙碌门控决定可执行命令。结果以对应数据模型与状态文本呈现。 | `EventsViewModelTests`、`RuntimeVerificationPanelViewModelTests`、`GamePriorityViewModelTests` |
+| 工具页诊断、体检、恢复与部署面板 | 只读检查 → 生成计划/预览 → 用户选择并确认 → 执行及复检，或保留失败结果供重新检查。支持包预览文本就是保存时使用的内容。 | `ToolsViewModelHealthRepairTests`、`ToolsViewModelDeploymentTests`、`RecoveryPanelViewModelTests`、`ToolsViewModelExportTests` |
+| `LogViewModel` 与页面后台工作 | 读取请求递增序号，只有最新读取可提交内容或错误。启动维护任务登记在途，关窗等待任务完成后释放容器。 | `LogViewModelTests`、`TrackedBackgroundWorkTests`、启动与关窗回归测试 |
+
+修改这些流程时，应继续让一个模块持有待确认目标和请求有效性。UI 绑定的可见性、按钮状态和进度应从同一状态源派生。新增状态分支需要在对应 ViewModel/Core 测试中覆盖取消、过期结果、失败以及零写入路径。
+
 ## 数据与系统边界
 
 - App 和 Worker 共用 `%ProgramData%\GameOptimizer` 中的机器级配置和日志，Worker 不依赖交互用户的配置文件。

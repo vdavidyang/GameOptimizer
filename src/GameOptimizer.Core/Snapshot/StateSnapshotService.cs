@@ -67,7 +67,18 @@ public sealed class StateSnapshotService
             return StateSnapshotRestoreOutcome.LoadFailed(read.Error ?? $"状态快照读取失败（{read.Outcome}）");
         }
 
-        return new StateSnapshotRestoreOutcome(true, null, Restore(read.Snapshot, options));
+        // 校验和恢复使用同一次读取，避免核对后再按路径打开另一份文件。
+        if (options.ExpectedRevision is { } expected && expected != read.Revision)
+        {
+            return StateSnapshotRestoreOutcome.LoadFailed("快照内容已变化，请重新预览后再确认恢复");
+        }
+
+        return new StateSnapshotRestoreOutcome(true, null, Restore(read.Snapshot, options))
+        {
+            Confirmation = options.DryRun && read.Revision is { } revision
+                ? new SnapshotRestoreConfirmation(path, options with { DryRun = false, ExpectedRevision = revision })
+                : null,
+        };
     }
 
     /// <summary>按路径核对：快照文件读不出时返回加载失败（全程只读）。</summary>

@@ -239,6 +239,25 @@ public sealed class StateSnapshotServiceTests : IDisposable
     // ---- 核对 ----
 
     [Fact]
+    public void CaptureAndVerify_LegacyConfiguration_AreReadOnly()
+    {
+        var rig = CreateRig();
+        var path = rig.Locations.GamesJsonPath;
+        const string legacy = """[{"Name":"游戏","Process":"game.exe","Cpu":3,"Io":3}]""";
+        File.WriteAllText(path, legacy);
+        var service = new StateSnapshotService(new JsonGameSettingsStore(path), rig.Ifeo, rig.Wmi,
+            new PowerPlanService(rig.PowerAdapter, rig.PowerState), rig.PowerAdapter, rig.Locations,
+            new WorkerInstallation(WorkerPath));
+
+        var snapshot = service.Capture();
+        Assert.Equal(SettingsLoadOutcome.Ok, snapshot.Settings.Outcome);
+        Assert.Equal(legacy, File.ReadAllText(path));
+        Assert.Equal(StateVerificationStatus.Match, service.Verify(snapshot).Settings);
+        Assert.Equal(legacy, File.ReadAllText(path));
+        Assert.Empty(Directory.GetFiles(_directory, "games.json.*.bak"));
+    }
+
+    [Fact]
     public void Verify_ImmediatelyAfterCapture_IsConsistent()
     {
         var rig = CreateRig();
@@ -1170,6 +1189,7 @@ public sealed class StateSnapshotServiceTests : IDisposable
         var preview = library.Restore(created.Path, new StateRestoreOptions(DryRun: true));
 
         Assert.True(preview.SnapshotLoaded);
+        Assert.NotNull(preview.Confirmation);
         // 有差异的条目给出计划；已一致的条目是跳过（dry-run 下没有任何条目被执行）。
         Assert.Equal(
             StateRestoreItemStatus.Planned,
@@ -1178,12 +1198,38 @@ public sealed class StateSnapshotServiceTests : IDisposable
         Assert.Empty(rig.Ifeo.SetCalls);
         Assert.Equal(0, rig.SettingsStore.SaveCalls);
 
-        var confirmed = library.Restore(created.Path, new StateRestoreOptions(DryRun: false));
+        var confirmed = library.ConfirmRestore(preview.Confirmation!);
 
         Assert.True(confirmed.SnapshotLoaded);
         Assert.True(confirmed.Restore!.Succeeded, Describe(confirmed.Restore));
         var setCall = Assert.Single(rig.Ifeo.SetCalls);
         Assert.Equal("gameA.exe", setCall.Process);
+    }
+
+    [Fact]
+    public void Library_ConfirmationRejectsSnapshotReplacedAtSamePathWithoutWrites()
+    {
+        var rig = CreateRig();
+        var library = CreateLibrary(rig);
+        var created = library.Create();
+        var preview = library.Restore(created.Path, new StateRestoreOptions(DryRun: true));
+        Assert.NotNull(preview.Confirmation);
+
+        rig.SettingsStore.LoadResult = new SettingsLoadResult
+        {
+            Settings = new OptimizerSettings { Games = [], AntiCheat = [] },
+        };
+        var replacement = CreateBaselineFiles(rig).Write(rig.Service.Capture(), created.Path);
+        Assert.True(replacement.Succeeded, replacement.Error);
+
+        var confirmed = library.ConfirmRestore(preview.Confirmation!);
+
+        Assert.False(confirmed.SnapshotLoaded);
+        Assert.Contains("内容已变化", confirmed.LoadError);
+        Assert.Empty(rig.Ifeo.SetCalls);
+        Assert.Equal(0, rig.SettingsStore.SaveCalls);
+        Assert.Empty(rig.Wmi.CreateCalls);
+        Assert.Empty(rig.PowerAdapter.SetActiveCalls);
     }
 
     [Fact]

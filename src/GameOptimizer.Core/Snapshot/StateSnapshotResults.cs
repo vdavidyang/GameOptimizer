@@ -1,3 +1,4 @@
+using GameOptimizer.Core.IO;
 using GameOptimizer.Core.Settings;
 
 namespace GameOptimizer.Core.Snapshot;
@@ -27,6 +28,8 @@ public enum StateSnapshotReadOutcome
 /// <summary>快照文件读取结果。</summary>
 public sealed record StateSnapshotReadResult(StateSnapshotReadOutcome Outcome, StateSnapshot? Snapshot, string? Error = null)
 {
+    internal FileRevision? Revision { get; init; }
+
     public static StateSnapshotReadResult Ok(StateSnapshot snapshot) => new(StateSnapshotReadOutcome.Ok, snapshot);
 
     public static StateSnapshotReadResult Fail(StateSnapshotReadOutcome outcome, string error) => new(outcome, null, error);
@@ -126,7 +129,10 @@ public sealed record StateWmiVerification(string FilterName, StateVerificationSt
 /// <see cref="IncludeForeign"/> 是"恢复外部对象需逐项确认"边界在非交互 CLI 上的落实形式 ——
 /// 快照记录为外部写入（无本工具备份）的 IFEO 值默认跳过，显式传入该开关才恢复。
 /// </summary>
-public sealed record StateRestoreOptions(bool DryRun = false, bool IncludeForeign = false);
+public sealed record StateRestoreOptions(bool DryRun = false, bool IncludeForeign = false)
+{
+    internal FileRevision? ExpectedRevision { get; init; }
+}
 
 /// <summary>单个恢复条目的结局。</summary>
 public enum StateRestoreItemStatus
@@ -180,7 +186,22 @@ public sealed class StateRestoreResult
 /// <summary>按路径恢复的总出口（快照文件读不出时 Restore 为 null、LoadError 说明原因）。</summary>
 public sealed record StateSnapshotRestoreOutcome(bool SnapshotLoaded, string? LoadError, StateRestoreResult? Restore)
 {
+    /// <summary>仅成功加载的预览携带确认参数，绑定本次读取的路径、内容版本和外部写入选项。</summary>
+    public SnapshotRestoreConfirmation? Confirmation { get; internal init; }
+
     public static StateSnapshotRestoreOutcome LoadFailed(string error) => new(false, error, null);
+}
+
+public sealed class SnapshotRestoreConfirmation
+{
+    internal SnapshotRestoreConfirmation(string path, StateRestoreOptions options)
+    {
+        Path = path;
+        Options = options;
+    }
+
+    public string Path { get; }
+    internal StateRestoreOptions Options { get; }
 }
 
 /// <summary>按路径核对的进总出口（快照文件读不出时 Verification 为 null、LoadError 说明原因）。</summary>

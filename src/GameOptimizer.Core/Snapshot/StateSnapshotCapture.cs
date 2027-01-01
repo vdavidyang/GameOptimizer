@@ -50,7 +50,7 @@ public sealed class StateSnapshotCapture
     {
         try
         {
-            var load = _settingsStore.Load();
+            var load = _settingsStore.LoadReadOnly();
             var section = new SnapshotSettingsSection
             {
                 Outcome = load.Outcome,
