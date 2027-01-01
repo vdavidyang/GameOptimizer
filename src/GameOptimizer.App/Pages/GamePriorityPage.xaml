@@ -25,11 +25,8 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <StackPanel Grid.Column="0" Spacing="4">
-                <TextBlock Text="游戏优先级" Style="{StaticResource AppPageTitleStyle}"
-                           AutomationProperties.AutomationId="PriorityPageTitle" />
-                <TextBlock Text="管理游戏规则、进程优先级和运行中状态" Style="{StaticResource AppPageSubtitleStyle}" />
-            </StackPanel>
+            <TextBlock Grid.Column="0" Text="游戏优先级" Style="{StaticResource AppPageTitleStyle}"
+                       AutomationProperties.AutomationId="PriorityPageTitle" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                 <Button Command="{x:Bind ViewModel.ReloadCommand}" Content="刷新"
                         AutomationProperties.AutomationId="PriorityRefreshButton" />

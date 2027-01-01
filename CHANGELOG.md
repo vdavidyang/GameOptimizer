@@ -26,6 +26,7 @@ The Unreleased section describes the current main branch. Release notes and sign
 
 ### Changed
 
+- Removed repeated page subtitles and toggle descriptions, and placed the one-click optimization action in the automatic optimization header.
 - Unified IFEO enable, disable and batch writes in the already-elevated App onto `GamePriorityService` instead of spawning a second UAC broker only for single-item enable; scenario profile descriptions now include the fifth switch (`GameLaunchSubscription`), and profile retries explicitly pass `IsRetry = true`.
 - Scenario profile concurrency now uses a cross-process `profiles.json.lock` for short CAS-checked read/write critical sections, `UpdateCatalog` for lock-time merges, and a separate `profiles.json.switch.lock` across `SwitchTo` with completion patching limited to `ActiveProfileId` / `PendingProfileId`.
 - Unsigned GitHub Releases (when `SIGNING_CERT_PFX` is not configured) are now published with `prerelease: true` and an appended unsigned-build note in Release body text, so the in-app update feed never repeatedly offers an unsigned package it would reject by signature policy. Signed releases remain normal non-prerelease releases.

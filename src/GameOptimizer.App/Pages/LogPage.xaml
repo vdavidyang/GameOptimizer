@@ -20,11 +20,8 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0" Spacing="4">
-                <TextBlock Text="日志" Style="{StaticResource AppPageTitleStyle}"
+                <TextBlock Grid.Column="0" Text="日志" Style="{StaticResource AppPageTitleStyle}"
                            AutomationProperties.AutomationId="LogPageTitle" />
-                <TextBlock Text="查看应用与后台服务日志" Style="{StaticResource AppPageSubtitleStyle}" />
-                </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <Button Command="{x:Bind ViewModel.LoadSelectedCommand}" Content="刷新"
                             AutomationProperties.AutomationId="LogRefreshButton" />

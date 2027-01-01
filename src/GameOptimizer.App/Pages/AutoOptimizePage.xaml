@@ -7,8 +7,8 @@
 
     <!-- 自动优化页（P5）：开关展示从系统读取的真实状态；加载中禁用，
          回填不触发修改；一键全开逐步展示进度并区分成功/跳过/失败，提供撤销恢复入口。
-         UI-01 布局规则：头部说明文本位于星号列，随窗口收缩换行，
-         按钮与开关保持 Auto 不被裁切；卡片 / 标题 / 次要文本使用 Styles/AppStyles.xaml 共享样式。 -->
+         UI-01 布局规则：主操作与刷新入口位于标题栏，设置项纵向排列并允许窄窗换行；
+         卡片 / 标题 / 次要文本使用 Styles/AppStyles.xaml 共享样式。 -->
     <ScrollViewer Style="{StaticResource AppPageScrollViewerStyle}"
                   HorizontalContentAlignment="Stretch"
                   AutomationProperties.AutomationId="AutoPageScroll"
@@ -20,11 +20,12 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0" Spacing="5">
-                    <TextBlock Text="自动优化" Style="{StaticResource AppPageTitleStyle}"
-                               AutomationProperties.AutomationId="AutoPageTitle" />
-                </StackPanel>
+                <TextBlock Grid.Column="0" Text="自动优化" Style="{StaticResource AppPageTitleStyle}"
+                           AutomationProperties.AutomationId="AutoPageTitle" />
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Button Command="{x:Bind ViewModel.RunOneClickCommand}" Content="一键全开"
+                            Style="{ThemeResource AccentButtonStyle}"
+                            AutomationProperties.AutomationId="OneClickRunButton" />
                     <Button Command="{x:Bind ViewModel.RefreshStatesCommand}" Content="刷新状态"
                             AutomationProperties.AutomationId="AutoRefreshButton" />
                     <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="24" Height="24"
@@ -36,21 +37,6 @@
             <TextBlock Text="{x:Bind ViewModel.LastMessage, Mode=OneWay}" Style="{StaticResource AppPageSubtitleStyle}"
                        AutomationProperties.AutomationId="AutoLastMessage"
                        AutomationProperties.Name="自动优化结果" />
-
-            <Border Style="{StaticResource AppHeroSurfaceStyle}">
-                <Grid ColumnSpacing="18">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Spacing="6">
-                        <TextBlock Text="按当前配置启动一套完整的游戏优化流程。" Style="{StaticResource AppCardTitleStyle}" />
-                    </StackPanel>
-                    <Button Grid.Column="1" x:Name="HeroOneClickButton"
-                            Command="{x:Bind ViewModel.RunOneClickCommand}" Content="一键全开"
-                            Style="{ThemeResource AccentButtonStyle}" VerticalAlignment="Center" />
-                </Grid>
-            </Border>
 
             <TextBlock Text="自动化订阅" Style="{StaticResource AppSectionTitleStyle}" />
 
@@ -154,8 +140,6 @@
                     <StackPanel Grid.Column="0" Spacing="2">
                         <TextBlock Text="游戏启动自动激活电源计划" Style="{StaticResource AppCardTitleStyle}" TextWrapping="Wrap"
                                    AutomationProperties.AutomationId="GameLaunchCardTitle" />
-                        <TextBlock Text="游戏启动时自动切换到游戏电源方案。"
-                                   Style="{StaticResource AppCardBodyStyle}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.GameLaunchOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
@@ -202,8 +186,6 @@
                     <StackPanel Grid.Column="0" Spacing="2">
                         <TextBlock Text="调度提示应用于反作弊进程" Style="{StaticResource AppCardTitleStyle}" TextWrapping="Wrap"
                                    AutomationProperties.AutomationId="AntiCheatSchedulingHintsCardTitle" />
-                        <TextBlock Text="单独控制反作弊进程是否使用上述建议。"
-                                   Style="{StaticResource AppSecondaryTextStyle}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.AntiCheatSchedulingHintsOn, Mode=OneWay}"
                                   IsEnabled="{x:Bind ViewModel.SchedulingHintsEnabled, Mode=OneWay}"
@@ -312,10 +294,7 @@
             <Border Style="{StaticResource AppCardSurfaceStyle}" Padding="16,12">
                 <StackPanel Spacing="10">
                     <StackPanel Orientation="Horizontal" Spacing="12">
-                        <TextBlock Text="一键全开" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-                        <Button Command="{x:Bind ViewModel.RunOneClickCommand}" Content="一键全开"
-                                Style="{ThemeResource AccentButtonStyle}"
-                                AutomationProperties.AutomationId="OneClickRunButton" />
+                        <TextBlock Text="执行进度" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
                         <Button Command="{x:Bind ViewModel.CancelOneClickCommand}" Content="取消"
                                 Visibility="{x:Bind ToVisibility(ViewModel.OneClickRunning), Mode=OneWay}"
                                 AutomationProperties.AutomationId="OneClickCancelButton" />

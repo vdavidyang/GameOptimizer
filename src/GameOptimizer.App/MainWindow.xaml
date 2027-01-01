@@ -28,10 +28,8 @@
                               HorizontalAlignment="Center"
                               VerticalAlignment="Center" />
                 </Border>
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="GameOptimizer" Style="{StaticResource AppHeaderTitleStyle}" />
-                    <TextBlock Text="游戏系统优化工具" Style="{StaticResource AppHeaderSubtitleStyle}" />
-                </StackPanel>
+                <TextBlock Text="GameOptimizer" Style="{StaticResource AppHeaderTitleStyle}"
+                           VerticalAlignment="Center" />
             </StackPanel>
         </NavigationView.PaneHeader>
         <NavigationView.MenuItems>

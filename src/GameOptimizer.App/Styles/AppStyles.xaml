@@ -18,12 +18,6 @@
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
     </Style>
 
-    <Style x:Key="AppHeaderSubtitleStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
-        <Setter Property="TextWrapping" Value="Wrap" />
-    </Style>
-
     <Style x:Key="AppPageScrollViewerStyle" TargetType="ScrollViewer">
         <Setter Property="Padding" Value="32,28,32,36" />
         <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
@@ -55,15 +49,6 @@
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="10" />
         <Setter Property="Padding" Value="20,18" />
-        <Setter Property="HorizontalAlignment" Value="Stretch" />
-    </Style>
-
-    <Style x:Key="AppHeroSurfaceStyle" TargetType="Border">
-        <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
-        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="14" />
-        <Setter Property="Padding" Value="24,22" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
     </Style>
 

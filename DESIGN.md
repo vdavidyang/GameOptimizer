@@ -36,7 +36,7 @@ Do not put important text inside images. Headings and labels must remain readabl
 
 ### Layout and spacing
 
-- Use a page title and grouped content. Add a short purpose statement when it helps users choose or complete an action.
+- Use a page title and grouped content. Add a short purpose statement only when it clarifies scope or helps users choose an action.
 - Keep one visually primary action per page. Secondary actions belong in the toolbar or within the relevant card.
 - Do not repeat a system fact in both a summary panel and its detail section. Use plain text for routine states and badges only when a state needs attention.
 - Let cards grow vertically. Do not solve narrow layouts by clipping text or hiding primary actions.
@@ -65,7 +65,7 @@ Toggle switches reflect the latest system fact. A programmatic refresh must not 
 
 ### Navigation and page headers
 
-Page headers use a title, one sentence of context and the page's main action surface. Keep titles stable across reloads. A page reload after an unexpected UI error must preserve the navigation item and restore the ViewModel through the composition root.
+Page headers use a title and the page's main action surface. Add a short context line only when it clarifies information the title and layout cannot show. Keep titles stable across reloads. A page reload after an unexpected UI error must preserve the navigation item and restore the ViewModel through the composition root.
 
 ### Settings cards and switches
 
